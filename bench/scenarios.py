@@ -15,8 +15,8 @@ old ones.
 named by the scenario's label), as bench/run.sh writes it into its results.
 
 In a scenario's arguments, {data} is the folder of test files, {build} the
-build folder, {tmp} a scratch folder for the run and {size} the offscreen
-size. Its program is "blit", "launch" (blit_bench launch blit: a timed
+build folder, {tmp} a scratch folder for the run, {root} the folder it is
+run in (the source tree) and {size} the offscreen size. Its program is "blit", "launch" (blit_bench launch blit: a timed
 process start), "null" (the same for blit_null, an SDL program that draws
 nothing) or "core" (blit_bench run, the text core with no window).
 
@@ -67,13 +67,21 @@ def frame_cpu():
             Measure("frame_cpu_us.p99", "a frame's CPU, p99", "µs")]
 
 
+def frame_whole():
+    # What a frame costs the main thread, not the renderer's part alone:
+    # App::frame (the syncs, the other windows, the renderer), and a whole
+    # turn of the main loop that draws one.
+    return [Measure("frame_app_us.p50", "App::frame, p50", "µs"),
+            Measure("loop_us.p50", "a main loop turn that draws, p50", "µs")]
+
+
 def gpu_fps():
     return [Measure("fps_gpu_done", "frames a second, GPU done", "fps", higher=True)]
 
 
 class Scenario:
     def __init__(self, name, version, title, args, measures, program="blit", init="bench", env=None,
-                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=()):
+                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=(), prepare=None):
         self.name = name          # unique, what the tools are asked for by
         self.version = version    # up by one whenever what it does changes
         self.title = title        # what it does, for tables
@@ -89,6 +97,7 @@ class Scenario:
         self.default = default    # run by bench/compare when no scenario is named
         self.nightly = nightly and not window
         self.needs = needs        # test files made on demand: "real", "wave"
+        self.prepare = prepare    # blit's arguments for a run before each, not measured (a session to come back to; {root}: the folder run in)
 
 
 SCENARIOS = {}
@@ -115,7 +124,7 @@ add("core", 1, "The text core on the 100 MB C file", ["run", "{data}/code-100m.t
 
 # Frames, offscreen: drawn into a texture with no window.
 add("scroll", 1, "Scrolling the 100 MB C file", off("--bench", "scroll", "{data}/code-100m.txt"),
-    frame_cpu() + gpu_fps(), default=True)
+    frame_cpu() + frame_whole() + gpu_fps(), default=True)
 add("scroll_log", 1, "Scrolling the 1 GB log", off("--bench", "scroll", "{data}/log-1g.txt"), frame_cpu())
 add("scroll_utf8", 1, "Scrolling 16 MB of mixed-script UTF-8", off("--bench", "scroll", "{data}/utf8-16m.txt"), frame_cpu())
 add("select", 1, "Scrolling the 100 MB C file, all selected", off("--bench", "select", "{data}/code-100m.txt"), frame_cpu())
@@ -135,7 +144,7 @@ add("type_log", 1, "Typing into the 1 GB log", off("--bench", "type", "{data}/lo
 # Typing as it arrives, a text event a frame through the real handlers:
 # without Vim, in Vim's Insert mode, and keys that are Normal-mode commands.
 add("keys", 1, "Keys into the 100 MB C file", off("--bench", "keys", "{data}/code-100m.txt"),
-    frame_cpu(), default=True)
+    frame_cpu() + frame_whole(), default=True)
 add("keys_insert", 1, "Keys in Vim's Insert mode", off("--bench", "keys", "--script", "text:i", "{data}/code-100m.txt"),
     frame_cpu(), init="modal", label="keys_insert")
 add("keys_normal", 1, "Vim's Normal-mode motions", off("--bench", "keys", "{data}/code-100m.txt"),
@@ -143,6 +152,12 @@ add("keys_normal", 1, "Vim's Normal-mode motions", off("--bench", "keys", "{data
 # The same scroll with the tab bar, line numbers and indent lines on.
 add("scroll_full", 1, "Scrolling with the tab bar, numbers and indent lines", off("--bench", "scroll", "{data}/code-100m.txt"),
     frame_cpu(), init="full", label="scroll_full")
+# As blit looks out of the box (the "bench" settings above turn the chrome
+# off): the tab bar, numbers and indent lines, the side panel's files, the
+# status bar and the toolbar, each a label or picture of its own to draw.
+add("scroll_studio", 1, "Scrolling with the chrome and the side panel on",
+    off("--bench", "scroll", "--script", "key:cmd+B;panel", "{data}/code-100m.txt"),
+    frame_cpu() + frame_whole(), init="full", label="scroll_studio", default=True)
 # And everything on: colours, the language server, the looks, Vim's modes.
 add("scroll_everything", 1, "Scrolling C++ with everything on",
     off("--bench", "scroll", "--script", "ready;diag", "{data}/real-200k.cpp"),
@@ -221,6 +236,13 @@ add("session_memory", 1, "A working session's memory: 30 tabs, a language server
 add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms"), Measure("ms.sdl_init", "SDL_Init", "ms")],
     program="launch", repeat=7, window=True)
+# Starting on a folder whose session brings back 30 tabs (the sources the
+# session_memory scenario opens), as a day starts: the session written by a
+# run before each, in the scratch folder.
+add("startup_session", 1, "Starting on a folder that brings back 30 tabs, in a window", ["--bench", "startup", "{root}"],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=7, window=True,
+    env={"BLIT_RECENT_FILE": "{tmp}/recent"},
+    prepare=off("--shot", "{tmp}/prepare.bmp", "--script", "folder:{root};" + "".join("open:src/%s.cpp;" % f for f in SESSION_FILES) + "frame;quit"))
 add("startup_window_log", 1, "Starting on the 1 GB log, in a window", ["--bench", "startup", "{data}/log-1g.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=3, window=True)
 add("startup_floor", 1, "Starting an SDL program that draws nothing", [],
@@ -235,12 +257,22 @@ add("pace", 1, "Frame pacing in a window", ["--bench", "pace", "{data}/code-100m
     window=True)
 add("idle_window", 1, "Idle in a window", ["--bench", "idle", "{data}/code-100m.txt"],
     [Measure("frames_drawn", "frames drawn", "frames"), Measure("cpu_percent", "CPU", "%")], window=True)
+# Idle as an IDE idles (idle_window has no language server, no repository
+# activity, no terminal): a minute in a window on blit's own repository
+# (bench runs in the source folder) with git on, the test language server
+# attached and its diagnostics in, a shell at its prompt in a terminal, and
+# the History tool open.
+add("idle_everything_window", 1, "A minute idle in a window, everything on",
+    ["--bench", "idle", "--frames", "60", "--script", "ready;diag;term;right:history", "{data}/real-200k.cpp"],
+    [Measure("frames_drawn", "frames drawn", "frames"), Measure("cpu_percent", "CPU", "%")],
+    init="everything", window=True, needs=("real",))
 
 # The order bench/run.sh writes them in (it runs the text core itself).
 SUITE_OFFSCREEN = ["assist", "popups", "scroll", "scroll_log", "scroll_utf8", "select", "jump", "hscroll", "hscroll_long",
                    "hscroll_far", "type", "type_log", "keys", "keys_insert", "keys_normal", "scroll_full",
                    "scroll_everything", "keys_everything", "scroll_4_splits", "scroll_4k"]
-SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window"]
+SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window",
+                "idle_everything_window"]
 
 GROUPS = {
     "default": [s.name for s in SCENARIOS.values() if s.default],
@@ -328,7 +360,7 @@ def write_inits(build):
 
 def command(s, build, data, tmp):
     build = os.path.abspath(build)
-    sub = {"{data}": data, "{build}": build, "{tmp}": tmp, "{size}": SIZE}
+    sub = {"{data}": data, "{build}": build, "{tmp}": tmp, "{size}": SIZE, "{root}": os.getcwd()}
 
     def fill(a):
         for k, v in sub.items():
@@ -359,6 +391,16 @@ def run_once(s, build, data, tmp, cwd, timeout=900):
     """Runs a scenario once: (its JSON lines, as text, relabelled; its stderr)."""
     argv, env = command(s, build, data, tmp)
     os.makedirs(tmp, exist_ok=True)
+    if s.prepare:
+        sub = {"{data}": data, "{tmp}": tmp, "{size}": SIZE, "{root}": os.path.abspath(cwd)}
+        ready = [os.path.join(os.path.abspath(build), "blit")]
+        for a in s.prepare:
+            for k, v in sub.items():
+                a = a.replace(k, v)
+            ready.append(a)
+        q = subprocess.run(ready, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        if q.returncode != 0:
+            raise RuntimeError("%s's preparation exited with %d: %s" % (s.name, q.returncode, q.stderr.decode("utf-8", "replace").strip()[-600:]))
     p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:

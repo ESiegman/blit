@@ -21,6 +21,7 @@
 #include <memory>
 
 #include "remote.hpp"
+#include "safewrite.hpp"
 #include "spawn.hpp"
 
 extern char** environ;
@@ -197,18 +198,100 @@ i64 fs_remote_stamp(const std::string& path) {
     return r && r->stat(there, &st) && st.kind == 1 ? st.modified_ns : 0;
 }
 
-bool fs_write(const std::string& path, std::string_view text, std::string* err) {
+bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags) {
     if (is_remote(path)) {
         std::string there;
         const std::shared_ptr<Remote> r = remote_for(path, &there);
         if (!r) return *err = remote_error(path), false;
         return r->write(there, std::string(text), err);
     }
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return *err = std::strerror(errno), false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !ok) return *err = std::strerror(errno), false;
-    return true;
+    return safe_write(path, text, err, flags) == SafeWrite::kOpen;  // (beside it, then in its place: safewrite.hpp)
+}
+
+bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop) {
+    constexpr u64 kPart = 4u << 20;  // (no larger than a fetch the bottom row lists: the copy is listed itself)
+    // Where it comes from: its size, and a part of it at a time.
+    u64 size = 0;
+    int in = -1;
+    if (is_remote(from)) {
+        std::string there;
+        std::shared_ptr<Remote> r;
+        for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(from, &there, 200);
+        if (!r) return *why = remote_error(from), false;
+        RemoteStat st;
+        if (!r->stat(there, &st)) return *why = remote_error(from), false;
+        if (st.kind != 1) return *why = st.kind == 0 ? "there is no such file" : "it is not a file", false;
+        size = st.size;
+        if (r->agent_level() < 5) {  // (an older agent sends a file whole, however it is asked: read so, as before)
+            std::string bytes;
+            return fs_read_whole(from, &bytes, why, 4ull << 30, stop) && fs_write(to, bytes, why);
+        }
+    } else {
+        in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+        struct stat st{};
+        if (in < 0 || ::fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) {
+            if (in >= 0) ::close(in);
+            return *why = fs_kind(from) == 0 ? "there is no such file" : fs_kind(from) == 2 ? "it is not a file" : "the file could not be read", false;
+        }
+        size = static_cast<u64>(st.st_size);
+    }
+    const u64 shown = size > kPart ? Remote::transfer_shown(from, size) : 0;
+    u64 done = 0;
+    auto next = [&](std::string* part, bool* last) {
+        if (stop.stop_requested() || (shown && !Remote::transfer_done(shown, done))) return *why = "stopped", false;
+        const u64 n = std::min(kPart, size - done);
+        part->clear();
+        if (in < 0) {
+            if (!fs_read_range(from, done, n, n, part, why, stop)) return false;
+        } else {
+            part->resize(static_cast<size_t>(n));
+            for (size_t got = 0; got < n;) {
+                const ssize_t k = ::read(in, part->data() + got, static_cast<size_t>(n) - got);
+                if (k < 0 && errno == EINTR) continue;
+                if (k <= 0) return *why = k < 0 ? errno_text(errno) : std::string("the file became shorter as it was read"), false;
+                got += static_cast<size_t>(k);
+            }
+        }
+        if (part->size() != n) return *why = "the file became shorter as it was read", false;
+        done += n;
+        *last = done >= size;
+        return true;
+    };
+    bool ok;
+    if (is_remote(to)) {
+        std::string there;
+        const std::shared_ptr<Remote> r = remote_for(to, &there);
+        ok = r ? r->write_parts(there, next, why) : (*why = remote_error(to), false);
+    } else {
+        // (Beside the file, then in its place: never seen half written. A
+        // link is written through to the file it names.)
+        std::error_code ec;
+        const std::filesystem::path real = std::filesystem::exists(to, ec) ? std::filesystem::canonical(to, ec) : std::filesystem::path(to);
+        const std::string target = ec ? to : real.string();
+        const std::string tmp = target + ".blit-tmp";
+        struct stat had{};
+        const bool was = ::stat(target.c_str(), &had) == 0;
+        const int out = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        ok = out >= 0;
+        if (!ok) *why = errno_text(errno);
+        else if (was) ::fchmod(out, had.st_mode & 07777);  // (the mode the file it takes the place of had)
+        std::string part;
+        for (bool last = false; ok && !last;) {
+            ok = next(&part, &last);
+            for (size_t put = 0; ok && put < part.size();) {
+                const ssize_t k = ::write(out, part.data() + put, part.size() - put);
+                if (k < 0 && errno == EINTR) continue;
+                if (k <= 0) ok = false, *why = errno_text(errno);
+                else put += static_cast<size_t>(k);
+            }
+        }
+        if (out >= 0 && ::close(out) != 0 && ok) ok = false, *why = errno_text(errno);
+        if (ok && ::rename(tmp.c_str(), target.c_str()) != 0) ok = false, *why = errno_text(errno);
+        if (!ok && out >= 0) ::unlink(tmp.c_str());
+    }
+    if (in >= 0) ::close(in);
+    if (shown) Remote::transfer_end(shown);
+    return ok;
 }
 
 bool fs_mkdirs(const std::string& path, std::string* err) {
@@ -252,6 +335,18 @@ std::string blit_state_dir() {
     return {};
 }
 
+void fs_private_roots(const std::string& more) {
+#if !defined(_WIN32)
+    for (const std::string& d : {cache_dir(), blit_data_dir(), blit_state_dir(), more}) {
+        if (d.empty()) continue;
+        std::string err;
+        if (fs_mkdirs(d, &err)) ::chmod(d.c_str(), 0700);
+    }
+#else
+    (void)more;
+#endif
+}
+
 namespace {
 
 std::atomic<bool> g_state_in_repo{false};
@@ -280,14 +375,14 @@ std::string project_state(const std::string& root, std::string_view what) {
 
 namespace {
 
-// What comes out of fd until it closes, or until `until` (ns).
-void read_all(int fd, std::string* out, u64 until) {
+// What comes out of fd until it closes, or until `until` (ns), or `stop`.
+void read_all(int fd, std::string* out, u64 until, const std::stop_token& stop = {}) {
     char buf[16384];
     for (;;) {
         const u64 now = now_ns();
-        if (now >= until) return;
+        if (now >= until || stop.stop_requested()) return;
         pollfd p{fd, POLLIN, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, 1000)));
+        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, stop.stop_possible() ? 200 : 1000)));
         if (r < 0 && errno != EINTR) return;
         if (r <= 0) continue;
         const ssize_t k = ::read(fd, buf, sizeof buf);
@@ -299,7 +394,9 @@ void read_all(int fd, std::string* out, u64 until) {
 
 }  // namespace
 
-bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) {
+bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) { return fs_run(dir, command, out, ms, std::stop_token()); }
+
+bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop) {
     out->clear();
     // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little.)
     const std::vector<std::string> argv = {"/bin/sh", "-c", "exec \"${SHELL:-/bin/sh}\" -lc \"$1\" </dev/null 2>/dev/null", "sh", command};
@@ -312,11 +409,21 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         std::string err;
         if (!r || !r->spawn(argv, there, {}, &p, &err)) return false;
         ::close(p.in);
-        read_all(p.out, out, until);
+        read_all(p.out, out, until, stop);
         ::close(p.out);
-        const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, static_cast<i64>(until - std::min(until, now_ns())) / 1'000'000)));
-        if (code == -2) r->kill(p.id, SIGKILL);
-        return code == 0;
+        if (!stop.stop_possible()) {
+            const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, static_cast<i64>(until - std::min(until, now_ns())) / 1'000'000)));
+            if (code == -2) r->kill(p.id, SIGKILL);
+            return code == 0;
+        }
+        for (;;) {  // (a little at a time, to see a stop)
+            const int code = r->wait(p.id, 200);
+            if (code != -2) return code == 0;
+            if (stop.stop_requested() || now_ns() >= until) {
+                r->kill(p.id, SIGKILL);
+                return false;
+            }
+        }
     }
     int pipe_out[2];
     if (::pipe(pipe_out) != 0) return false;
@@ -342,11 +449,19 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     // being started on another thread (whose reader would then wait for this command to end).
     posix_spawnattr_t attr;
     spawn_attr_init(&attr);
+    short flags = 0;
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif
+    // (One that can be stopped: a process group of its own, which is
+    // killed whole, the login shell and what it started.)
+    if (stop.stop_possible()) {
+        flags |= POSIX_SPAWN_SETPGROUP;
+        posix_spawnattr_setpgroup(&attr, 0);
+    }
+    spawn_attr_flags(&attr, flags);
     pid_t pid = -1;
     const int rc = ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ);
     posix_spawnattr_destroy(&attr);
@@ -356,12 +471,12 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         ::close(pipe_out[0]);
         return false;
     }
-    read_all(pipe_out[0], out, until);
+    read_all(pipe_out[0], out, until, stop);
     ::close(pipe_out[0]);
     int st = 0;
     while (::waitpid(pid, &st, WNOHANG) == 0) {
-        if (now_ns() >= until) {
-            ::kill(pid, SIGKILL);
+        if (now_ns() >= until || stop.stop_requested()) {
+            ::kill(stop.stop_possible() ? -pid : pid, SIGKILL);
             ::waitpid(pid, &st, 0);
             return false;
         }

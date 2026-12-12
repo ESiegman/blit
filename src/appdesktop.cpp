@@ -2,6 +2,9 @@
 // the system's own way of asking: pkexec, sudo, a Mac's administrator
 // prompt); an input method's text being composed, drawn at the cursor.
 #include <dirent.h>
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -12,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <initializer_list>
 #include <mutex>
 #include <optional>
@@ -550,6 +554,42 @@ std::string sh_single(const std::string& s) {
 // server and the compositor, each display's scale, the input method, the
 // GPU, the font as fontconfig matches it, inotify's limits, the folders
 // blit keeps things in, and what a login shell's environment would add.
+#if defined(__linux__)
+namespace {
+// libdecor, which SDL loads to draw a window's frame on Wayland where the
+// compositor draws none.
+bool libdecor_here() {
+    for (const char* lib : {"libdecor-0.so.0", "libdecor-0.so"})
+        if (void* h = dlopen(lib, RTLD_LAZY | RTLD_LOCAL)) {
+            dlclose(h);
+            return true;
+        }
+    return false;
+}
+// A compositor that draws no frames for other programs (GNOME's Mutter has
+// no xdg-decoration): SDL draws them with libdecor, or there are none.
+bool frameless_compositor() {
+    const char* d = std::getenv("XDG_CURRENT_DESKTOP");
+    if (!d) return false;
+    std::string s(d);
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s.find("gnome") != std::string::npos;
+}
+}  // namespace
+
+void App::wayland_frames_check() {
+    const char* wl = std::getenv("WAYLAND_DISPLAY");
+    const char* x = std::getenv("DISPLAY");
+    const char* asked = std::getenv("SDL_VIDEO_DRIVER");
+    if (!wl || !*wl || !x || !*x || (asked && *asked) || !frameless_compositor() || libdecor_here()) return;
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
+    std::fprintf(stderr, "blit: GNOME draws no title bar for Wayland programs and libdecor is not installed (libdecor-0-0 on Debian and Ubuntu, libdecor on Fedora and Arch): "
+                         "drawing through XWayland instead, which has one (SDL_VIDEO_DRIVER=wayland keeps Wayland)\n");
+}
+#else
+void App::wayland_frames_check() {}
+#endif
+
 void App::doctor() {
     std::printf("\n");
     const char* driver = SDL_GetCurrentVideoDriver();
@@ -590,6 +630,21 @@ void App::doctor() {
     std::printf("drawing     %s\n", !gpu_.software()          ? "the GPU's driver (--software or BLIT_SOFTWARE=1: with the CPU, lavapipe)"
                                      : gpu_.gpu_failed().empty() ? "with the CPU (lavapipe), as asked"
                                                                  : ("with the CPU (lavapipe): the GPU failed: " + gpu_.gpu_failed()).c_str());
+    if (*gpu_.driver()) std::printf("            %s; %s\n", gpu_.driver(), gpu_.draw_info());
+#if defined(__linux__)
+    std::printf("            on a machine with two GPUs: %s\n",
+                std::getenv("DRI_PRIME") || std::getenv("MESA_VK_DEVICE_SELECT") ? "as DRI_PRIME or MESA_VK_DEVICE_SELECT chooses"
+                : cfg_.window_gpu == "discrete"                              ? "the GPU of its own (window.gpu = \"discrete\")"
+                                                                              : "the GPU built in, which uses less power (window.gpu = \"discrete\": the other)");
+    if (driver && std::strcmp(driver, "wayland") == 0) {
+        const bool frameless = frameless_compositor(), decor = libdecor_here();
+        std::printf("frames      %s\n", !frameless ? "the compositor's own (xdg-decoration)"
+                                         : decor    ? "drawn by SDL with libdecor (GNOME draws none for Wayland programs)"
+                                                    : "none: GNOME draws none for Wayland programs and libdecor is not installed (libdecor-0-0 on Debian and Ubuntu, libdecor on Fedora and Arch)");
+    } else if (driver && std::strcmp(driver, "x11") == 0 && std::getenv("WAYLAND_DISPLAY") && frameless_compositor() && !libdecor_here()) {
+        std::printf("frames      the window manager's, through XWayland (on Wayland GNOME would draw none: libdecor is not installed)\n");
+    }
+#endif
     for (const char* v : {"BLIT_SOFTWARE", "VK_DRIVER_FILES", "VK_ICD_FILENAMES"})
         if (const char* e = std::getenv(v); e && *e) std::printf("            %s=%s\n", v, e);
     // The font as fontconfig would choose it for the family asked for.

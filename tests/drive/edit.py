@@ -6,6 +6,7 @@ cases in a comment.
 import os
 import re
 import shutil
+import sys
 import threading
 
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
@@ -14,6 +15,7 @@ blit.snippet("pair", "${1:a} = ${1:a} + ${2|one,two|};")
 blit.snippet("wrap", "(${TM_SELECTED_TEXT:nothing})$0")
 blit.snippet("rst", "if (!${1:rst_n}) ${2:q} <= 0; else $2 <= ${1};$0")'''
 
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 UP = "keyof:Move the lines up"
 DOWN = "keyof:Move the lines down"
 
@@ -226,6 +228,7 @@ def test_spelling(t):
     # spellings, colour or initialise), of Markdown's text (not its code);
     # Option+Enter on one, its suggestions. Where there is no English
     # checker, skipped.
+    t.grammar("c", "markdown")
     setup(t)
     t.write("sp.c", '// This functon adds the numbrs, see http://example.com/teh_page\n// malloc the testbench colour, initialise its behaviour\nint totl_count = 0;  // HTTP and getValue are fine\nconst char* s = "a mispelled string";\n')
     t.write("sp.md", "# Notes\n\nSome recieved text with `codde` in it.\n")
@@ -363,7 +366,7 @@ def test_format_with_a_program(t):
     t.write("f.py", "x = 1\ny = 2\n")
     prog = 'import sys; sys.stdout.write(sys.stdin.read().replace("y", "why"))'
     t.write("fmt.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(prog))
-    got = run(t, "key:Down;key:End;frame;command:Format the file, or the selected lines;frame", t.path("f.py"), init="fmt")
+    got = run(t, "key:Down;key:End;frame;command:Format the file, or the selected lines;settle;frame", t.path("f.py"), init="fmt")  # (formatted off the main thread)
     t.check("Format the file: the language's program, only what changed replaced", got.split(" @ ")[0], "x = 1 / why = 2 / ")
     bad = 'import sys; sys.stderr.write("bad indent\\n"); sys.exit(1)'
     t.write("bad.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(bad))
@@ -433,6 +436,46 @@ def test_trimmed_on_save(t):
     t.check("trim_whole_file: every line", saved("ec2", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_whole_file = true"), "a/b__x/c/")
     t.check("blit's own setting, no .editorconfig", saved("ec3", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_trailing = true", ec=False), "a__/b__x/c__/")
     t.check("neither: as typed", saved("ec4", "key:Down;key:End;text:x  ", None, ec=False), "a__/b__x__/c__/")
+
+
+def disk_write(path, text):
+    """A Lua step writing a file as another program would (blit's own terminal, an agent)."""
+    return "lua:local f = io.open('%s', 'w') f:write('%s') f:close()" % (path, text.replace("\n", "\\n"))
+
+
+def test_saved_over_a_change_on_disk_unseen(t):
+    # Another program writes an open file that nothing told blit of (watching
+    # off, the panel closed, the file deep in folders the tree never read):
+    # the save looks at the disk itself, and asks first (Esc: not written;
+    # Save over it: written). With no changes here, it reads the file again
+    # instead. And with watching on, the file is heard of by itself, the
+    # panel closed and outside any project: read again with no focus change.
+    setup(t)
+    off = t.write("off.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.panel.watch = false\n")
+    os.makedirs(t.path("deep/er"), exist_ok=True)
+    f = t.write("deep/er/x.txt", "alpha\nbeta\n")
+    ask = "blit: x.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)"
+    out = t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;finddump;key:Escape;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("saved with the panel closed after another program wrote it: asked, and Esc writes nothing", " ;; ".join(out[-2:]) + " | " + h.read().replace("\n", " "),
+                ask + " ;; pick [] (x.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | alpha THERE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;key:Return;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("and Save over it writes it", h.read().replace("\n", " "), "alpha beta MINE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    out = t.once("frame;%s;save;frame;lsptext" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("no changes here: read again instead of written", " ;; ".join(out[-2:]) + " | " + h.read().replace("\n", " "),
+                "blit: x.txt changed on disk: read again (it had no changes here to save) ;; alpha / THERE /  | alpha THERE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    out = t.once("frame;" + DOCEND + ";text:MINE;save;frame;text:X;save;frame;statusdump", f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("saved twice, nothing written by another: no question", out[-1] + " | " + h.read().replace("\n", " "), "x.txt | Ln 3, Col 6 Spaces: 4 LF Plain text | alpha beta MINEX ")
+    os.makedirs(t.path("outside"), exist_ok=True)
+    o = t.write("outside/o.txt", "one\n")
+    out = t.once("frame;lua:os.execute('printf \"two\\\\n\" > %s');watchwait;frame;lsptext" % o, o, size="1000x600", cwd=t.path("deep"))
+    t.check("watched by itself (the panel closed, outside the project): read again unasked", out[-1] if out else "", "two / ")
 
 
 def test_encodings_kept(t):
@@ -525,6 +568,37 @@ def test_language_inside_another(t):
     if not py or not py[-1].startswith("python "):
         t.skip("the Python grammar is not installed")
     t.check("a Python block in Markdown: Python's keywords coloured", "keyword" in tokens[-1] or "keyword.function" in tokens[-1], True)
+
+
+def test_markdown_inline_text(t):
+    """Markdown's inline text (emphasis, strong, code spans) coloured by its
+    inline grammar, which the block grammar injects, where it is installed."""
+    setup(t)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    if not os.path.exists(os.path.join(data, "blit", "parsers", "markdown_inline.so")):
+        t.skip("the Markdown inline grammar is not installed")
+    t.write("i.md", "# T\n\nSome **bold** and *slanted* and `code` here.\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("i.md"), size="1000x600")
+    if not tokens or not tokens[-1].startswith("markdown "):
+        t.skip("the Markdown grammar is not installed")
+    got = tokens[-1]
+    t.check("strong text, emphasis and a code span coloured", all(any(n in got for n in w) for w in (("text.strong", "markup.strong"), ("text.emphasis", "markup.italic"), ("text.literal", "markup.raw"))), True)
+
+
+def test_markdown_front_matter(t):
+    """A Markdown file's front matter coloured as YAML: only the grammar's
+    own injections query says so (blit's code blocks and inline text do not)."""
+    setup(t)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    if not os.path.exists(os.path.join(data, "blit", "queries", "markdown", "injections.scm")):
+        t.skip("the Markdown grammar's injections are not installed")
+    if not os.path.exists(os.path.join(data, "blit", "parsers", "yaml.so")):
+        t.skip("the YAML grammar is not installed")
+    t.write("f.md", "---\ntitle: x\nn: 3\n---\n\n# T\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("f.md"), size="1000x600")
+    if not tokens or not tokens[-1].startswith("markdown "):
+        t.skip("the Markdown grammar is not installed")
+    t.check("its keys and numbers coloured", "property" in tokens[-1] and "number" in tokens[-1], True)
 
 
 def test_undo_in_a_region_only(t):

@@ -5,8 +5,8 @@
 // commands (blit.command), events (blit.on), the open files (blit.lines and
 // the like), floating boxes, pickers and messages (blit.ui, blit.notify),
 // timers (blit.defer) and programs run in the background (blit.system).
-// docs/manual.md lists it all. All of it is C++ (src/luaapi.cpp): the Lua is the
-// user's alone.
+// docs/plugins.md lists it all. All of it is C++ (src/luaapi.cpp): the Lua is
+// the user's alone.
 //
 // None of this exists until there is a script to run: without init.lua and
 // plugins there is no Lua at all, and a key costs what it did.
@@ -17,6 +17,10 @@
 // while one of theirs is alive: arguments are read with calls that cannot
 // fail, and an error is raised by api<>() once the function has returned
 // (see fail()). Lua is called from C++ only through script_call(), which is
+// protected (lua_pcall, with a traceback) and timed: a call that runs longer
+// than script.timeout_ms (script.input_timeout_ms on the way of typing) is
+// stopped by the count hook, and a handler, timer or source that keeps
+// failing is turned off (script_strike). blit --clean runs no Lua at all.
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
@@ -69,6 +73,14 @@ bool App::script_ensure() {
     *static_cast<App**>(lua_getextraspace(L)) = this;
     luaL_openlibs(L);
     lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+    // (debug.sethook would take away the hook that stops a script that runs
+    // too long, script.timeout_ms: it says so instead. The rest of the
+    // debug library stays, for tracebacks and the like.)
+    if (lua_getglobal(L, "debug") == LUA_TTABLE) {
+        lua_pushcfunction(L, [](lua_State* S) -> int { return luaL_error(S, "debug.sethook is not available in blit: its hook stops a script that runs longer than script.timeout_ms"); });
+        lua_setfield(L, -2, "sethook");
+    }
+    lua_pop(L, 1);
     open_api(L);
     lua_pushlstring(L, s.config_dir.data(), s.config_dir.size());
     lua_setfield(L, -2, "config_dir");
@@ -76,6 +88,13 @@ bool App::script_ensure() {
     lua_setfield(L, -2, "data_dir");
     lua_pushstring(L, LUA_RELEASE);
     lua_setfield(L, -2, "lua_version");
+    // (blit's own, "1.4.0", for a plugin to check what it may use: blit.has
+    // says whether a table, a function or an event is there.)
+    {
+        const std::string v = version();
+        lua_pushlstring(L, v.data(), v.size());
+        lua_setfield(L, -2, "version");
+    }
     lua_pushvalue(L, -1);
     lua_setglobal(L, "blit");
     s.api = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -123,6 +142,7 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         s.jobs->set_notify([] {
             post_wake(Wake::kScript);
         });
+        if (!env_settled_) s.jobs->hold();  // (started once blit's environment is set: App::init)
     }
     // (What of it goes to the network, in its log: curl's address (the
     // update check's), a plugin's git clone and pull.)
@@ -137,6 +157,11 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         for (const std::string& a : argv)
             if (a.find("://") != std::string::npos || a.starts_with("git@")) url = a;
         net_log("plugin (git " + argv[1] + ")", url.empty() ? cwd : url);
+    }
+    // (git in a folder not trusted: none of what its own .git/config and hooks name run, git.hpp.)
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {
+        const std::vector<std::string> guard = git_guard("git", cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
     }
     JobSpec spec;
     spec.argv = std::move(argv);
@@ -260,7 +285,7 @@ void App::plug_install() {
         ++wanted;
         std::string at = p.rev;
         if (auto it = locked.find(p.name); at.empty() && it != locked.end() && (it->second.url.empty() || it->second.url == p.url)) at = it->second.commit;
-        script_run({"git", "clone", "--quiet", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
+        script_run({"git", "clone", "--quiet", "--", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify(p.name + ": " + said_of(out, err, code), kError);
             auto done = [this, p, dir](const std::string& how) {
                 plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit) {
@@ -269,7 +294,7 @@ void App::plug_install() {
                 });
             };
             if (at.empty()) return done("");
-            script_run({"git", "checkout", "--quiet", at}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
+            script_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
                 if (code2 != 0) return notify(p.name + ": " + said_of(out2, err2, code2), kError);
                 done(" at " + (at == p.rev ? at : short_commit(at) + ", as plugins.lock has it"));
             });
@@ -321,7 +346,7 @@ void App::plug_restore() {
         }
         const std::string n = name, commit = l.commit;
         auto checkout = [this, n, dir, commit] {
-            script_run({"git", "checkout", "--quiet", commit}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
+            script_run({"git", "checkout", "--quiet", commit, "--"}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
                 if (code != 0) return notify(n + ": " + said_of(out, err, code), kError);
                 notify(n + ": at " + short_commit(commit) + ", as plugins.lock has it (:Reload uses it)");
             });
@@ -365,14 +390,22 @@ void App::plug_list() {
 // Calls the function under nargs arguments on the stack, protected and
 // against the clock. Its results (nres) are left on the stack if it went
 // well; if not, nothing is, the error is shown, and the answer is false.
-bool App::script_call(int nargs, int nres, const char* what) {
+bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     ScriptUi& s = *script_;
     lua_State* L = s.L;
     const int base = lua_gettop(L) - nargs;
     lua_pushcfunction(L, traceback);
     lua_insert(L, base);
     const u64 began = now_ns();
-    if (s.depth++ == 0) s.deadline = began + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
+    if (s.depth++ == 0) {
+        // (The hook that keeps the time put back each time, whatever a
+        // script did with its own: debug.sethook is blit's, but a hook set
+        // from C by a library would take its place.)
+        lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+        const bool short_one = budget_ms > 0 && budget_ms < cfg_.script_timeout_ms;
+        s.limit = short_one ? "script.input_timeout_ms" : "script.timeout_ms";
+        s.deadline = began + static_cast<u64>(short_one ? std::max(10.0f, budget_ms) : std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
+    }
     const int rc = lua_pcall(L, nargs, nres, base);
     if (--s.depth == 0) {
         slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
@@ -392,6 +425,31 @@ bool App::script_call(int nargs, int nres, const char* what) {
         notify(said.substr(0, tb), kError, tb == std::string::npos ? std::string() : said);
         return false;
     }
+    return true;
+}
+
+// A handler's, a timer's or a completion or hover source's call counted:
+// a function that fails (an error, or out of time) three times in a row is
+// turned off, said once; and a plugin whose functions have failed ten
+// times since it was loaded is unloaded (:PlugReload brings it back), so
+// that a slow or broken one cannot keep blit slow or keep saying so.
+bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) {
+    if (ok) {
+        fails = 0;
+        return false;
+    }
+    if (!script_ || !script_->L) return false;
+    ScriptUi& s = *script_;
+    constexpr u32 kInARow = 3, kPluginMost = 10;
+    if (!owner.empty() && s.plugin(owner) && ++s.plugin_fails[owner] == kPluginMost) {
+        notify("The plugin " + owner + " kept failing (" + std::to_string(kPluginMost) + " errors or timeouts): unloaded; :PlugReload " + owner + " runs it again",
+               kError);
+        plugin_unload(owner);
+    }
+    if (++fails < kInARow) return false;
+    notify((owner.empty() ? std::string() : owner + ": ") + what + " failed " + std::to_string(kInARow) + " times in a row: turned off" +
+               (owner.empty() ? std::string(" (until the scripts are run again)") : " (:PlugReload " + owner + " turns it back on)"),
+           kError);
     return true;
 }
 
@@ -659,6 +717,7 @@ bool App::script_lib(const char* table, const char* name) {
 // At startup: init.lua, then plugin/ beside it and the plugins'. Nothing
 // at all when there are none of these.
 void App::script_start() {
+    if (opt_.clean) return;  // (blit --clean: no init.lua, no plugins)
     const std::string init_path = init_path_.empty() ? default_init_path() : init_path_;
     const std::string dir = parent_of(init_path);
     const std::string plugins = plugins_dir(grammar_dir());
@@ -718,11 +777,16 @@ void App::script_dir(const std::string& dir) {
 // settings taken away), then the new one's: .blit/init.lua (committed with
 // the project) and .blit/local.lua (the user's own, kept out of git: over
 // it), each run if it is there (files of the user's own, as .blit/run.json
-// is). A folder that came from elsewhere runs them once it is trusted
-// (trust.hpp): until then they wait, and a message offers to trust it.
+// is). They run once the folder is trusted, and as they were when it was
+// (trust.hpp): until then they wait, and a message offers to trust it
+// (trust_check, which offers it for what else of the folder's waits too:
+// its tasks, its .venv, its git hooks, a folder on another machine's).
 // What else they set up (keys, hooks, servers) stays until init.lua runs
 // again.
 void App::project_script(const std::string& dir) {
+    trust_projects_set(cfg_.trust_projects);
+    trust_check(dir);
+    if (opt_.clean) return;  // (blit --clean: no project scripts either)
     auto file_at = [&](const char* name) {
         if (dir.empty() || is_remote(dir)) return std::string();
         const std::string f = dir + "/.blit/" + name;
@@ -738,11 +802,7 @@ void App::project_script(const std::string& dir) {
     }
     project_lua_.clear();
     if (key.empty()) return;
-    trust_projects_set(cfg_.trust_projects);
-    if (folder_held_back(dir)) {
-        trust_offer(dir);
-        return;
-    }
+    if (!folder_scripts_ok(dir)) return;  // (offered: trust_check)
     if (!script_ensure()) return;
     project_lua_ = key;
     project_running_ = true;
@@ -801,6 +861,9 @@ void App::script_shutdown() {
     s.mask = 0;
     s.queue.clear();
     s.timers.clear();
+    for (const auto& [ns, who] : s.diag_sets) build_forget(ScriptUi::kDiagIds | static_cast<u64>(ns));  // (blit.diagnostics.set's problems go with the scripts)
+    s.diag_sets.clear();
+    s.lsp_asks.clear();
     s.floats.clear();
     s.marks.clear();
     ++s.marks_gen;
@@ -871,6 +934,8 @@ void App::script_restart() {
 // A setting from a script: checked, kept (it is made again on top of the
 // settings file whenever that is read), and put into effect.
 std::string App::script_set(const std::string& key, const std::string& value, const std::string& from) {
+    // (Whether folders are trusted is the user's to say, never a folder's own.)
+    if (project_running_ && key == "trust.projects") return "trust.projects is yours to set (init.lua), not a project's";
     const bool starting = script_ && script_->starting;
     if (starting) {
         // While init.lua runs: straight in (a wrong one changes nothing),
@@ -1414,6 +1479,33 @@ void App::script_event(u32 event, u64 doc, std::string file, std::string match) 
     script_->queue.push_back({event, doc, std::move(file), std::move(match), {}});
 }
 
+void App::script_git_status(const std::string& root, const std::string& branch) { script_event(kEvGitStatus, 0, root, branch); }
+
+// blit.lsp.request's answers: each given to its function, as Lua's (nil and
+// why, when the server said it failed).
+void App::script_lsp_answers() {
+    std::vector<Lsp::RawAnswer> got = lsp_.take_raw();
+    for (Lsp::RawAnswer& r : got) {
+        if (!script_ || !script_->L) return;
+        ScriptUi& s = *script_;
+        const auto it = s.lsp_asks.find(r.tag);
+        if (it == s.lsp_asks.end()) continue;  // (its plugin has gone)
+        const int fn = it->second.fn;
+        s.lsp_asks.erase(it);
+        lua_State* L = s.L;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+        luaL_unref(L, LUA_REGISTRYINDEX, fn);
+        if (r.failed) {
+            lua_pushnil(L);
+            lua_pushlstring(L, r.text.data(), r.text.size());
+        } else {
+            push_json_text(L, std::move(r.text));
+            lua_pushnil(L);
+        }
+        script_call(2, 0, "blit.lsp.request");
+    }
+}
+
 // The handlers of an event, now. `data`: a stack slot with something for them, or 0.
 void App::script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data) {
     if (!script_ || !script_->L || !(script_->mask & bit(event))) return;
@@ -1450,7 +1542,21 @@ void App::script_fire(u32 event, u64 doc, const std::string& file, const std::st
             lua_pushvalue(L, data);
             lua_setfield(L, -2, "data");
         }
-        script_call(1, 0, kEventNames[event]);
+        // (On the way of typing, a shorter time: a handler that takes a
+        // second at each key is stopped before typing waits on it.)
+        const bool typing = event == kEvTextChanged || event == kEvTextChangedI || event == kEvCursorMoved || event == kEvCursorMovedI;
+        const bool ok = script_call(1, 0, kEventNames[event], typing ? cfg_.script_input_timeout_ms : 0);
+        if (!script_ || script_->L != L) return;
+        it = std::find_if(s.handlers.begin(), s.handlers.end(), [&](const ScriptUi::Handler& h) { return h.id == id; });
+        if (it == s.handlers.end()) continue;
+        if (script_strike(ok, it->fails, it->owner, std::string("its ") + kEventNames[event] + " handler")) {
+            it = std::find_if(s.handlers.begin(), s.handlers.end(), [&](const ScriptUi::Handler& h) { return h.id == id; });
+            if (it != s.handlers.end()) {
+                luaL_unref(L, LUA_REGISTRYINDEX, it->fn);
+                s.handlers.erase(it);
+                script_mask();
+            }
+        }
     }
 }
 
@@ -1536,6 +1642,11 @@ void App::script_focus(bool gained) {
 }
 
 void App::script_saved(const std::string& path) {
+    // A trusted folder's .blit/init.lua or .blit/env saved here: the user's
+    // own change, trusted as it is now (not asked about as a pulled one is).
+    for (const char* f : {"/.blit/init.lua", "/.blit/env"})
+        if (path.ends_with(f))
+            if (const std::string dir = path.substr(0, path.size() - std::strlen(f)); folder_trusted(dir)) folder_scripts_approve(dir);
     // A plugin's file: that plugin alone again, everything it made gone first.
     if (path.ends_with(".lua") && script_ && script_->L)
         if (const std::string name = plugin_of_path(path); !name.empty()) {
@@ -2165,15 +2276,27 @@ void App::script_tick() {
             auto it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
             if (it == s.timers.end()) continue;
             const int fn = it->fn;
+            const bool every = it->every != 0;
+            const std::string owner = it->owner;
             lua_rawgeti(s.L, LUA_REGISTRYINDEX, fn);
-            if (it->every) {
+            if (every) {
                 it->due += it->every;
                 if (it->due <= now) it->due = now + it->every;  // (late: on from now, not all the missed ones at once)
             } else {
                 s.timers.erase(it);
                 luaL_unref(s.L, LUA_REGISTRYINDEX, fn);
             }
-            script_call(0, 0, "timer");
+            const bool ok = script_call(0, 0, "timer");
+            if (!every || !script_ || !script_->L) continue;
+            // (A repeating one that keeps failing is stopped.)
+            it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
+            if (it != s.timers.end() && script_strike(ok, it->fails, owner, "a repeating timer (blit.every)")) {
+                it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
+                if (it != s.timers.end()) {
+                    luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
+                    s.timers.erase(it);
+                }
+            }
         }
     }
     if (!script_ || !script_->L) return;

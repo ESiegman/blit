@@ -11,6 +11,7 @@
 //     TOP.top.gen[3].u, Quartus's top|u_rx) to the place in the source that
 //     declares it.
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,6 +88,18 @@ struct HdlIndex {
 
 // The index of these sources (each a path and its text).
 HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files);
+// The same a file at a time: what one source declares (its modules, its
+// packages' and modules' enum typedefs, in the order written, and the
+// modules it instantiates), kept while the file is unchanged; and the
+// index of a design's files from theirs, in its list's order (where two
+// declare a module, the first's).
+struct HdlFileIndex {
+    std::vector<HdlModule> modules;
+    std::vector<std::pair<std::string, HdlEnum>> enums;
+    std::set<std::string> instantiated;
+};
+HdlFileIndex hdl_index_file(const std::string& path, std::string_view text);
+HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files);
 
 // The hierarchy from each top, a line each: its depth (0 a top), the
 // instance's name (a top's own name), its module, where it is.
@@ -127,12 +140,17 @@ std::vector<HdlParamValue> hdl_param_values(const HdlModule& m, const HdlInstanc
 // unassigned on some path (an if with no else, a case with no default,
 // and no value given before them), a blocking assignment (=) in a clocked
 // block (always_ff, always @(posedge ...)), a non-blocking one (<=) in a
-// combinational block.
+// combinational block. A case with no default is no latch where it is
+// unique or priority, or its items name every value of what it is on (a
+// signal whose width the text gives, all 2^w of them; one of an enum's
+// type, the text's or a package's in `ix`, all its names); where blit
+// cannot tell (casez's wildcards, a width that is a parameter), it says
+// nothing, and the lint has the last word.
 struct HdlCheck {
     u32 line = 0, col = 0;  // from 1
     std::string message;
 };
-std::vector<HdlCheck> hdl_checks(std::string_view text);
+std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix = nullptr);
 
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.

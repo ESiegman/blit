@@ -119,35 +119,99 @@ std::vector<SvdField> fields_of(const X* fields) {
     return out;
 }
 
+// (A malformed or hostile file's dim (4000000000), or clusters' dims
+// multiplied, would expand until memory ran out: each dim is held to
+// kMaxDim, and the registers of all the file to kMaxRegisters.)
+constexpr u64 kMaxDim = 4096, kMaxRegisters = 1u << 17;
+constexpr int kMaxDerived = 8;  // (derivedFrom followed this far: one like another like another...)
+
+// What registers_of reads from: the file's peripherals by name (for a
+// register derived from another peripheral's, "TIM1.CR1"), how many
+// registers so far, and why the file is not usable.
+struct Reading {
+    const std::map<std::string, const X*>* peripherals = nullptr;
+    u64 count = 0;
+    std::string why;
+};
+
+// A peripheral's registers element: its own, else that of the one it is
+// derived from, and so on.
+const X* registers_kid(const X* p, const std::map<std::string, const X*>& peripherals) {
+    for (int depth = 0; p && depth <= kMaxDerived; ++depth) {
+        if (const X* r = p->kid("registers")) return r;
+        const auto it = peripherals.find(p->attr("derivedFrom"));
+        p = it == peripherals.end() || it->second == p ? nullptr : it->second;
+    }
+    return nullptr;
+}
+
+// What a register's derivedFrom names: a register in the same list, or
+// another peripheral's ("TIM1.CR1").
+const X* register_named(std::string_view path, const std::map<std::string, const X*>& here, const Reading& rd) {
+    if (path.empty()) return nullptr;
+    if (const auto it = here.find(std::string(path)); it != here.end()) return it->second;
+    const size_t dot = path.rfind('.');
+    if (dot == std::string_view::npos || !rd.peripherals) return nullptr;
+    const auto p = rd.peripherals->find(std::string(path.substr(0, dot)));
+    if (p == rd.peripherals->end()) return nullptr;
+    const X* regs = registers_kid(p->second, *rd.peripherals);
+    if (!regs) return nullptr;
+    for (const auto& r : regs->kids)
+        if (r->name == "register" && r->get("name") == path.substr(dot + 1)) return r.get();
+    return nullptr;
+}
+
+u32 dim_of(const X& x, Reading* rd) {
+    const u64 dim = num(x.get("dim"));
+    if (dim > kMaxDim) {
+        if (rd->why.empty()) rd->why = x.get("name") + "'s dim (" + std::to_string(dim) + ") is more than " + std::to_string(kMaxDim);
+        return 0;
+    }
+    return static_cast<u32>(dim);
+}
+
 // A registers element's registers and clusters, at `base` (a cluster's own address added).
-void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d, std::vector<SvdRegister>* out) {
+void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d, std::vector<SvdRegister>* out, Reading* rdg) {
     std::map<std::string, const X*> by_name;
     for (const auto& r : regs.kids)
         if (r->name == "register") by_name[r->get("name")] = r.get();
     for (const auto& rp : regs.kids) {
+        if (!rdg->why.empty()) return;
         const X& r = *rp;
         if (r.name == "cluster") {
             const u64 off = num(r.get("addressOffset"));
-            const u32 dim = static_cast<u32>(num(r.get("dim")));
+            const u32 dim = dim_of(r, rdg);
             const u64 inc = num(r.get("dimIncrement"));
             const Defaults cd = defaults_of(r, d);
             if (dim > 1) {
                 const std::vector<std::string> names = dim_names(r, r.get("name"), dim);
-                for (u32 k = 0; k < dim; ++k) registers_of(r, base + off + inc * k, prefix + names[k] + ".", cd, out);
+                for (u32 k = 0; k < dim && rdg->why.empty(); ++k) registers_of(r, base + off + inc * k, prefix + names[k] + ".", cd, out, rdg);
             } else {
                 std::string n = r.get("name");
                 if (const size_t p = n.find("[%s]"); p != std::string::npos) n.erase(p);
-                registers_of(r, base + off, prefix + n + ".", cd, out);
+                registers_of(r, base + off, prefix + n + ".", cd, out, rdg);
             }
             continue;
         }
         if (r.name != "register") continue;
-        const X* like = by_name.contains(r.attr("derivedFrom")) ? by_name[r.attr("derivedFrom")] : nullptr;
+        // (Derived from another, which may itself be derived: followed, a
+        // few levels at most, each giving what the one before does not say.)
+        std::vector<const X*> likes;
+        for (const X* at = &r; likes.size() < kMaxDerived;) {
+            const X* like = register_named(at->attr("derivedFrom"), by_name, *rdg);
+            if (!like || like == at || std::ranges::find(likes, like) != likes.end()) break;
+            likes.push_back(like);
+            at = like;
+        }
         auto get = [&](std::string_view n) {
             std::string v = r.get(n);
-            return v.empty() && like ? like->get(n) : v;
+            for (const X* l : likes)
+                if (v.empty()) v = l->get(n);
+            return v;
         };
-        const Defaults rd = defaults_of(r, like ? defaults_of(*like, d) : d);
+        Defaults rd = d;
+        for (size_t i = likes.size(); i-- > 0;) rd = defaults_of(*likes[i], rd);
+        rd = defaults_of(r, rd);
         SvdRegister one;
         one.description = squash(get("description"));
         one.size = rd.size;
@@ -156,10 +220,15 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         one.modified = squash(get("modifiedWriteValues"));
         one.reset = num(get("resetValue"));
         const X* fields = r.kid("fields");
-        if (!fields && like) fields = like->kid("fields");
+        for (const X* l : likes)
+            if (!fields) fields = l->kid("fields");
         one.fields = fields_of(fields);
         const u64 off = num(get("addressOffset"));
-        const u32 dim = static_cast<u32>(num(r.get("dim")));
+        const u32 dim = dim_of(r, rdg);
+        if ((rdg->count += std::max<u32>(dim, 1)) > kMaxRegisters) {
+            if (rdg->why.empty()) rdg->why = "it has more than " + std::to_string(kMaxRegisters) + " registers";
+            return;
+        }
         if (dim > 1) {
             const u64 inc = num(r.get("dimIncrement"));
             const std::vector<std::string> names = dim_names(r, get("name"), dim);
@@ -209,19 +278,36 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why) {
     std::map<std::string, const X*> by_name;
     for (const auto& p : ps->kids)
         if (p->name == "peripheral") by_name[p->get("name")] = p.get();
+    Reading rdg;
+    rdg.peripherals = &by_name;
     for (const auto& pp : ps->kids) {
         if (pp->name != "peripheral") continue;
         const X& p = *pp;
-        const X* like = by_name.contains(p.attr("derivedFrom")) ? by_name[p.attr("derivedFrom")] : nullptr;
+        // (Derived from one that is derived from another (NXP's, Microchip's
+        // files do so): each level gives what the one before does not say.)
+        std::vector<const X*> likes;
+        for (const X* at = &p; likes.size() < kMaxDerived;) {
+            const auto it = by_name.find(at->attr("derivedFrom"));
+            if (it == by_name.end() || it->second == at || std::ranges::find(likes, it->second) != likes.end()) break;
+            likes.push_back(it->second);
+            at = it->second;
+        }
+        auto get = [&](std::string_view n) {
+            std::string v = p.get(n);
+            for (const X* l : likes)
+                if (v.empty()) v = l->get(n);
+            return v;
+        };
         SvdPeripheral one;
         one.name = p.get("name");
         one.base = num(p.get("baseAddress"));
-        one.description = squash(!p.get("description").empty() || !like ? p.get("description") : like->get("description"));
-        one.group = !p.get("groupName").empty() || !like ? p.get("groupName") : like->get("groupName");
-        const Defaults pd = defaults_of(p, like ? defaults_of(*like, dd) : dd);
-        const X* regs = p.kid("registers");
-        if (!regs && like) regs = like->kid("registers");
-        if (regs) registers_of(*regs, one.base, "", pd, &one.registers);
+        one.description = squash(get("description"));
+        one.group = get("groupName");
+        Defaults pd = dd;
+        for (size_t i = likes.size(); i-- > 0;) pd = defaults_of(*likes[i], pd);
+        pd = defaults_of(p, pd);
+        if (const X* regs = registers_kid(&p, by_name)) registers_of(*regs, one.base, "", pd, &one.registers, &rdg);
+        if (!rdg.why.empty()) return *why = "not a usable SVD: " + rdg.why, false;
         for (const auto& k : p.kids)  // (its interrupts: a derived one names its own)
             if (k->name == "interrupt" && !k->get("value").empty()) {
                 const u32 n = static_cast<u32>(num(k->get("value")));
@@ -230,7 +316,50 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why) {
         out->peripherals.push_back(std::move(one));
     }
     for (auto& [n, i] : irqs) out->interrupts.push_back(std::move(i));
+    svd_mark_reads_change(out, {});
     return true;
+}
+
+void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
+    // (Registers whose read takes something away, which ST's SVDs (and
+    // others') do not mark with a readAction: a UART's received byte (and
+    // its RXNE, ORE flags), an SPI's or I2C's, an ADC's conversion (EOC),
+    // the RNG's number, a FIFO's word (SDMMC, DCMI, CRYP's output, SAI's,
+    // USB OTG's GRXSTSP), DFSDM's conversions. By the peripheral's name or
+    // group, then the register's (a cluster's last part).)
+    struct Rule {
+        std::string_view family;
+        std::string_view regs[3];
+    };
+    static const Rule kRules[] = {
+        {"USART", {"DR", "RDR"}}, {"UART", {"DR", "RDR"}},   {"LPUART", {"DR", "RDR"}},  {"SPI", {"DR", "RXDR"}},     {"I2S", {"DR", "RXDR"}},
+        {"I2C", {"DR", "RXDR"}},  {"ADC", {"DR"}},           {"RNG", {"DR"}},            {"DCMI", {"DR"}},            {"SDMMC", {"FIFO"}},
+        {"SDIO", {"FIFO"}},       {"CRYP", {"DOUT"}},        {"SAI", {"ADR", "BDR", "DR"}}, {"SPDIFRX", {"DR"}},      {"OTG", {"GRXSTSP"}},
+        {"USB_OTG", {"GRXSTSP"}}, {"DFSDM", {"RDATAR", "JDATAR"}}, {"FMPI2C", {"RXDR"}}, {"CEC", {"RXDR"}},           {"SWPMI", {"RDR"}},
+    };
+    auto upper = [](std::string_view s) {
+        std::string o(s);
+        for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return o;
+    };
+    for (SvdPeripheral& p : svd->peripherals) {
+        const std::string name = upper(p.name), group = upper(p.group);
+        for (SvdRegister& r : p.registers) {
+            if (r.read_clears) continue;
+            const std::string full = upper(r.name);
+            const std::string reg = full.substr(full.rfind('.') == std::string::npos ? 0 : full.rfind('.') + 1);
+            for (const std::string& m : more)  // ("PERIPHERAL.REGISTER", the board's own: run.json's svd.no_read)
+                if (upper(m) == name + "." + full) r.read_clears = true;
+            for (const Rule& rule : kRules) {
+                if (!name.starts_with(rule.family) && !group.starts_with(rule.family)) continue;
+                for (const std::string_view want : rule.regs)
+                    // (DFSDM's FLT0RDATAR, FLT1JDATAR by the end of the name;
+                    // USB OTG's FS_GRXSTSP_Device by what it has in it.)
+                    if (!want.empty() && (reg == want || (rule.family == "DFSDM" && reg.ends_with(want)) || (rule.family.ends_with("OTG") && reg.find(want) != std::string::npos)))
+                        r.read_clears = true;
+            }
+        }
+    }
 }
 
 u64 svd_field_value(const SvdField& f, u64 reg) { return f.width >= 64 ? reg >> f.lsb : (reg >> f.lsb) & ((u64{1} << f.width) - 1); }

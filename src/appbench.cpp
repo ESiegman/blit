@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <shared_mutex>
 #include <thread>
 #include <vector>
 
@@ -39,12 +40,30 @@
 #include "macapp.h"
 #endif
 #include "wake.hpp"
+#include "wave.hpp"
 #include "wavetabs.hpp"
 
 namespace blit {
 
 namespace {
 float script_mouse_x = 0, script_mouse_y = 0;  // (where the scripted mouse last was)
+
+// How many times longer the scripts' timed checks (within:, nbspent:) may
+// take: 1, but 10 in a build that checks itself as it runs (a sanitizer's,
+// unoptimized and 5 to 10 times slower: BLIT_SANITIZE, BLIT_TSAN) or when BLIT_SANITIZED
+// says it is one (the nightly's), so that a check of speed there checks
+// that it ends, not how fast. What is printed is the same either way.
+u64 drive_slowdown() {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return 10;
+#else
+    static const u64 k = [] {
+        const char* v = std::getenv("BLIT_SANITIZED");
+        return v && *v ? 10 : 1;
+    }();
+    return k;
+#endif
+}
 }  // namespace
 
 namespace {
@@ -91,7 +110,7 @@ struct Bench {
     // Draws `n` frames; `step(i)` moves the view or edits before each one.
     template <class Step>
     void frames(const char* name, int n, Step&& step) {
-        Series fill, lay, cpu, edit, begin, upload, pass, submit;
+        Series fill, lay, cpu, edit, begin, upload, pass, submit, whole, turn;
         a.frame();  // warm up: pipelines, atlas upload, buffers
         a.gpu_.wait_idle();
         const u64 t0 = now_ns();
@@ -100,7 +119,9 @@ struct Bench {
             step(i);
             const u64 e1 = now_ns();
             FrameStats st;
+            const u64 f0 = now_ns();
             a.frame(&st);
+            whole.add(static_cast<double>(now_ns() - f0) * 1e-3);
             fill.add(static_cast<double>(st.fill_ns) * 1e-3);
             lay.add(static_cast<double>(st.layout_ns) * 1e-3);
             cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
@@ -114,12 +135,26 @@ struct Bench {
         const u64 t1 = now_ns();
         a.gpu_.wait_idle();
         const u64 t2 = now_ns();
+        // Whole turns of the main loop that draw a frame (its events, what
+        // it looks at between frames, App::frame and the renderer), the
+        // steps again from the start: what a frame costs the main thread,
+        // where frame_cpu_us is the renderer's part alone.
+        for (int i = 0; i < std::min(n, 300); ++i) {
+            step(i);
+            a.dirty_ = true;
+            const u64 l0 = now_ns();
+            a.loop_once(0);
+            turn.add(static_cast<double>(now_ns() - l0) * 1e-3);
+        }
+        a.gpu_.wait_idle();
         header(name);
         std::printf(",\"frames\":%d", n);
         edit.print("step_us");
         fill.print("fill_us");
         lay.print("layout_us");
         cpu.print("frame_cpu_us");
+        whole.print("frame_app_us");
+        turn.print("loop_us");
         std::printf(",\"parts_us\":{\"begin\":%.2f,\"upload\":%.2f,\"pass\":%.2f,\"submit\":%.2f}", begin.mean(),
                     upload.mean(), pass.mean(), submit.mean());
         std::printf(",\"fps_submit\":%.0f,\"fps_gpu_done\":%.0f}\n", n / (static_cast<double>(t1 - t0) * 1e-9),
@@ -951,6 +986,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp_extras_dump(arg == "colours").c_str());
         } else if (verb == "lensclick") {  // lensclick:I, the I-th piece of the notes after the lines, clicked
             lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
+        } else if (verb == "tagsdump") {  // the stretches on show faded (code not needed) or struck through (deprecated), as LINE:COL-COL
+            std::fprintf(stderr, "%s\n", tags_dump().c_str());
+        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none
+            std::fprintf(stderr, "%s\n", signature_dump().c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
@@ -1128,10 +1167,10 @@ void App::run_script(const char* script) {
                 settle_until(
                     [&] {
                         if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
-                        if (!git_.idle() || git_due_ns_) return quiet = 0, false;
+                        if (!git_.idle() || git_due_ns_ || gitui_scanning()) return quiet = 0, false;
                         frame();
                         sync_git();
-                        quiet = git_.idle() && !git_due_ns_ ? quiet + 1 : 0;
+                        quiet = git_.idle() && !git_due_ns_ && !gitui_scanning() ? quiet + 1 : 0;
                         return quiet >= 2;
                     },
                     20'000);
@@ -1397,7 +1436,7 @@ void App::run_script(const char* script) {
             clock_ns = now;
         } else if (verb == "within") {  // (the time the main thread took, since clock: what waits for the network does not count against it)
             const u64 ms = (now_ns() - clock_ns) / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
-            if (ms <= most) std::fprintf(stderr, "within %llu ms\n", static_cast<unsigned long long>(most));
+            if (ms <= most * drive_slowdown()) std::fprintf(stderr, "within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "took %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "alive") {
             std::fprintf(stderr, "%s\n", running_ ? "running" : "quitting");
@@ -1787,7 +1826,7 @@ void App::run_script(const char* script) {
             if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
             const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
-            if (ms <= most) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
+            if (ms <= most * drive_slowdown()) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
@@ -2078,6 +2117,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", swo_dump().c_str());
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
+        } else if (verb == "wavenamesagain") {  // wavenamesagain[:held], the design's names asked again of the open dumps (as when its index comes); held: with the wave tab in front's dump locked meanwhile, as its load locks it for each piece
+            std::unique_lock<std::shared_mutex> hold;
+            if (const auto w = arg == "held" && pane_->doc && pane_->doc->wave ? WaveTabs::dump(*pane_->doc->wave) : nullptr) hold = std::unique_lock(w->mu);
+            wave_names_again();
         } else if (verb == "waveframes") {  // waveframes:MS, MS milliseconds of the main loop: frames drawn, and bytes of the wave tab's dump read
             std::fprintf(stderr, "%s\n", wave_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
@@ -2115,6 +2158,11 @@ void App::run_script(const char* script) {
             } else {
                 std::fprintf(stderr, "pixel %d,%d: none\n", x, y);
             }
+        } else if (verb == "gpulose") {  // the GPU's device taken as lost, as a GPU reset or a driver after suspend loses it: the next frame finds it so and makes it again
+            gpu_.test_lose();
+            dirty_ = true;
+        } else if (verb == "gpudump") {  // how many times the GPU's device has been made again, and whether frames fail
+            std::fprintf(stderr, "gpu: made again %u, failing %d, waiting %s\n", gpu_.device_generation(), frames_failed_, device_retry_ns_ ? "yes" : "no");
         } else if (verb == "shotnow") {  // shotnow:FILE.bmp, a frame drawn now and written as --shot writes the last (a flash under way, say)
             term_sync();
             dirty_ = true;  // (drawn now, though nothing has changed)
@@ -2142,6 +2190,9 @@ void App::run_script(const char* script) {
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
+        } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
+            build_settle();
+            if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             build_settle();
             const BuildTask* t = run_config();
@@ -2432,7 +2483,7 @@ void App::run_script(const char* script) {
             };
             std::string out = "problems: " + std::to_string(build_problems().size());
             for (const BuildProblem& p : build_problems()) {
-                out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + shown(p.path, p.line, p.col) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
+                out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + (p.path.empty() ? std::string("(no file)") : shown(p.path, p.line, p.col)) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += "\n  note " + (n.path.empty() ? "" : shown(n.path, n.line, n.col) + " ") + n.message;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
@@ -2619,6 +2670,7 @@ void App::run_script(const char* script) {
             fx_live_ = true;
             continue;
         } else if (verb == "frame") {
+            settings_tick(true);  // (the settings screen's changes: init.lua run again now, as a pause would)
             settle_syntax();
             frame();
         } else if (verb == "col") {

@@ -217,7 +217,7 @@ def test_stack_depth(t):
     t.check(
         "each entry's worst depth, the worst opened along its path, what is unbounded said",
         out[-1],
-        "Worst stack depth: main ≥ 128 B, unbounded (recursion in rec, a frame of no bound in dyn) · 7 functions from 2 call graphs|Enter goes to the function · Tab opens or shuts · / filters"
+        "Worst stack depth: main ≥ 128 B, unbounded (recursion in rec, a frame of no bound in dyn) · stack: main 128 B + interrupts 96 B (the deepest handler, ISR_Handler, and a 32 B frame), the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit) · 7 functions from 2 call graphs|Enter goes to the function · Tab opens or shuts · / filters"
         "|▾ main  128 B  (frame 32 B)  recursive, a frame of unbounded size, calls through a pointer, calls code with no stack data"
         "|  ▾ helper  96 B  (frame 96 B)  calls code with no stack data|      snprintf  (no stack data)"
         "|    dyn  64 B  (frame 64 B, dynamic)  a frame of unbounded size|  ▸ rec  48 B  (frame 48 B)  recursive|    (a call through a pointer: not followed)"

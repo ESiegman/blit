@@ -123,7 +123,10 @@ def test_choosing_a_theme(t):
     if os.path.exists(path):
         with open(path) as f:
             n = str(sum(1 for l in f if 'theme.dark = "blit-dark"' in l))
-    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | 29:1 | blit.opt.theme.dark = "rose-pine-moon" / 1')
+    # The template's commented-out line, wherever the template has it.
+    with open(os.path.join(t.here, "..", "init.example.lua")) as f:
+        line = next(i for i, l in enumerate(f, 1) if l.startswith('-- blit.opt.theme.dark = '))
+    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | %d:1 | blit.opt.theme.dark = "rose-pine-moon" / 1' % line)
     fresh(t)
     init(t, 'print("hello")\n')
     t.check("an init.lua without it: a line at the end", run(t, "command:Choose a theme;text:dawn;key:Return;vimdump"), 'hello ; NORMAL |  | 2:1 | blit.opt.theme.dark = "rose-pine-dawn"')
@@ -726,7 +729,7 @@ def test_the_harness(t):
     # itself (AppKit's log lines; here a program started from Lua, as another
     # would) is not among blit's lines, which still are.
     if not t.mac:
-        t.skip("the system's own lines are left out on a Mac")
+        t.skip("only checked on a Mac (where the system writes its own lines)")
     fresh(t)
     t.check("the harness: the system's own lines left out, blit's kept", run(t, "lua:os.execute('echo the-system-says >&2');lua:print('blit says')"), "blit says")
 
@@ -952,3 +955,46 @@ def test_a_note_after_a_long_line(t):
     t.check("past the edge: the line's text as it is, no note over it", rows[0], " " + "a" * (width - 1))
     t.check("near the edge: the text whole, the note a cell after it, cut at the edge", rows[1], " " + near + " " + "NOTE"[: width - 1 - len(near) - 1])
     t.check("after a short line: three cells after it", rows[2], " short   NOTE")
+
+
+def test_slow_and_failing_scripts(t):
+    # A handler on the way of typing gets script.input_timeout_ms, not the
+    # whole script.timeout_ms; a repeating timer that keeps failing is
+    # stopped after three failures in a row; debug.sethook cannot take the
+    # watchdog away.
+    fresh(t)
+    settings(t, "blit.opt.script.input_timeout_ms = 50")
+    init(t, 'blit.on("CursorMoved", function() local t0 = os.clock() while os.clock() - t0 < 2 do end end)\n')
+    got = run(t, "key:Down;frame;lua:print('typed on')")
+    t.check("a slow CursorMoved handler: stopped at script.input_timeout_ms", "ran for longer than script.input_timeout_ms" in got and got.endswith("typed on"), True)
+    fresh(t)
+    init(t, 'blit.every(10, function() error("boom") end)\n')
+    got = run(t, "luawait:200")
+    t.check("a failing repeating timer: said three times, then turned off", (got.count("boom"), "a repeating timer (blit.every) failed 3 times in a row: turned off" in got), (3, True))
+    fresh(t)
+    init(t, "")
+    t.check("debug.sethook is refused", "debug.sethook is not available in blit" in run(t, "lua:debug.sethook()"), True)
+
+
+def test_version_git_and_diagnostics(t):
+    # blit.version and blit.has, for a plugin that must work with an older
+    # blit; blit.git (nil with git off); and a linter's problems put in the
+    # Problems tab with blit.diagnostics.set.
+    fresh(t)
+    init(t, "")
+    got = run(t, "lua:print(type(blit.version), blit.has('lsp.request'), blit.has('GitStatus'), blit.has('nope.x'), blit.has('version>=0.0.0'), blit.git.status())")
+    t.check("version, has, and no git status with git off", got, "string\ttrue\ttrue\tfalse\ttrue\tnil")
+    got = run(t, "lua:local ns = blit.ns('lint') blit.diagnostics.set(ns, {{ path = 'a.txt', line = 2, col = 1, severity = 2, message = 'two is odd' }}, 'lint');frame;scandump")
+    t.check("a linter's problem in the Problems tab", "two is odd" in got and "a.txt:2:1" in got, True)
+    got = run(t, "lua:local ns = blit.ns('lint') blit.diagnostics.set(ns, {{ path = 'a.txt', line = 2, message = 'x' }}) blit.diagnostics.clear(ns);frame;scandump")
+    t.check("and cleared", "a.txt:2" in got, False)
+
+
+def test_clean_start(t):
+    # blit --clean runs no init.lua and no plugins (to get out of one that
+    # breaks blit), and says so.
+    fresh(t)
+    init(t, 'print("init ran")\n')
+    demo(t, 'print("plugin ran")\n')
+    out = t.once("frame", os.path.join(t.W, "a.txt"), size="1000x600", args=["--clean"])
+    t.check("neither ran, and the start says why", (any("ran" in l and "--clean" not in l for l in out), any("Started with --clean" in l for l in out)), (False, True))

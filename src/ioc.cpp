@@ -217,14 +217,20 @@ std::vector<std::pair<std::string, std::string>> Ioc::clock_settings() const {
     return out;
 }
 
-void Ioc::assign(const std::string& pin, const std::string& signal) {
+std::string Ioc::assign(const std::string& pin, const std::string& signal) {
     std::vector<std::string> list = pin_list();
     if (signal.empty()) {
+        // (A shared signal's own keys, SH.S_TIM2_CH1.0 and its ConfNb, go
+        // with the pin that had it.)
+        if (const std::string* was = get(pin + ".Signal"); was && !was->empty()) {
+            const std::string sh = "SH." + *was + ".";
+            for (auto it = kv_.lower_bound(std::string_view(sh)); it != kv_.end() && it->first.starts_with(sh);) it = kv_.erase(it);
+        }
         const std::string prefix = pin + ".";
         for (auto it = kv_.lower_bound(std::string_view(prefix)); it != kv_.end() && it->first.starts_with(prefix);) it = kv_.erase(it);
         std::erase(list, pin);
         set_pin_list(list);
-        return;
+        return {};
     }
     set(pin + ".Signal", signal);
     set(pin + ".Locked", "true");
@@ -232,6 +238,18 @@ void Ioc::assign(const std::string& pin, const std::string& signal) {
         list.push_back(pin);
         set_pin_list(list);
     }
+    // (Its peripheral: the signal's name up to the part after the last
+    // that is an IP the project has ("USB_OTG_FS" for USB_OTG_FS_DP), else
+    // to its first '_'; a shared one's S_ taken off. GPIO's are no
+    // peripheral's.)
+    std::string_view s = signal;
+    if (s.starts_with("S_")) s.remove_prefix(2);
+    if (s.starts_with("GPIO") || s.starts_with("SYS_") || s.starts_with("RCC_")) return {};
+    const size_t us = s.find('_');
+    if (us == std::string_view::npos) return {};
+    for (const std::string& ip : peripherals())
+        if (s.size() > ip.size() && s.starts_with(ip) && s[ip.size()] == '_') return {};
+    return std::string(s.substr(0, us));
 }
 
 void Ioc::label(const std::string& pin, const std::string& text) {

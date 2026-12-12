@@ -152,6 +152,10 @@ void UiPaint::open(const std::string& code_font) {
 
 void UiPaint::begin(Renderer* gpu, FrameDesc* fd, float scale, int w, int h) {
     gpu_ = gpu;
+    if (gpu && gpu->device_generation() != device_gen_) {  // (the GPU's device made again: every picture is of the one gone)
+        device_gen_ = gpu->device_generation();
+        cache_.clear();
+    }
     fd_ = fd;
     scale_ = scale;
     w_ = w, h_ = h;

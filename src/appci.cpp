@@ -131,6 +131,8 @@ std::string ci_path_map(std::string_view line, const std::string& root) {
 // "CI: Show the runs": the latest, the newest first.
 void App::ci_runs() {
     if (gitlab_origin()) return gitlab_pipelines();  // (GitLab's: through glab, appgitlab.cpp)
+    if (const std::string f = git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
+        return notify("CI runs in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
     pr_run({"run", "list", "--limit", "30", "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"},
            [this](int code, const std::string& out, const std::string& err) {
                if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);

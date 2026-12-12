@@ -407,7 +407,19 @@ static void xtrace() {
     check("x starts at a register", got, "tb.y@5|tb.u.y@5|tb.u.q@4 (its driver reads not)|");
 }
 
+// Of an `ifdef's arms, one alone in the hierarchy: the first, or the one a
+// `define earlier in the file picks.
+static void ifdef_arms() {
+    const std::string top = "module top;\n`ifdef SIM\n  model u_ip();\n`else\n  real_ip u_ip();\n`endif\n"
+                            "`define FAST\n`ifndef FAST\n  slow u_s();\n`elsif FAST\n  fast u_f();\n`else\n  other u_o();\n`endif\nendmodule\n";
+    const HdlIndex ix = hdl_index({{"/p/top.sv", top}, {"/p/m.sv", "module model; endmodule\nmodule fast; endmodule\n"}});
+    std::string got;
+    for (const HdlRow& r : hdl_tree(ix)) got += std::to_string(r.depth) + r.name + ":" + r.module + "|";
+    check("one arm of each `ifdef", got, "0top:top|1u_ip:model|1u_f:fast|");
+}
+
 int main() {
+    ifdef_arms();
     configs();
     regress();
     logs();

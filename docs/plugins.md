@@ -59,16 +59,29 @@ and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
 
-**A folder from elsewhere.** A folder that came from elsewhere (a git work
-tree with a remote: a clone) does not run its own files until you trust
-it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
-`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
-and `.blit/run.json`, as with VS Code's. blit says what is held back, with
-a **Trust** button, once a run; closing the message is "not now", and
-nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
-is remembered (in blit's cache, by the work tree's top folder), with every
-folder in its work tree. A folder made here (no remote) is yours and runs as it is.
-`blit.opt.trust.projects = false` trusts every folder, as before.
+**Trusting a folder.** A folder runs none of its own files until you
+trust it, wherever it came from (a clone, a ZIP or tarball unpacked, a
+share, a folder on another machine, which runs as your account there):
+its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, the tasks and run configurations of `.blit/tasks.json` and
+`.blit/run.json` (as with VS Code's), its `.venv`'s Python (PATH's
+`python3` meanwhile, and no venv first on a terminal's PATH), its
+`.gdbinit` or `.lldbinit`, the compilers its `compile_commands.json`
+names for clangd, and what its own `.git/config` and hooks would run
+(fsmonitor, hooks, a pager, diff and merge drivers, filters, credential
+helpers, its ssh: git runs without them). blit says what is held back
+once a run, in a message whose **Trust…** button opens a box showing what
+would run, with **Trust** and **Not now**; letting the message go is "not
+now", and nothing is run. "Trust this folder" (`\ fT`) trusts it. A
+folder trusted is remembered (in blit's cache, by the work tree's top
+folder; on another machine by its `ssh://` path), with every folder in
+it. A project made with New project is trusted as it is made.
+
+A trusted folder's `.blit/init.lua` and `.blit/env` are trusted as they
+were: changed since (a pull, a checkout), they wait and blit asks again.
+Saving one in blit is your own change and keeps it trusted.
+`blit.opt.trust.projects = false` (in your init.lua: a project's own
+file cannot set it) trusts every folder, as before.
 
 **.editorconfig.** A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with
@@ -292,7 +305,7 @@ front):
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`, `show` (true: what it printed is kept for `:messages`, and a failure is a toast saying so); on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned. One that fails is kept for `:messages` (which plugin ran it, its code, its error output) whether `show` is set or not |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
-| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -311,6 +324,10 @@ front):
 | `blit.pane.zoom(n)` → n, `blit.pane.get()` | the split with the keyboard's own text size, n points more than the window's (fewer below 0; 0: the window's size; no n: as it is); get gives `zoom`, `size` (points) and `cell` (`w`, `h`, in pixels); see [Splits](editing.md#splits) |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
+| `blit.git.status()`, `blit.git.branches()`, `blit.git.on(fn)` | what the Git tab knows (nil outside a repository): status gives `root`, `branch`, `head`, `upstream`, `ahead`, `behind`, `origin`, `merging`, `rebasing` and `files`, each `{path, index, work, staged, conflict}` (`index` and `work` are git's letters: `M`, `A`, `D`, `?`, `.`); branches gives `{name, current, remote}`; on calls fn whenever the status is read again |
+| `blit.lsp.request(buf, method, params, fn)`, `blit.lsp.uri(buf)` | a request of the buffer's language server (0: the one in front): `params` a table (for a `textDocument/` method its `textDocument` is put in), `fn(result, err)` called with the answer as Lua tables (`err`: why it failed); false when no server runs for it. uri gives the buffer's URI as the server knows it |
+| `blit.diagnostics.get(buf)`, `blit.diagnostics.set(ns, items, title)`, `blit.diagnostics.clear(ns)` | the language servers' problems in a buffer (`line`, `col`, `end_line`, `end_col` from 1, `severity` 1 to 4, `message`, `source`, `code`); set puts a linter's in the Problems tab, as a build's are (F8 goes to them), each `{path or buf, line, col, severity (1 error, 2 warning), message, code}`, in place of what that namespace (`blit.ns`) set before; an empty list or clear takes them away, and they go with the plugin |
+| `blit.version`, `blit.has(feature)` | blit's version (`"1.4.0"`), and whether this blit has a table, a function or an event: `blit.has("lsp.request")`, `blit.has("GitStatus")`, `blit.has("version>=1.4")`, for a plugin that must work with an older one |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
 | `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
 | `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |
@@ -332,7 +349,9 @@ Build tab's; see [The folder's own tasks](build-and-test.md#the-folders-own-task
 `PanelShow` and `PanelHide` (a plugin's panel; `match` is its id),
 `PluginLoad` and `PluginUnload` (`match` is the plugin's name), and
 `SignClick` (a click on a mark's sign; `match` is its namespace's name,
-`data` is `{ line =, ns = }`). A
+`data` is `{ line =, ns = }`), and `GitStatus` (git's status read again:
+`match` is the branch, `file` the top of the repository; `blit.git.on(fn)`
+is the same). A
 pattern is a glob on the file's name (`*.lua`), on its path if it has a
 slash, on the language for `FileType`, on the name for `User` and on the
 task's name for `BuildStart` and `BuildDone`, and on the name for the
@@ -555,7 +574,17 @@ in place of the function, for some languages only.
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
 one go is stopped, and the message names the plugin it was ("stopped: the
-plugin demo ran for longer than script.timeout_ms"). That holds for a
+plugin demo ran for longer than script.timeout_ms"). A handler on the way
+of typing (`CursorMoved`, `CursorMovedI`, `TextChanged`, `TextChangedI`)
+and a completion or hover source get `script.input_timeout_ms` (0.2 s)
+instead, so a slow one cannot make every key wait. A handler, a repeating
+timer or a source that fails (an error, or out of time) three times in a
+row is turned off, said once; a plugin whose functions have failed ten
+times is unloaded (`:PlugReload NAME` runs it again). `debug.sethook` is
+not there (its hook is what stops a script). If init.lua or a plugin
+breaks blit as it starts, `blit --clean` starts it with no init.lua, no
+plugins and no project scripts; blit offers that itself when it stopped
+while they loaded the time before. That holds for a
 command it waits for too: `blit.system` without a callback, and Lua's own
 `os.execute` and `io.popen`, which blit runs the same way (the command
 stopped at that limit, an error saying so; `io.popen`'s handle has the

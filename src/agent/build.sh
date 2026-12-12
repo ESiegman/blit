@@ -13,6 +13,10 @@
 #   src/agent/build.sh                 every kind
 #   src/agent/build.sh armv7 riscv64   those named
 #
+# Each carries the hash of the sources it was built from, which
+# src/agent/check.sh compares with the sources (CI: agents.yml, which also
+# builds them all, with QEMU for the other processors, on each change).
+#
 # blit-gcc:riscv64, made once (Debian sid for riscv64, its g++ and zlib):
 #   printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
 #       docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
@@ -25,6 +29,8 @@ mkdir -p "$here/bin"
 # static zlib (libz.a, zlib 1.3.1 in gcc:16's Debian, Nov 2026).
 fst=$(cd "$src/../third_party/libfst" && pwd)
 sql=$(cd "$src/../third_party/sqlite" && pwd)
+# (The sources' hash, built into each agent: check.sh reads it back.)
+source_hash=$("$here/check.sh" --hash)
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
 for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
@@ -44,10 +50,10 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
         gcc -O2 -w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_DEPRECATED \
             -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
     docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$here/bin:/out" "$image" \
-        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -I/src -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
+        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
             /src/agent/blit-agent.cpp /src/finder.cpp /src/fuzzy.cpp /src/pty.cpp /src/usb.cpp \
             /src/serial.cpp /src/serial_linux.cpp /src/pump.cpp /src/sample.cpp \
-            /src/table.cpp /src/regex.cpp /src/buffer.cpp \
+            /src/table.cpp /src/regex.cpp /src/buffer.cpp /src/safewrite.cpp \
             /src/timeline.cpp /src/wave.cpp /src/waveila.cpp /src/wavefst.cpp /src/wavewire.cpp \
             /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
 done
@@ -57,3 +63,5 @@ for f in "$here"/bin/blit-agent-linux-*; do
     size=$(wc -c <"$f")
     [ "$size" -lt 8000000 ] || { echo "$f is $size bytes: more than 8 MB" >&2; exit 1; }
 done
+# (and each, built just now, from these sources)
+[ $# -gt 0 ] || "$here/check.sh"

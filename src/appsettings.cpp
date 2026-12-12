@@ -822,9 +822,6 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
     // (What it should be now; if init.lua, or a plugin, makes it otherwise
     // where its lines do not show it, that is said.)
     const std::string want = config_lua(v ? *v : config_get(defaults(), key));
-    auto unlike = [this, key, want] {
-        if (config_lua(config_get(cfg_, key)) != want) notify(key + " is set in init.lua where the screen cannot change it, or by a plugin");
-    };
     // init.lua open in a tab: the line put there (and saved, if it had no
     // changes of its own).
     Doc* open = nullptr;
@@ -854,12 +851,41 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
         const std::string now = init_with(was, key, line);
         const size_t slash = init_path_.find_last_of('/');
         if (now != was && slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (now != was && !SDL_SaveFile(init_path_.c_str(), now.data(), now.size())) return tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
+        // (Beside it and then in its place, through a link to it (a dotfile
+        // manager's) to the file it names: a crash never leaves half of it.)
+        if (std::string err; now != was && !fs_write(init_path_, now, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + init_path_ + " (" + err + ")").c_str());
     }
-    // (Run again even when init.lua already said so: what :set changed since
-    // goes, and it is what init.lua says.)
-    script_restart();  // (which makes the settings tabs again)
-    unlike();
+    // In effect at once (the screen shows it); init.lua and the plugins are
+    // run again once the switches have been left alone for a moment, not for
+    // each one flipped. (Run again even when init.lua already said so: what
+    // :set changed since goes, and it is what init.lua says.)
+    if (v) {
+        Config next = cfg_;
+        if (config_set(next, {key, literal(*v), "Settings"}).empty()) apply_config(std::move(next));
+    }
+    settings_relay();
+    settings_unlike_.emplace_back(key, want);
+    settings_restart_due_ns_ = now_ns() + 700'000'000ull;
+    dirty_ = true;
+}
+
+// The switches left alone (or now: a script's steps take no time, where a
+// person's pause would let it come): init.lua run again (which makes the
+// settings tabs again), and what it makes otherwise than the screen asked
+// said.
+void App::settings_tick(bool now) {
+    if (!settings_restart_due_ns_ || (!now && now_ns() < settings_restart_due_ns_)) return;
+    settings_restart_due_ns_ = 0;
+    script_restart();
+    for (const auto& [key, want] : std::exchange(settings_unlike_, {}))
+        if (config_lua(config_get(cfg_, key)) != want) notify(key + " is set in init.lua where the screen cannot change it, or by a plugin");
+    dirty_ = true;
+}
+
+int App::settings_wait_ms() const {
+    if (!settings_restart_due_ns_) return -1;
+    const u64 now = now_ns();
+    return settings_restart_due_ns_ <= now ? 0 : static_cast<int>((settings_restart_due_ns_ - now) / 1'000'000 + 1);
 }
 
 // For the tests: the setting under the cursor and its value as shown.

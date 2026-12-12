@@ -103,6 +103,9 @@ struct Painter {
 
 // One bit's state as a level: -1 none, 0 low, 1 high, 2 z, 3 x.
 int level(const Lane& lane, u64 i, u32 bit) { return i == ~0ull ? -1 : static_cast<int>(lane.bit(i, bit)); }
+// VHDL's other values of a bit, from the third plane (timeline.hpp): 0 none,
+// else L or H at a 0 or 1, U, W or - at an x (1, 2, 3).
+u32 nine(const Lane& lane, u64 i, u32 bit) { return i == ~0ull || !lane.has_nine() ? 0 : static_cast<u32>(lane.nine(i, bit, 1)); }
 
 }  // namespace
 
@@ -221,15 +224,26 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
             auto flush = [&](int x0, int x1) {
                 x1 = std::min(x1, limit);
                 if (x1 <= x0) return;
+                // (VHDL's weak L and H: the level faint; U, never given a
+                // value, as x but faint; W, a weak conflict, as x in z's ink;
+                // -, don't care, a dashed line along the middle.)
+                const u32 code = nine(lane, cur, bit);
                 switch (level(lane, cur, bit)) {
-                    case 0: p.rect(x0, lo - p.lw, x1, lo, line); break;
-                    case 1: p.rect(x0, hi, x1, hi + p.lw, line); break;
+                    case 0: p.rect(x0, lo - p.lw, x1, lo, line, code ? 0.45f : 1.0f); break;
+                    case 1: p.rect(x0, hi, x1, hi + p.lw, line, code ? 0.45f : 1.0f); break;
                     case 2: p.dashed(x0, x1, mid, lk.z); break;
-                    case 3:
-                        p.rect(x0, hi, x1, lo, lk.x, 0.3f);
-                        p.rect(x0, hi, x1, hi + p.lw, lk.x);
-                        p.rect(x0, lo - p.lw, x1, lo, lk.x);
+                    case 3: {
+                        if (code == 3) {
+                            p.dashed(x0, x1, mid, line);
+                            break;
+                        }
+                        const float* ink = code == 2 ? lk.z : lk.x;
+                        const float edge = code == 1 ? 0.5f : 1.0f;
+                        p.rect(x0, hi, x1, lo, ink, code == 1 ? 0.12f : 0.3f);
+                        p.rect(x0, hi, x1, hi + p.lw, ink, edge);
+                        p.rect(x0, lo - p.lw, x1, lo, ink, edge);
                         break;
+                    }
                     default: break;
                 }
             };

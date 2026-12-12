@@ -389,6 +389,25 @@ void App::docs_open(const std::string& title, std::string markdown, const std::s
     if (find_doc(d->id, &where, &at)) focus_pane(where);
 }
 
+// A page of the Docs tab made again where it is open (a run's results,
+// read again): its text, kept in its place; shown again, the cursor kept,
+// where it is the page on show. Nothing is focused or opened.
+void App::docs_replace(const std::string& title, std::string markdown) {
+    Doc* d = docs_tab(false);
+    if (!d || !d->docs) return;
+    DocsTab& t = *d->docs;
+    bool shown = false;
+    const std::string text = docs_markdown(markdown);
+    for (size_t i = 0; i < t.pages.size(); ++i)
+        if (t.pages[i].title == title) {
+            t.pages[i].text = text;
+            shown = shown || i == t.at;
+        }
+    if (!shown) return;
+    t.pages[t.at].cursor = d->ed.cursor();
+    docs_show(*d);
+}
+
 // Ctrl-O and Ctrl-I in the Docs tab: the page before, the page after.
 bool App::docs_key(const SDL_KeyboardEvent& k) {
     Doc* d = pane_->doc;

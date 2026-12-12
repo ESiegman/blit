@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <unordered_map>
 
@@ -55,7 +56,8 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // one it does not, so --background-index-priority, which came in
         // 15, is not given. How far it has got comes as $/progress, shown
         // beside its name.)
-        // (CUDA too, by the name VS Code gives it.)
+        // (CUDA too, by the name VS Code gives it. HIP's files are C++'s to
+        // the servers: lsp_language.)
         {"clangd", {"clangd", "--background-index", "-j=4"}, {"c", "cpp", "cuda"},
          {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}, {}},
         {"pyright", {"pyright-langserver", "--stdio"}, {"python"},
@@ -128,6 +130,25 @@ const std::vector<LspServer>& builtin_lsp_servers() {
          R"({"MATLAB":{"telemetry":false}})", true, {}, {}, {}},
     };
     return list;
+}
+
+// A crash's signal in words, the same on every system: strsignal() says
+// "Aborted" on Linux but "Abort trap: 6" on macOS.
+static std::string signal_words(int sig) {
+    switch (sig) {
+    case SIGABRT: return "Aborted";
+    case SIGSEGV: return "Segmentation fault";
+    case SIGBUS: return "Bus error";
+    case SIGILL: return "Illegal instruction";
+    case SIGFPE: return "Floating point exception";
+    case SIGKILL: return "Killed";
+    case SIGTERM: return "Terminated";
+    case SIGTRAP: return "Trace/breakpoint trap";
+    case SIGPIPE: return "Broken pipe";
+    default: break;
+    }
+    const char* s = strsignal(sig);
+    return s ? s : "a signal";
 }
 
 static void merged(std::string& out, json::Value base, json::Value over);
@@ -253,7 +274,9 @@ bool clangd_modules(const std::string& program, const std::string& root) {
     auto it = majors.find(program);
     if (it == majors.end()) {
         std::string said;
-        if (FILE* p = popen(("'" + program + "' --version 2>&1").c_str(), "r")) {
+        std::string quoted = "'";  // (a quote in the path closed, given as \', and opened again)
+        for (const char c : program) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        if (FILE* p = popen((quoted + "' --version 2>&1").c_str(), "r")) {
             char buf[512];
             size_t n;
             while ((n = std::fread(buf, 1, sizeof buf, p)) > 0) said.append(buf, n);
@@ -443,10 +466,13 @@ std::string strip_snippet(std::string_view s) {
 }  // namespace
 
 // How well `pattern` (what was typed) matches `text` (a completion's filter
-// text): -1 for not at all, higher for better. A prefix beats letters
-// scattered through the word; letters at the start of a word part
-// (get_width, getWidth) beat letters in the middle. `at`, if given, receives
-// the byte position of each matched letter.
+// text): -1 for not at all, higher for better. Classes, best first: the
+// whole word as typed (in any case), a prefix in the case typed, a prefix
+// in another case, letters each at the start of a word part (get_width,
+// getWidth), letters scattered through the word. Within a class, shorter
+// and earlier is better: that order is for lists no server has ordered
+// (the caller keeps a server's order within a class). `at`, if given,
+// receives the byte position of each matched letter.
 int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>* at) {
     if (at) at->clear();
     if (pattern.empty()) return 0;
@@ -457,14 +483,16 @@ int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>*
         prefix = lower(pattern[i]) == lower(text[i]);
         exact = exact && pattern[i] == text[i];
     }
+    constexpr int kClass = 100000;
     if (prefix) {
         if (at)
             for (u32 i = 0; i < pattern.size(); ++i) at->push_back(i);
-        return 10000 + (exact ? 1000 : 0) - static_cast<int>(std::min<size_t>(text.size() - pattern.size(), 900));
+        const int cls = pattern.size() == text.size() ? 5 : exact ? 4 : 3;
+        return cls * kClass + (exact ? 1000 : 0) + 50000 - static_cast<int>(std::min<size_t>(text.size() - pattern.size(), 40000));
     }
-    int score = 100;
+    int score = 50000;
     size_t j = 0;
-    bool previous = false;
+    bool previous = false, starts = true;
     for (size_t i = 0; i < text.size() && j < pattern.size(); ++i) {
         if (lower(text[i]) != lower(pattern[j])) {
             previous = false;
@@ -472,6 +500,7 @@ int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>*
         }
         const bool boundary = i == 0 || text[i - 1] == '_' || text[i - 1] == '.' || text[i - 1] == ':' ||
                               (text[i] >= 'A' && text[i] <= 'Z' && text[i - 1] >= 'a' && text[i - 1] <= 'z');
+        starts = starts && (boundary || previous);
         score += boundary ? 30 : previous ? 15 : 0;
         if (j == 0) score -= static_cast<int>(std::min<size_t>(i, 50));
         if (at) at->push_back(static_cast<u32>(i));
@@ -479,7 +508,7 @@ int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>*
         ++j;
     }
     if (j < pattern.size()) return -1;
-    return score - static_cast<int>(std::min<size_t>(text.size(), 60) / 4);
+    return (starts ? 2 : 1) * kClass + score - static_cast<int>(std::min<size_t>(text.size(), 60) / 4);
 }
 
 // ---------------------------------------------------------------- markdown
@@ -595,14 +624,16 @@ struct RawDiag {
     RawRange r;
     u8 severity = 1;
     bool fixes = false;
-    std::string message, source, code, raw;
+    std::string message, source, code, raw, href;
     std::vector<DiagRelated> related;
+    u8 tags = 0;
 };
 
 struct RawItem {
     CompletionItem item;
     std::string sort;
     bool has_range = false;
+    bool whole_range = false;  // (a TextEdit's range, which may go on past the cursor; not an InsertReplaceEdit's insert)
     RawRange range;
     struct Extra {
         RawRange r;
@@ -623,7 +654,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
-    kInCommand, kInShowDocument,
+    kInCommand, kInShowDocument, kInShowMessage, kInRaw,
     kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
     kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
@@ -681,6 +712,58 @@ size_t column_in(std::string_view s, u32 col, bool utf16) {
         units += b >= 0xF0 ? 2 : 1;
     }
     return s.size();
+}
+
+// A full answer of semantic tokens (five numbers each: lines down from the
+// last, the column (from the last one's, on the same line), length, type,
+// modifiers) as byte ranges in the text it is about. Made on the worker
+// thread, against a copy of the text taken when they were asked for, in
+// one pass forward: a line's columns walked from the last token's, not
+// from the line's start.
+std::vector<SemanticToken> decode_tokens(std::string_view text, const std::vector<u32>& data, bool utf16) {
+    std::vector<SemanticToken> out;
+    out.reserve(data.size() / 5);
+    u32 line = 0, col = 0;
+    size_t ls = 0, le = text.find('\n');
+    if (le == std::string_view::npos) le = text.size();
+    size_t walk_at = 0;  // (UTF-16: where the walk along the line is, in bytes, and its column)
+    u32 walk_col = 0;
+    auto byte_of = [&](u32 c) -> size_t {  // (the byte in the line of a column, as the server counts)
+        if (!utf16) return std::min<size_t>(ls + c, le);
+        if (c < walk_col) walk_at = ls, walk_col = 0;
+        while (walk_at < le && walk_col < c) {
+            const u8 b = static_cast<u8>(text[walk_at]);
+            const size_t n = b < 0x80 ? 1 : b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+            walk_col += b >= 0xF0 ? 2 : 1;
+            walk_at = std::min(walk_at + n, le);
+        }
+        return walk_at;
+    };
+    for (size_t i = 0; i + 5 <= data.size(); i += 5) {
+        const u32 dl = data[i], dc = data[i + 1], len = data[i + 2];
+        if (dl) {
+            for (u32 k = 0; k < dl; ++k) {  // (down that many lines)
+                if (le >= text.size()) return out;
+                ls = le + 1;
+                le = text.find('\n', ls);
+                if (le == std::string_view::npos) le = text.size();
+            }
+            line += dl;
+            col = dc;
+            walk_at = ls, walk_col = 0;
+        } else {
+            col += dc;
+        }
+        SemanticToken t;
+        t.start = byte_of(col);
+        t.end = byte_of(col + len);
+        if (t.end <= t.start) continue;
+        t.type = static_cast<u16>(std::min<u32>(data[i + 3], 0xFFFF));
+        t.mods = data[i + 4];
+        out.push_back(t);
+    }
+    (void)line;
+    return out;
 }
 
 u64 steady_ms() {
@@ -845,6 +928,7 @@ struct In {
     bool missing = false;  // (kInFailed: none of the servers is installed there)
     std::vector<InfoLine> lines;
     SignatureInfo sig;
+    std::vector<SignatureInfo> sigs;  // (kInSignature: every overload)
     LspLocation loc;
     std::vector<LspPlace> places;
     std::vector<RawRange> ranges;  // (each place's, as the server counts)
@@ -854,7 +938,8 @@ struct In {
     LspWorkspaceEdit wedit;
     std::vector<LspAction> actions;
     std::vector<RawHint> hints;
-    std::vector<u32> tokens;
+    std::vector<SemanticToken> decoded;  // (kInTokens: decoded on the worker, against the text as asked)
+    u32 counts[4] = {};  // (kInInspHighlight: how many places of each kind, 1 text, 2 read, 3 write)
     std::string result_id;
     std::vector<LspSymbol> symbols;
     std::vector<LspHierItem> hier;
@@ -873,14 +958,19 @@ struct Lsp::Inbox {
     std::atomic<bool> any{false};
     std::function<void()> notify;
 
+    // (The main thread is woken once for what has come since it last took
+    // the inbox, not for each message: a server's thousands of progress
+    // reports and diagnostics while it indexes are one event in SDL's
+    // queue at a time, not thousands, as a terminal's output is.)
     void push(In&& m) {
+        bool was;
         {
             std::lock_guard lock(mu);
             in.push_back(std::move(m));
-            any.store(true, std::memory_order_release);
+            was = any.exchange(true, std::memory_order_acq_rel);
         }
         arrived.notify_all();
-        if (notify) notify();
+        if (notify && !was) notify();
     }
 };
 
@@ -973,6 +1063,7 @@ struct Lsp::Conn {
         bool dead = false;                                 // superseded while queued: not to be sent
         bool forget = false;                               // not a message: the worker forgets what it kept about `about`
         bool configure = false;                            // the server's settings are `head` from now on: told so
+        std::shared_ptr<const std::string> against;        // (a request for semantic tokens) the text, as it was asked, to decode the answer against
     };
 
     std::mutex mu;
@@ -1043,6 +1134,7 @@ struct Lsp::Server {
     // built (its first indexing has ended; it goes on as files change).
     // Until it is built clangd knows only the open files.
     u8 index = 0;
+    std::set<std::string> said;  // what it has said to the user (window/showMessage): each once
     int docs = 0;           // documents on it
     u64 idle_since = 0;     // ns: when its last document went (0: it has some)
     // Problems in files that are not open, by path.
@@ -1130,6 +1222,7 @@ struct Lsp::Conn::Worker {
     struct Waiting {
         u8 kind;
         std::string about;
+        std::shared_ptr<const std::string> against;  // (semantic tokens: the text they are about)
     };
     std::unordered_map<u32, Waiting> waiting;  // request id -> what kind of answer it gets
     json::Doc settings;
@@ -1157,8 +1250,38 @@ struct Lsp::Conn::Worker {
         if (std::FILE* f = std::fopen(path.c_str(), big ? "w" : "a")) {
             const std::time_t now = std::time(nullptr);
             char when[32];
-            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+            std::tm local{};
+            ::localtime_r(&now, &local);  // (this is a server's thread: std::localtime's buffer is shared)
+            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
             std::fprintf(f, "--- %s (%s) started in %s at %s\n", c.server.name.c_str(), c.program.c_str(), c.root.c_str(), when);
+            std::fclose(f);
+        }
+    }
+    // The log kept from growing while the server runs (its own stderr is
+    // appended to it as it goes: clangd's line a request, for a week): looked
+    // at every few seconds as messages come, and past 8 MB begun again from
+    // its last MB. (The server's writes, O_APPEND's, go on at its new end.)
+    u64 log_looked_ns = 0;
+    void log_trim() {
+        if (log_file.empty() || log_file == "/dev/null") return;
+        const u64 now = now_ns();
+        if (now - log_looked_ns < 5'000'000'000ull) return;
+        log_looked_ns = now;
+        struct stat st;
+        if (::stat(log_file.c_str(), &st) != 0 || st.st_size <= (8 << 20)) return;
+        std::string tail;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "rb")) {
+            constexpr long kKeep = 1 << 20;
+            std::fseek(f, -kKeep, SEEK_END);
+            tail.resize(kKeep);
+            tail.resize(std::fread(tail.data(), 1, tail.size(), f));
+            std::fclose(f);
+        }
+        if (const size_t nl = tail.find('\n'); nl != std::string::npos) tail.erase(0, nl + 1);  // (from a whole line)
+        if (::truncate(log_file.c_str(), 0) != 0) return;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "a")) {
+            std::fprintf(f, "--- (the log grew past 8 MB: its last MB kept)\n");
+            std::fwrite(tail.data(), 1, tail.size(), f);
             std::fclose(f);
         }
     }
@@ -1181,7 +1304,7 @@ struct Lsp::Conn::Worker {
     }
 
     // Runs a program on the other machine and gives what it printed (false if it could not be run).
-    bool run_there(const std::vector<std::string>& argv, std::string* out, int* status) {
+    bool run_there(const std::vector<std::string>& argv, std::string* printed, int* status) {
         RemoteProc p;
         p.errors = false;  // (not read: not sent)
         std::string err;
@@ -1190,7 +1313,7 @@ struct Lsp::Conn::Worker {
         close(p.err);
         char buf[4096];
         for (ssize_t n; (n = read(p.out, buf, sizeof buf)) != 0;) {
-            if (n > 0) out->append(buf, static_cast<size_t>(n));
+            if (n > 0) printed->append(buf, static_cast<size_t>(n));
             else if (errno != EINTR) break;
         }
         close(p.out);
@@ -1233,9 +1356,9 @@ struct Lsp::Conn::Worker {
                                          "case $d in /|'') exit 1;; esac; d=${d%/*}; [ -n \"$d\" ] || d=/; done",
                                          "sh", dir};
         argv.insert(argv.end(), c.server.roots.begin(), c.server.roots.end());
-        std::string out;
+        std::string found;
         int status = 0;
-        if (!c.server.roots.empty() && run_there(argv, &out, &status) && status == 0 && out.starts_with('/')) dir = out;
+        if (!c.server.roots.empty() && run_there(argv, &found, &status) && status == 0 && found.starts_with('/')) dir = found;
         c.root = c.remote + dir;
         return true;
     }
@@ -1323,8 +1446,8 @@ struct Lsp::Conn::Worker {
         for (std::string& e : env_store) envp.push_back(e.data());
         envp.push_back(nullptr);
 
-        pid_t pid = 0;
-        const int rc = posix_spawn(&pid, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
+        pid_t child = 0;
+        const int rc = posix_spawn(&child, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
         posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&fa);
         close(in_pipe[0]);
@@ -1338,7 +1461,7 @@ struct Lsp::Conn::Worker {
                    (rc == ENOENT && runnable(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
             return false;
         }
-        c.pid = pid;
+        c.pid = child;
         to_fd = in_pipe[1];
         from_fd = out_pipe[0];
         fcntl(to_fd, F_SETFL, fcntl(to_fd, F_GETFL) | O_NONBLOCK);
@@ -1357,14 +1480,21 @@ struct Lsp::Conn::Worker {
         w.key("workspaceFolders").begin_array().begin_object().member("uri", root_uri).member("name", c.root.substr(c.root.rfind('/') + 1)).end_object().end_array();
         json::Doc options;
         if (!c.server.init_options.empty() && options.parse(c.server.init_options)) w.key("initializationOptions").raw(c.server.init_options);
-        // (codeActionsInline is clangd's: its problems say when it has a fix.)
-        w.key("capabilities")
-            .raw(R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
+        // (codeActionsInline is clangd's: its problems say when it has a fix.
+        // Files watched for a server on another machine only where its agent
+        // can look at them there, kSnapshot: else it watches for itself.)
+        bool watching = true;
+        if (std::string host, path; !c.remote.empty() && split_remote(c.remote + "/", &host, &path)) {
+            const std::shared_ptr<Remote> r = Remote::get(host);
+            watching = r && r->agent_level() >= 13;
+        }
+        std::string caps =
+            (R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
                  R"("offsetEncoding":["utf-8","utf-16"],)"
                  R"("textDocument":{)"
                  R"("synchronization":{"didSave":true},)"
-                 R"("publishDiagnostics":{"versionSupport":true,"relatedInformation":true,"codeActionsInline":true},)"
-                 R"("completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,)"
+                 R"("publishDiagnostics":{"versionSupport":true,"relatedInformation":true,"codeActionsInline":true,"tagSupport":{"valueSet":[1,2]},"codeDescriptionSupport":true},)"
+                 R"("completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,"tagSupport":{"valueSet":[1]},"deprecatedSupport":true,)"
                  R"("labelDetailsSupport":true,"documentationFormat":["plaintext","markdown"],)"
                  R"("resolveSupport":{"properties":["documentation","detail"]}}},)"
                  R"("hover":{"contentFormat":["markdown","plaintext"]},)"
@@ -1390,7 +1520,12 @@ struct Lsp::Conn::Worker {
                  R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
-                 R"("window":{"workDoneProgress":true,"showDocument":{"support":true}}})");
+                 R"("window":{"workDoneProgress":true,"showDocument":{"support":true},"showMessage":{"messageActionItem":{"additionalPropertiesSupport":false}}}})");
+        if (!watching) {
+            const std::string_view on = R"("didChangeWatchedFiles":{"dynamicRegistration":true,)";
+            if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), R"("didChangeWatchedFiles":{"dynamicRegistration":false,)");
+        }
+        w.key("capabilities").raw(caps);
         w.end_object().end_object();
         frame(w.out);
     }
@@ -1558,7 +1693,23 @@ struct Lsp::Conn::Worker {
             if (m.flag) m.range = range_of(params["selection"]);
             c.push(std::move(m));
             reply += R"(,"result":{"success":true}})";
-        } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
+        } else if (method == "window/showMessageRequest") {  // (a question for the user: answered by the main thread, once chosen)
+            log_message(params);
+            In m;
+            m.kind = kInShowMessage;
+            m.flag = true;
+            json::dump(m.text, id);
+            m.id = static_cast<u32>(std::clamp<i64>(params["type"].integer(3), 1, 5));
+            m.message = params["message"].str();
+            for (Value a : params["actions"])
+                if (a["title"].is_string() && m.actions.size() < 16) {
+                    LspAction x;
+                    x.title = a["title"].str();
+                    m.actions.push_back(std::move(x));
+                }
+            c.push(std::move(m));
+            return;
+        } else if (method == "window/workDoneProgress/create") {
             reply += R"(,"result":null})";
         } else {
             reply += R"(,"error":{"code":-32601,"message":"not supported"}})";
@@ -1576,6 +1727,8 @@ struct Lsp::Conn::Worker {
         if (code.is_string()) r->code = code.str();
         else if (code.is_number()) r->code = std::to_string(code.integer());
         r->fixes = d["codeActions"].size() > 0;
+        for (Value t : d["tags"]) r->tags |= t.integer() == 1 ? Diagnostic::kUnnecessary : t.integer() == 2 ? Diagnostic::kDeprecated : 0;
+        r->href = d["codeDescription"]["href"].str();
         for (Value x : d["relatedInformation"]) {
             if (r->related.size() >= 100) break;
             const Value at = x["location"];
@@ -1659,12 +1812,17 @@ struct Lsp::Conn::Worker {
             o.filter = it["filterText"].str();
             if (o.filter.empty()) o.filter = it["label"].str();
             r.sort = it["sortText"].str();
+            o.sorted = !r.sort.empty();
+            o.preselect = it["preselect"].boolean(false);
+            o.deprecated = it["deprecated"].boolean(false);
+            for (Value t : it["tags"]) o.deprecated = o.deprecated || t.integer() == 1;
             if (r.sort.empty()) r.sort = it["label"].str();
             const Value edit = it["textEdit"];
             if (edit.is_object()) {
                 o.insert = edit["newText"].str();
                 r.has_range = true;
-                r.range = range_of(edit["range"].exists() ? edit["range"] : edit["insert"]);
+                r.whole_range = edit["range"].exists();
+                r.range = range_of(r.whole_range ? edit["range"] : edit["insert"]);
             } else {
                 o.insert = it["insertText"].str();
                 if (o.insert.empty()) o.insert = it["label"].str();
@@ -1730,12 +1888,15 @@ struct Lsp::Conn::Worker {
         m.id = id;
         const Value sigs = result["signatures"];
         const size_t active = static_cast<size_t>(std::max<i64>(0, result["activeSignature"].integer(0)));
-        const Value sig = sigs.at(active < sigs.size() ? active : 0);
-        if (sig.is_object()) {
-            SignatureInfo& s = m.sig;
+        // Each overload, its argument being typed marked (to go through them,
+        // Lsp::signature_next), and the answer as sent, to be named in the
+        // next question (activeSignatureHelp).
+        for (size_t k = 0; k < sigs.size() && k < 64; ++k) {
+            const Value sig = sigs.at(k);
+            if (!sig.is_object()) continue;
+            SignatureInfo s;
             s.label = sig["label"].str();
-            s.index = static_cast<u32>(active < sigs.size() ? active : 0);
-            s.count = static_cast<u32>(sigs.size());
+            s.index = static_cast<u32>(m.sigs.size());
             doc_lines(sig["documentation"], &s.doc);
             const Value params = sig["parameters"];
             const Value own = sig["activeParameter"];
@@ -1775,7 +1936,15 @@ struct Lsp::Conn::Worker {
                 }
                 ++index;
             }
+            if (k == active) m.sig = s;
+            m.sigs.push_back(std::move(s));
         }
+        if (m.sig.empty() && !m.sigs.empty()) m.sig = m.sigs[0];
+        for (SignatureInfo& s : m.sigs) s.count = static_cast<u32>(m.sigs.size());
+        m.sig.count = static_cast<u32>(m.sigs.size());
+        if (!m.sigs.empty()) json::dump(m.text, sigs);
+        m.flag = result["activeParameter"].is_number();
+        m.version = result["activeParameter"].integer(0);
         c.push(std::move(m));
     }
 
@@ -1792,6 +1961,14 @@ struct Lsp::Conn::Worker {
             m.loc.line = r.l0;
             m.loc.character = r.c0;
         }
+        // (More than one, as for an overloaded name or a virtual call: every
+        // one, as places, to choose from.)
+        if (result.is_array() && result.size() > 1) {
+            In all;
+            fill_places(all, result);
+            m.places = std::move(all.places);
+            m.ranges = std::move(all.ranges);
+        }
         c.push(std::move(m));
     }
 
@@ -1803,8 +1980,8 @@ struct Lsp::Conn::Worker {
         m.kind = kind;
         m.id = id;
         for (const Value e : result) {
-            const bool in = e["from"].exists(), out = e["to"].exists();
-            const Value item = in ? e["from"] : out ? e["to"] : e;
+            const bool in = e["from"].exists(), outgoing = e["to"].exists();
+            const Value item = in ? e["from"] : outgoing ? e["to"] : e;
             LspHierItem h;
             h.name = std::string(item["name"].str());
             h.detail = std::string(item["detail"].str());
@@ -1827,6 +2004,11 @@ struct Lsp::Conn::Worker {
         In m;
         m.kind = kind;
         m.id = id;
+        fill_places(m, result);
+        c.push(std::move(m));
+    }
+
+    void fill_places(In& m, Value result) {
         std::string file_path, file_text;
         std::vector<size_t> line_starts;
         bool readable = false;
@@ -1871,7 +2053,6 @@ struct Lsp::Conn::Worker {
             }
             m.places.push_back(std::move(p));
         }
-        c.push(std::move(m));
     }
 
     static bool read_file(const std::string& path, std::string* out) {
@@ -1887,33 +2068,33 @@ struct Lsp::Conn::Worker {
     }
 
     std::vector<LspTextEdit> text_edits(Value list) {
-        std::vector<LspTextEdit> out;
+        std::vector<LspTextEdit> edits;
         for (Value e : list) {
             LspTextEdit t;
             const RawRange r = range_of(e["range"]);
             t.l0 = r.l0, t.c0 = r.c0, t.l1 = r.l1, t.c1 = r.c1;
             t.text = e["newText"].str();
             if (e["insertTextFormat"].integer(1) == 2) t.text = strip_snippet(t.text);  // (a SnippetTextEdit's)
-            out.push_back(std::move(t));
+            edits.push_back(std::move(t));
         }
-        return out;
+        return edits;
     }
 
     LspWorkspaceEdit workspace_edit(Value e) {
-        LspWorkspaceEdit out;
-        out.utf16 = utf16;
+        LspWorkspaceEdit edit;
+        edit.utf16 = utf16;
         auto file = [&](const std::string& path) -> LspFileEdit& {
-            for (LspFileEdit& f : out.files)
+            for (LspFileEdit& f : edit.files)
                 if (f.path == path) return f;
-            out.files.push_back({path, {}});
-            return out.files.back();
+            edit.files.push_back({path, {}});
+            return edit.files.back();
         };
         const Value changes = e["documentChanges"];
         if (changes.is_array()) {
             for (Value ch : changes) {
                 const std::string_view kind = ch["kind"].str();
                 if (!kind.empty()) {  // create, rename or delete a file
-                    out.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
+                    edit.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
                     continue;
                 }
                 const std::string path = from_uri(ch["textDocument"]["uri"].str());
@@ -1931,26 +2112,26 @@ struct Lsp::Conn::Worker {
                 f.edits.insert(f.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
             }
         }
-        std::erase_if(out.files, [](const LspFileEdit& f) { return f.edits.empty(); });
-        return out;
+        std::erase_if(edit.files, [](const LspFileEdit& f) { return f.edits.empty(); });
+        return edit;
     }
 
     LspAction action(Value a) {
-        LspAction out;
-        out.title = a["title"].str();
+        LspAction act;
+        act.title = a["title"].str();
         if (a["command"].is_string()) {  // a bare Command
             json::Writer w;
             w.begin_object().member("command", a["command"].str()).key("arguments");
             std::string args;
             json::dump(args, a["arguments"].exists() ? a["arguments"] : Value());
             w.raw(a["arguments"].exists() ? args : "[]").end_object();
-            out.command = std::move(w.out);
-            return out;
+            act.command = std::move(w.out);
+            return act;
         }
-        out.kind = a["kind"].str();
-        out.preferred = a["isPreferred"].boolean(false);
-        out.disabled = a["disabled"]["reason"].str();
-        if (a["edit"].is_object()) out.edit = workspace_edit(a["edit"]);
+        act.kind = a["kind"].str();
+        act.preferred = a["isPreferred"].boolean(false);
+        act.disabled = a["disabled"]["reason"].str();
+        if (a["edit"].is_object()) act.edit = workspace_edit(a["edit"]);
         const Value cmd = a["command"];
         if (cmd.is_object()) {
             json::Writer w;
@@ -1958,10 +2139,10 @@ struct Lsp::Conn::Worker {
             std::string args;
             if (cmd["arguments"].exists()) json::dump(args, cmd["arguments"]);
             w.raw(args.empty() ? "[]" : args).end_object();
-            out.command = std::move(w.out);
+            act.command = std::move(w.out);
         }
-        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(out.resolve, a);
-        return out;
+        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(act.resolve, a);
+        return act;
     }
 
     // The uses of a symbol in one document: their ranges.
@@ -2147,7 +2328,7 @@ struct Lsp::Conn::Worker {
 
     // Semantic tokens: the whole list, or the changes to the last one
     // (applied here, to the copy kept for that document).
-    void on_tokens(u32 id, Value result, const std::string& uri) {
+    void on_tokens(u32 id, Value result, const std::string& uri, const std::string* against) {
         In m;
         m.kind = kInTokens;
         m.id = id;
@@ -2174,7 +2355,7 @@ struct Lsp::Conn::Worker {
         }
         t.result = result["resultId"].str();
         m.result_id = t.result;
-        if (!m.flag) m.tokens = t.data;
+        if (!m.flag && against) m.decoded = decode_tokens(*against, t.data, utf16);  // (the main thread takes them as they are)
         c.push(std::move(m));
     }
 
@@ -2195,6 +2376,7 @@ struct Lsp::Conn::Worker {
     }
 
     void handle(std::string body) {
+        log_trim();
         json::Doc doc;
         if (!doc.parse(std::move(body))) return;
         const Value v = doc.root();
@@ -2204,7 +2386,17 @@ struct Lsp::Conn::Worker {
             if (id.exists()) answer_request(id, method, v["params"]);
             else if (method == "textDocument/publishDiagnostics") on_diagnostics(v["params"]);
             else if (method == "$/progress") on_progress(v["params"]);
-            else if (method == "window/logMessage" || method == "window/showMessage") log_message(v["params"]);
+            else if (method == "window/logMessage") log_message(v["params"]);
+            else if (method == "window/showMessage") {  // (an error or a warning for the user: said; the rest only logged)
+                log_message(v["params"]);
+                if (const i64 type = v["params"]["type"].integer(3); type <= 2) {
+                    In m;
+                    m.kind = kInShowMessage;
+                    m.id = static_cast<u32>(std::max<i64>(1, type));
+                    m.message = v["params"]["message"].str();
+                    c.push(std::move(m));
+                }
+            }
             return;
         }
         if (!id.is_number()) return;
@@ -2271,10 +2463,9 @@ struct Lsp::Conn::Worker {
                 In m;
                 m.kind = kInInspHighlight;
                 m.id = n;
-                m.tokens.assign(4, 0);
                 for (const Value h : result) {
                     const i64 k = h["kind"].exists() ? h["kind"].integer() : 1;
-                    ++m.tokens[static_cast<size_t>(std::clamp<i64>(k, 1, 3))];
+                    ++m.counts[std::clamp<i64>(k, 1, 3)];
                 }
                 c.push(std::move(m));
                 break;
@@ -2360,12 +2551,13 @@ struct Lsp::Conn::Worker {
                 break;
             }
             case kInHints: on_hints(n, result, v["error"].exists()); break;
-            case kInTokens: on_tokens(n, result, w.about); break;
+            case kInTokens: on_tokens(n, result, w.about, w.against.get()); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
-            case kInCommand: {  // (a command run for its answer: the answer as JSON, or the error's message)
+            case kInCommand:  // (a command run for its answer: the answer as JSON, or the error's message)
+            case kInRaw: {    // (and a script's request)
                 In m;
-                m.kind = kInCommand;
+                m.kind = w.kind;
                 m.id = n;
                 if (v["error"].exists()) {
                     m.flag = true;
@@ -2428,17 +2620,17 @@ struct Lsp::Conn::Worker {
     void take_outgoing() {
         // (text_mu first, then mu: the order the main thread takes them in too.)
         std::lock_guard text_lock(c.text_mu);
-        std::vector<Out> out;
+        std::vector<Out> queued;
         {
             std::lock_guard lock(c.mu);
-            out.swap(c.out);
+            queued.swap(c.out);
         }
         // Of several whole-document changes with nothing between that
         // needs the older one, only the newest is worth sending.
         bool later_whole = false;
         const void* later_doc = nullptr;
-        for (size_t i = out.size(); i-- > 0;) {
-            Out& o = out[i];
+        for (size_t i = queued.size(); i-- > 0;) {
+            Out& o = queued[i];
             if (o.whole) {
                 if (later_whole && later_doc == o.doc) o.dead = true;
                 later_whole = true;
@@ -2448,7 +2640,7 @@ struct Lsp::Conn::Worker {
             }
         }
         std::string body, text;
-        for (Out& o : out) {
+        for (Out& o : queued) {
             if (o.dead) continue;
             if (o.forget) {
                 tokens.erase(o.about);
@@ -2459,7 +2651,7 @@ struct Lsp::Conn::Worker {
                 settings.parse(std::move(o.head));
                 continue;
             }
-            if (o.id) waiting[o.id] = {o.kind, std::move(o.about)};
+            if (o.id) waiting[o.id] = {o.kind, std::move(o.about), std::move(o.against)};
             if (!o.pieces && !o.text) {
                 frame(o.head);
                 continue;
@@ -2573,21 +2765,23 @@ struct Lsp::Conn::Worker {
             return;
         }
         // The server gets a moment to leave by itself, then is made to.
-        const pid_t pid = c.pid.load();
+        const pid_t server_pid = c.pid.load();
+        int ended = -1;  // (how it ended, as waitpid says: -1 not known)
         auto gone = [&](int ms) {
             const u64 until = steady_ms() + static_cast<u64>(ms);
             for (;;) {
                 int status;
-                const pid_t r = waitpid(pid, &status, WNOHANG);
-                if (r == pid || (r < 0 && errno != EINTR)) return true;
+                const pid_t r = waitpid(server_pid, &status, WNOHANG);
+                if (r == server_pid) ended = status;
+                if (r == server_pid || (r < 0 && errno != EINTR)) return true;
                 if (steady_ms() >= until) return false;
                 usleep(5000);
             }
         };
         if (!gone(250)) {
-            kill(pid, SIGTERM);
+            kill(server_pid, SIGTERM);
             if (!gone(400)) {
-                kill(pid, SIGKILL);
+                kill(server_pid, SIGKILL);
                 gone(2000);
             }
         }
@@ -2596,6 +2790,9 @@ struct Lsp::Conn::Worker {
             In m;
             m.kind = kInStopped;
             m.text = c.server.name + " stopped";
+            // (How, where it went by itself: a crash's signal, an exit's code.)
+            if (ended >= 0 && WIFSIGNALED(ended)) m.text += " (" + signal_words(WTERMSIG(ended)) + ")";
+            else if (ended >= 0 && WIFEXITED(ended) && WEXITSTATUS(ended) != 0) m.text += " (exit code " + std::to_string(WEXITSTATUS(ended)) + ")";
             c.push(std::move(m));
         }
     }
@@ -2733,7 +2930,11 @@ void Lsp::Document::on_edit(const TextEdit& e) {
     const bool same_text = !ed || ed->revision() == rev;
     if (ed) rev = ed->revision() + 1;
     ++version;
-    if (hub->front_ == this) hub->complete_first_edit_ = std::min(hub->complete_first_edit_, e.start);
+    if (hub->front_ == this) {
+        hub->complete_first_edit_ = std::min(hub->complete_first_edit_, e.start);
+        // (Typing on from where completion was asked: still known where the text after it went.)
+        hub->complete_typed_ = e.start == e.old_end && e.start == hub->complete_typed_ ? e.new_end : ~0ull;
+    }
     const i64 delta = static_cast<i64>(e.new_end) - static_cast<i64>(e.old_end);
     auto moved = [&](u64 x, u64 inside) {
         if (x <= e.start) return x;
@@ -2939,12 +3140,27 @@ void Lsp::drop_document(Document* d, bool tell) {
     ++state_gen_;
 }
 
+// (A Down's key, as parked_ holds it.)
+static std::string down_key(const Lsp::Down& d) { return d.name + '\n' + d.remote + '\n' + d.root; }
+
 bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& language, const std::vector<LspServer>& servers, bool* wait) {
     if (wait) *wait = false;
     if (Document* d = doc_of(key)) {
         if (d->as_given == path && d->ed == &ed) return true;
         drop_document(d, true);
     }
+    const std::string was_parked = parked_.contains(key) ? parked_[key] : std::string();
+    parked_.erase(key);
+    if (!was_parked.empty()) ++state_gen_;
+    // A server that went, for this file: held back (none), or in its pause
+    // (the file waits for it). False if it may be started.
+    auto parked = [&](Down* d) {
+        if (!d || (d->crashed && !d->held && d->due)) return false;
+        parked_[key] = down_key(*d);
+        if (was_parked != parked_[key]) ++state_gen_;  // (the status bar says it)
+        if (wait && d->crashed && !d->held) *wait = true;
+        return true;
+    };
 #if defined(_WIN32)
     (void)path;
     (void)language;
@@ -2959,6 +3175,10 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
             if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, language) != s.languages.end()) candidates.push_back(s);
         if (candidates.empty()) return false;
         const std::string remote = remote_prefix(host);
+        for (Down& d : down_)
+            if (d.crashed && d.remote == remote && path.starts_with(d.root + "/") && std::ranges::any_of(candidates, [&](const LspServer& c) { return c.name == d.name; }) &&
+                parked(&d))
+                return false;
         for (const std::unique_ptr<Server>& s : servers_) {
             if (s->remote != remote) continue;
             const bool same = s->ready ? std::ranges::any_of(candidates, [&](const LspServer& c) { return c.name == s->name; })
@@ -2995,13 +3215,28 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     std::string project_path;
     for (const std::string& e : env)
         if (e.starts_with("PATH=")) project_path = e.substr(5);
-    std::string program;
-    const LspServer* server = pick(servers, language, &program, project_path);
-    if (!server) return false;
     char real[PATH_MAX];
     if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
     const std::string full = real;
-    const std::string root = root_for(*server, full.substr(0, full.rfind('/')));
+    const std::string folder = full.substr(0, full.rfind('/'));
+    // (Those that would not start for this project left out: another may.)
+    std::vector<LspServer> usable;
+    Down* refused = nullptr;
+    for (const LspServer& s : servers) {
+        Down* d = nullptr;
+        for (Down& x : down_)
+            if (!x.crashed && x.remote.empty() && x.name == s.name && std::ranges::find(s.languages, language) != s.languages.end() && x.root == root_for(s, folder)) d = &x;
+        if (!d) usable.push_back(s);
+        else if (!refused) refused = d;
+    }
+    std::string program;
+    const LspServer* server = pick(usable, language, &program, project_path);
+    if (!server) {
+        if (refused) parked(refused);
+        return false;
+    }
+    const std::string root = root_for(*server, folder);
+    if (parked(down_at(server->name, {}, root))) return false;
     auto server_here = [&](const LspServer& want, const std::string& prog, const std::string& top) {
         for (const std::unique_ptr<Server>& have : servers_)
             if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) {
@@ -3017,8 +3252,10 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     if (!s) return false;
     Document* d = add_document(s, key, &ed, &ed.buf, path, full, language);
     // And on each server with roles for the language beside it.
-    for (const auto& [other, prog] : beside(servers, language, server->name, project_path)) {
-        Server* o = server_here(*other, prog, root_for(*other, full.substr(0, full.rfind('/'))));
+    for (const auto& [other, prog] : beside(usable, language, server->name, project_path)) {
+        const std::string top = root_for(*other, folder);
+        if (const Down* gone = down_at(other->name, {}, top); gone && !(gone->crashed && !gone->held && gone->due)) continue;  // (held back, or in its pause: tick() opens the file again)
+        Server* o = server_here(*other, prog, top);
         if (o) add_document(o, key, &ed, &ed.buf, path, full, language)->primary = d;
     }
     return true;
@@ -3032,7 +3269,28 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
 // folder, and where nothing marks a project, is the folder worked in when
 // the file is in it, else one of its servers' already started above it.
 std::string Lsp::root_for(const LspServer& server, const std::string& dir) const {
-    if (!for_matlab(server)) return find_root(dir, server.roots);
+    if (!for_matlab(server)) {
+        // The nearest folder with a marker, but a git submodule (its .git a
+        // file) inside a project that has a marker of its own above it
+        // (compile_commands.json, .clangd) is the project's: vendored code,
+        // the STM32 HAL or an ESP-IDF component, is not a project of its own.
+        std::string root = find_root(dir, server.roots);
+        if (struct stat st{}; stat((root + "/.git").c_str(), &st) == 0 && S_ISREG(st.st_mode) && root.rfind('/') != std::string::npos && root.rfind('/') > 0) {
+            std::vector<std::string> own;
+            for (const std::string& m : server.roots)
+                if (m != ".git") own.push_back(m);
+            bool found = false;
+            const std::string above = own.empty() ? root : find_root(root.substr(0, root.rfind('/')), own, &found);
+            if (found) root = above;
+        }
+        // And a server of its kind already running for a folder holding it
+        // (a docs/requirements.txt inside a project pyright has): that one,
+        // not a second one with its own index.
+        const std::string* holder = nullptr;
+        for (const std::unique_ptr<Server>& have : servers_)
+            if (have->remote.empty() && have->name == server.name && root.starts_with(have->root + "/") && (!holder || have->root.size() > holder->size())) holder = &have->root;
+        return holder ? *holder : root;
+    }
     std::string at = dir;
     for (size_t slash; (slash = at.rfind('/')) != std::string::npos && slash > 0;) {
         const std::string_view name = std::string_view(at).substr(slash + 1);
@@ -3131,7 +3389,10 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
 #endif
 }
 
-void Lsp::close_doc(u64 key) { drop_document(doc_of(key), true); }
+void Lsp::close_doc(u64 key) {
+    parked_.erase(key);
+    drop_document(doc_of(key), true);
+}
 
 bool Lsp::is_open(u64 key) const { return doc_of(key) != nullptr; }
 
@@ -3304,6 +3565,10 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     for (Document* d : on) drop_document(d, !kill_now);
     if (last_ == s) last_ = nullptr;
     if (asked_ == s) asked_ = nullptr;
+    std::erase_if(holder_, [&](const auto& h) { return h.second == s; });
+    std::erase_if(asking_, [&](const Asking& a) { return a.server == s; });
+    std::erase_if(found_more_, [&](const auto& f) { return f.second == s; });
+    found_id_ = found_more_.empty() ? 0 : found_more_.front().first;
     if (resolve_server_ == s) resolve_server_ = nullptr, resolve_id_ = 0;
     if (format_server_ == s) format_server_ = nullptr, format_id_ = 0;
     if (std::erase_if(actions_more_, [&](const auto& a) { return a.second == s; })) actions_flush_ = true;
@@ -3345,6 +3610,8 @@ std::string Lsp::log_path(const std::string& server_name) {
 
 void Lsp::shutdown() {
     while (!servers_.empty()) stop_server(servers_.back().get(), false);
+    down_.clear();
+    parked_.clear();
     docs_.clear();
     front_ = nullptr;
     last_ = nullptr;
@@ -3352,7 +3619,7 @@ void Lsp::shutdown() {
     ++problems_gen_;
 }
 
-void Lsp::tick() {
+bool Lsp::tick() {
     const u64 now = now_ns();
     for (size_t i = 0; i < servers_.size();) {
         Server* s = servers_[i].get();
@@ -3362,6 +3629,17 @@ void Lsp::tick() {
         }
         ++i;
     }
+    bool again = false;
+    for (Down& d : down_) {
+        if (!d.crashed || d.held || d.due || now < d.retry_ns) continue;
+        d.due = again = true;
+        // (One beside files' own: those files are opened again, on both.)
+        if (d.beside)
+            for (const u64 key : d.keys)
+                if (Document* x = doc_of(key)) drop_document(x, true);
+    }
+    if (again) ++state_gen_;
+    return again;
 }
 
 u64 Lsp::next_tick_ns() const {
@@ -3371,6 +3649,8 @@ u64 Lsp::next_tick_ns() const {
             const u64 at = s->idle_since + idle_stop_ms_ * 1'000'000;
             due = due ? std::min(due, at) : at;
         }
+    for (const Down& d : down_)
+        if (d.crashed && !d.held && !d.due) due = due ? std::min(due, d.retry_ns) : d.retry_ns;
     return due;
 }
 
@@ -3689,7 +3969,10 @@ bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[kind]); 
 bool Lsp::can_highlight() const { return asked_doc(caps_highlight); }
 bool Lsp::can_hierarchy(bool types) const { return asked_doc(types ? caps_types : caps_calls); }
 bool Lsp::can_outline() const { return asked_doc(caps_outline); }
-bool Lsp::can_find_symbols() const { return asked_doc(caps_symbols); }
+bool Lsp::can_find_symbols() const {
+    if (asked_doc(caps_symbols)) return true;
+    return std::ranges::any_of(servers_, [](const std::unique_ptr<Server>& s) { return s->ready && s->caps.symbols; });
+}
 bool Lsp::can_switch() const { return front_ready() && front_->server->shown.find("clangd") != std::string::npos; }
 bool Lsp::can_rename() const { return front_ready() && front_->server->caps.rename; }
 // (A server beside the file's own that is for formatting formats it, where
@@ -3752,8 +4035,16 @@ void Lsp::cancel(Server* s, u32* latest) {
     *latest = 0;
 }
 
+// The question under way in that slot cancelled on the server it went to
+// (another than the last asked, with a server beside the file's own: a
+// hover to one, a definition to the other).
+void Lsp::cancel_held(u32* latest) {
+    const auto it = holder_.find(latest);
+    cancel(it != holder_.end() ? it->second : nullptr, latest);
+}
+
 u32 Lsp::ask(Document* d, const char* method, u64 offset, u8 kind, std::string_view extra, u32* latest) {
-    cancel(asked_ ? asked_ : d->server, latest);
+    cancel_held(latest);
     asked_ = d->server;
     const u32 id = next_id_++;
     std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method + R"(","params":{"textDocument":{"uri":)";
@@ -3765,13 +4056,16 @@ u32 Lsp::ask(Document* d, const char* method, u64 offset, u8 kind, std::string_v
     send(*d->server->conn, std::move(m), id, kind);
     ++sent_;
     *latest = id;
+    holder_[latest] = d->server;
     return id;
 }
 
-void Lsp::complete(u64 offset, char trigger) {
+void Lsp::complete(u64 offset, char trigger, bool again) {
     if (!can_complete()) return;
     std::string context;
-    if (trigger) {
+    if (again) {  // (TriggerForIncompleteCompletions: no character with it)
+        context = R"(,"context":{"triggerKind":3})";
+    } else if (trigger) {
         context = R"(,"context":{"triggerKind":2,"triggerCharacter":)";
         json::quote(context, std::string_view(&trigger, 1));
         context += '}';
@@ -3781,6 +4075,7 @@ void Lsp::complete(u64 offset, char trigger) {
     ask(front_, "textDocument/completion", offset, kInCompletion, context, &complete_id_);
     complete_at_ = offset;
     complete_first_edit_ = ~0ull;
+    complete_typed_ = offset;
 }
 
 void Lsp::hover(u64 offset) {
@@ -3789,9 +4084,32 @@ void Lsp::hover(u64 offset) {
     hover_at_ = offset;
 }
 
-void Lsp::signature(u64 offset) {
+void Lsp::signature(u64 offset, char trigger, bool retrigger) {
     if (!can_signature()) return;
-    ask(front_, "textDocument/signatureHelp", offset, kInSignature, {}, &sig_id_);
+    // (What set it off, and, asked again while it shows, what it shows: the
+    // server keeps the overload gone to, and says null once the call is left.)
+    std::string context = R"(,"context":{"triggerKind":)" + std::string(trigger ? "2" : retrigger ? "3" : "1");
+    if (trigger) {
+        context += R"(,"triggerCharacter":)";
+        json::quote(context, std::string_view(&trigger, 1));
+    }
+    context += std::string(R"(,"isRetrigger":)") + (retrigger && !sig_.empty() ? "true" : "false");
+    if (retrigger && !sig_.empty() && !sig_raw_.empty()) {
+        context += R"(,"activeSignatureHelp":{"signatures":)" + sig_raw_ + R"(,"activeSignature":)" + std::to_string(sig_.index);
+        if (sig_param_ >= 0) context += R"(,"activeParameter":)" + std::to_string(sig_param_);
+        context += "}";
+    }
+    context += "}";
+    if (!retrigger) sig_chosen_ = false;
+    ask(front_, "textDocument/signatureHelp", offset, kInSignature, context, &sig_id_);
+}
+
+bool Lsp::signature_next(int by) {
+    if (sigs_.size() < 2 || sig_.empty()) return false;
+    const size_t n = sigs_.size();
+    sig_ = sigs_[(sig_.index + n + static_cast<size_t>(by % static_cast<int>(n) + static_cast<int>(n))) % n];
+    sig_chosen_ = true;
+    return true;
 }
 
 void Lsp::definition(u64 offset) {
@@ -3888,13 +4206,14 @@ void Lsp::hierarchy_expand(const std::string& raw, HierKind kind) {
 
 // A question whose parameters are not a document and a place.
 u32 Lsp::ask_with(Server* s, const char* method, const std::string& params, u8 kind, u32* latest) {
-    cancel(asked_ ? asked_ : s, latest);
+    cancel_held(latest);
     asked_ = s;
     const u32 id = next_id_++;
     std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method + R"(","params":)" + params + "}";
     send(*s->conn, std::move(m), id, kind);
     ++sent_;
     *latest = id;
+    holder_[latest] = s;
     return id;
 }
 
@@ -3921,13 +4240,32 @@ void Lsp::outline() {
     ask_with(asked_doc(caps_outline)->server, "textDocument/documentSymbol", p, kInOutline, &outline_id_);
 }
 
-void Lsp::find_symbols(const std::string& query) {
+// Asked of every server that finds a project's symbols and is for this
+// project (`root`: its folder, else every one), not the front file's alone:
+// from a Python file, the C++ class of a pybind11 project; with no file
+// open, still found. The answers are put together as they come.
+void Lsp::find_symbols(const std::string& query, const std::string& root) {
     if (!can_find_symbols()) return;
+    for (auto [id, s] : found_more_) cancel(s, &id);
+    found_more_.clear();
+    found_id_ = 0;
     found_asked_ = query;
-    std::string p = R"({"query":)";
-    json::quote(p, query);
-    p += "}";
-    ask_with(asked_doc(caps_symbols)->server, "workspace/symbol", p, kInSymbols, &found_id_);
+    found_parts_ = 0;
+    const Document* own = asked_doc(caps_symbols);
+    for (const std::unique_ptr<Server>& s : servers_) {
+        if (!s->ready || !s->caps.symbols || !s->conn) continue;
+        const std::string top = s->remote + s->root;
+        const bool fits = root.empty() || top == root || top.starts_with(root + "/") || root.starts_with(top + "/");
+        if (!fits && !(own && own->server == s.get())) continue;
+        const u32 id = next_id_++;
+        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/symbol","params":{"query":)";
+        json::quote(m, query);
+        m += "}}";
+        send(*s->conn, std::move(m), id, kInSymbols);
+        ++sent_;
+        found_more_.push_back({id, s.get()});
+    }
+    if (!found_more_.empty()) found_id_ = found_more_.front().first;  // (asking() and finding(): some still to come)
 }
 
 void Lsp::switch_header() {
@@ -3989,7 +4327,7 @@ void Lsp::rename(u64 offset, const std::string& name) {
     rename_version_ = front_->version;
 }
 
-void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
+void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
     Document* d = formatter(key ? doc_of(key) : front_, !whole);
     if (!d) return;
     const Caps& caps = d->server->caps;
@@ -4008,10 +4346,19 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
         range += "}";
         w.key("range").raw(range);
     }
-    // (How wide a tab is and whether to indent with tabs, as the editor has them.)
-    const u32 tab = d->ed ? d->ed->tab_width : 4;
-    bool tabs = false;
-    if (d->ed) d->ed->guess_indent(&tabs);
+    // (How wide a level of indentation is and whether it is a tab, as the
+    // editor has them: the App's, from the status bar, the settings, an
+    // .editorconfig or the guess; else a guess from the text. A 2-space
+    // JSON file, tabs 4 wide, stays at 2.)
+    u32 tab = indent;
+    bool tabs = indent && !spaces;
+    if (!indent) {
+        tab = d->ed ? d->ed->tab_width : 4;
+        if (d->ed) {
+            const u32 step = d->ed->guess_indent(&tabs);
+            if (!tabs && step) tab = step;
+        }
+    }
     w.key("options").begin_object().member("tabSize", tab).member("insertSpaces", !tabs).member("trimTrailingWhitespace", true).end_object();
     w.end_object().end_object();
     send(*d->server->conn, std::move(w.out), id, kInFormat);
@@ -4024,7 +4371,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
     format_failed_ = false;
 }
 
-void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi) {
+void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi, const std::vector<std::string>& only, bool automatic) {
     if (!can_act()) return;
     Document* d = front_;
     cancel(d->server, &actions_id_);
@@ -4053,7 +4400,18 @@ void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi) {
             first = false;
             m += x.raw;
         }
-        m += "]}}}";
+        m += "]";
+        // (Of these kinds only, "source.organizeImports" say; and asked by
+        // the user, or by blit itself, as before a save.)
+        if (!only.empty()) {
+            m += R"(,"only":[)";
+            for (size_t k = 0; k < only.size(); ++k) {
+                if (k) m += ',';
+                json::quote(m, only[k]);
+            }
+            m += "]";
+        }
+        m += automatic ? R"(,"triggerKind":2}}})" : R"(,"triggerKind":1}}})";
         send(*on->server->conn, std::move(m), id, kInActions);
         ++sent_;
         return id;
@@ -4120,29 +4478,33 @@ bool watch_matches(const RawWatch& w, const std::string& path) {
 
 }  // namespace
 
+// (A server on another machine too: its files are looked at there, through
+// blit's agent, filewatch.hpp; one whose agent cannot was not told blit
+// watches for it, send_initialize, and watches for itself.)
 bool Lsp::watches_files() const {
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty()) return true;
+        if (!s->watches.empty()) return true;
     return false;
 }
 
 std::vector<std::string> Lsp::watched_roots() const {
     std::vector<std::string> out;
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
+        if (!s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
     return out;
 }
 
 void Lsp::files_changed(const std::vector<FileChange>& changes) {
     for (const std::unique_ptr<Server>& s : servers_) {
-        if (!s->remote.empty() || s->watches.empty() || !s->conn || !s->ready) continue;
+        if (s->watches.empty() || !s->conn || !s->ready) continue;
         std::string m;
         for (const FileChange& f : changes) {
             const u8 bit = f.type == FileChange::kCreated ? 1 : f.type == FileChange::kChanged ? 2 : 4;
             if (std::ranges::none_of(s->watches, [&](const RawWatch& w) { return (w.kind & bit) && watch_matches(w, f.path); })) continue;
+            if (!s->remote.empty() && !f.path.starts_with(s->remote + "/")) continue;  // (another machine's, or this one's: not its)
             m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
             m += R"({"uri":)";
-            json::quote(m, path_to_uri(f.path));
+            json::quote(m, path_to_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
             m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
         }
         if (m.empty()) continue;
@@ -4215,6 +4577,24 @@ void Lsp::run_command(const std::string& command, u32 server) {
     ask_with(s, "workspace/executeCommand", command, kInCommand, &command_id_);
 }
 
+bool Lsp::request_raw(u64 key, const std::string& method, const std::string& params, u64 tag) {
+    Document* d = key ? doc_of(key) : front_;
+    if (!d || !d->server || !d->server->ready || !d->server->conn) return false;
+    const u32 id = next_id_++;
+    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":)";
+    json::quote(m, method);
+    m += R"(,"params":)" + (params.empty() ? std::string("null") : params) + "}";
+    send(*d->server->conn, std::move(m), id, kInRaw);
+    ++sent_;
+    raw_asked_[id] = tag;
+    return true;
+}
+
+std::string Lsp::uri_of(u64 key) const {
+    const Document* d = key ? doc_of(key) : front_;
+    return d ? d->uri : std::string();
+}
+
 std::vector<std::pair<std::string, u32>> Lsp::commands() const {
     std::vector<std::pair<std::string, u32>> out;
     if (!front_ready()) return out;
@@ -4233,7 +4613,7 @@ const std::string& Lsp::server_shown(u32 id) const {
 
 bool Lsp::asking() const {
     if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
-        !actions_more_.empty() || command_id_ ||
+        !actions_more_.empty() || command_id_ || !raw_asked_.empty() ||
         place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || link_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
@@ -4257,6 +4637,24 @@ bool Lsp::take_apply(LspWorkspaceEdit* edit, std::string* label) {
     *edit = std::move(applying_.edit);
     *label = applying_.label;
     return true;
+}
+
+// A server's question (window/showMessageRequest) answered: the action
+// chosen (its title), or none (-1: put aside).
+void Lsp::answer_message(u64 serial, int choice, const std::vector<std::string>& actions) {
+    const auto it = std::ranges::find(asking_, serial, &Asking::serial);
+    if (it == asking_.end()) return;
+    std::string m = R"({"jsonrpc":"2.0","id":)" + it->id + R"(,"result":)";
+    if (choice >= 0 && static_cast<size_t>(choice) < actions.size()) {
+        m += R"({"title":)";
+        json::quote(m, actions[static_cast<size_t>(choice)]);
+        m += "}}";
+    } else {
+        m += "null}";
+    }
+    if (it->server->conn) send(*it->server->conn, std::move(m));
+    ++sent_;
+    asking_.erase(it);
 }
 
 void Lsp::answer_apply(bool applied) {
@@ -4408,7 +4806,13 @@ void Lsp::ask_tokens(u64 key) {
         json::quote(m, d->tokens_result);
     }
     m += "}}";
-    send(*d->server->conn, std::move(m), id, kInTokens, d->uri);
+    Lsp::Conn::Out o;
+    o.head = std::move(m);
+    o.id = id;
+    o.kind = kInTokens;
+    o.about = d->uri;
+    o.against = std::make_shared<const std::string>(d->buf->text(0, d->buf->size()));  // (a copy, quick beside decoding: that is the worker's)
+    queue(*d->server->conn, std::move(o));
     ++sent_;
     d->tokens_id = id;
     d->tokens_version = d->version;
@@ -4446,13 +4850,105 @@ const std::vector<std::string>* Lsp::token_modifiers(u64 key) const {
 // again until its connection is made again.)
 void Lsp::server_gone(Server* s, const std::string& why, bool none_there) {
     if (!why.empty()) message_ = "language server: " + why;
-    failed_.push_back(s->shown);
-    if (none_there)
-        for (const std::string& name : s->candidates) failed_.push_back(name + s->shown.substr(s->name.size()));  // (shown is the name and "@host")
+    if (s->remote.empty() && !none_there) {  // (this machine's: not tried again for its project, which another may need it for)
+        Down* d = down_at(s->name, s->remote, s->root);
+        if (!d) {
+            down_.push_back({});
+            d = &down_.back();
+        }
+        d->name = s->name, d->shown = s->shown, d->root = s->root, d->why = why;
+        d->crashed = d->held = d->due = false;
+        d->at.clear(), d->keys.clear();
+    } else {
+        failed_.push_back(s->shown);
+        if (none_there)
+            for (const std::string& name : s->candidates) failed_.push_back(name + s->shown.substr(s->name.size()));  // (shown is the name and "@host")
+    }
     // (Nobody is left to say goodbye to.)
     for (const std::unique_ptr<Document>& d : docs_)
         if (d->server == s) d->opened = false;
     stop_server(s, false);
+}
+
+Lsp::Down* Lsp::down_at(const std::string& name, const std::string& remote, const std::string& root) {
+    for (Down& d : down_)
+        if (d.name == name && d.remote == remote && d.root == root) return &d;
+    return nullptr;
+}
+
+
+// A server that was up stopped by itself (it crashed, or ran out of
+// memory): its documents wait a moment and go to it started again, as
+// VS Code does, up to kRestarts times in kRestartWindowNs; then it is held
+// back, for its project only, until restarted by hand.
+void Lsp::server_crashed(Server* s, const std::string& why) {
+    message_ = "language server: " + why;
+    Down* d = down_at(s->name, s->remote, s->root);
+    if (!d || !d->crashed) {
+        if (!d) {
+            down_.push_back({});
+            d = &down_.back();
+        }
+        *d = {};
+        d->name = s->name, d->shown = s->shown, d->remote = s->remote, d->root = s->root;
+        d->crashed = true;
+    }
+    const u64 now = now_ns();
+    d->why = why;
+    std::erase_if(d->at, [&](u64 t) { return now - t > kRestartWindowNs; });
+    d->at.push_back(now);
+    d->held = d->at.size() >= static_cast<size_t>(kRestarts);
+    d->retry_ns = d->held ? 0 : now + (500'000'000ull << (d->at.size() - 1));
+    d->due = false;
+    d->keys.clear();
+    d->beside = false;
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->server == s) {
+            if (x->primary) d->beside = true;
+            if (std::ranges::find(d->keys, x->key) == d->keys.end()) d->keys.push_back(x->key);
+        }
+    crashed_.push_back(*d);
+    ++state_gen_;
+    if (!d->beside)  // (a file's own: the file has none until it is back. One beside it: the file keeps its own meanwhile)
+        for (const u64 key : d->keys) parked_[key] = down_key(*d);
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->server == s) x->opened = false;
+    stop_server(s, false);
+}
+
+const Lsp::Down* Lsp::down_of(u64 key) const {
+    const auto it = parked_.find(key);
+    if (it == parked_.end()) return nullptr;
+    for (const Down& d : down_)
+        if (down_key(d) == it->second) return !d.crashed || d.held || !d.due ? &d : nullptr;
+    return nullptr;
+}
+
+std::string Lsp::restart(u64 key) {
+    std::string name, remote, root, shown;
+    if (const Document* d = doc_of(key)) {
+        name = d->server->name, remote = d->server->remote, root = d->server->root, shown = d->server->shown;
+    } else if (const Down* w = down_of(key)) {
+        name = w->name, remote = w->remote, root = w->root, shown = w->shown;
+    } else {
+        return {};
+    }
+    std::erase_if(down_, [&](const Down& d) { return d.name == name && d.remote == remote && d.root == root; });
+    std::erase_if(failed_, [&](const std::string& f) { return f == shown; });
+    for (size_t i = servers_.size(); i-- > 0;)
+        if (servers_[i]->name == name && servers_[i]->remote == remote && servers_[i]->root == root) stop_server(servers_[i].get(), true);
+    parked_.clear();  // (each offered a server again: open() parks those still without)
+    ++state_gen_;
+    return shown;
+}
+
+bool Lsp::restart_server(const std::string& shown, const std::string& root) {
+    bool any = std::erase_if(down_, [&](const Down& d) { return d.shown == shown && d.root == root; }) > 0;
+    for (size_t i = servers_.size(); i-- > 0;)
+        if (servers_[i]->shown == shown && servers_[i]->root == root) stop_server(servers_[i].get(), true), any = true;
+    parked_.clear();
+    ++state_gen_;
+    return any;
 }
 
 // Whether nothing but blank lines and comments follow `at` in its cell of
@@ -4493,6 +4989,8 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
         x.code = std::move(r.code);
         x.raw = std::move(r.raw);
         x.related = std::move(r.related);
+        x.tags = r.tags;
+        x.href = std::move(r.href);
         x.from = id;
         // (The same said twice at one place by a server: once. Two servers'
         // are both kept, each with its own fixes.)
@@ -4554,7 +5052,10 @@ u32 Lsp::poll() {
             case kInFailed:
             case kInStopped:
                 if (m.missing && m.kind == kInFailed && !s->remote.empty()) missing_.push_back({s->language, at_host(s->remote).substr(1), s->candidates});
-                server_gone(s, m.text, m.flag && m.kind == kInFailed);
+                // (One that was up and went by itself is started again; one
+                // whose connection dropped comes back with it.)
+                if (m.kind == kInStopped && s->ready && !m.text.empty()) server_crashed(s, m.text);
+                else server_gone(s, m.text, m.flag && m.kind == kInFailed);
                 news |= kState | kDiagnostics;
                 break;
             case kInDiagnostics: {
@@ -4595,6 +5096,26 @@ u32 Lsp::poll() {
             case kInIgnore:
                 std::erase(executing_, m.id);
                 break;
+            case kInShowMessage: {
+                // Said once a distinct text a server (a question each time it is asked).
+                std::string text = m.message;
+                while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.pop_back();
+                if (text.size() > 600) text.resize(600);
+                if (!m.flag && !s->said.insert(text).second) break;
+                if (!m.flag && s->said.size() > 200) s->said.clear();
+                ServerMessage x;
+                x.server = s->shown;
+                x.type = static_cast<u8>(m.id);
+                x.text = std::move(text);
+                for (LspAction& a : m.actions) x.actions.push_back(std::move(a.title));
+                if (m.flag) {
+                    x.serial = ++message_serial_;
+                    asking_.push_back({x.serial, s, std::move(m.text)});
+                }
+                server_messages_.push_back(std::move(x));
+                news |= kState;
+                break;
+            }
             case kInShowDocument:
                 show_ = {};
                 show_.path = m.text.empty() ? m.message : m.text;
@@ -4605,6 +5126,14 @@ u32 Lsp::poll() {
                 show_external_ = m.text.empty();
                 news |= kShow;
                 break;
+            case kInRaw: {
+                const auto it = raw_asked_.find(m.id);
+                if (it == raw_asked_.end()) break;
+                raw_answers_.push_back({it->second, m.flag, std::move(m.text)});
+                raw_asked_.erase(it);
+                news |= kRaw;
+                break;
+            }
             case kInCommand:
                 if (m.id != command_id_) break;
                 command_id_ = 0;
@@ -4639,6 +5168,18 @@ u32 Lsp::poll() {
                             last_from = offset_at(b, last_line, last_col, s->caps.utf16);
                         }
                         if (last_from <= complete_first_edit_) it.replace_from = last_from;
+                        // (Its range going on past where it was asked, on that
+                        // line: those bytes go too, counted from the end of
+                        // what has been typed since, which they follow.)
+                        if (r.whole_range && it.replace_from != ~0ull && r.range.l1 == r.range.l0 && complete_typed_ != ~0ull && complete_typed_ <= b.size()) {
+                            const u64 asked_line = b.line_of(complete_at_);
+                            const std::string typed = b.text(complete_at_, complete_typed_ - complete_at_);
+                            if (asked_line == r.range.l1 && typed.find('\n') == std::string::npos) {
+                                const u32 more = s->caps.utf16 ? utf16_units(typed) : static_cast<u32>(typed.size());
+                                const u64 end = offset_at(b, r.range.l1, r.range.c1 + more, s->caps.utf16);
+                                if (end > complete_typed_ && end - complete_typed_ < 4096) it.replace_tail = static_cast<u32>(end - complete_typed_);
+                            }
+                        }
                     }
                     for (RawItem::Extra& x : r.extra) {
                         const u64 a = offset_at(b, x.r.l0, x.r.c0, s->caps.utf16), z = offset_at(b, x.r.l1, x.r.c1, s->caps.utf16);
@@ -4657,24 +5198,32 @@ u32 Lsp::poll() {
                 hover_markdown_ = std::move(m.text);
                 news |= kHover;
                 break;
-            case kInSignature:
+            case kInSignature: {
                 if (m.id != sig_id_ || !front_asked) break;
                 sig_id_ = 0;
+                // (The same overloads as before, one of them gone to: that
+                // one still, whatever the server took for the best.)
+                const bool same = !sigs_.empty() && sigs_.size() == m.sigs.size() &&
+                                  std::ranges::equal(sigs_, m.sigs, [](const SignatureInfo& x, const SignatureInfo& y) { return x.label == y.label; });
+                const u32 chosen = sig_.index;
+                sigs_ = std::move(m.sigs);
                 sig_ = std::move(m.sig);
+                if (same && sig_chosen_ && chosen < sigs_.size()) sig_ = sigs_[chosen];
+                if (!same) sig_chosen_ = false;
+                sig_raw_ = std::move(m.text);
+                sig_param_ = m.flag ? m.version : -1;
                 news |= kSignature;
                 break;
+            }
             case kInDefinition:
-                if (m.id != def_id_ || !front_asked) break;
-                def_id_ = 0;
-                def_ = std::move(m.loc);
-                news |= kDefinition;
-                break;
             case kInReferences:
             case kInPlaces: {
-                const bool refs = m.kind == kInReferences;
-                if (m.id != (refs ? refs_id_ : place_id_) || !front_asked) break;
-                (refs ? refs_id_ : place_id_) = 0;
-                std::vector<LspPlace>& list = refs ? refs_ : places_;
+                const bool refs = m.kind == kInReferences, defs = m.kind == kInDefinition;
+                u32& id = defs ? def_id_ : refs ? refs_id_ : place_id_;
+                if (m.id != id || !front_asked) break;
+                id = 0;
+                if (defs) def_ = std::move(m.loc);
+                std::vector<LspPlace>& list = defs ? def_places_ : refs ? refs_ : places_;
                 list = std::move(m.places);
                 // Lines in files that are open come from their tabs, as they are now.
                 for (size_t i = 0; i < list.size() && i < m.ranges.size(); ++i) {
@@ -4692,7 +5241,7 @@ u32 Lsp::poll() {
                     if (line.size() > 400) line.resize(400);
                     p.text = std::move(line);
                 }
-                news |= refs ? kReferences : kPlaces;
+                news |= defs ? kDefinition : refs ? kReferences : kPlaces;
                 break;
             }
             case kInInspHover:
@@ -4723,7 +5272,7 @@ u32 Lsp::poll() {
                     for (LspHierItem& h : m.hier) insp_.ref_at.push_back(std::move(h.at));
                 } else if (m.kind == kInInspImpls) insp_.impls = std::max<i64>(0, m.version);
                 else if (m.kind == kInInspExpand) insp_.expansion = std::move(m.text);
-                else if (m.kind == kInInspHighlight) insp_.mentions = static_cast<i32>(m.tokens[1]), insp_.reads = static_cast<i32>(m.tokens[2]), insp_.writes = static_cast<i32>(m.tokens[3]);
+                else if (m.kind == kInInspHighlight) insp_.mentions = static_cast<i32>(m.counts[1]), insp_.reads = static_cast<i32>(m.counts[2]), insp_.writes = static_cast<i32>(m.counts[3]);
                 else if (m.kind == kInInspCallPrep || m.kind == kInInspTypePrep) {
                     // (The item at the name: what comes in and goes out of it asked next, of the same server.)
                     const bool types = m.kind == kInInspTypePrep;
@@ -4812,13 +5361,21 @@ u32 Lsp::poll() {
                 news |= kOutline;
                 break;
             }
-            case kInSymbols:
-                if (m.id != found_id_) break;
-                found_id_ = 0;
-                found_ = std::move(m.symbols);
+            case kInSymbols: {
+                const auto it = std::ranges::find(found_more_, m.id, &std::pair<u32, Server*>::first);
+                if (it == found_more_.end()) break;
+                found_more_.erase(it);
+                found_id_ = found_more_.empty() ? 0 : found_more_.front().first;
+                // (The first answer to this query replaces the list; the
+                // others' are added to it, but those already in it.)
+                if (found_parts_++ == 0) found_.clear();
+                for (LspSymbol& y : m.symbols)
+                    if (std::ranges::none_of(found_, [&](const LspSymbol& z) { return z.name == y.name && z.path == y.path && z.line == y.line; }))
+                        found_.push_back(std::move(y));
                 found_query_ = found_asked_;
                 news |= kSymbols;
                 break;
+            }
             case kInSwitch:
                 if (m.id != switch_id_ || !front_asked) break;
                 switch_id_ = 0;
@@ -5019,44 +5576,10 @@ u32 Lsp::poll() {
                     d->tokens_version = -1;
                     break;
                 }
-                // Each token is five numbers: lines down from the last, the
-                // column (from the last one's, on the same line), length,
-                // type and modifiers.
-                d->tokens.clear();
-                d->tokens.reserve(m.tokens.size() / 5);
+                // (Decoded on the worker, against the text as it was when
+                // asked, which it still is: the version is the same.)
                 const Buffer& b = *d->buf;
-                const bool utf16 = s->caps.utf16;
-                u32 line = 0, col = 0;
-                u64 ls = 0, le = 0;
-                std::string text;  // (the line, when columns are UTF-16)
-                const u64 lines = b.line_count();
-                for (size_t i = 0; i + 5 <= m.tokens.size(); i += 5) {
-                    const u32 dl = m.tokens[i], dc = m.tokens[i + 1], len = m.tokens[i + 2];
-                    if (dl) {
-                        line += dl;
-                        col = dc;
-                    } else {
-                        col += dc;
-                    }
-                    if (i == 0 || dl) {
-                        if (line >= lines) break;
-                        ls = b.line_start(line);
-                        le = line + 1 < lines ? b.line_start(line + 1) - 1 : b.size();
-                        if (utf16) text = b.text(ls, std::min<u64>(le - ls, 1u << 20));
-                    }
-                    SemanticToken t;
-                    if (utf16) {
-                        t.start = ls + column_in(text, col, true);
-                        t.end = ls + column_in(text, col + len, true);
-                    } else {
-                        t.start = std::min(ls + col, le);
-                        t.end = std::min(ls + col + len, le);
-                    }
-                    if (t.end <= t.start) continue;
-                    t.type = static_cast<u16>(std::min<u32>(m.tokens[i + 3], 0xFFFF));
-                    t.mods = m.tokens[i + 4];
-                    d->tokens.push_back(t);
-                }
+                d->tokens = std::move(m.decoded);
                 if (auto c = std::ranges::find(s->caps.token_types, std::string_view("comment")); c != s->caps.token_types.end())
                     drop_device_lines(b, d->tokens, static_cast<u16>(c - s->caps.token_types.begin()));
                 ++d->tokens_gen;

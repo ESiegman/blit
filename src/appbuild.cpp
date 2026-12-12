@@ -87,7 +87,7 @@ struct App::BuildUi final : Builds::Host {
     void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
-    void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }
+    void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flash_ended(doc, ok, kind); }
     void firmware_monitor(const BuildTask& t) override { app.firmware_monitor(t); }
     void hold_board(const BuildTask& t, u64 doc) override {
         app.serial_release(app.firmware_board(t).board);
@@ -392,6 +392,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     test_junit_again();  // (a run that wrote a JUnit report: its results)
     test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
+    pio_programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);
@@ -443,10 +444,10 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     const std::string what = t.config ? (t.program + (t.args.empty() ? "" : " " + t.args)) : t.cmd;
     const bool vscode = t.system == "VS Code";
     const std::string from = vscode ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
-                                    : " is from this folder's .blit, which came with the repository (it was cloned), not from you. It runs:\n\n";
+                                    : " is from this folder's .blit, and you have not trusted the folder yet. It runs:\n\n";
     const std::string asked = "Trust " + root + "?\n\n" + t.name + from + what +
                               "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on.";
-    if (!confirm(asked, "Trust and run")) return false;
+    if (!confirm(asked, "Trust and run", "Cancel", false)) return false;
     trust_folder(root);
     return true;
 }

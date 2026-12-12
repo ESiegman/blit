@@ -258,14 +258,16 @@ int Renderer::add_window(SDL_Window* win, std::string* err) {
     }
     surface = SDL_Metal_GetLayer(static_cast<SDL_MetalView>(x.view));
 #endif
-    x.id = blit_gpu_window_add(gpu_, surface);
-    if (!x.id) {
+    x.surface = surface;
+    x.gpu = blit_gpu_window_add(gpu_, surface);
+    if (!x.gpu) {
 #if defined(__APPLE__)
         SDL_Metal_DestroyView(static_cast<SDL_MetalView>(x.view));
 #endif
-        if (err) *err = "the GPU cannot draw in that window";
+        if (err) *err = "the GPU cannot draw in that window (its display offers none of the formats it draws in: blit's messages say more)";
         return 0;
     }
+    x.id = ++next_extra_;
     extra_.push_back(x);
     return x.id;
 }
@@ -274,7 +276,7 @@ void Renderer::drop_window(int id) {
     const auto it = std::find_if(extra_.begin(), extra_.end(), [&](const Extra& x) { return x.id == id; });
     if (it == extra_.end()) return;
     if (using_ == id) use_window(0);
-    blit_gpu_window_drop(gpu_, id);
+    if (it->gpu && gpu_) blit_gpu_window_drop(gpu_, it->gpu);
 #if defined(__APPLE__)
     if (it->view) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(it->view));
 #endif
@@ -284,13 +286,15 @@ void Renderer::drop_window(int id) {
 bool Renderer::use_window(int id) {
     if (!gpu_ || id == using_) return gpu_ != nullptr;
     SDL_Window* win = first_;
+    int gpu_id = 0;
     if (id) {
         const auto it = std::find_if(extra_.begin(), extra_.end(), [&](const Extra& x) { return x.id == id; });
-        if (it == extra_.end()) return false;
+        if (it == extra_.end() || !it->gpu) return false;
         win = it->win;
+        gpu_id = it->gpu;
     }
     release();
-    if (!blit_gpu_window_use(gpu_, id)) return false;
+    if (!blit_gpu_window_use(gpu_, gpu_id)) return false;
     using_ = id;
     win_ = win;
     return true;
@@ -326,6 +330,44 @@ bool use_lavapipe() {
 }  // namespace
 #endif
 
+// The device, for a window's view (null: offscreen only): the GPU's, or
+// where its driver will not start, Mesa's lavapipe's (drawing with the CPU).
+// Null if neither can be made, and why.
+BlitGpu* Renderer::make_gpu(void* surface, std::string* why_out) {
+    BlitGpuShaders sh{};
+    const int src = BLIT_SHADERS_COMPILED ? 0 : 1;
+    sh.vertex = {kVert, sizeof kVert, src};
+    sh.fragment[BLIT_PIPE_TEXT] = {kText, sizeof kText, src};
+    sh.fragment[BLIT_PIPE_TEXT_FX] = {kTextFx, sizeof kTextFx, src};
+    sh.fragment[BLIT_PIPE_TEXT_DIM] = {kTextDim, sizeof kTextDim, src};
+    sh.fragment[BLIT_PIPE_POPUP] = {kPopup, sizeof kPopup, src};
+    sh.fragment[BLIT_PIPE_POPUP_FX] = {kPopupFx, sizeof kPopupFx, src};
+    sh.image = {kImage, sizeof kImage, src};
+    const std::string cache = cache_dir();
+    char why[512] = "";
+    BlitGpu* gpu = blit_gpu_create(surface, &sh, frames_in_flight_, debug_ ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
+#if !defined(__APPLE__)
+    // The GPU's driver would not start (none installed, a broken one, a
+    // virtual machine's, a GPU it does not know): the same with lavapipe,
+    // and said; else why not, and how to get it.
+    if (!gpu && !software_) {
+        gpu_failed_ = why;
+        if (use_lavapipe()) {
+            SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);
+            gpu = blit_gpu_create(surface, &sh, frames_in_flight_, debug_ ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
+            software_ = gpu != nullptr;
+            if (gpu) std::fprintf(stderr, "blit: the GPU could not be used (%s): drawing with the CPU (lavapipe) instead; --software does so from the start\n", gpu_failed_.c_str());
+            else std::snprintf(why, sizeof why, "%s; and with lavapipe, drawing with the CPU: %s", gpu_failed_.c_str(), std::string(why).c_str());
+        } else {
+            std::snprintf(why, sizeof why, "%s. To draw with the CPU instead, install Mesa's lavapipe (mesa-vulkan-drivers on Debian, Ubuntu and Fedora; vulkan-swrast on Arch)",
+                          gpu_failed_.c_str());
+        }
+    }
+#endif
+    if (!gpu && why_out) *why_out = why;
+    return gpu;
+}
+
 bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::string* err) {
     void* surface = nullptr;
 #if defined(__APPLE__)
@@ -340,22 +382,14 @@ bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::stri
 #else
     surface = win;  // (the Vulkan side makes the window's surface itself)
 #endif
-    BlitGpuShaders sh{};
-    const int src = BLIT_SHADERS_COMPILED ? 0 : 1;
-    sh.vertex = {kVert, sizeof kVert, src};
-    sh.fragment[BLIT_PIPE_TEXT] = {kText, sizeof kText, src};
-    sh.fragment[BLIT_PIPE_TEXT_FX] = {kTextFx, sizeof kTextFx, src};
-    sh.fragment[BLIT_PIPE_TEXT_DIM] = {kTextDim, sizeof kTextDim, src};
-    sh.fragment[BLIT_PIPE_POPUP] = {kPopup, sizeof kPopup, src};
-    sh.fragment[BLIT_PIPE_POPUP_FX] = {kPopupFx, sizeof kPopupFx, src};
-    sh.image = {kImage, sizeof kImage, src};
-    const std::string cache = cache_dir();
-    char why[512] = "";
     // Frames under way at once: two for a window (the display sets the pace,
     // and fewer waiting means less delay), three offscreen, where the GPU
     // sets it and would otherwise wait between frames for the CPU to hear
     // that one has finished.
     if (frames_in_flight <= 0) frames_in_flight = win ? 2 : 3;
+    frames_in_flight_ = frames_in_flight;
+    debug_ = debug;
+    surface_ = surface;
 #if !defined(__APPLE__)
     // Drawing with the CPU, asked for (--software, BLIT_SOFTWARE=1): Mesa's
     // lavapipe, the only Vulkan driver the loader is shown (else the drivers
@@ -364,25 +398,8 @@ bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::stri
     software_ = asked && *asked && std::strcmp(asked, "0") != 0;
     if (software_ && !use_lavapipe()) std::fprintf(stderr, "blit: --software: lavapipe (Mesa's Vulkan driver for the CPU) is not installed; a CPU's driver is looked for among the rest\n");
 #endif
-    gpu_ = blit_gpu_create(surface, &sh, frames_in_flight, debug ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
-#if !defined(__APPLE__)
-    // The GPU's driver would not start (none installed, a broken one, a
-    // virtual machine's, a GPU it does not know): the same with lavapipe,
-    // and said; else why not, and how to get it.
-    if (!gpu_ && !software_) {
-        gpu_failed_ = why;
-        if (use_lavapipe()) {
-            SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);
-            gpu_ = blit_gpu_create(surface, &sh, frames_in_flight, debug ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
-            software_ = gpu_ != nullptr;
-            if (gpu_) std::fprintf(stderr, "blit: the GPU could not be used (%s): drawing with the CPU (lavapipe) instead; --software does so from the start\n", gpu_failed_.c_str());
-            else std::snprintf(why, sizeof why, "%s; and with lavapipe, drawing with the CPU: %s", gpu_failed_.c_str(), std::string(why).c_str());
-        } else {
-            std::snprintf(why, sizeof why, "%s. To draw with the CPU instead, install Mesa's lavapipe (mesa-vulkan-drivers on Debian, Ubuntu and Fedora; vulkan-swrast on Arch)",
-                          gpu_failed_.c_str());
-        }
-    }
-#endif
+    std::string why;
+    gpu_ = make_gpu(surface, &why);
     if (!gpu_) {
         if (err) *err = why;
         return false;
@@ -391,10 +408,58 @@ bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::stri
     return true;
 }
 
+void Renderer::test_lose() {
+    if (gpu_) blit_gpu_test_lose(gpu_);
+}
+
+// The device gone (lost, or taken as lost): destroyed, and made again as
+// it was. Whatever was under way is let go: the old device's resources are
+// freed with it (a lost device frees them at once, waiting for nothing).
+bool Renderer::recover(std::string* err) {
+    if (drawing_) {
+        if (err) *err = "not while a frame is being made";
+        return false;
+    }
+    acquired_ = false;
+    if (gpu_) blit_gpu_destroy(gpu_);
+    gpu_ = nullptr;
+    // Every picture id given so far is of the device gone.
+    pict_base_ = pict_top_;
+    std::string why;
+    gpu_ = make_gpu(surface_, &why);
+    if (!gpu_) {
+        if (err) *err = why;
+        return false;
+    }
+    ++device_gen_;
+    for (Extra& x : extra_) x.gpu = blit_gpu_window_add(gpu_, x.surface);
+    using_ = 0;
+    win_ = first_;
+    if (present_ >= 0) blit_gpu_set_present(gpu_, present_);
+    if (images_) blit_gpu_set_images(gpu_, images_);
+    if (off_w_ > 0 && !blit_gpu_set_offscreen(gpu_, off_w_, off_h_)) off_w_ = off_h_ = 0;
+    // The atlas as it was (the frame font's, with its pages), and all its
+    // glyphs and colour glyphs sent again.
+    if (base_) {
+        Font& f = *base_;
+        if (!blit_gpu_set_atlas(gpu_, atlas_w_, atlas_h_) || !blit_gpu_set_colours(gpu_, f.atlas_w(), f.colour_h())) {
+            if (err) *err = "atlas texture creation failed";
+            return false;
+        }
+        if (pages_.empty()) blit_gpu_atlas_rows(gpu_, f.pixels(), 0, f.atlas_h());
+        else upload_pages(true, nullptr);
+        if (f.colour_h() > 0 && f.colour_atlas()) blit_gpu_colour_rows(gpu_, f.colour_atlas(), 0, f.colour_h());
+    }
+    return true;
+}
+
 bool Renderer::set_present_mode(int mode) {
     if (!gpu_ || !win_) return false;
     // (Metal has no mailbox: the caller falls back to vsync.)
-    return blit_gpu_set_present(gpu_, mode == kImmediate ? BLIT_PRESENT_IMMEDIATE : mode == kMailbox ? BLIT_PRESENT_MAILBOX : BLIT_PRESENT_VSYNC) != 0;
+    const int want = mode == kImmediate ? BLIT_PRESENT_IMMEDIATE : mode == kMailbox ? BLIT_PRESENT_MAILBOX : BLIT_PRESENT_VSYNC;
+    if (!blit_gpu_set_present(gpu_, want)) return false;
+    present_ = want;
+    return true;
 }
 
 void Renderer::set_images(int n) {
@@ -402,19 +467,30 @@ void Renderer::set_images(int n) {
     if (blit_gpu_set_images(gpu_, n)) images_ = n;
 }
 
-u32 Renderer::image_add(const u8* rgba, int w, int h, bool mips) {
-    if (!gpu_) return 0;
-    return mips ? blit_gpu_image_add(gpu_, rgba, w, h) : blit_gpu_image_add_flat(gpu_, rgba, w, h);
+// A device's id for a picture, as the renderer gives it out (above every
+// id a device gone had).
+u32 Renderer::pict_ours(u32 gpu_id) {
+    if (!gpu_id) return 0;
+    const u32 id = gpu_id + pict_base_;
+    pict_top_ = std::max(pict_top_, id);
+    return id;
 }
 
-bool Renderer::image_update(u32 id, int x, int y, int w, int h, const u8* rgba) { return gpu_ && id && blit_gpu_image_update(gpu_, id, x, y, w, h, rgba) != 0; }
+u32 Renderer::image_add(const u8* rgba, int w, int h, bool mips) {
+    if (!gpu_) return 0;
+    return pict_ours(mips ? blit_gpu_image_add(gpu_, rgba, w, h) : blit_gpu_image_add_flat(gpu_, rgba, w, h));
+}
+
+bool Renderer::image_update(u32 id, int x, int y, int w, int h, const u8* rgba) {
+    return gpu_ && pict_gpu(id) && blit_gpu_image_update(gpu_, pict_gpu(id), x, y, w, h, rgba) != 0;
+}
 
 void Renderer::image_drop(u32 id) {
-    if (gpu_ && id) blit_gpu_image_drop(gpu_, id);
+    if (gpu_ && pict_gpu(id)) blit_gpu_image_drop(gpu_, pict_gpu(id));
 }
 
 bool Renderer::set_font(Font& font, std::string* err) {
-    if (!blit_gpu_set_atlas(gpu_, font.atlas_w(), font.atlas_h()) || !blit_gpu_set_colours(gpu_, font.atlas_w(), font.colour_h())) {
+    if (!gpu_ || !blit_gpu_set_atlas(gpu_, font.atlas_w(), font.atlas_h()) || !blit_gpu_set_colours(gpu_, font.atlas_w(), font.colour_h())) {
         if (err) *err = "atlas texture creation failed";
         return false;
     }
@@ -542,19 +618,20 @@ void Renderer::upload_pages(bool all, bool* changed) {
 
 bool Renderer::set_offscreen(int w, int h) {
     off_w_ = off_h_ = 0;
-    if (!blit_gpu_set_offscreen(gpu_, w, h)) return false;
+    if (!gpu_ || !blit_gpu_set_offscreen(gpu_, w, h)) return false;
     if (w > 0 && h > 0) off_w_ = w, off_h_ = h;
     return true;
 }
 
 Renderer::Result Renderer::acquire() {
-    if (!gpu_) return kFailed;
+    if (!gpu_) return kLost;
     if (acquired_) return kDrawn;
     int want_w = 0, want_h = 0;
     if (win_ && !off_w_) SDL_GetWindowSizeInPixels(win_, &want_w, &want_h);
     acq_times_ = {};
     const int began = blit_gpu_begin(gpu_, want_w, want_h, &acq_w_, &acq_h_, &acq_times_);
     if (began == BLIT_FRAME_SKIPPED) return kSkipped;  // minimized or otherwise not presentable right now
+    if (began == BLIT_FRAME_LOST) return kLost;
     if (began != BLIT_FRAME_DRAWN) return kFailed;
     acquired_ = true;
     return kDrawn;
@@ -624,9 +701,39 @@ void Renderer::find_emoji(Font& font, const FrameDesc& fd, const u32* cells, con
     }
 }
 
+// The frame description as a fresh one is, for the next layout: of each
+// array, what the last frame used set back (and one more: an element a
+// layout began to write and did not count), the rest as it was left, unused.
+void Renderer::fd_reset() {
+    FrameDesc& fd = *fd_;
+    static const TextView kView{};
+    static const Popup kPopup{};
+    static const PictureDraw kPicture{};
+    static const FrameDesc* const kFresh = new FrameDesc;  // (its scalars and theme)
+    const u32 views = std::min(std::max(fd_views_, fd.view_count) + 1, kMaxViews);
+    const u32 popups = std::min(std::max(fd_popups_, fd.popup_count) + 1, kMaxPopups);
+    const u32 pictures = std::min(std::max(fd_pictures_, fd.picture_count) + 1, kMaxPictures);
+    std::fill(fd.views, fd.views + views, kView);
+    std::fill(fd.popups, fd.popups + popups, kPopup);
+    std::fill(fd.pictures, fd.pictures + pictures, kPicture);
+    fd.view_count = fd.popup_count = fd.picture_count = 0;
+    fd.guide_px = kFresh->guide_px;
+    fd.scale = kFresh->scale;
+    std::memcpy(fd.squiggle, kFresh->squiggle, sizeof fd.squiggle);
+    fd.theme = kFresh->theme;
+    fd_views_ = fd_popups_ = fd_pictures_ = 0;
+}
+
 Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) {
     const u64 t0 = now_ns();
-    if (!gpu_) return kFailed;
+    if (!gpu_) return kLost;
+    if (drawing_) return kSkipped;  // (asked again from inside a frame: its description is the one being made)
+    // The frame's font: the one the atlas is made for, or one with a page of
+    // it (a window on a display of another scale draws in a font of that
+    // scale: App::window_font), whose cells are then moved onto its page.
+    if (base_ && &font != base_ && !page_of(&font)) return kFailed;
+    const Page* const frame_page = base_ && &font != base_ ? page_of(&font) : nullptr;
+    Font& colour_font = base_ ? *base_ : font;  // (the colour atlas is the atlas font's)
     struct Drawing {
         bool& on;
         explicit Drawing(bool& b) : on(b) { on = true; }
@@ -645,6 +752,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         gt = {};
         const int began = blit_gpu_begin(gpu_, want_w, want_h, &iw, &ih, &gt);
         if (began == BLIT_FRAME_SKIPPED) return kSkipped;  // minimized or otherwise not presentable right now
+        if (began == BLIT_FRAME_LOST) return kLost;
         if (began != BLIT_FRAME_DRAWN) return kFailed;
     }
     const u32 w = static_cast<u32>(iw), h = static_cast<u32>(ih);
@@ -656,7 +764,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     // that are gone. The second time the atlas starts empty and is held: a
     // screen that needs more glyphs than it has shows boxes for the rest,
     // never a glyph in a slot another took.
-    FrameDesc fd;
+    FrameDesc& fd = *fd_;
     u32 text_total = 0, total = 0;
     u32* cells = nullptr;  // the frame's cells, in the memory the GPU reads them from
     u32 view_base[kMaxViews] = {};  // where each view's cells start in the buffer
@@ -677,11 +785,14 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             page_gens[k] = pages_[k].font->generation();
         }
         const u32 gen = font.generation();
-        if (attempt > 0) fd = FrameDesc{};  // (made fresh just above the first time)
+        fd_reset();
         const u64 l0 = now_ns();
         layout(static_cast<int>(w), static_cast<int>(h), fd);
         layout_ns += now_ns() - l0;
         fd.view_count = std::min(fd.view_count, kMaxViews);
+        fd.popup_count = std::min(fd.popup_count, kMaxPopups);
+        fd.picture_count = std::min(fd.picture_count, kMaxPictures);
+        fd_views_ = fd.view_count, fd_popups_ = fd.popup_count, fd_pictures_ = fd.picture_count;
         text_total = 0;
         u32 rows_total = 0;
         for (u32 i = 0; i < fd.view_count; ++i) {
@@ -774,12 +885,12 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
                 if ((c[k] & 0xFFFFu) > 32u) c[k] += add;
         };
         for (u32 i = 0; i < fd.view_count; ++i)
-            if (const Page* pg = fd.views[i].font ? page_of(fd.views[i].font) : nullptr)
+            if (const Page* pg = fd.views[i].font && fd.views[i].font != &font ? page_of(fd.views[i].font) : frame_page)
                 move(cells + view_base[i], static_cast<size_t>(fd.views[i].grid.cols) * fd.views[i].grid.rows, pg->add);
         u32 at = text_total;
         for (u32 i = 0; i < fd.popup_count; ++i) {
             const u32 n = fd.popups[i].cols * fd.popups[i].rows;
-            if (const Page* pg = fd.popups[i].font ? page_of(fd.popups[i].font) : nullptr) move(cells + at, n, pg->add);
+            if (const Page* pg = fd.popups[i].font && fd.popups[i].font != &font ? page_of(fd.popups[i].font) : frame_page) move(cells + at, n, pg->add);
             at += n;
         }
     }
@@ -795,7 +906,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     } else {
         upload_pages(false, &atlas_changed);
     }
-    if (font.take_colour_dirty(&y0, &y1)) blit_gpu_colour_rows(gpu_, font.colour_atlas(), y0, y1);  // (a new emoji: rare)
+    if (colour_font.take_colour_dirty(&y0, &y1)) blit_gpu_colour_rows(gpu_, colour_font.colour_atlas(), y0, y1);  // (a new emoji: rare)
     const u64 t3 = now_ns();
 
     Uniforms u{};
@@ -817,14 +928,14 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         b.inv_cell[0] = 1.0f / b.cell[0];
         b.inv_cell[1] = 1.0f / b.cell[1];
         b.atlas_shift = m.atlas_shift();
-        b.colour_at[0] = &m == &font ? font.colour_base() : 0x10000u;
+        b.colour_at[0] = &m == &colour_font ? colour_font.colour_base() : 0x10000u;
     };
     metrics(u, nullptr);
     u.inv_atlas[0] = 1.0f / static_cast<float>(paged_atlas ? atlas_w_ : font.atlas_w());
     u.inv_atlas[1] = 1.0f / static_cast<float>(paged_atlas ? atlas_h_ : font.atlas_h());
-    u.colour_inv[0] = 1.0f / static_cast<float>(font.atlas_w());
-    u.colour_inv[1] = 1.0f / static_cast<float>(std::max(1, font.colour_h()));
-    u.colour_at[1] = font.colour_row0();
+    u.colour_inv[0] = 1.0f / static_cast<float>(colour_font.atlas_w());
+    u.colour_inv[1] = 1.0f / static_cast<float>(std::max(1, colour_font.colour_h()));
+    u.colour_at[1] = colour_font.colour_row0();
     u.guide[0] = fd.guide_px;
     std::memcpy(u.squiggle, fd.squiggle, sizeof u.squiggle);
     u.fx[2] = fd.scale;
@@ -856,7 +967,8 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             if (next_picture < pictures && fd.pictures[next_picture].after <= popups) next = &fd.pictures[next_picture++];
             else break;
             const PictureDraw& pd = *next;
-            if (!pd.image) continue;
+            const u32 image = pict_gpu(pd.image);  // (0: none, or one of a device gone, which its owner makes again)
+            if (!image) continue;
             int left = static_cast<int>(std::floor(pd.rect[0])), top = static_cast<int>(std::floor(pd.rect[1]));
             int right = static_cast<int>(std::ceil(pd.rect[2])), bottom = static_cast<int>(std::ceil(pd.rect[3]));
             left = std::max({left, pd.clip[0], 0}), top = std::max({top, pd.clip[1], 0});
@@ -879,7 +991,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             // it (the tab's box), which blending would make it draw.
             const bool whole = std::floor(pd.rect[0]) == pd.rect[0] && std::floor(pd.rect[1]) == pd.rect[1] && std::floor(pd.rect[2]) == pd.rect[2] && std::floor(pd.rect[3]) == pd.rect[3];
             const bool solid = whole && pd.opacity >= 1 && pd.radius <= 0 && (!pd.clear || pd.checker > 0);
-            draws_.push_back({solid ? BLIT_PIPE_IMAGE_SOLID : BLIT_PIPE_IMAGE, static_cast<u32>(at / sizeof(Uniforms)), left, top, right - left, bottom - top, pd.image});
+            draws_.push_back({solid ? BLIT_PIPE_IMAGE_SOLID : BLIT_PIPE_IMAGE, static_cast<u32>(at / sizeof(Uniforms)), left, top, right - left, bottom - top, image});
         }
     };
     // Each text view is the one triangle, cut to the view's rectangle: a
@@ -924,7 +1036,23 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     // a box that hides what is under it anyway would be paid for per pixel.
     // (Pictures are in the order they are drawn; one is put after the popups
     // before it, under the ones after.)
-    std::stable_sort(fd.pictures, fd.pictures + pictures, [](const PictureDraw& a, const PictureDraw& b) { return a.after < b.after; });
+    // (They come nearly in order: looked at, and put in order, keeping the
+    // order of those after the same popup, only where they are not. A
+    // count of each popup's, not a sort: nothing is allocated past the
+    // first frame that needs it.)
+    auto by_after = [](const PictureDraw& a, const PictureDraw& b) { return a.after < b.after; };
+    if (std::any_of(fd.pictures, fd.pictures + pictures, [](const PictureDraw& p) { return p.after > kMaxPopups; })) [[unlikely]] {
+        std::stable_sort(fd.pictures, fd.pictures + pictures, by_after);
+    } else if (!std::is_sorted(fd.pictures, fd.pictures + pictures, by_after)) {
+        u32 counts[kMaxPopups + 2] = {};
+        auto bucket = [](u32 after) { return after; };
+        for (u32 i = 0; i < pictures; ++i) ++counts[bucket(fd.pictures[i].after)];
+        u32 at = 0;
+        for (u32& c : counts) at += std::exchange(c, at);
+        sorted_.resize(pictures);
+        for (u32 i = 0; i < pictures; ++i) sorted_[counts[bucket(fd.pictures[i].after)]++] = fd.pictures[i];
+        std::copy(sorted_.begin(), sorted_.end(), fd.pictures);
+    }
     u32 base = text_total;
     for (u32 i = 0; i < fd.popup_count; ++i) {
         pictures_after(i);
@@ -1018,8 +1146,9 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         base += n;
     }
     pictures_after(~0u);
-    if (blit_gpu_end(gpu_, uniforms_.data(), sizeof(Uniforms), uniforms_.size() / sizeof(Uniforms), draws_.data(), static_cast<u32>(draws_.size()), &gt) != BLIT_FRAME_DRAWN)
-        return kFailed;
+    if (const int ended = blit_gpu_end(gpu_, uniforms_.data(), sizeof(Uniforms), uniforms_.size() / sizeof(Uniforms), draws_.data(), static_cast<u32>(draws_.size()), &gt);
+        ended != BLIT_FRAME_DRAWN)
+        return ended == BLIT_FRAME_LOST ? kLost : kFailed;
     if (stats) {
         const u64 t5 = now_ns();
         stats->fill_ns = fill_ns;
@@ -1049,6 +1178,8 @@ bool Renderer::read_pixels(std::vector<u8>& rgba, int* w, int* h) {
 }
 
 const char* Renderer::driver() const { return gpu_ ? blit_gpu_name(gpu_) : ""; }
+
+const char* Renderer::draw_info() const { return gpu_ ? blit_gpu_info(gpu_) : ""; }
 
 void Renderer::setup_times(u64* library_ns, u64* pipelines_ns, bool* cached) const {
     uint64_t l = 0, p = 0;

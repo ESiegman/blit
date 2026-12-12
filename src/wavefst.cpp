@@ -14,7 +14,10 @@
 #include <charconv>
 #include <csetjmp>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <map>
 #include <mutex>
 
 #include "qos.hpp"
@@ -53,14 +56,18 @@ constexpr VarKind kVarKinds[] = {
 static_assert(std::size(kVarKinds) == FST_VT_MAX + 1);
 
 // A value's character as VPI's (value, x/z) bits: 0 1 z x, and the other
-// states of std_logic and FST's (h l as 1 0; u w - ? as x).
+// states of std_logic and FST's (h l as 1 0; u w - ? as x), with their
+// codes in a lane's third plane (bits 2-3: timeline.hpp; ? as x, none).
 struct Digits {
     u8 v[256] = {};
     constexpr Digits() {
         for (u8& d : v) d = 3;
-        v['0'] = v['l'] = v['L'] = 0;
-        v['1'] = v['h'] = v['H'] = 1;
+        v['0'] = 0, v['l'] = v['L'] = 0 | 4;
+        v['1'] = 1, v['h'] = v['H'] = 1 | 4;
         v['z'] = v['Z'] = 2;
+        v['u'] = v['U'] = 3 | 4;
+        v['w'] = v['W'] = 3 | 8;
+        v['-'] = 3 | 12;
     }
 };
 constexpr Digits kDigit;
@@ -183,9 +190,10 @@ Blocks walk(int fd, u64 size) {
 struct Change {
     u64 t;
     u32 lane;
-    u32 n;
+    u32 n;     // (a value of 64 bits or fewer: 0, its planes in a and b; else its characters' count, at a in the arena)
     u64 a, b;
 };
+constexpr u32 kNineText = 1u << 31;  // (in n: a value of 64 bits or fewer with VHDL's U W - L H in it, as characters in the arena)
 
 struct Fst {
     Wave* w = nullptr;
@@ -199,11 +207,16 @@ struct Fst {
     // bits, a real's 8, a string's 0: each says its own).
     std::vector<u32> lane_of;
     std::vector<u32> length_of;
+    std::vector<fstHandle> handle_of;  // (and each lane's handle: its first variable's)
+    // Lanes read as they are wanted (WaveLoad's, of a large file): the
+    // changes of the lanes asked for added, the others left absent; how far
+    // the Wave is read is the loader's to say, not each piece's.
+    bool lazy = false;
     std::vector<Change> piece;
     std::string arena;
     bool halted = false;
     u64 last_t = 0;
-    std::vector<u64> val, xz;
+    std::vector<u64> val, xz, ext;  // (ext: VHDL's other values, two bits a bit)
 
     // The most libfst may allocate at once: no part of a file uncompresses
     // to more than about a thousand times its size (zlib's most; LZ4's is
@@ -238,23 +251,27 @@ struct Fst {
         Lane& l = w->lanes[c.lane];
         switch (l.kind()) {
             case LaneKind::kBits:
-                if (l.width() <= 64) {
+                if (l.width() <= 64 && !(c.n & kNineText)) {
                     mem += l.add_bits(c.t, &c.a, c.b ? &c.b : nullptr);
                 } else {
                     // ("1x0z", the first character the highest bit; a shorter
                     // one is widened with 0, a longer one keeps its lowest bits.)
-                    const std::string_view s(arena.data() + c.a, c.n);
+                    const std::string_view s(arena.data() + c.a, c.n & ~kNineText);
                     const u32 width = l.width(), words = (width + 63) / 64;
+                    if (val.size() < words) val.resize(words), xz.resize(words);
+                    if (ext.size() < 2 * words) ext.resize(2 * words);
                     std::fill(val.begin(), val.begin() + words, 0);
                     std::fill(xz.begin(), xz.begin() + words, 0);
-                    bool any = false;
+                    std::fill(ext.begin(), ext.begin() + 2 * words, 0);
+                    bool any = false, nine = false;
                     for (u32 i = 0; i < std::min<size_t>(s.size(), width); ++i) {
                         const u8 d = kDigit.v[static_cast<u8>(s[s.size() - 1 - i])];
                         val[i / 64] |= static_cast<u64>(d & 1) << (i % 64);
-                        xz[i / 64] |= static_cast<u64>(d >> 1) << (i % 64);
-                        any |= d > 1;
+                        xz[i / 64] |= static_cast<u64>(d >> 1 & 1) << (i % 64);
+                        any |= (d & 3) > 1;
+                        if (const u64 e = d >> 2) ext[i / 32] |= e << (2 * (i % 32)), nine = true;
                     }
-                    mem += l.add_bits(c.t, val.data(), any ? xz.data() : nullptr);
+                    mem += l.add_bits(c.t, val.data(), any ? xz.data() : nullptr, nine ? ext.data() : nullptr);
                 }
                 break;
             case LaneKind::kReal: mem += l.add_real(c.t, std::bit_cast<double>(c.a)); break;
@@ -271,14 +288,16 @@ struct Fst {
             std::unique_lock lock(w->mu);
             for (const Change& c : piece) add(c);
             last_t = piece.back().t;
-            w->reached = last_t;
-            w->end = std::max(w->end, last_t);
+            if (!lazy) {
+                w->reached = last_t;
+                w->end = std::max(w->end, last_t);
+            }
         }
         piece.clear();
         arena.clear();
-        if (max && mem > max) halt("the dump needs more memory than timeline.max_mb allows: read up to " + w->time_text(last_t));
+        if (max && mem > max && !lazy) halt("the dump needs more memory than timeline.max_mb allows: read up to " + w->time_text(last_t));
         if (stop.stop_requested()) halt("stopped");
-        if (*progress) (*progress)(bytes_at(last_t));
+        if (*progress && !lazy) (*progress)(bytes_at(last_t));
     }
 
     void change(u64 t, fstHandle h, const u8* v, u32 len) {
@@ -304,11 +323,20 @@ struct Fst {
                             c.a = c.a << 8 | ((eight & 0x0101010101010101ull) * 0x8040201008040201ull) >> 56;
                             c.b <<= 8;
                         }
+                    bool nine = false;
                     for (; i < n; ++i) {
                         const u8 d = kDigit.v[v[i]];
+                        if (d >> 2) {  // (VHDL's U W - L H: the value as its characters, for its third plane)
+                            nine = true;
+                            break;
+                        }
                         c.a = c.a << 1 | (d & 1);
-                        c.b = c.b << 1 | (d >> 1);
+                        c.b = c.b << 1 | (d >> 1 & 1);
                     }
+                    if (!nine) break;
+                    c.a = arena.size();
+                    c.n = n | kNineText;
+                    arena.append(reinterpret_cast<const char*>(v), n);
                     break;
                 }
                 [[fallthrough]];
@@ -359,6 +387,8 @@ struct Fst {
             } else if (h->htyp == FST_HT_UPSCOPE) {
                 if (scope == 0) note("an upscope with no scope open");
                 scope = wv.scopes[scope].parent;
+            } else if (h->htyp == FST_HT_ATTRBEGIN && h->u.attr.typ == FST_AT_MISC) {
+                attr(h->u.attr);
             } else if (h->htyp == FST_HT_VAR) {
                 var(h->u.var, scope);
                 if (max && mem > max) {
@@ -366,8 +396,54 @@ struct Fst {
                     return;
                 }
             }
-            // (Attributes, FST_HT_ATTRBEGIN and FST_HT_ATTREND: source
-            // files and lines, enums' tables, arrays: not kept yet.)
+            // (Other attributes, arrays' and packed structs': not kept.)
+        }
+    }
+
+    // An attribute of the hierarchy's: an enum's table (its names and
+    // values), or a reference to one for the variable that comes next; a
+    // source file's path, by its number, or a source stem (a file and a
+    // line) for the next variable.
+    std::map<u64, u32> tables, paths;  // (by the file's numbers: Wave::names', Wave::sources' from 1)
+    u32 next_names = 0, next_src = 0, next_line = 0;
+    void attr(const decltype(fstHier::u.attr)& a) {
+        Wave& wv = *w;
+        const std::string name = a.name ? std::string(a.name, a.name_length) : std::string();
+        if (a.subtype == FST_MT_ENUMTABLE) {
+            if (name.empty()) {  // (a reference: the next variable's names)
+                const auto it = tables.find(a.arg);
+                next_names = it == tables.end() ? 0 : it->second;
+                return;
+            }
+            fstETab* et = fstUtilityExtractEnumTableFromString(name.c_str());
+            if (!et) return;
+            std::vector<std::pair<u64, std::string>> values;
+            for (u32 i = 0; i < et->elem_count; ++i) {
+                const std::string_view lit = et->literal_arr[i] ? et->literal_arr[i] : "", val = et->val_arr[i] ? et->val_arr[i] : "";
+                // (its value as bits, "0101", as Verilator writes them; else a number)
+                u64 v = 0;
+                bool ok = !val.empty() && val.size() <= 64;
+                if (ok && val.find_first_not_of("01") == std::string_view::npos) {
+                    for (const char c : val) v = v << 1 | static_cast<u64>(c == '1');
+                } else if (ok) {
+                    const auto r = std::from_chars(val.data(), val.data() + val.size(), v);
+                    ok = r.ec == std::errc() && r.ptr == val.data() + val.size();
+                }
+                if (ok && !lit.empty()) values.emplace_back(v, std::string(lit));
+            }
+            fstUtilityFreeEnumTable(et);
+            if (values.empty()) return;
+            std::ranges::sort(values, {}, &std::pair<u64, std::string>::first);
+            mem += values.size() * 48;
+            wv.names.push_back(std::move(values));
+            tables[a.arg] = static_cast<u32>(wv.names.size());
+        } else if (a.subtype == FST_MT_PATHNAME && !name.empty()) {
+            wv.sources.push_back(name);
+            paths[a.arg] = static_cast<u32>(wv.sources.size());
+        } else if (a.subtype == FST_MT_SOURCESTEM) {
+            const auto it = paths.find(a.arg_from_name);
+            next_src = it == paths.end() ? 0 : it->second;
+            next_line = static_cast<u32>(std::min<u64>(a.arg, ~0u));
         }
     }
 
@@ -375,6 +451,8 @@ struct Fst {
         Wave& wv = *w;
         WaveVar v;
         v.kind = f.typ <= FST_VT_MAX ? kVarKinds[f.typ] : VarKind::kOther;
+        v.names = std::exchange(next_names, 0);
+        v.src = std::exchange(next_src, 0), v.line = std::exchange(next_line, 0);
         v.name.assign(f.name, f.name_length);
         v.code = std::to_string(f.handle);
         v.scope = scope;
@@ -418,6 +496,7 @@ struct Fst {
         } else {
             lane = static_cast<u32>(wv.lanes.size());
             length_of[f.handle - 1] = f.length;
+            handle_of.push_back(f.handle);
             wv.lanes.emplace_back(lk, v.width);
             mem += sizeof(Lane);
             if (lk == LaneKind::kBits && val.size() < (v.width + 63) / 64) {
@@ -461,7 +540,9 @@ struct Fst {
         }
     }
 
-    void read(const std::string& path) {
+    // The file opened, its header and hierarchy read (the Wave's header
+    // set); false if it could not be (`error` says why).
+    bool open(const std::string& path) {
         Wave& wv = *w;
         const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
         struct stat st{};
@@ -470,7 +551,7 @@ struct Fst {
             if (fd >= 0) ::close(fd);
             std::unique_lock lock(wv.mu);
             wv.error = std::strerror(e);
-            return;
+            return false;
         }
         size = static_cast<u64>(st.st_size);
         blocks = walk(fd, size);
@@ -480,13 +561,13 @@ struct Fst {
             std::unique_lock lock(wv.mu);
             wv.error = blocks.wrong;
             wv.writing = blocks.writing;
-            return;
+            return false;
         }
         if (!guarded(most(), [&] { ctx = fstReaderOpen(path.c_str()); }) || !ctx) {
             ctx = nullptr;
             std::unique_lock lock(wv.mu);
             wv.error = "the FST file is damaged: libfst could not read its header";
-            return;
+            return false;
         }
         {
             std::unique_lock lock(wv.mu);
@@ -494,11 +575,35 @@ struct Fst {
             hierarchy();
             wv.header = true;
         }
-        if (!wv.error.empty() || stop.stop_requested()) return;
-        if (*progress) (*progress)(0);
-        fstReaderSetFacProcessMaskAll(ctx);
         fstReaderIterBlocksSetNativeDoublesOnCallback(ctx, 1);
         piece.reserve(kPiece / sizeof(Change));
+        return wv.error.empty() && !stop.stop_requested();
+    }
+
+    // These lanes' changes, every one, read from the file (libfst reading
+    // only theirs of each block); false if it stopped (damaged, or asked to).
+    bool read_lanes(const std::vector<u32>& lanes) {
+        Wave& wv = *w;
+        fstReaderClrFacProcessMaskAll(ctx);
+        for (const u32 l : lanes)
+            if (l < handle_of.size()) fstReaderSetFacProcessMask(ctx, handle_of[l]);
+        // (Every handle of those lanes: aliases share one, and the first is the one with changes.)
+        if (!guarded(most(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
+            ctx = nullptr;
+            piece.clear();
+            std::unique_lock lock(wv.mu);
+            if (wv.error.empty()) wv.error = "the FST file is damaged: libfst stopped reading it";
+            return false;
+        }
+        flush();
+        return !halted && !stop.stop_requested();
+    }
+
+    void read(const std::string& path) {
+        Wave& wv = *w;
+        if (!open(path)) return;
+        if (*progress) (*progress)(0);
+        fstReaderSetFacProcessMaskAll(ctx);
         if (!guarded(most(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
             // (As for the hierarchy.)
             ctx = nullptr;
@@ -767,23 +872,112 @@ void WaveLoad::run_source(std::stop_token stop, WaveSource& source, const std::s
     }
 }
 
+// An FST of kLazyFst bytes or more (BLIT_FST_LAZY_MB="MB", for the tests)
+// is read a lane at a time as they are wanted: its hierarchy first, then
+// the lanes on show (want), then the rest in order, kLazyBatch lanes a
+// pass of libfst's through the file (it reads only theirs of each block),
+// while the lanes take less than max_bytes. Those not read are absent, as
+// another machine's are, and are read once they are wanted, whatever the
+// budget. A smaller one is read whole, at once, as read_fst reads it.
+constexpr u64 kLazyFst = u64{64} << 20;
+constexpr size_t kLazyBatch = 1024;
+
 void WaveLoad::run_fst(std::stop_token stop, const std::string& path, u64 max_bytes) {
     thread_soon(Soon::kWaitedFor);
     u64 told = 0;
     bool header_told = false;
-    read_fst(wave_.get(), path, max_bytes, stop, [&](u64 at) {
-        read_.store(at, std::memory_order_relaxed);
-        if (!notify_) return;
-        const u64 now = now_ns();
-        if (!header_told || now - told >= 100'000'000) {
-            header_told = true;
-            told = now;
-            notify_();
+    u64 lazy_from = kLazyFst;
+    if (const char* e = std::getenv("BLIT_FST_LAZY_MB")) lazy_from = std::strtoull(e, nullptr, 10) << 20;
+    if (size_.load(std::memory_order_relaxed) < lazy_from) {
+        read_fst(wave_.get(), path, max_bytes, stop, [&](u64 at) {
+            read_.store(at, std::memory_order_relaxed);
+            if (!notify_) return;
+            const u64 now = now_ns();
+            if (!header_told || now - told >= 100'000'000) {
+                header_told = true;
+                told = now;
+                notify_();
+            }
+        });
+        read_.store(size_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        finished_.store(true, std::memory_order_release);
+        if (notify_) notify_();
+        return;
+    }
+    const std::function<void(u64)> no_progress;
+    Fst f;
+    f.w = wave_.get(), f.max = max_bytes, f.stop = stop, f.progress = &no_progress, f.lazy = true;
+    Wave& w = *wave_;
+    auto end = [&] {
+        if (f.ctx) fstReaderClose(f.ctx), f.ctx = nullptr;
+        {
+            std::unique_lock lock(w.mu);
+            if (stop.stop_requested() && w.error.empty()) w.error = "stopped";
+            if (!w.error.empty()) w.absent.clear();  // (what was read is shown; the rest is not coming)
+            w.header = w.done = true;
+            w.reached = w.end;
         }
-    });
-    read_.store(size_.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    finished_.store(true, std::memory_order_release);
+        read_.store(size_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        finished_.store(true, std::memory_order_release);
+        if (notify_) notify_();
+    };
+    if (!f.open(path)) return end();
+    const u32 lanes = static_cast<u32>(f.handle_of.size());
+    {
+        std::unique_lock lock(w.mu);
+        w.absent.assign(w.lanes.size(), 1);
+        w.reached = w.start;
+    }
     if (notify_) notify_();
+    u32 next = 0, have = 0;  // (the lanes in order, read eagerly; and how many are here)
+    std::vector<u32> wanted;
+    while (!stop.stop_requested()) {
+        {
+            std::lock_guard l(more_mu_);
+            if (wanted_new_) wanted = wanted_, wanted_new_ = false;
+        }
+        // The lanes on show and not here, first; then the rest in order, under the budget.
+        std::vector<u32> batch;
+        for (const u32 l : wanted)
+            if (l < lanes && w.absent[l] && std::ranges::find(batch, l) == batch.end()) batch.push_back(l);
+        if (batch.empty() && (!max_bytes || f.mem < max_bytes))
+            for (; next < lanes && batch.size() < kLazyBatch; ++next)
+                if (w.absent[next]) batch.push_back(next);
+        if (batch.empty()) {
+            // (All here, or the budget reached: done; those not here come as they are wanted.)
+            {
+                std::unique_lock lock(w.mu);
+                u64 changes = 0;
+                for (const Lane& l : w.lanes) changes += l.size();
+                w.changes = changes;
+                w.done = true;
+                w.reached = w.end;
+                if (have == lanes) w.absent.clear();
+            }
+            read_.store(size_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            finished_.store(true, std::memory_order_release);
+            if (notify_) notify_();
+            if (have == lanes) break;
+            std::unique_lock l(more_mu_);
+            waiting_.store(true, std::memory_order_release);
+            more_cv_.wait(l, stop, [&] { return wanted_new_; });
+            waiting_.store(false, std::memory_order_release);
+            continue;
+        }
+        finished_.store(false, std::memory_order_release);
+        if (!f.read_lanes(batch)) return end();
+        {
+            std::unique_lock lock(w.mu);
+            for (const u32 l : batch) {
+                w.lanes[l].shrink();
+                if (w.absent[l]) w.absent[l] = 0, ++have;
+            }
+            w.reached = w.end;  // (every lane here is read to the end)
+        }
+        read_.store(static_cast<u64>(static_cast<u128>(size_.load(std::memory_order_relaxed)) * have / std::max<u32>(lanes, 1)), std::memory_order_relaxed);
+        if (notify_) notify_();
+    }
+    if (f.ctx) fstReaderClose(f.ctx), f.ctx = nullptr;
 }
 
 }  // namespace blit

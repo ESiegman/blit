@@ -37,6 +37,8 @@ struct App::JobsUi {
     std::condition_variable_any cv;
     bool poke = false;     // (mu) looked at again at once
     bool looking = false;  // (mu) the queue being asked now
+    int poll_ms = 5000;    // the quickest it is asked (slurm.poll)
+    u64 quiet_since = 0;   // (mu) when a job was last submitted or changed: the longer since, the less often it is asked
     int asking = 0;        // (mu) submits and cancels on their way
     u64 gen = 0;        // (mu) the jobs' rows changed
     u64 drawn = 0;      // (main thread) the gen last given the Build tab
@@ -46,10 +48,17 @@ struct App::JobsUi {
 
 namespace {
 
-// How long between looks at the queue (the tests' BLIT_SLURM_POLL_MS).
-int poll_ms() {
-    const char* e = std::getenv("BLIT_SLURM_POLL_MS");
-    return e && *e ? std::max(20, std::atoi(e)) : 5000;
+// How long between looks at the queue: slurm.poll's at quickest (the
+// tests' BLIT_SLURM_POLL_MS), for a minute after a job was submitted or
+// changed; then, a job running, every 15 s; all of them waiting (which can
+// be hours), every 30 s and after ten minutes every minute. (Sites watch for
+// a user's squeue asked every few seconds all day.)
+int poll_every_ms(int quickest, bool running, u64 quiet_ns) {
+    if (const char* e = std::getenv("BLIT_SLURM_POLL_MS"); e && *e) return std::max(20, std::atoi(e));
+    constexpr u64 kMinute = 60'000'000'000ull;
+    if (quiet_ns < kMinute) return quickest;
+    if (running) return std::max(quickest, 15'000);
+    return std::max(quickest, quiet_ns < 10 * kMinute ? 30'000 : 60'000);
 }
 
 // A job's log as blit opens it: on its folder's machine.
@@ -92,6 +101,7 @@ void App::jobs_start() {
     if (jobs_) return;
     jobs_ = std::make_shared<JobsUi>();
     JobsUi* u = jobs_.get();
+    u->poll_ms = static_cast<int>(cfg_.slurm_poll * 1000);
     u->watcher = std::jthread([u](std::stop_token stop) {
         std::unique_lock lock(u->mu);
         while (!stop.stop_requested()) {
@@ -99,8 +109,10 @@ void App::jobs_start() {
             if (!any) {
                 u->cv.wait(lock, stop, [&] { return u->poke; });
             } else if (!u->poke) {
-                u->cv.wait_for(lock, stop, std::chrono::milliseconds(poll_ms()), [&] { return u->poke; });
+                const bool running = std::ranges::any_of(u->jobs, [](const JobsUi::Job& j) { return j.live && j.state == "RUNNING"; });
+                u->cv.wait_for(lock, stop, std::chrono::milliseconds(poll_every_ms(u->poll_ms, running, now_ns() - u->quiet_since)), [&] { return u->poke; });
             }
+            if (u->poke) u->quiet_since = now_ns();  // (a job submitted or cancelled: asked often again for a while)
             u->poke = false;
             if (stop.stop_requested()) return;
             u->looking = true;
@@ -170,7 +182,7 @@ void App::jobs_start() {
                     }
                     changed |= was != j.state + "|" + folded(j.tasks);
                 }
-                if (changed) ++u->gen;
+                if (changed) ++u->gen, u->quiet_since = now_ns();
                 if (changed || !u->said.empty()) post_wake(Wake::kJobs);
             }
             u->looking = false;

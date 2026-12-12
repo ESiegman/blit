@@ -54,6 +54,24 @@ McubootTrailer mcuboot_trailer(std::string_view tail);  // (the slot's last byte
 std::string mcuboot_swap_type(const McubootTrailer& primary, const McubootTrailer& secondary);
 std::string mcuboot_swap_text(const std::string& type);
 
+// How imgtool sign lays an image out for the bootloader the build has:
+// the slot's size, the header's and the flash's write alignment, from a
+// Zephyr build's devicetree (zephyr.dts: slot0_partition's reg, the
+// flash's write-block-size) and .config (CONFIG_ROM_START_OFFSET, the
+// header), or nRF Connect SDK's partition manager (pm.config:
+// PM_MCUBOOT_PRIMARY_SIZE, PM_MCUBOOT_PAD_SIZE). Each "" where nothing
+// says; `from` names what did.
+struct McubootLayout {
+    std::string slot_size, header_size, align, from;
+};
+McubootLayout mcuboot_layout(std::string_view dts, std::string_view config, std::string_view pm_config);
+
+// One of MCUboot's published sample keys (root-rsa-2048.pem, root-ec-p256.pem
+// and the others in its repository, copied into Zephyr's and NCS's trees),
+// whose private half anyone can read: its name, by a piece of the key's
+// own text, whatever the file is called; "" when not one.
+std::string mcuboot_sample_key(std::string_view pem);
+
 // A page on an image (the header and the TLVs), for a tab.
 std::string mcuboot_markdown(const McubootImage& img, const std::string& name);
 

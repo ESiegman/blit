@@ -1,7 +1,11 @@
 // A working set per branch (workset.hpp): each frame, the file in front and
 // the place in it are a visit, kept for the branch checked out; when git's
-// status says another branch is, its files come back (git.working_set);
-// the tree and Go to file narrow to them.
+// status says another branch is, its files come back (git.working_set):
+// at once when the branch was changed from blit (the Git tab, a command,
+// a pull request checked out), else offered in a message with a button
+// (a git switch typed in a terminal, a script's checkout), so that what is
+// being read is not taken away unasked; the tree and Go to file narrow to
+// them.
 #include <ctime>
 
 #include "app.hpp"
@@ -29,12 +33,9 @@ struct App::WorkSetUi {
         std::string text;
         if (fs_read(file, &text)) sets = workset_parse(text);
     }
-    void save() const {
-        std::string err;
-        const size_t slash = file.rfind('/');
-        if (slash != std::string::npos) fs_mkdirs(file.substr(0, slash), &err);
-        fs_write(file, workset_text(sets), &err);
-    }
+    // (Written on the session's writer, beside itself and then in its
+    // place: a tab switched to does not wait for the disk.)
+    void save(App& app) const { app.state_write(file, workset_text(sets)); }
 };
 
 namespace {
@@ -68,20 +69,20 @@ void App::workset_note() {
     }
     w.last_path = rel;
     w.last_line = line;
-    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save();
+    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save(*this);
 }
 
 // Git's status read again: a branch other than the one the visits went to
 // is checked out. What was in front is kept for the old one (the place as
-// it is now); the new one's files opened, the latest last (in front, at
-// its place), and the tree narrowed to them again if it was.
+// it is now); the new one's files opened (or offered), the latest last (in
+// front, at its place), and the tree narrowed to them again if it was.
 void App::workset_status() {
     if (!cfg_.working_set || !cfg_.git || !workset_) return;
     const GitSummary g = git_summary();
     WorkSetUi& w = *workset_;
     if (!g.repo || g.branch.empty() || g.root != w.root || w.branch.empty() || g.branch == w.branch) return;
     const std::string was = w.branch;
-    w.save();
+    w.save(*this);
     w.branch = g.branch;
     w.last_path.clear();
     w.last_line = 0;
@@ -95,8 +96,36 @@ void App::workset_status() {
             w.last_line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor())) + 1;
         }
         if (w.narrowed) panel_narrow({}, true);
+        git_switched_here();  // (taken: it was this one)
         return notify("On " + g.branch + " (from " + was + "): nothing visited on it yet");
     }
+    if (!git_switched_here()) {  // (not changed from blit: offered)
+        // (Until it is taken, what is in front is not a visit on the new
+        // branch: what was being read is the old one's.)
+        const Doc& d = *pane_->doc;
+        if (!d.ed.path.empty()) {
+            w.last_path = under(g.root, full_path(d.ed.path));
+            w.last_line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor())) + 1;
+        }
+        const size_t n = it->second.size();
+        const std::string branch = g.branch;
+        notify_act("On " + g.branch + " (from " + was + "): its working set, " + std::to_string(n) + (n == 1 ? " file" : " files") + ", can come back", 0, "Bring Back",
+                   [this, branch, was] {
+                       const GitSummary now = git_summary();
+                       if (!workset_ || now.branch != branch || workset_->branch != branch) return notify("No longer on " + branch);
+                       workset_bring(was);
+                   });
+        return;
+    }
+    workset_bring(was);
+}
+
+void App::workset_bring(const std::string& was) {
+    const GitSummary g = git_summary();
+    if (!workset_ || !g.repo || g.root != workset_->root) return;
+    WorkSetUi& w = *workset_;
+    const auto it = w.sets.find(w.branch);
+    if (it == w.sets.end() || it->second.empty()) return;
     const std::vector<WorkFile> files = it->second;  // (opening them makes visits)
     size_t opened = 0, there = 0;
     std::vector<std::string> fulls;
@@ -172,7 +201,7 @@ void App::workset_forget() {
     WorkSetUi& w = *workset_;
     w.sets.erase(w.branch);
     w.last_path.clear();
-    w.save();
+    w.save(*this);
     if (w.narrowed) {
         w.narrowed = false;
         panel_narrow({}, false);

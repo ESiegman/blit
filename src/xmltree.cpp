@@ -72,7 +72,7 @@ std::unique_ptr<XmlNode> xml_parse(std::string_view s) {
         }
         XmlNode* p = x.get();
         open.back()->kids.push_back(std::move(x));
-        if (!empty) open.push_back(p);
+        if (!empty && open.size() <= kXmlMostDepth) open.push_back(p);
     }
     return root;
 }

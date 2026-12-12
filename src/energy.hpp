@@ -24,6 +24,7 @@ struct EnergyRegion {
     u32 passes = 0;      // times it went high and low again
     double high_us = 0;  // time spent high (passes' and one still under way)
     double uj = 0;       // energy while high
+    double passes_uj = 0;  // of that, the passes' that ended (not one still under way)
     double longest_us = 0, shortest_us = 0;
 };
 

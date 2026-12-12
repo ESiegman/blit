@@ -42,18 +42,18 @@ enum Event : u32 {
     kEvBufReadPost, kEvBufNewFile, kEvBufEnter, kEvBufLeave, kEvBufWritePre, kEvBufWritePost, kEvBufDelete, kEvFileType,
     kEvModeChanged, kEvInsertEnter, kEvInsertLeave, kEvTextChanged, kEvTextChangedI, kEvCursorMoved, kEvCursorMovedI,
     kEvVimEnter, kEvVimLeavePre, kEvFocusGained, kEvFocusLost, kEvDirChanged, kEvUser, kEvBuildStart, kEvBuildDone,
-    kEvColorScheme, kEvPanelShow, kEvPanelHide, kEvPluginLoad, kEvPluginUnload, kEvSignClick, kEvCount
+    kEvColorScheme, kEvPanelShow, kEvPanelHide, kEvPluginLoad, kEvPluginUnload, kEvSignClick, kEvGitStatus, kEvCount
 };
 static_assert(kEvCount <= 32, "the events are bits of a u32");
 constexpr const char* kEventNames[kEvCount] = {
     "BufReadPost", "BufNewFile", "BufEnter", "BufLeave", "BufWritePre", "BufWritePost", "BufDelete", "FileType",
     "ModeChanged", "InsertEnter", "InsertLeave", "TextChanged", "TextChangedI", "CursorMoved", "CursorMovedI",
     "VimEnter", "VimLeavePre", "FocusGained", "FocusLost", "DirChanged", "User", "BuildStart", "BuildDone",
-    "ColorScheme", "PanelShow", "PanelHide", "PluginLoad", "PluginUnload", "SignClick"};
+    "ColorScheme", "PanelShow", "PanelHide", "PluginLoad", "PluginUnload", "SignClick", "GitStatus"};
 // The events whose pattern is matched against their `match` (a name), not the file's.
 constexpr bool matched_by_name(u32 e) {
     return e == kEvFileType || e == kEvUser || e == kEvModeChanged || e == kEvDirChanged || e == kEvBuildStart || e == kEvBuildDone || e == kEvColorScheme ||
-           e == kEvPanelShow || e == kEvPanelHide || e == kEvPluginLoad || e == kEvPluginUnload || e == kEvSignClick;
+           e == kEvPanelShow || e == kEvPanelHide || e == kEvPluginLoad || e == kEvPluginUnload || e == kEvSignClick || e == kEvGitStatus;
 }
 constexpr u32 bit(u32 e) { return 1u << e; }
 // The ones that are noticed by looking (after each batch of input) rather than told.
@@ -160,7 +160,7 @@ inline bool pattern_matches(std::string_view pattern, std::string_view text) {
 // What went wrong in the function Lua called, for api<>() to raise once
 // that function has returned.
 inline char g_err[1024];
-inline int fail(const char* fmt, ...) {
+[[gnu::format(printf, 1, 2)]] inline int fail(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(g_err, sizeof g_err, fmt, ap);
@@ -344,7 +344,8 @@ const struct {
                  {"mapleader", "keys.leader"},    {"modal", "editor.modal"},
                  {"ic", "editor.ignore_case"}, {"ignorecase", "editor.ignore_case"}, {"scs", "editor.smart_case"}, {"smartcase", "editor.smart_case"},
                  {"list", "editor.whitespace"}, {"cc", "editor.ruler"}, {"colorcolumn", "editor.ruler"},
-                 {"wrap", "editor.soft_wrap"}, {"spell", "editor.spell_check"}};
+                 {"wrap", "editor.soft_wrap"}, {"spell", "editor.spell_check"},
+                 {"cb", "editor.clipboard"}, {"clipboard", "editor.clipboard"}, {"ul", "editor.undo_levels"}, {"undolevels", "editor.undo_levels"}};
 
 
 }  // namespace script
@@ -370,6 +371,7 @@ struct App::ScriptUi {
     int api = LUA_NOREF;   // the table `blit`, in the registry
     int depth = 0;         // calls into Lua under way, one inside another
     u64 deadline = 0;      // when the outermost of them is stopped (0: none is running)
+    const char* limit = "script.timeout_ms";  // the setting that deadline comes from (script.input_timeout_ms for a call on the way of typing)
     bool starting = false; // init.lua is running before the window is there: settings go straight in
     bool reload = false;   // a fresh start is wanted, once nothing is running
     bool announce = false; // and it is for init.lua saved: the bottom line says how it went
@@ -418,6 +420,7 @@ struct App::ScriptUi {
         int fn = LUA_NOREF;
         bool once = false;
         std::string owner;
+        u32 fails = 0;  // failures in a row (script_strike: three, and it is turned off)
     };
     std::vector<Handler> handlers;
     u64 next_handler = 1;
@@ -444,6 +447,7 @@ struct App::ScriptUi {
         u64 id = 0, due = 0, every = 0;
         int fn = LUA_NOREF;
         std::string owner;
+        u32 fails = 0;  // (a repeating one that keeps failing is stopped)
     };
     std::vector<Timer> timers;
     u64 next_timer = 1;
@@ -633,6 +637,20 @@ struct App::ScriptUi {
     };
     std::vector<PluginInfo> plugins;
     std::vector<std::string> reload_wanted;  // plugins to run again once no script is running ("" none)
+    std::map<std::string, u32> plugin_fails;  // each plugin's functions' failures so far (script_strike)
+    // blit.lsp.request's asked and not answered: the function each answer
+    // goes to, and whose, by the tag it was asked with.
+    struct LspAsk {
+        int fn = LUA_NOREF;
+        std::string owner;
+    };
+    std::map<u64, LspAsk> lsp_asks;
+    u64 next_lsp_ask = 1;
+    // The namespaces blit.diagnostics.set has problems in the Problems tab
+    // for, and whose (they go with the plugin). Their place there is known
+    // by kDiagIds | the namespace, apart from every document's number.
+    static constexpr u64 kDiagIds = 1ull << 62;
+    std::map<i64, std::string> diag_sets;
     std::vector<std::string> unload_wanted;
     PluginInfo* plugin(std::string_view name) {
         for (PluginInfo& p : plugins)
@@ -737,6 +755,7 @@ struct App::ScriptUi {
         std::vector<std::string> filetypes;
         int fn = LUA_NOREF;
         bool hover = false;
+        u32 fails = 0;
     };
     std::vector<Source> sources;
     std::vector<std::pair<u64, std::string>> docs;  // the plugins' documents (blit.doc.new) and whose (they go with it)
@@ -786,10 +805,12 @@ inline int traceback(lua_State* L) {
 // where, the source's id).
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[], kDebug[], kVivado[], kPane[], kShare[];
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[], kDebug[], kVivado[], kPane[], kShare[], kGit[], kLsp[], kDiagnostics[];
 extern const char* const kPrelude;
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
+// JSON text as a Lua value, on the stack (nil: null, or not JSON). (luaapi.cpp)
+void push_json_text(lua_State* L, std::string text);
 
 }  // namespace script
 

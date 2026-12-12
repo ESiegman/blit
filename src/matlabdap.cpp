@@ -5,6 +5,10 @@
 // turns what the tab asks into what MATLAB's debugger is told:
 //
 //   setBreakpoints            dbclear in FILE; dbstop in FILE at LINE [if COND]
+//                             (a hit count and a logpoint as a condition
+//                             of blit_session's: 'hit' counts, 'log' says
+//                             the message and never stops); each verified
+//                             once MATLAB took it, on the line dbstatus says
 //   setExceptionBreakpoints   dbstop if error / caught error / warning / naninf
 //   configurationDone         the statement run (eval'd where the prompt is)
 //   continue, next, stepIn, stepOut    dbcont, dbstep, dbstep in, dbstep out
@@ -25,6 +29,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -33,6 +38,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -146,6 +152,7 @@ private:
     i64 frame_ = 1;  // (the frame commands run in: 1 the innermost)
     std::map<i64, std::string> refs_;  // a variable's that has children: how MATLAB names it
     i64 next_ref_ = 100000;
+    i64 break_gen_ = 0;  // (each setBreakpoints's: its hit counts start again, as a debugger's new breakpoints' do)
     std::string statement_, reason_ = "breakpoint", since_;  // (what MATLAB said since it was last told to go on)
 };
 
@@ -375,7 +382,8 @@ void Adapter::request(const json::Value& req) {
     const json::Value args = req["arguments"];
     if (cmd == "initialize") {
         respond(req, true,
-                "{\"supportsConfigurationDoneRequest\":true,\"supportsConditionalBreakpoints\":true,\"supportsEvaluateForHovers\":true,\"supportsTerminateRequest\":true,"
+                "{\"supportsConfigurationDoneRequest\":true,\"supportsConditionalBreakpoints\":true,\"supportsHitConditionalBreakpoints\":true,\"supportsLogPoints\":true,"
+                "\"supportsEvaluateForHovers\":true,\"supportsTerminateRequest\":true,"
                 "\"exceptionBreakpointFilters\":[{\"filter\":\"error\",\"label\":\"Errors\",\"default\":true},{\"filter\":\"caught\",\"label\":\"Caught errors\"},"
                 "{\"filter\":\"warning\",\"label\":\"Warnings\"},{\"filter\":\"naninf\",\"label\":\"NaN or Inf\"}]}");
         event("initialized");
@@ -392,15 +400,65 @@ void Adapter::request(const json::Value& req) {
             return respond(req, true, body + "]}");
         }
         push({"dbclear('in', " + matlab_quote(path) + ");\n", {}, true, {}, {}, {}});
+        // Each one's dbstop, what MATLAB said against it (why it is not
+        // set), then the lines dbstatus says it has: the answer once all
+        // are in, each on the line MATLAB put it (a line with no code: the
+        // next that has some).
+        struct Set {
+            std::vector<i64> lines;
+            std::vector<std::string> why;
+        };
+        auto set = std::make_shared<Set>();
         const json::Value bps = args["breakpoints"];
+        const i64 gen = ++break_gen_;
         for (size_t i = 0; i < bps.size(); ++i) {
             const json::Value b = bps.at(i);
             const i64 line = b["line"].integer();
-            const std::string cond(b["condition"].str());
-            push({"dbstop('in', " + matlab_quote(path) + ", 'at', '" + std::to_string(line) + "'" + (cond.empty() ? std::string() : ", 'if', " + matlab_quote(cond)) + ");\n", {}, true, {}, {}, {}});
-            body += std::string(i ? "," : "") + "{\"verified\":true,\"line\":" + std::to_string(line) + "}";
+            set->lines.push_back(line);
+            set->why.emplace_back();
+            std::string test(b["condition"].str());
+            auto also = [&](const std::string& more) { test = test.empty() ? more : "(" + test + ") && " + more; };
+            if (const std::string hits(b["hitCondition"].str()); !hits.empty()) {
+                if (!std::ranges::all_of(hits, [](char c) { return c >= '0' && c <= '9'; }) || hits.size() > 9 || std::atoll(hits.c_str()) < 1) {
+                    set->why.back() = "MATLAB's hit count is a number: it stops from that hit on";
+                    continue;
+                }
+                also("blit_session('hit', '" + std::to_string(gen) + ":" + std::to_string(line) + "', " + hits + ")");
+            }
+            if (std::string log(b["logMessage"].str()); !log.empty()) {
+                while (!log.empty() && (log.back() == '\n' || log.back() == '\r')) log.pop_back();
+                std::ranges::replace(log, '\n', ' ');
+                also("blit_session('log', " + matlab_quote(log) + ")");
+            }
+            push({"dbstop('in', " + matlab_quote(path) + ", 'at', '" + std::to_string(line) + "'" + (test.empty() ? std::string() : ", 'if', " + matlab_quote(test)) + ");\n", {}, true,
+                  [set, i](bool, const std::string&, const std::string& error) {
+                      std::string why = error;
+                      while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
+                      if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);  // ("Error using dbstop", then why)
+                      if (!error.empty()) set->why[i] = why.empty() ? std::string("MATLAB would not set it") : why;
+                  },
+                  {}, {}});
         }
-        respond(req, true, body + "]}");
+        ask("breaks", {path}, [this, set, req_seq = req["seq"].integer()](const json::Doc& doc, const std::string& why) {
+            std::vector<i64> have;
+            for (const json::Value l : doc.root()["lines"]) have.push_back(l.integer());
+            std::ranges::sort(have);
+            std::string answer = "{\"breakpoints\":[";
+            for (size_t i = 0; i < set->lines.size(); ++i) {
+                answer += i ? "," : "";
+                if (!set->why[i].empty()) {
+                    answer += "{\"verified\":false,\"message\":" + jq(set->why[i]) + "}";
+                    continue;
+                }
+                const auto at = std::ranges::lower_bound(have, set->lines[i]);
+                if (!why.empty()) answer += "{\"verified\":true,\"line\":" + std::to_string(set->lines[i]) + "}";  // (dbstatus not answered: as asked)
+                else if (at == have.end()) answer += "{\"verified\":false,\"message\":\"no code to stop at on this line or after it\"}";
+                else answer += "{\"verified\":true,\"line\":" + std::to_string(*at) + "}";
+            }
+            json::Doc fake;
+            fake.parse("{\"seq\":" + std::to_string(req_seq) + ",\"command\":\"setBreakpoints\"}");
+            respond(fake.root(), true, answer + "]}");
+        });
     } else if (cmd == "setExceptionBreakpoints") {
         std::vector<std::string> on;
         const json::Value f = args["filters"];

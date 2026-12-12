@@ -10,6 +10,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <climits>
+#include <cstdlib>
 
 #include "app.hpp"
 #include "fsio.hpp"
@@ -63,6 +65,15 @@ std::string some_commits(std::string_view text, size_t* count) {
     for (size_t i = 0; i < lines.size() && i < 3; ++i) out += (i ? ", " : "") + std::string(lines[i]);
     if (lines.size() > 3) out += " and " + std::to_string(lines.size() - 3) + " more";
     return out;
+}
+
+// A file's path from the top of a repository ("": not in it). (Git names
+// the top by its real path: so is the file here.)
+std::string rel_in_repo(const std::string& root, std::string full) {
+    char real[PATH_MAX];
+    if (!is_remote(full) && realpath(full.c_str(), real)) full = real;
+    if (root.empty() || !full.starts_with(root + "/")) return {};
+    return full.substr(root.size() + 1);
 }
 
 bool is_hash(std::string_view s) { return s.size() == 40 && std::ranges::all_of(s, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }); }
@@ -145,10 +156,12 @@ void App::git_reset_to(const std::string& target, const std::string& mode, const
 
 // "Git: Undo the last git action": the reflog's latest entry says what it
 // was. A commit or an amend goes back to the commit before, what it
-// changed staged (reset --soft); a rebase, to where the branch was before it
-// began; a merge, a pull, a cherry-pick, a revert, a reset, to the commit
-// before (reset --keep); a change of branch, back to the branch it left.
-// Undoing again undoes the undo (it is a reset too).
+// changed staged (reset --soft); a rebase, and a pull that rebased
+// (pull.rebase), to where the branch was before it began; a merge, a pull,
+// a cherry-pick, a revert, a reset, to the commit before (reset --keep); a
+// change of branch, back to the branch it left. Undoing again undoes the
+// undo (it is a reset too). Where what it would go back to is the commit
+// checked out already, it says there is nothing to undo, rather than ask.
 void App::git_undo() {
     if (!git_status_known()) return notify("Not in a git repository");
     git_ask(kReflogArgs, "Undo", [this](bool ok, std::string text) {
@@ -167,17 +180,35 @@ void App::git_undo() {
             return;
         }
         if (log.size() < 2 || verb == "commit (initial)") return notify("Nothing before " + what + " to go back to");
-        if (verb.starts_with("rebase")) {  // (back to before the rebase began: the entry before its start)
+        // (Back to an entry: unless HEAD is at that commit already, which an
+        // undo that changes nothing would only pretend to undo.)
+        auto back_to = [&](const std::string& full, const char* mode, const std::string& said) {
+            if (full == log[0].full) return notify("Nothing to undo: " + said + " left the branch at the commit it was at (" + log[0].hash + ")");
+            git_reset_to(full, mode, said, "Undo");
+        };
+        // A rebase, or a pull that rebased (pull.rebase: "pull --no-edit
+        // (finish): returning to refs/heads/main", "(pick): ...", "(start):
+        // checkout ..."): back to before it began, the entry before its
+        // start, which has the same words before its "(".
+        const size_t paren = verb.find(" (");
+        const std::string_view step = paren == std::string_view::npos ? std::string_view{} : verb.substr(paren);
+        const bool rebasing = verb.starts_with("rebase") ||
+                              (verb.starts_with("pull") && (step.starts_with(" (start)") || step.starts_with(" (pick)") || step.starts_with(" (finish)") ||
+                                                            step.starts_with(" (continue)") || step.starts_with(" (squash)") || step.starts_with(" (fixup)") ||
+                                                            step.starts_with(" (reword)") || step.starts_with(" (edit)")));
+        if (rebasing) {
+            const std::string_view words = paren == std::string_view::npos ? verb : verb.substr(0, paren);
             for (size_t k = 0; k + 1 < log.size(); ++k) {
                 const std::string_view w = log[k].what;
-                if (w.starts_with("rebase") && w.find("(start)") != std::string_view::npos) return git_reset_to(log[k + 1].full, "--keep", "the rebase (" + what + ")", "Undo");
+                if (w.starts_with(words) && w.find("(start)") != std::string_view::npos)
+                    return back_to(log[k + 1].full, "--keep", (verb.starts_with("pull") ? "the pull (" : "the rebase (") + what + ")");
             }
-            return notify("Cannot find where the rebase began in the reflog", 1);
+            return notify(verb.starts_with("pull") ? "Cannot find where the pull's rebase began in the reflog" : "Cannot find where the rebase began in the reflog", 1);
         }
-        if (verb == "commit" || verb == "commit (amend)") return git_reset_to(log[1].full, "--soft", verb == "commit" ? "the commit " + what.substr(8) : "the amend " + what.substr(16), "Undo");
+        if (verb == "commit" || verb == "commit (amend)") return back_to(log[1].full, "--soft", verb == "commit" ? "the commit " + what.substr(8) : "the amend " + what.substr(16));
         if (verb == "commit (merge)" || verb.starts_with("merge") || verb.starts_with("pull") || verb.starts_with("cherry-pick") || verb.starts_with("revert") ||
             verb.starts_with("reset") || verb.starts_with("am") || verb == "commit (cherry-pick)")
-            return git_reset_to(log[1].full, "--keep", what, "Undo");
+            return back_to(log[1].full, "--keep", what);
         notify("Nothing blit knows how to undo: the last thing git did was " + what);
     });
 }
@@ -228,6 +259,102 @@ void App::git_autosquash() {
     if (base.empty()) args.push_back("--root");
     else args.push_back(base);
     git_act(std::move(args), "Autosquash");
+}
+
+// ---------------------------------------------------------------- the Git tab's actions, as commands
+
+// "Git: Abort the merge, rebase or cherry-pick": whichever is under way.
+void App::git_abort() {
+    const GitStatus* st = git_status_known();
+    if (!st) return notify("Not in a git repository");
+    const char* what = st->rebasing ? "abortrebase" : st->picking ? "abortpick" : st->merging ? "abort" : nullptr;
+    if (!what) return notify("No merge, rebase or cherry-pick is under way");
+    panel_show_git();
+    git_command(what, {});
+}
+
+// "Git: Delete a branch…": the local branches but the one checked out;
+// the one chosen deleted (asked first, by the Git tab).
+void App::git_branch_delete_pick() {
+    const GitStatus* st = git_status_known();
+    if (!st) return notify("Not in a git repository");
+    std::vector<std::string> names;
+    for (const GitBranch& b : *git_branches_known())
+        if (!b.current && !b.remote) names.push_back(b.name);
+    if (names.empty()) return notify("No branch to delete but the one checked out");
+    find_choose_item("Delete which branch", names, [this, names](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+        panel_show_git();
+        git_command("delete", names[static_cast<size_t>(i)]);
+    });
+}
+
+// "Git: Discard the file's changes": the file in front's changes not
+// staged thrown away (asked first, by the Git tab).
+void App::git_discard_front() {
+    const GitStatus* st = git_status_known();
+    if (!st) return notify("Not in a git repository");
+    const Doc& d = *pane_->doc;
+    const std::string rel = d.ed.path.empty() || d.gitview ? std::string() : rel_in_repo(st->root, full_path(d.ed.path));
+    if (rel.empty()) return notify("The tab in front is not a file in the repository");
+    const auto e = std::ranges::find_if(st->entries, [&](const GitEntry& x) { return x.path == rel; });
+    if (e == st->entries.end() || !e->unstaged()) return notify(rel + " has no changes that are not staged");
+    if (d.ed.modified()) return notify("Save or undo the tab's own changes first: discarding changes the file under it", 1);
+    git_command("discard", rel);
+}
+
+// "Git: Apply a stash…", "Pop a stash…", "Drop a stash…", "Show a
+// stash…": the stashes, newest first; the one chosen.
+void App::git_stash_pick(const std::string& verb) {
+    const GitStatus* st = git_status_known();
+    if (!st) return notify("Not in a git repository");
+    const std::vector<GitStash>& stashes = *git_stashes_known();
+    if (stashes.empty()) return notify("No stashes");
+    std::vector<std::string> rows, names;
+    for (const GitStash& s : stashes) {
+        names.push_back(s.name);
+        rows.push_back(s.name + "  " + s.subject + "  \xC2\xB7 " + s.when);
+    }
+    const char* title = verb == "apply" ? "Apply which stash" : verb == "pop" ? "Pop which stash" : verb == "drop" ? "Drop which stash" : "Show which stash";
+    find_choose_item(title, std::move(rows), [this, names, verb](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+        if (verb != "showstash") panel_show_git();
+        git_command(verb, names[static_cast<size_t>(i)]);
+    });
+}
+
+// "Git: Rebase interactively onto…": the base chosen from the branch it
+// follows, the other branches (local ones first) and the last few commits
+// (HEAD~N); a name or a commit not listed may be typed.
+void App::git_rebase_onto_pick() {
+    const GitStatus* st = git_status_known();
+    const std::vector<GitCommit>* log = git_log_known();
+    if (!st || !log) return notify("Not in a git repository");
+    std::vector<std::string> bases, rows;
+    if (!st->upstream.empty()) {
+        bases.push_back(st->upstream);
+        rows.push_back(st->upstream + "  \xC2\xB7 the branch it follows");
+    }
+    for (const bool remote : {false, true})
+        for (const GitBranch& b : *git_branches_known()) {
+            if (b.current || b.remote != remote || b.name == st->upstream) continue;
+            bases.push_back(b.name);
+            rows.push_back(b.name + "  \xC2\xB7 " + (remote ? "remote branch" : "branch"));
+        }
+    for (const size_t n : {2, 3, 5, 10, 20})
+        if (n < log->size()) {  // (only as far back as there is a commit before them)
+            bases.push_back("HEAD~" + std::to_string(n));
+            rows.push_back("The last " + std::to_string(n) + " commits  \xC2\xB7 HEAD~" + std::to_string(n) + ", from " + (*log)[n - 1].subject);
+        }
+    auto go = [this](const std::string& base) {
+        const size_t a = base.find_first_not_of(" \t"), b = base.find_last_not_of(" \t");
+        if (a != std::string::npos) git_rebase_open(base.substr(a, b + 1 - a));
+    };
+    if (bases.empty()) return find_choose(kFindInput, "Rebase onto", {}, go);
+    find_choose_item("Rebase interactively onto", std::move(rows), [bases, go](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < bases.size()) go(bases[static_cast<size_t>(i)]);
+    });
+    find_take_typed(go);
 }
 
 // ---------------------------------------------------------------- patches

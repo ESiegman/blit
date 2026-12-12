@@ -160,7 +160,9 @@ def test_vhdl_with_ghdl(t):
     got = run(t, "command:Run the simulation…;frame;key:return;buildwait;simwait;wavewait;frame;wavedump")
     log = open(t.path("p/.blit/sim/g/last.log")).read()
     t.check("GHDL ran it: the testbench's report", bool(re.search(r"tb\.vhd:[0-9]+:[0-9]+:@200ns:\(report note\): count 4", log)), True)
-    dump = next((l for l in got if l.startswith("waves.fst")), J(got[-3:]))
+    # (wavedump's first line, then a line for each of the tree's rows.)
+    at = next((i for i, l in enumerate(got) if l.startswith("waves.fst")), None)
+    dump = J(got[at:]) if at is not None else J(got[-3:])
     t.check("its waves, an FST, opened: the testbench's signals and the counter's inside it, to 200 ns",
             [w for w in ("view 0 fs to 200 ns", "tb.clk", "tb.q[3:0]", "tb.u_counter.n[3:0]") if w in dump], ["view 0 fs to 200 ns", "tb.clk", "tb.q[3:0]", "tb.u_counter.n[3:0]"])
 

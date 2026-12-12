@@ -270,20 +270,31 @@ void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out) 
     const u32 width = lane.width();
     if (f.bit >= 0 || width == 1) {
         const u32 b = f.bit >= 0 ? std::min<u32>(static_cast<u32>(f.bit), width - 1) : 0;
-        out->assign(1, "01zx"[static_cast<u32>(lane.bit(i, b))]);
+        out->assign(1, lane.letter(i, b));  // (0 1 z x, and VHDL's U W - L H)
         return;
     }
     Bits b;
     read_bits(lane, i, 0, width, &b);
+    // (VHDL's values in binary: each bit's letter, U W - L H among them.)
+    if (f.radix == WaveRadix::kBinary && lane.has_nine() && [&] {
+            for (u32 k = 0; k < width; k += 32)
+                if (lane.nine(i, k, std::min<u32>(32, width - k))) return true;
+            return false;
+        }()) {
+        out->resize(width);
+        for (u32 k = 0; k < width; ++k) (*out)[width - 1 - k] = lane.letter(i, k);
+        return;
+    }
     if (b.any_xz) {
         switch (f.radix) {
             case WaveRadix::kBinary: digits(b, 1, out); return;
             case WaveRadix::kOctal: digits(b, 3, out); return;
             case WaveRadix::kHex: digits(b, 4, out); return;
             default: {
-                bool all_z = true;
+                bool all_z = true, all_u = lane.has_nine();
                 for (u32 k = 0; k < width && all_z; ++k) all_z = b.q(k) && !b.bit(k);
-                out->assign(all_z ? "z" : "x");
+                for (u32 k = 0; k < width && all_u; ++k) all_u = lane.letter(i, k) == 'U';
+                out->assign(all_z ? "z" : all_u ? "U" : "x");  // (U: never given a value, VHDL's)
                 return;
             }
         }
@@ -492,6 +503,56 @@ std::vector<WaveItem> wave_default_items(const Wave& w, u32 most) {
     return plain;
 }
 
+std::string wave_scope_path(const Wave& w, u32 scope) {
+    if (scope == 0 || scope >= w.scopes.size()) return {};
+    std::string p = w.scopes[scope].name;
+    for (u32 up = w.scopes[scope].parent, depth = 0; up != 0 && depth < w.scopes.size(); up = w.scopes[up].parent, ++depth) p = w.scopes[up].name + "." + p;
+    return p;
+}
+
+u32 wave_scope_count(const Wave& w, u32 scope, bool below) {
+    if (scope >= w.scopes.size()) return 0;
+    u32 n = static_cast<u32>(w.scopes[scope].vars.size());
+    if (below)
+        for (const u32 s : w.scopes[scope].scopes)
+            if (s != scope) n += wave_scope_count(w, s, true);
+    return n;
+}
+
+std::vector<WaveItem> wave_scope_items(const Wave& w, u32 scope, bool below, const std::vector<u8>& shown, u32 most) {
+    std::vector<WaveItem> out;
+    if (scope >= w.scopes.size()) return out;
+    std::vector<u8> seen = shown;
+    seen.resize(w.lanes.size(), 0);
+    u32 count = 0;
+    std::vector<u32> stack{scope};
+    while (!stack.empty() && count < most) {
+        const u32 s = stack.back();
+        stack.pop_back();
+        WaveItem g;
+        g.group = true;
+        g.name = wave_scope_path(w, s);
+        for (const u32 v : w.scopes[s].vars) {
+            if (count >= most) break;
+            const WaveVar& var = w.vars[v];
+            if (var.lane < seen.size()) {
+                if (seen[var.lane]) continue;
+                seen[var.lane] = 1;
+            }
+            WaveSignal sig;
+            sig.var = v;
+            sig.fmt.radix = wave_radix_default(var);
+            g.members.push_back(sig);
+            ++count;
+        }
+        if (!g.members.empty()) out.push_back(std::move(g));
+        if (below)
+            for (auto it = w.scopes[s].scopes.rbegin(); it != w.scopes[s].scopes.rend(); ++it)
+                if (*it != s) stack.push_back(*it);
+    }
+    return out;
+}
+
 namespace {
 
 void write_signal(json::Writer& j, const Wave& w, const WaveSignal& s) {
@@ -559,6 +620,7 @@ std::string wave_view_json(const Wave& w, const WaveSaved& s) {
         j.end_array();
     }
     if (s.has_cursor) j.member("cursor", s.cursor);
+    if (s.names) j.member("names_width", static_cast<u64>(s.names));
     if (s.to > s.from) {
         j.member("from", s.from);
         j.member("to", s.to);
@@ -610,6 +672,7 @@ bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* 
             out->marked |= 1u << (k[0] - 'a');
         }
     }
+    if (root["names_width"].is_number()) out->names = static_cast<u32>(std::clamp<i64>(root["names_width"].integer(), 0, 400));
     if (root["cursor"].is_number()) out->cursor = static_cast<u64>(std::max<i64>(0, root["cursor"].integer())), out->has_cursor = true;
     if (root["from"].is_number() && root["to"].is_number()) out->from = root["from"].number(), out->to = root["to"].number();
     return true;

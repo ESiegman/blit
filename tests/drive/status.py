@@ -92,6 +92,22 @@ def test_installing_a_grammar(t):
     )
 
 
+def test_no_colours_offered(t):
+    # The first time a language shows plain for want of its grammar: said
+    # once, with a button that installs it (here, with a curl that fails).
+    # (Not in the tests' driven runs unless asked, BLIT_OFFER_COLOURS.)
+    setup(t)
+    w = t.path("work")
+    offer = {"BLIT_OFFER_COLOURS": "1"}
+    out = t.once("workdir:%s;frame;settle;toastdump" % w, w + "/thing.wob", size="1400x700", env=offer)
+    toasts = [l for l in out if "[Install colours]" in l]
+    t.check("offered, with its button", toasts[0].split(" | ")[0] if toasts else out, "Wobble shows no colours: its grammar is not installed (blit builds it with the C compiler, cc) [Install colours]")
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;frame" % w, w + "/thing.wob", size="1400x700", env=offer)
+    t.check("the button: the grammar fetched", any("could not fetch https://github.com/nobody/tree-sitter-wobble" in l for l in out), True)
+    out = t.once("workdir:%s;frame;settle;toastdump" % w, w + "/thing.wob", size="1400x700")
+    t.check("not in a driven run that does not ask", any("[Install colours]" in l for l in out), False)
+
+
 def test_a_click_on_each_part(t):
     setup(t)
     w = t.path("work")
@@ -107,7 +123,7 @@ def test_a_click_on_each_part(t):
         "one<CR>|new<CR>|two<CR>|three<CR>|",
     )
     t.check("the list then has CRLF chosen", run(t, "statusclick:LF;key:Down;key:Return;frame;statusclick:CRLF;finddump", notes), "pick [] 2 : LF >CRLF")
-    t.check("the language: getting its grammar first, then every one, this one chosen", run(t, "statusclick:C++;finddump", main), "pick [] 34 : Install the C++ grammar Plain text Assembly BibTeX C >C++")
+    t.check("the language: getting its grammar first, then every one, this one chosen (HIP among them)", run(t, "statusclick:C++;finddump", main), "pick [] 35 : Install the C++ grammar Plain text Assembly BibTeX C >C++")
     t.check("another chosen: for this file, and it says so", run(t, "statusclick:C++;text:python;key:Return;frame;statusdump", main), "src/main.cpp | Ln 1, Col 1 Spaces: 2 LF Python (no colours)")
     t.check("and the scripts hear of it", run(t, "statusclick:Plain;text:lua;key:Return;frame;lua:print(blit.info(0).language)", notes), "lua")
     got = re.sub(r"/archive/.*", "/archive/...", run(t, "statusclick:C++;key:Up;key:Up;key:Up;key:Up;key:Up;key:Return;settle", main))

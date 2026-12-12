@@ -12,7 +12,7 @@ namespace blit {
 namespace {
 
 bool c_like(const std::string& lang) {
-    return lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "glsl" || lang == "hlsl" || lang == "metal" || lang == "opencl";
+    return lang == "c" || lang == "cpp" || lang == "cuda" || lang == "hip" || lang == "objc" || lang == "glsl" || lang == "hlsl" || lang == "metal" || lang == "opencl";
 }
 
 }  // namespace
