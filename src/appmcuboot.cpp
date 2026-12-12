@@ -19,6 +19,7 @@
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "mcuboot.hpp"
+#include "missing.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 
@@ -100,7 +101,7 @@ void App::mcuboot_sign() {
         }
         const u64 term = build_command(root.empty() ? std::string(".") : root, cmd, "Sign (MCUboot)");
         ended_then_[term] = [this, out](int status) {
-            if (status == 127) return notify("imgtool is not installed (pip install imgtool)", 1);
+            if (status == 127) return notify(not_installed("imgtool", ""), 1);
             if (status != 0) return notify("imgtool could not sign the image: its output is in its tab", 1);
             mcuboot_show_file(out);
         };

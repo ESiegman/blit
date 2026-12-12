@@ -514,6 +514,32 @@ bool App::size_key(const SDL_KeyboardEvent& k) {
     return false;
 }
 
+bool App::size_symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region) {
+    if (!sizeui_ || !sizeui_->tree) return false;
+    const SizeTree& t = *sizeui_->tree;
+    for (u32 n = 0; n < t.nodes.size(); ++n) {
+        const SizeNode& x = t.nodes[n];
+        if (x.kind != SizeNode::kSymbol || (x.name != raw && x.name != nice && demangled(x.name) != nice)) continue;
+        *place = n ? t.path(x.parent) : std::string();
+        why->clear();
+        region->clear();
+        for (u32 up = x.parent; up; up = t.nodes[up].parent) {
+            const SizeNode& a = t.nodes[up];
+            if (why->empty() && !a.why.empty()) *why = a.why;
+            if (a.kind == SizeNode::kRegion)
+                for (const SizeRegion& r : t.regions)
+                    if (r.name == a.name && r.length) {
+                        char b[96];
+                        std::snprintf(b, sizeof b, "%s %.0f%% full (%llu of %llu bytes)", r.name.c_str(), 100.0 * static_cast<double>(r.used) / static_cast<double>(r.length),
+                                      static_cast<unsigned long long>(r.used), static_cast<unsigned long long>(r.length));
+                        *region = b;
+                    }
+        }
+        return true;
+    }
+    return false;
+}
+
 std::string App::size_dump() {
     if (!sizeui_ || !sizeui_->doc) return "no sizes";
     Doc* d = find_doc(sizeui_->doc);

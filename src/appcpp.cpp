@@ -109,7 +109,11 @@ void App::remarks_open(const std::string& given) {
         const std::string tsv = cache_dir() + "/remarks/" + base + " remarks.tsv";
         std::string err;
         if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [err](App& a) { a.notify("Cannot write the remarks' table: " + err, 1); };
-        return [tsv](App& a) { a.table_open(tsv); };
+        auto kept = std::make_shared<const std::vector<std::pair<std::string, Remark>>>(std::move(all));
+        return [tsv, kept](App& a) {
+            a.remarks_kept_ = kept;  // (the Inspector's: what the optimiser did with the symbol)
+            a.table_open(tsv);
+        };
     });
 }
 

@@ -85,7 +85,8 @@ public:
     // view kept beside `root` (the project, or the dump's folder) brought back.
     std::shared_ptr<WaveView> open(const std::string& full, u64 doc, const std::string& root);
     static const std::string& path(const WaveView& v);
-    void changed(WaveView& v);  // to be read again once on show (a run that wrote it has ended)
+    void changed(WaveView& v);
+    void names_again(WaveView& v);  // (the design's names for values asked again: its index came after the dump)  // to be read again once on show (a run that wrote it has ended)
     static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
     // Compared with another tab's run (its marker a lined up with this one's).
     static void compare(WaveView& v, const WaveView& other);
