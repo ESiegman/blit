@@ -156,6 +156,8 @@
 -- Cmd+Option+B or the Git tab's Blame turns it on.
 -- blit.opt.git.enabled = true
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
+-- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
+-- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
 
 ---------------------------------------------------------------- snippets
 -- Tab after the trigger puts one in; Tab goes on through its stops.
@@ -289,6 +291,7 @@
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
+-- blit.opt.script.input_timeout_ms = 200  -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
 -- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)

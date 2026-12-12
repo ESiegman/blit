@@ -284,6 +284,7 @@ public:
         kCommand = 33554432,  // the answer to run_command(): command_result()
         kShow = 67108864,     // a server asks for a file to be shown (window/showDocument): show_document()
         kInspect = 134217728,  // an answer to inspect(): inspected()
+        kRaw = 268435456,     // the answer to a script's request_raw(): take_raw()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -584,6 +585,19 @@ public:
     // JSON (or why it failed), as kCommand. The commands its servers run,
     // each with its server, and a server's name as shown.
     void run_command(const std::string& command, u32 server = 0);
+    // A request of a script's (blit.lsp.request): `method`, with `params`
+    // (JSON; "" none), sent to the server of document `key` (0: the one in
+    // front). Its answer, as JSON (or why it failed), comes as kRaw with
+    // the tag it was asked with. False: the document has no server running.
+    bool request_raw(u64 key, const std::string& method, const std::string& params, u64 tag);
+    struct RawAnswer {
+        u64 tag = 0;
+        bool failed = false;
+        std::string text;
+    };
+    std::vector<RawAnswer> take_raw() { return std::exchange(raw_answers_, {}); }
+    // The document's URI as its server knows it ("": none).
+    std::string uri_of(u64 key) const;
     // The servers' calls once up (LspServer::start_commands) as the list has
     // them now: a running server whose are other is told them.
     void start_commands(const std::vector<LspServer>& servers);
@@ -848,6 +862,8 @@ private:
     std::vector<LspAction> actions_got_;
     Server* resolve_server_ = nullptr;
     u32 command_id_ = 0;
+    std::map<u32, u64> raw_asked_;  // request_raw()'s under way: each one's tag, by its id
+    std::vector<RawAnswer> raw_answers_;
     LspLocation show_;
     bool show_at_ = false, show_utf16_ = false, show_external_ = false;
     std::string command_result_;

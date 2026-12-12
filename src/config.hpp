@@ -201,9 +201,9 @@ struct Config {
     bool toolbar = true;        // the studio frame: a toolbar, labelled tool window strips, headers (appstudio.cpp); off: the plain one
     std::string leader = "\\";  // the key that opens the command menu in Normal mode (appleader.cpp): "\\" (backslash), another key (",", "space"), or "none"
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
-    bool breadcrumbs = true;
-    bool sticky_scroll = true;
-    bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)  // the lines that open the scopes the top of the view is in, pinned there    // under each split's tabs: the file's folders and name, and the definitions the cursor is in
+    bool breadcrumbs = true;    // under each split's tabs: the file's folders and name, and the definitions the cursor is in
+    bool sticky_scroll = true;  // the lines that open the scopes the top of the view is in, pinned there
+    bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
     bool restore = true;        // a project folder opened again: its tabs, splits, cursors and side panel as they were left
     bool modal = true;          // Vim's modes and keys; false: an editor where typing types
@@ -315,7 +315,7 @@ struct Config {
     std::vector<std::string> lsp_actions_on_save;
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones
 
-    // [git]
+    // [debug], [test], [python], [docs], [matlab]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
@@ -323,11 +323,11 @@ struct Config {
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
-    std::vector<std::string> docs_hosts;
+    std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
-    std::vector<std::string> docs_sphinx;
-    std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
+    std::vector<std::string> docs_sphinx;  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)
+    std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)
     std::string matlab_release;       // the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "" the PATH's, else the newest found
@@ -336,11 +336,18 @@ struct Config {
     bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
+    // [git]
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
     bool working_set = true;  // the files and places visited on each branch kept, and brought back on switching to it
     bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
     bool secret_scan = true;  // a commit from the Git tab looks at what it takes for keys and tokens first, and asks before committing one
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
+    // The kind of server origin is on, for links to lines, pull requests and
+    // CI: "auto" (as its host's name says: forge_of, GitHub's form when it
+    // says nothing), "github", "gitlab", "gitea", "bitbucket", "sourcehut";
+    // and per host (git.forges["git.example.edu"] = "gitlab"), over it.
+    std::string git_forge = "auto";
+    std::map<std::string, std::string> git_forges;
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts
@@ -384,6 +391,7 @@ struct Config {
     float key_timeout_ms = 1000;      // how long the first keys of a mapping wait for the rest (Vim's 'timeoutlen')
     std::string key_leader = " ";     // what <leader> in a mapping stands for (Space, as most Vim setups have it)
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
+    float script_input_timeout_ms = 200;  // and a handler on the way of typing (CursorMoved, TextChanged, completion and hover sources), sooner
 
     // [notify], [layout], [trust], [diag] (appdiag.cpp, applua.cpp).
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()

@@ -353,3 +353,8 @@ monospace font fontconfig gives, the inotify limits, the folders above,
 what the login shell's PATH has that blit's lacks, whether motion is
 reduced, how Save with sudo would ask, and whether the desktop portal is
 running. Paste it into a bug report.
+
+**`blit --clean`** starts blit with no init.lua, no plugins and no
+project scripts (`.blit/init.lua`), as a blit of its own: the way out
+when a script breaks blit as it starts. blit offers it by itself after a
+start that stopped while they loaded.

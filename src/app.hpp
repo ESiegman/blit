@@ -110,6 +110,7 @@ struct Options {
     int frames = 0;                // benchmark length override
     bool select_all = false;
     bool info = false;             // print the resolved settings and font, then exit
+    bool clean = false;            // --clean: no init.lua, no plugins, no project scripts (a safe start, to get out of a script that breaks blit)
     bool doctor = false;           // and how blit finds the desktop (--doctor: appdesktop.cpp)
     bool list_grammars = false;    // print the grammars blit can install, then exit
     std::vector<std::string> install;  // grammars to install, then exit
@@ -1776,6 +1777,10 @@ private:
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
     bool watch_files_ = false;  // (what is due is the files' look: open files read again, git's status; not only a project file's, see watch_take)
+    // What the watcher heard asks of git when it is due: 0 nothing (only
+    // what .gitignore leaves out changed: a build's output), 1 a status (git's
+    // own folder changed), 2 a status and what is ignored listed again.
+    u8 watch_git_ = 0;
     u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
     void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -2755,7 +2760,8 @@ private:
     struct WorkSetUi;
     std::shared_ptr<WorkSetUi> workset_;
     void workset_note();                     // (each frame) the file and place in front, a visit
-    void workset_status();                   // (git's status read) another branch: its set brought back
+    void workset_status();                   // (git's status read) another branch: its set brought back (offered, when the switch was not blit's)
+    void workset_bring(const std::string& was);  // its files opened, the latest in front at its place
     void workset_goto();                     // Go to a file of the branch's working set…
     void workset_narrow();                   // the tree narrowed to it, or not
     void workset_forget();                   // this branch's set forgotten
@@ -3877,6 +3883,8 @@ private:
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
+    const std::vector<GitBranch>* git_branches_known() const;  // its branches
+    const std::vector<GitStash>* git_stashes_known() const;    // and its stashes
     void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
     std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
@@ -3892,6 +3900,21 @@ private:
     void git_autosquash();
     void git_patches_out();
     void git_patches_in();
+    // The Git tab's actions as commands, on what is in front or asked
+    // for: abort what is under way, delete a branch, discard the file's
+    // changes, a stash applied, popped, dropped or shown; and the
+    // interactive rebase's base, from the branches or the last commits.
+    void git_abort();
+    void git_branch_delete_pick();
+    void git_discard_front();
+    void git_stash_pick(const std::string& verb);
+    void git_rebase_onto_pick();
+    // (appgit.cpp) A change of branch asked for here lately (not in a
+    // terminal), taken; the kind of server origin is on (git.forge and
+    // git.forges, else as its URL says: forge_of).
+    void git_switch_mark();
+    bool git_switched_here();
+    std::string git_forge() const;
     void ci_failed_logs();
     std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
@@ -4408,7 +4431,15 @@ private:
     void script_shutdown();
     void script_restart();
     void script_stop();    // at the end: VimLeavePre, then everything goes
-    bool script_call(int nargs, int nres, const char* what);
+    // (budget_ms: a shorter time than script.timeout_ms for this call, one
+    // on the way of typing: script.input_timeout_ms. 0: the usual.)
+    bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    // A handler's, a timer's or a source's call counted (`fails`: its
+    // failures in a row): true when it has failed often enough to be
+    // turned off now (said); a plugin whose functions keep failing is
+    // unloaded.
+    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
+    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's (appplugin.cpp)
     bool script_file(const std::string& path);
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
@@ -4522,6 +4553,8 @@ private:
     void script_mask();
     std::string doc_language(const Doc& d) const;
     void script_event(u32 event, u64 doc, std::string file = {}, std::string match = {});
+    void script_git_status(const std::string& root, const std::string& branch);  // git's status read again: the GitStatus handlers
+    void script_lsp_answers();  // blit.lsp.request's answers come: each to its function
     void script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data = 0);
     bool script_write(bool after, u64 doc);  // false: the document went meanwhile
     void script_opened(u64 doc, bool fresh);

@@ -310,6 +310,10 @@ front):
 | `blit.pane.zoom(n)` → n, `blit.pane.get()` | the split with the keyboard's own text size, n points more than the window's (fewer below 0; 0: the window's size; no n: as it is); get gives `zoom`, `size` (points) and `cell` (`w`, `h`, in pixels); see [Splits](editing.md#splits) |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
+| `blit.git.status()`, `blit.git.branches()`, `blit.git.on(fn)` | what the Git tab knows (nil outside a repository): status gives `root`, `branch`, `head`, `upstream`, `ahead`, `behind`, `origin`, `merging`, `rebasing` and `files`, each `{path, index, work, staged, conflict}` (`index` and `work` are git's letters: `M`, `A`, `D`, `?`, `.`); branches gives `{name, current, remote}`; on calls fn whenever the status is read again |
+| `blit.lsp.request(buf, method, params, fn)`, `blit.lsp.uri(buf)` | a request of the buffer's language server (0: the one in front): `params` a table (for a `textDocument/` method its `textDocument` is put in), `fn(result, err)` called with the answer as Lua tables (`err`: why it failed); false when no server runs for it. uri gives the buffer's URI as the server knows it |
+| `blit.diagnostics.get(buf)`, `blit.diagnostics.set(ns, items, title)`, `blit.diagnostics.clear(ns)` | the language servers' problems in a buffer (`line`, `col`, `end_line`, `end_col` from 1, `severity` 1 to 4, `message`, `source`, `code`); set puts a linter's in the Problems tab, as a build's are (F8 goes to them), each `{path or buf, line, col, severity (1 error, 2 warning), message, code}`, in place of what that namespace (`blit.ns`) set before; an empty list or clear takes them away, and they go with the plugin |
+| `blit.version`, `blit.has(feature)` | blit's version (`"1.4.0"`), and whether this blit has a table, a function or an event: `blit.has("lsp.request")`, `blit.has("GitStatus")`, `blit.has("version>=1.4")`, for a plugin that must work with an older one |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
 | `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
 | `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |
@@ -331,7 +335,9 @@ Build tab's; see [The folder's own tasks](build-and-test.md#the-folders-own-task
 `PanelShow` and `PanelHide` (a plugin's panel; `match` is its id),
 `PluginLoad` and `PluginUnload` (`match` is the plugin's name), and
 `SignClick` (a click on a mark's sign; `match` is its namespace's name,
-`data` is `{ line =, ns = }`). A
+`data` is `{ line =, ns = }`), and `GitStatus` (git's status read again:
+`match` is the branch, `file` the top of the repository; `blit.git.on(fn)`
+is the same). A
 pattern is a glob on the file's name (`*.lua`), on its path if it has a
 slash, on the language for `FileType`, on the name for `User` and on the
 task's name for `BuildStart` and `BuildDone`, and on the name for the
@@ -554,7 +560,17 @@ in place of the function, for some languages only.
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
 one go is stopped, and the message names the plugin it was ("stopped: the
-plugin demo ran for longer than script.timeout_ms"). That holds for a
+plugin demo ran for longer than script.timeout_ms"). A handler on the way
+of typing (`CursorMoved`, `CursorMovedI`, `TextChanged`, `TextChangedI`)
+and a completion or hover source get `script.input_timeout_ms` (0.2 s)
+instead, so a slow one cannot make every key wait. A handler, a repeating
+timer or a source that fails (an error, or out of time) three times in a
+row is turned off, said once; a plugin whose functions have failed ten
+times is unloaded (`:PlugReload NAME` runs it again). `debug.sethook` is
+not there (its hook is what stops a script). If init.lua or a plugin
+breaks blit as it starts, `blit --clean` starts it with no init.lua, no
+plugins and no project scripts; blit offers that itself when it stopped
+while they loaded the time before. That holds for a
 command it waits for too: `blit.system` without a callback, and Lua's own
 `os.execute` and `io.popen`, which blit runs the same way (the command
 stopped at that limit, an error saying so; `io.popen`'s handle has the

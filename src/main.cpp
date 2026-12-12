@@ -46,6 +46,7 @@ void usage() {
         "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
         "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
         "  --config FILE      init.lua to run: settings, mappings, plugins (default: ~/.config/blit/init.lua)\n"
+        "  --clean            start with no init.lua, plugins or project scripts (to get out of one that breaks blit); a blit of its own\n"
         "  --font NAME        font family or font file; overrides the config\n"
         "  --size PT          font size in points; overrides the config\n"
         "  --line N           open at line N\n"
@@ -217,6 +218,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--line")) opt.goto_line = std::strtoull(value(), nullptr, 10);
         else if (!std::strcmp(a, "--col")) opt.goto_col = static_cast<blit::u32>(std::atoi(value()));
         else if (!std::strcmp(a, "--debug-gpu")) opt.debug = true;
+        else if (!std::strcmp(a, "--clean")) opt.clean = alone = true;  // (not handed to a blit already running, which has its scripts)
         else if (!std::strcmp(a, "--info")) opt.info = true;
         else if (!std::strcmp(a, "--doctor")) opt.info = opt.doctor = true;
         else if (!std::strcmp(a, "--software")) SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);  // (render.cpp: lavapipe)

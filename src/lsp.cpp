@@ -654,7 +654,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
-    kInCommand, kInShowDocument, kInShowMessage,
+    kInCommand, kInShowDocument, kInShowMessage, kInRaw,
     kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
     kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
@@ -2554,9 +2554,10 @@ struct Lsp::Conn::Worker {
             case kInTokens: on_tokens(n, result, w.about, w.against.get()); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
-            case kInCommand: {  // (a command run for its answer: the answer as JSON, or the error's message)
+            case kInCommand:  // (a command run for its answer: the answer as JSON, or the error's message)
+            case kInRaw: {    // (and a script's request)
                 In m;
-                m.kind = kInCommand;
+                m.kind = w.kind;
                 m.id = n;
                 if (v["error"].exists()) {
                     m.flag = true;
@@ -4576,6 +4577,24 @@ void Lsp::run_command(const std::string& command, u32 server) {
     ask_with(s, "workspace/executeCommand", command, kInCommand, &command_id_);
 }
 
+bool Lsp::request_raw(u64 key, const std::string& method, const std::string& params, u64 tag) {
+    Document* d = key ? doc_of(key) : front_;
+    if (!d || !d->server || !d->server->ready || !d->server->conn) return false;
+    const u32 id = next_id_++;
+    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":)";
+    json::quote(m, method);
+    m += R"(,"params":)" + (params.empty() ? std::string("null") : params) + "}";
+    send(*d->server->conn, std::move(m), id, kInRaw);
+    ++sent_;
+    raw_asked_[id] = tag;
+    return true;
+}
+
+std::string Lsp::uri_of(u64 key) const {
+    const Document* d = key ? doc_of(key) : front_;
+    return d ? d->uri : std::string();
+}
+
 std::vector<std::pair<std::string, u32>> Lsp::commands() const {
     std::vector<std::pair<std::string, u32>> out;
     if (!front_ready()) return out;
@@ -4594,7 +4613,7 @@ const std::string& Lsp::server_shown(u32 id) const {
 
 bool Lsp::asking() const {
     if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
-        !actions_more_.empty() || command_id_ ||
+        !actions_more_.empty() || command_id_ || !raw_asked_.empty() ||
         place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || link_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
@@ -5107,6 +5126,14 @@ u32 Lsp::poll() {
                 show_external_ = m.text.empty();
                 news |= kShow;
                 break;
+            case kInRaw: {
+                const auto it = raw_asked_.find(m.id);
+                if (it == raw_asked_.end()) break;
+                raw_answers_.push_back({it->second, m.flag, std::move(m.text)});
+                raw_asked_.erase(it);
+                news |= kRaw;
+                break;
+            }
             case kInCommand:
                 if (m.id != command_id_) break;
                 command_id_ = 0;

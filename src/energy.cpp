@@ -46,6 +46,9 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
     std::array<std::vector<std::pair<double, double>>, 8> closed;  // (high spans ended since the bin before)
     std::array<u32, 8> passes{};
     std::array<double, 8> longest{}, shortest{};
+    // Energy of the passes that ended, and of the one under way so far: a
+    // pass the recording stops in is not one of each's (mean) passes.
+    std::array<double, 8> passes_uj{}, open_uj{};
     for (size_t at = 0; at < vcd.size();) {
         size_t nl = vcd.find('\n', at);
         if (nl == std::string_view::npos) nl = vcd.size();
@@ -100,10 +103,13 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
             bool inside = false;
             for (size_t k = 0; k < 8; ++k) {
                 if (closed[k].empty() && !level[k]) continue;
-                double part = 0;
-                for (const auto& [x, y] : closed[k]) part += std::max(0.0, std::min(y, b1) - std::max(x, b0));
-                if (level[k]) part += std::max(0.0, b1 - std::max(rose[k], b0));
+                double ended = 0, going = 0;
+                for (const auto& [x, y] : closed[k]) ended += std::max(0.0, std::min(y, b1) - std::max(x, b0));
+                if (level[k]) going = std::max(0.0, b1 - std::max(rose[k], b0));
+                const bool any_ended = !closed[k].empty();
                 closed[k].clear();
+                double part = ended + going;
+                if (any_ended) passes_uj[k] += open_uj[k], open_uj[k] = 0;  // (the pass that was under way ended)
                 if (part <= 0) continue;
                 inside = true;
                 EnergyRegion* g = nullptr;
@@ -115,8 +121,11 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
                     g->channel = static_cast<int>(k);
                     g->name = names[k].empty() ? "D" + std::to_string(k) : names[k];
                 }
+                const double scale = std::min(part, dt) / part;
                 part = std::min(part, dt);
                 g->uj += uj * part / dt;
+                passes_uj[k] += uj * ended * scale / dt;
+                open_uj[k] += uj * going * scale / dt;
                 g->high_us += part;
             }
             if (!inside) r.outside_uj += uj, r.outside_us += dt;
@@ -143,6 +152,7 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
     for (EnergyRegion& g : r.regions) {
         const size_t k = static_cast<size_t>(g.channel);
         g.passes = passes[k], g.longest_us = longest[k], g.shortest_us = shortest[k];
+        g.passes_uj = passes_uj[k];
     }
     std::ranges::sort(r.regions, [](const EnergyRegion& a, const EnergyRegion& b) { return a.channel < b.channel; });
     return r;
@@ -159,7 +169,7 @@ std::string energy_markdown(const EnergyReport& r, const std::string& what) {
     }
     md += "| Region | Input | Passes | Each (mean) | Time high | Energy | Share | Mean current |\n|---|---|---:|---:|---:|---:|---:|---:|\n";
     for (const EnergyRegion& g : r.regions) {
-        const double each = g.passes ? g.uj / g.passes : g.uj;
+        const double each = g.passes ? g.passes_uj / g.passes : g.uj;
         const double ua = g.high_us > 0 ? g.uj / (r.mv / 1000.0) / (g.high_us / 1e6) : 0;
         md += "| " + g.name + " | D" + std::to_string(g.channel) + " | " + std::to_string(g.passes) + " | " + energy_words(each) + (g.passes ? "" : " (still high)") + " | " + span_words(g.high_us) + " | " +
               energy_words(g.uj) + " | " + fixed(r.uj > 0 ? 100.0 * g.uj / r.uj : 0, 1) + "% | " + fixed(ua, 1) + " \xC2\xB5" "A |\n";

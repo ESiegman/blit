@@ -248,7 +248,8 @@ def test_a_passphrase_asked_in_the_box(t):
     check(t, "Esc: git is told nobody answered", out[-2] + " | " + note(out), "closed | Fetch: fatal: Could not read from remote repository.")
     t.write("quick.lua", INIT + "blit.opt.remote.askpass_timeout = 1\n")
     out = lines(t, "frame;gitwait;git:fetch;askwait;askgone:8000;finddump;gitwait", poem, init="quick.lua")
-    check(t, "unanswered (remote.askpass_timeout = 1): given up, and the box closes", out[0] if out else "", "closed")
+    # (git's failure, said on stderr, can come before or after the dump.)
+    check(t, "unanswered (remote.askpass_timeout = 1): given up, and the box closes", "closed" if "closed" in out else joined(out), "closed")
     t.write("off.lua", INIT + "blit.opt.remote.askpass = false\n")
     out = lines(t, "frame;gitwait;git:fetch;askwait:3000;finddump", poem, init="off.lua")
     check(t, "remote.askpass = false: not asked", joined(out[-2:]), "askwait: none/closed/")
@@ -351,7 +352,7 @@ def test_merge_message_and_amend(t):
     got = run(t, poem, "frame;gitwait;git:amend;gitwait;gitdump") + " / " + git(t, "ada", "show", "--stat", "--format=%s", "HEAD").split("\n")[0] + " " + str("new.txt" in git(t, "ada", "show", "--stat", "HEAD"))
     check(t, "with what is staged and no words: its own message kept", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done / Six lines True')
     git(t, "ada", "push", "-q")
-    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force.)")
+    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)")
 
 
 def six_commits_one_bad(t):
@@ -1760,3 +1761,135 @@ def test_workflows_checked_and_a_job_run_here(t):
     t.write("home/.actrc", "-P ubuntu-latest=node:20-bookworm\n")
     lines(t, "frame;gitwait;command:CI: Run a workflow's job here (act)…;text:build;key:Return;buildwait;messagewait:act:", wf, env=env)
     t.check("an .actrc of the user's: its images", read(log).strip(), "-W .github/workflows/ci.yml -j build")
+
+
+def lines_marked(got):
+    """The marks beside the lines gitdump names ("lines 2~ 5+3"), alone."""
+    m = re.search(r"\| lines([^|]*)", got)
+    return m.group(1).strip() if m else "?"
+
+
+def test_line_ends_and_filters(t):
+    # The committed text a file is compared with is the one the working
+    # tree has (git's filters): a file git checks out with CRLF line ends
+    # (.gitattributes eol=crlf), and one a filter turns into other text (as
+    # Git LFS turns its pointer into the file), show no changes when there
+    # are none, the one line that changed when one does, and Revert puts
+    # back the line as the file has it, CRLF and all.
+    setup(t)
+    fresh(t)
+    t.write("ada/.gitattributes", "crlf.txt text eol=crlf\nfake.txt filter=fake\n")
+    # (A stand-in for LFS: what is committed is upper case, what is checked out lower.)
+    git(t, "ada", "config", "filter.fake.clean", "tr a-z A-Z")
+    git(t, "ada", "config", "filter.fake.smudge", "tr A-Z a-z")
+    t.write("ada/crlf.txt", POEM)
+    t.write("ada/fake.txt", POEM)
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Filtered")
+    for f in ("crlf.txt", "fake.txt"):
+        os.remove(t.path("ada/" + f))
+    git(t, "ada", "checkout", "--", "crlf.txt", "fake.txt")
+    crlf, fake = t.path("ada/crlf.txt"), t.path("ada/fake.txt")
+    t.check("(git checks them out as the working tree has them)", (open(crlf, "rb").read(), git(t, "ada", "show", "HEAD:fake.txt")),
+            (POEM.replace("\n", "\r\n").encode(), POEM.upper()))
+    t.check("(and says nothing has changed)", git(t, "ada", "status", "--porcelain"), "")
+    check(t, "CRLF: no line marked as changed", lines_marked(run(t, crlf, "frame;gitwait;gitdump")), "")
+    check(t, "a filter's: none either", lines_marked(run(t, fake, "frame;gitwait;gitdump")), "")
+    with open(crlf, "wb") as f:
+        f.write(POEM.replace("two", "TWO").replace("\n", "\r\n").encode())
+    t.write("ada/fake.txt", POEM.replace("four", "FOUR"))
+    check(t, "CRLF: the one line changed", lines_marked(run(t, crlf, "frame;gitwait;gitdump")), "2~")
+    check(t, "a filter's: the one line changed", lines_marked(run(t, fake, "frame;gitwait;gitdump")), "4~")
+    run(t, crlf, "frame;gitwait;key:alt+F5;command:Git: Revert the change at the cursor;gitwait;key:cmd+S;frame;gitwait")
+    t.check("Revert puts back the line with the file's own line end", open(crlf, "rb").read(), POEM.replace("\n", "\r\n").encode())
+
+
+def test_a_file_in_a_submodule(t):
+    # A file in a submodule is compared with the submodule's own commit,
+    # blamed in it, and its lines staged there: not taken for a file the
+    # repository around it does not know.
+    setup(t)
+    fresh(t)
+    git(t, None, "init", "-q", "-b", "main", t.path("lib"))
+    t.write("lib/lib.txt", POEM)
+    git(t, "lib", "add", "-A")
+    git(t, "lib", "-c", "user.name=libby", "-c", "user.email=l@example.invalid", "commit", "-q", "-m", "Lib poem")
+    git(t, "ada", "config", "protocol.file.allow", "always")
+    git(t, "ada", "-c", "protocol.file.allow=always", "submodule", "-q", "add", t.path("lib"), "lib")
+    git(t, "ada", "commit", "-q", "-m", "Lib")
+    sub = t.path("ada/lib/lib.txt")
+
+    def in_ada(script):  # (the folder worked in is the repository around it: its Git tab is ada's)
+        out = lines(t, "folder:%s;open:%s;frame;gitwait;" % (t.path("ada"), sub) + script)
+        return out[-1] if out else ""
+
+    got = in_ada("key:cmd+alt+B;gitwait;gitdump")
+    t.check("(the Git tab is the repository around it)", 'commits 2 "Lib"' in got, True)
+    check(t, "unchanged: no line marked, and blamed on the submodule's commit", got.split("| lines", 1)[-1].strip(), "| blame libby: Lib poem")
+    t.write("ada/lib/lib.txt", POEM.replace("three", "THREE"))
+    check(t, "changed: the line marked", lines_marked(in_ada("gitdump")), "3~")
+    in_ada("key:alt+F5;command:Git: Stage the change at the cursor;gitwait;gitwait")
+    t.check("its change staged in the submodule", git(t, "ada/lib", "diff", "--cached", "--name-only").strip(), "lib.txt")
+
+
+def test_undo_after_a_pull_that_rebased(t):
+    # With pull.rebase, a pull rebases the commits here onto the server's:
+    # Undo puts the branch back where it was before the pull, not on the
+    # commit the rebase's last step left it at (which would change nothing).
+    setup(t)
+    fresh(t)
+    t.write("bo/other.txt", "theirs\n")
+    git(t, "bo", "commit", "-q", "-am", "Theirs")
+    git(t, "bo", "push", "-q")
+    t.write("ada/poem.txt", POEM.replace("one", "ONE"))
+    git(t, "ada", "commit", "-q", "-am", "Mine")
+    before = git(t, "ada", "rev-parse", "HEAD").strip()
+    git(t, "ada", "config", "pull.rebase", "true")
+    poem = t.path("ada/poem.txt")
+    run(t, poem, "frame;gitwait;git:pull;gitwait;gitwait")
+    t.check("(the pull rebased Mine onto Theirs)", subjects(t, "ada", 3), "Mine / Theirs / Start")
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("Undo: back where the branch was before the pull", git(t, "ada", "rev-parse", "HEAD").strip(), before)
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("and undone again (a reset is undone too): the pull's result back", subjects(t, "ada", 3), "Mine / Theirs / Start")
+
+
+def test_force_push_after_an_amend(t):
+    # After an amend of a commit already pushed, Push is turned down: a
+    # force push with a lease is offered, and replaces the server's branch.
+    setup(t)
+    fresh(t)
+    t.write("ada/poem.txt", POEM.replace("one", "ONE"))
+    git(t, "ada", "commit", "-q", "-am", "Loud")
+    git(t, "ada", "push", "-q")
+    git(t, "ada", "commit", "-q", "--amend", "-m", "Louder")
+    poem = t.path("ada/poem.txt")
+    out = lines(t, "frame;gitwait;git:push;gitwait;finddump;key:Return;gitwait;gitwait", poem)
+    t.check("the push turned down, and a force push offered first", any("Force push (with lease)" in l for l in out if l.startswith("pick")), True)
+    t.check("the force push replaced the server's branch", git(t, "server.git", "log", "-1", "--format=%s", "main").strip(), "Louder")
+
+
+def test_push_to_the_only_remote(t):
+    # A branch that follows nothing is pushed to the repository's only
+    # remote, whatever it is called (not to an "origin" that is not there).
+    setup(t)
+    fresh(t)
+    git(t, "ada", "remote", "rename", "origin", "upstream")
+    git(t, "ada", "switch", "-q", "-c", "topic")
+    poem = t.path("ada/poem.txt")
+    run(t, poem, "frame;gitwait;git:push;gitwait;gitwait")
+    t.check("pushed to upstream, and followed from then on",
+            (git(t, "server.git", "branch", "--list", "topic").strip(), git(t, "ada", "rev-parse", "--abbrev-ref", "@{u}").strip()), ("topic", "upstream/topic"))
+
+
+def test_ignore_escapes_the_name(t):
+    # Ignore writes the one file's name, its wildcards escaped: a[1].txt
+    # leaves out a[1].txt and not a1.txt.
+    setup(t)
+    fresh(t)
+    t.write("ada/a[1].txt", "x\n")
+    t.write("ada/a1.txt", "y\n")
+    poem = t.path("ada/poem.txt")
+    run(t, poem, "frame;gitwait;git:ignore:a[1].txt;gitwait;gitwait")
+    t.check("the line, escaped", read(t.path("ada/.gitignore")), "/a\\[1\\].txt\n")
+    t.check("and git leaves out that file alone", git(t, "ada", "status", "--porcelain", "--untracked-files=all").split(), ["??", ".gitignore", "??", "a1.txt"])

@@ -45,6 +45,8 @@ struct GitStatus {
     // comments left out; and the last commit's whole message.
     std::string merge_msg, head_message;
     std::string origin;  // the URL of the remote called origin ("": none)
+    std::vector<std::string> remotes;  // every remote's name
+    std::string push_default;          // remote.pushDefault ("": not set)
     // A bisect under way (git bisect): the commits marked bad (the newest
     // one, as git keeps it), good and skipped, by their whole hashes, and
     // how many may still be the first bad one (those of the bad commit's
@@ -69,6 +71,13 @@ std::string github_repo(std::string_view url);
 // "gitlab", "bitbucket", "gitea" (Gitea, Forgejo, Codeberg), "sourcehut";
 // "" when the URL cannot be read.
 std::string forge_of(std::string_view url);
+// Whether the URL's host says which kind of server it is (a name with
+// github, gitlab, bitbucket, gitea, codeberg or forgejo in it, or
+// git.sr.ht), rather than forge_of's taking it for GitHub's.
+bool forge_named(std::string_view url);
+// The host a remote's URL names (with its port, for http(s)), lower case;
+// "" when it cannot be read. (git.forges is by it.)
+std::string forge_host(std::string_view url);
 // The web address of lines [first, last] (from 1; last <= first: the one
 // line) of a file (`rel`, from the top of the repository) as commit `sha`
 // has it, on the server a remote's URL names (https, ssh or scp's form):
@@ -269,6 +278,16 @@ struct GitBlame {
     std::vector<u32> orig;   // per line, its line (from 1) in that commit's version of the file
 };
 
+// A line for .gitignore that leaves out this one file or folder (`path`
+// from the top of the repository; a folder's ends with its slash) and no
+// other: anchored at the top, with the characters a pattern takes as
+// wildcards (* ? [ ] \) and trailing spaces escaped. "" for a name no
+// line can hold (one with a newline in it).
+std::string gitignore_line(std::string_view path);
+// The names of the remotes in `git config --get-regexp ^remote\.` output,
+// and remote.pushDefault.
+void parse_remotes(std::string_view config, std::vector<std::string>* remotes, std::string* push_default);
+
 // What git prints, read. (Separate from running it, so that tests can.)
 GitStatus parse_status(std::string_view porcelain_v2_z);
 std::vector<GitBranch> parse_branches(std::string_view text, std::vector<std::string>* tags = nullptr);
@@ -333,6 +352,11 @@ public:
         kView,        // a diff for a tab: read, and laid out (see diff_view)
         kMerge,       // a conflicted file's three versions, merged (merge3)
     };
+    // What a refresh reads besides the status (refresh()).
+    enum : u32 {
+        kRefreshIgnored = 1,  // what .gitignore leaves out, listed again (files may have come or gone)
+        kRefreshAll = 2,      // everything read afresh, the index's record of the files brought up to date first (a refresh by hand)
+    };
     struct Result {
         u32 kind = 0;
         bool ok = false;
@@ -344,6 +368,7 @@ public:
         std::vector<GitCommit> log;
         std::string log_of;                // kStatus: the branch the log is of (empty: the one checked out; "--all": every one)
         std::string log_find;              // and what it was searched for (empty: none)
+        bool log_more = false;             // and there may be more of it than is listed (log_more())
         std::vector<std::string> tags;     // newest (by version) first
         std::vector<GitStash> stashes;
         std::vector<GitWorktree> worktrees;    // kStatus: every working tree, this one first
@@ -364,21 +389,33 @@ public:
     Git& operator=(const Git&) = delete;
     ~Git();
 
-    // Called on the worker thread whenever poll() has something.
+    // Called on a worker thread whenever poll() has something. (There are
+    // two: one reads, the other runs what changes the repository and what
+    // goes to a server, so that a push waiting on the network or on a
+    // password does not hold up the changed lines, blame or a status.)
     void set_notify(std::function<void()> fn);
     // The folder whose repository this is about (the repository may start
     // above it). Asks for a status.
     void open(const std::string& dir);
-    void refresh();
+    // The status read again: the refs, history, stashes and submodules
+    // only where what they come from has changed; what .gitignore leaves
+    // out with kRefreshIgnored (or when .gitignore or the branch changed);
+    // everything with kRefreshAll.
+    void refresh(u32 how = 0);
     // Runs `git ARGS` in the repository, then reads the status again.
     // `input` goes to its standard input.
     void run(std::vector<std::string> args, std::string label, std::string input = {});
     // Stops the command that is running, if it is one started by run().
     void cancel();
-    // Compares a document with its committed version. `path` is the file's
-    // full path; the pieces are the text as it is now.
-    void hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
-    void blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
+    // Compares a document with its committed version, as the working tree
+    // would have it (git's filters: line ends, LFS, working-tree-encoding).
+    // `path` is the file's full path (in a submodule, or a repository
+    // nested in this one, compared with that one's); the pieces are the
+    // text as it is now, in UTF-8; `encoding` the one its file is in
+    // (encoding.hpp's Encoding: 0 UTF-8), which the committed text is read
+    // from.
+    void hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding = 0);
+    void blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding = 0);
     // The blame of a file as a commit has it (`rev`; `rel`: its name there,
     // from the top of the repository), not as a document's text is.
     void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);
@@ -392,7 +429,7 @@ public:
     // not), or puts them back in the index as they were committed: the
     // index is written with git's own plumbing, not through a patch.
     // Reported as an action, then a status.
-    void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label);
+    void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
     // A conflicted file's three versions from the index (`path`: its full
     // path), merged (kMerge, for the document `doc`).
     void merge(u64 doc, const std::string& path);
@@ -402,6 +439,9 @@ public:
     // Those of its commits a status lists: whose message or author has this
     // in it (any case), or that changed it, a path; empty: all.
     void log_find(const std::string& text);
+    // A hundred commits more of it than the status lists now (History
+    // scrolled to its end).
+    void log_more();
     // Whether blame passes over the commits a repository's
     // .git-blame-ignore-revs names (git.blame_ignore_revs).
     void set_blame_ignore_revs(bool on);
@@ -414,7 +454,7 @@ public:
     bool working_on(u64 doc) const;
 
     std::vector<Result> poll();
-    // What run() is doing right now ("Push"), or empty.
+    // What run() (or stage()) is doing right now ("Push"), or empty.
     std::string busy() const;
     // Nothing queued and nothing running.
     bool idle() const;

@@ -232,9 +232,30 @@ struct GitPanel::State : GitModel {
     size_t caret = 0;
     std::vector<MsgRow> segs;
     u32 wrap = 0, field_most = kFieldMost, field_top = 0, field_rows = 1;
+    std::string pushed_to;            // the remote the last push of a branch that followed none went to
+    std::vector<std::string> forced;  // the last force push's arguments (again without --force-if-includes, for a git without it)
+    size_t more_asked = ~size_t{0};   // History's length when more of it was last asked for (once for each)
 };
 
 namespace {
+
+// The remote a branch that follows none is pushed to: remote.pushDefault,
+// the only remote, or origin; "" when there are several and none of those
+// (which, is asked), or none at all.
+std::string push_remote(const GitStatus& st) {
+    const auto has = [&](const std::string& r) { return std::ranges::find(st.remotes, r) != st.remotes.end(); };
+    if (!st.push_default.empty() && has(st.push_default)) return st.push_default;
+    if (st.remotes.size() == 1) return st.remotes[0];
+    if (has("origin") || (st.remotes.empty() && !st.origin.empty())) return "origin";
+    return {};
+}
+
+// A push the server turned down because its branch has commits this one
+// has not (not fast-forward), as git says it.
+bool pushed_rejected(const std::string& text) {
+    if (text.find("(stale info)") != std::string::npos) return false;  // (a lease that failed: not offered again)
+    return text.find("[rejected]") != std::string::npos && (text.find("non-fast-forward") != std::string::npos || text.find("fetch first") != std::string::npos);
+}
 
 // What git said, without the blank lines and spaces around it.
 std::string git_trim(const std::string& s) {
@@ -317,6 +338,7 @@ bool GitPanel::take_status(Git::Result& r) {
     if (!g.status.branch.empty() && g.status.head.empty() && std::ranges::none_of(g.branches, [](const GitBranch& b) { return b.current; }))
         g.branches.insert(g.branches.begin(), GitBranch{g.status.branch, true, false});
     g.log = std::move(r.log);
+    g.log_more = r.log_more;
     g.log_of = std::move(r.log_of);
     g.log_find = std::move(r.log_find);
     g.graph = g.log_find.empty() ? graph_lanes(g.log) : std::vector<GitGraphRow>{};
@@ -324,6 +346,14 @@ bool GitPanel::take_status(Git::Result& r) {
     g.stashes = std::move(r.stashes);
     g.worktrees = std::move(r.worktrees);
     g.submodules = std::move(r.submodules);
+    // (A file Ignore added to .gitignore that git still lists: the line did not leave it out, said.)
+    if (!g.ignoring.empty()) {
+        const std::string name = std::exchange(g.ignoring, {});
+        if (std::ranges::any_of(g.status.entries, [&](const GitEntry& e) { return e.path == name && e.index == '?'; })) {
+            g.note = name + " is in .gitignore, but git still lists it (a line of .gitignore, or of .git/info/exclude, with ! puts it back)";
+            g.note_bad = true;
+        }
+    }
     return moved;
 }
 
@@ -341,6 +371,29 @@ std::string GitPanel::take_action(Git::Result& r) {
         // that, all of it a click or Enter away.)
         const std::string all = git_trim(r.text);
         if (!all.empty() && r.label + ": " + all != g.note) g.said = r.label + ": " + all;
+    }
+    // A push the server turned down because the branch there has commits
+    // this one does not (after an amend, a fixup or a rebase here, which
+    // made them again): said in words, and a force push offered, with a
+    // lease (it stops if the server has commits not fetched here) and
+    // only if what was fetched of it is in this branch's history
+    // (--force-if-includes). An older git without that option: with the lease alone.
+    if (!r.ok && r.label == "Push" && pushed_rejected(r.text)) {
+        const std::string there = g.status.upstream.empty() ? (g.pushed_to.empty() ? std::string("the server") : g.pushed_to) : g.status.upstream;
+        g.note = "Push: " + there + " has commits this branch does not (it was amended or rebased here, or someone pushed)";
+        g.note_bad = true;
+        host_.choose_item("Push turned down: " + there + " has commits this branch does not",
+                          {"Force push (with lease): replace " + there + " with this branch", "Pull first (their commits into this branch)", "Leave it"}, [this](int i) {
+                              if (i == 0) git_do(kActForcePush, "asked");
+                              else if (i == 1) git_do(kActPull);
+                          });
+    }
+    if (!r.ok && r.label == "Force push" && r.text.find("force-if-includes") != std::string::npos) {
+        s_->busy = "Force push";
+        s_->note.clear();
+        std::vector<std::string> args = s_->forced;
+        std::erase(args, std::string("--force-if-includes"));
+        git_.run(std::move(args), "Force push");
     }
     // A merge stopped by changes not committed in the files it changes: said
     // in words, and offered again with git's --autostash (the changes
@@ -416,7 +469,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
     }
     if (action == kActLook) {
         if (g.status.repo) {
-            git_.refresh();
+            git_.refresh(Git::kRefreshAll);
         } else if (!g.dir.empty()) {  // (the same folder: pointed away and back, so that it is looked at afresh)
             git_.open({});
             git_.open(g.dir);
@@ -546,7 +599,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 break;
             }
             if (!g.status.upstream.empty() && g.status.ahead == 0 &&
-                !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force.)", "Amend"))
+                !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)", "Amend"))
                 break;
             if (text.empty()) run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
             else run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
@@ -606,10 +659,43 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             run({"pull", "--no-edit"}, "Pull");
             break;
         case kActPush:
-            // A branch that follows nothing yet is published under its own name.
+        case kActForcePush: {
+            // A branch that follows nothing yet is published under its own
+            // name, on remote.pushDefault, the one remote, or origin (else
+            // which is asked).
+            const bool force = action == kActForcePush;
+            std::string remote = arg != "asked" ? arg : std::string();
+            if (g.status.upstream.empty() && remote.empty()) {
+                remote = push_remote(g.status);
+                if (remote.empty() && g.status.remotes.size() > 1) {
+                    host_.choose_item(force ? "Force push to which remote" : "Push to which remote", g.status.remotes, [this, action](int i) {
+                        if (i >= 0 && static_cast<size_t>(i) < s_->status.remotes.size()) git_do(action, s_->status.remotes[static_cast<size_t>(i)]);
+                    });
+                    break;
+                }
+                if (remote.empty()) {
+                    g.note = "No remote to push to: git remote add NAME URL adds one";
+                    g.note_bad = true;
+                    break;
+                }
+            }
+            if (force) {  // (asked first, unless it was just offered for a push turned down)
+                const std::string there = g.status.upstream.empty() ? remote : g.status.upstream;
+                const std::string what = g.status.branch.empty() ? std::string("HEAD") : g.status.branch;
+                if (arg != "asked" && !host_.confirm("Force push " + what + " to " + there + "? What " + there + " has is replaced by this branch; it stops if the server has commits not fetched here.", "Force Push"))
+                    break;
+                net_log("git push --force-with-lease", g.status.root);
+                g.forced = g.status.upstream.empty() ? std::vector<std::string>{"push", "--force-with-lease", "--force-if-includes", "-u", remote, "HEAD"}
+                                                     : std::vector<std::string>{"push", "--force-with-lease", "--force-if-includes"};
+                run(g.forced, "Force push");
+                break;
+            }
             net_log("git push", g.status.root);
-            run(g.status.upstream.empty() ? std::vector<std::string>{"push", "-u", "origin", "HEAD"} : std::vector<std::string>{"push"}, "Push");
+            g.pushed_to = remote;
+            if (g.status.upstream.empty()) run({"push", "-u", remote, "HEAD"}, "Push");
+            else run({"push"}, "Push");
             break;
+        }
         case kActFetch:
             net_log("git fetch", g.status.root);
             run({"fetch", "--all", "--prune"}, "Fetch");
@@ -620,6 +706,10 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!name.empty()) run({"add", "--", name}, "Stage");
             break;
         case kActStageAll: run({"add", "-A"}, "Stage all"); break;
+        case kActUnstageAll:  // (the changes stay in the files)
+            if (g.status.head.empty()) run({"rm", "-r", "--cached", "-q", "--", ":/"}, "Unstage all");
+            else run({"reset", "-q"}, "Unstage all");
+            break;
         case kActUnstage:
             if (name.empty()) break;
             if (g.status.head.empty()) {  // no commit yet to go back to
@@ -645,7 +735,13 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             std::string text, err;
             fs_read(file, &text, 4u << 20);
             if (!text.empty() && text.back() != '\n') text += '\n';
-            text += "/" + name + "\n";  // (from the top: this one, not every file of the name)
+            const std::string line = gitignore_line(name);  // (from the top: this one, not every file of the name, its wildcards escaped)
+            if (line.empty()) {
+                g.note = "A name with a line break in it cannot go into .gitignore";
+                g.note_bad = true;
+                break;
+            }
+            text += line + "\n";
             if (!fs_write(file, text, &err)) {
                 g.note = "Could not write .gitignore: " + err;
                 g.note_bad = true;
@@ -653,7 +749,8 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             }
             g.note = name + " added to .gitignore";
             g.note_bad = false;
-            git_.refresh();
+            g.ignoring = name;  // (checked in the status this asks for)
+            git_.refresh(Git::kRefreshIgnored);
             break;
         }
         case kActOpenFile:
@@ -672,6 +769,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             break;
         case kActSwitch:
             if (name.empty()) break;
+            g.switching_ns = now_ns();  // (the working set of the branch comes back without asking: appworkset.cpp)
             // A branch on a server gets a local one of the same name that follows it.
             if (row && arg.empty() && kind == kRowBranch && g.branches[row->index].remote) run({"switch", "-q", "--track", name}, "Switch");
             else run({"switch", "-q", name}, "Switch");
@@ -693,7 +791,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 g.top = 0;
             } else {
                 if (tag && arg[0] != '-') run({"tag", arg}, "New tag");
-                else run({"switch", "-q", "-c", arg}, "New branch");
+                else g.switching_ns = now_ns(), run({"switch", "-q", "-c", arg}, "New branch");
                 g.input = 0;
             }
             break;
@@ -704,7 +802,11 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
         case kActBlame:
             host_.blame_toggle();
             break;
-        case kActRefresh: git_.refresh(); break;
+        case kActRefresh: git_.refresh(Git::kRefreshAll); break;  // (by hand: everything read afresh)
+        case kActMoreHistory:
+            g.more_asked = g.log.size();
+            git_.log_more();
+            break;
         // Stashes: what has changed put away (files git does not know stay),
         // and brought back. One that does not go back cleanly leaves its
         // conflicts, as a merge does, and is kept.
@@ -716,6 +818,15 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             } else {
                 run({"stash", "push", "-q"}, "Stash");
             }
+            break;
+        }
+        case kActStashAll:  // (the files git does not know yet too: everything put away, to try something)
+        case kActStashKeep: {  // (what is staged stays staged, and in the files: to test it alone before committing it)
+            std::vector<std::string> args = {"stash", "push", "-q", action == kActStashAll ? "--include-untracked" : "--keep-index"};
+            std::string m = g.message;
+            while (!m.empty() && (m.back() == ' ' || m.back() == '\n' || m.back() == '\t' || m.back() == '\r')) m.pop_back();
+            if (m.find_first_not_of(" \t\n\r") != std::string::npos) args.insert(args.end(), {"-m", m});
+            run(std::move(args), action == kActStashAll ? "Stash with new files" : "Stash, keeping the staged");
             break;
         }
         case kActPop:
@@ -900,6 +1011,7 @@ void GitPanel::git_rows() {
         list(kSecTrees, kRowTree, g.worktrees.size() > 1 ? g.worktrees.size() : 0, false);  // (only when there is another than this one)
         list(kSecModules, kRowModule, g.submodules.size(), false);
         list(kSecHistory, kRowCommit, g.log.size(), false);
+        if (g.log_more && !g.fold[kSecHistory]) g.rows.push_back({kRowAction, kActMoreHistory});  // (scrolled to, it asks for the next hundred)
     }
     // (What was picked stays picked if it is still there.)
     g.sel = -1;
@@ -1055,9 +1167,14 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 break;
             case kActAmend: label = "Amend the last commit"; break;
             case kActPull: label = "Pull"; break;
-            case kActPush: label = g.status.upstream.empty() ? "Push to origin" : "Push"; break;
+            case kActPush: {
+                const std::string to = g.status.upstream.empty() ? push_remote(g.status) : std::string();
+                label = !g.status.upstream.empty() ? "Push" : to.empty() ? "Push to\xE2\x80\xA6" : "Push to " + to;
+                break;
+            }
+            case kActMoreHistory: label = "More history (" + std::to_string(g.log.size()) + " shown)\xE2\x80\xA6"; in = ink::kMuted; break;
             case kActFetch: label = "Fetch"; break;
-            case kActStageAll: label = "Stage all"; break;
+            case kActStageAll: label = "Stage all (with new files)"; break;
             case kActStash: label = g.message.find_first_not_of(" \t\n") == std::string::npos ? "Stash" : "Stash, named by the message"; break;
             case kActNewBranch: label = "New branch\xE2\x80\xA6"; break;
             case kActNewTag: label = "New tag\xE2\x80\xA6"; break;
@@ -1098,6 +1215,11 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                     lit = false;
                 } else {
                     action(r, row.index);
+                    // (History scrolled to its end: the next hundred commits asked for, once.)
+                    if (row.index == kActMoreHistory && g.more_asked != g.log.size()) {
+                        g.more_asked = g.log.size();
+                        git_.log_more();
+                    }
                 }
                 break;
             case kRowNote:
@@ -1590,6 +1712,16 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             if (!staged && e.index == '?') acts.push_back({"Ignore (.gitignore)", kActIgnore});
             if (!staged && e.index != '?' && !e.conflict) acts.push_back({"Discard the changes\xE2\x80\xA6", kActDiscard});
             acts.push_back({"Open the file", kActOpenFile});
+        } else if (r.kind == kRowAction && r.index == kActStash) {
+            acts.push_back({"Stash", kActStash});
+            acts.push_back({"Stash, with the new files too", kActStashAll});
+            acts.push_back({"Stash, keeping what is staged", kActStashKeep});
+        } else if (r.kind == kRowAction && r.index == kActPush) {
+            acts.push_back({"Push", kActPush});
+            acts.push_back({"Force push (with lease)\xE2\x80\xA6", kActForcePush});
+        } else if (r.kind == kRowAction && r.index == kActStageAll) {
+            acts.push_back({"Stage all (with new files)", kActStageAll});
+            acts.push_back({"Unstage all", kActUnstageAll});
         } else if (r.kind == kRowCommit) {
             acts.push_back({"Show the commit", kActShowCommit});
             if (!g.log_of.empty() && g.log_of != g.status.branch) acts.push_back({"Cherry-pick onto " + g.status.branch, kActPick});
@@ -1743,7 +1875,9 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"showtag", kActShowTag},     {"pushtag", kActPushTag},     {"deletetag", kActDeleteTag}, {"history", kActHistory},
                  {"stagehere", kActStageHere}, {"unstagehere", kActUnstageHere}, {"worktree", kActNewTree}, {"removeworktree", kActRemoveTree},
                  {"submodules", kActSubmodules}, {"opentree", kActOpenTree}, {"bisect", kActBisectStart}, {"good", kActBisectGood},
-                 {"bad", kActBisectBad},       {"skip", kActBisectSkip},     {"bisectrun", kActBisectRun}, {"bisectreset", kActBisectReset}};
+                 {"bad", kActBisectBad},       {"skip", kActBisectSkip},     {"bisectrun", kActBisectRun}, {"bisectreset", kActBisectReset},
+                 {"forcepush", kActForcePush}, {"stashall", kActStashAll},   {"stashkeep", kActStashKeep}, {"unstageall", kActUnstageAll},
+                 {"morehistory", kActMoreHistory}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;
