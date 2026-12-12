@@ -34,6 +34,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
+#include "wake.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -505,7 +506,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
-                else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : "vendored, read only", ink::kMuted, kNone, 2});
+                else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
@@ -590,6 +591,26 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (u.colours_key != colours) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();
+                // (The first time a language shows plain for want of its
+                // grammar, said once, with the button that installs it: a
+                // fresh install from the sources has none, and "(no colours)"
+                // alone is easy to miss. Not in the tests' driven runs, whose
+                // output would change, unless they ask: BLIT_OFFER_COLOURS.)
+                static std::vector<std::string> offered;
+                const bool driven = opt_.drive && !std::getenv("BLIT_OFFER_COLOURS");
+                if (u.no_colours && !driven && !u.lang.empty() && std::ranges::find(offered, u.lang) == offered.end()) {
+                    offered.push_back(u.lang);
+                    notify_act(language_name(u.lang, cfg_.grammars) + " shows no colours: its grammar is not installed (blit builds it with the C compiler, cc)", 0,
+                               "Install colours", [this, lang = u.lang] {
+                                   const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
+                                   const GrammarSource* src = find_grammar(list, grammar_parser(list, lang));
+                                   if (!src || src->repo.empty()) return notify("No grammar is known for " + language_name(lang, cfg_.grammars), 1);
+                                   grammars_.set_notify([] { post_wake(Wake::kGrammar); });
+                                   grammars_.forgive();
+                                   grammars_.request(list, src->name);
+                                   notify("Installing the " + language_name(lang, cfg_.grammars) + " grammar\xE2\x80\xA6");
+                               });
+                }
             }
             if (text) {
                 // (HIP's files are C++'s to the grammar and clangd: named as what they are.)

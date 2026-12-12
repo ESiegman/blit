@@ -201,6 +201,20 @@ double entropy(std::string_view s) {
 
 }  // namespace
 
+bool secret_file(std::string_view path) {
+    std::string name(path.substr(path.find_last_of('/') + 1));
+    for (char& c : name) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    if (name == ".env" || name.starts_with(".env.") || name.ends_with(".env")) return !name.ends_with(".example") && !name.ends_with(".sample") && !name.ends_with(".template");
+    for (const char* n : {".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".git-credentials", ".htpasswd", "credentials", "credentials.json", "secrets.json", "secrets.yaml", "secrets.yml",
+                          "service-account.json", "terraform.tfvars"})
+        if (name == n) return true;
+    for (const char* e : {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".gpg", ".asc", ".ovpn", ".tfstate"})
+        if (name.ends_with(e)) return true;
+    for (const char* k : {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"})
+        if (name.starts_with(k) && !name.ends_with(".pub")) return true;
+    return false;
+}
+
 std::string secret_cut(std::string_view s) { return std::string(s.substr(0, 4)) + "\xE2\x80\xA6"; }
 
 std::optional<SecretHit> secret_in_line(std::string_view text) {

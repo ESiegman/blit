@@ -226,9 +226,10 @@ def test_navigation_by_role(t):
     t.check("a definition: from it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenav"), "e.cpp | Ln 1, Col 5 Spaces: 4 LF C++ · fakec + fakenav")
     t.check("the outline: from it (the server's, its functions' parentheses)", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenav"),
             "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
+    t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Spaces: 4 LF C++ · fakec + fakenav")
+    t.grammar("cpp")  # (last: the syntax tree's outline)
     t.check("with none for navigation: the syntax tree's", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenone"),
             "pick [] 3 : >Widget  · struct   draw  · method total  · function")
-    t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Spaces: 4 LF C++ · fakec + fakenav")
 
 
 def test_completion_without_a_server(t):
@@ -423,6 +424,7 @@ def test_peek(t):
 def test_reference_counts(t):
     # How many references each definition on show has, after its line; a
     # click on one lists them.
+    t.grammar("cpp")
     setup(t)
     app = t.path("proj/src/app.cpp")
     t.check("each definition's references, counted", got(t, "lensdump", app), "1: 2 references | 3: 1 reference | 6: 1 reference")
@@ -1163,6 +1165,18 @@ def test_database_without_a_configuration(t):
     t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
     args = read(started).splitlines()[:-1]
     t.check("as they are: its compilers alone", [a for a in args if a.startswith(("--query-driver", "--compile-commands-dir"))], ["--query-driver=/opt/gcc/bin/g++-16"])
+    # (A "compiler" that is an interpreter, which clangd's `-E -v -x c++ -`
+    # would have run a file of the project's with: never one; and in a
+    # folder not trusted, none of the database's at all: trust.hpp.)
+    t.write("gcc/build/compile_commands.json", json.dumps([
+        {"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W},
+        {"directory": W + "/build", "file": W + "/b.cpp", "command": "/usr/bin/python3 -c %s/b.cpp" % W}]))
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("an interpreter named as the compiler: left out", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16"])
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache, "BLIT_TRUST_PROJECTS": None})
+    args = read(started).splitlines()[:-1]
+    t.check("a folder not trusted: no compiler of its database's run", [a for a in args if a.startswith("--query-driver")], [])
 
 
 def test_a_database_made(t):

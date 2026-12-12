@@ -3,6 +3,7 @@
 // pre-commit hook stopped: commands of their own, each a tab or a
 // terminal's run.
 #include "app.hpp"
+#include "git.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -677,7 +678,7 @@ void App::git_hook_show(const std::string& said, const std::vector<std::string>&
 void App::git_hook_again() {
     PyTools& t = pytools();
     if (t.hook_root.empty()) return notify("No commit has been stopped by its pre-commit hook");
-    std::string cmd = "git add -A --";
+    std::string cmd = git_guard_sh(t.hook_root) + "git add -A --";
     for (const std::string& f : t.hook_files) cmd += " " + sh_word(f);
     const std::string root = std::exchange(t.hook_root, {});
     if (t.hook_files.empty()) return git_command("commit", {});

@@ -69,10 +69,15 @@ constexpr unsigned char kLinuxRiscv[] = {
 #embed "agent/bin/blit-agent-linux-riscv64"
 };
 #endif
-#if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)
+#if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
 constexpr unsigned char kHere[] = {
 #embed BLIT_AGENT_HERE
 };
+#endif
+// (Their sums, which CMake writes: a compiler cache that does not know of
+// the files #embed reads sees the change in these.)
+#if __has_include("agent_sums.h")
+#include "agent_sums.h"
 #endif
 
 struct AgentBinary {
@@ -101,6 +106,21 @@ std::vector<AgentBinary> agent_binaries() {
     out.push_back({"Darwin arm64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
 #elif defined(__APPLE__)
     out.push_back({"Darwin x86_64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
+#elif defined(BLIT_AGENT_PREFER_HERE)
+    // (A build of blit's own with its tests' hooks (BLIT_DEV): the agent built
+    // from these very sources, after the one kept with them, so that it is
+    // the one used (the last that matches), and the tests check the sources,
+    // not a binary built from older ones. A release carries the kept ones,
+    // linked statically for any Linux.)
+    const std::string_view here{reinterpret_cast<const char*>(kHere), sizeof kHere};
+#if defined(__x86_64__)
+    out.push_back({"Linux x86_64", here});
+#elif defined(__aarch64__)
+    out.push_back({"Linux aarch64", here});
+    out.push_back({"Linux arm64", here});
+#elif defined(__riscv) && __riscv_xlen == 64
+    out.push_back({"Linux riscv64", here});
+#endif
 #endif
 #endif
     return out;
@@ -145,7 +165,9 @@ constexpr std::string_view kBootstrap =
 // shell's there), else ~/.cache/blit.
 std::string bootstrap(const std::string& dir) {
     std::string b(kBootstrap);
-    if (dir.empty()) return b;
+    // (Inside the bootstrap's double quotes, itself in single quotes: no
+    // quote, backslash or backquote of its own, as config.cpp has it for via.)
+    if (dir.empty() || dir.find_first_of("'\"\\`\n") != std::string::npos) return b;
     const std::string d = dir.starts_with("~/") ? "$HOME/" + dir.substr(2) : dir[0] == '/' || dir[0] == '$' ? dir : "$HOME/" + dir;
     const std::string was = "d=\"$HOME/.cache/blit\"";
     b.replace(b.find(was), was.size(), "d=\"" + d + "\"");

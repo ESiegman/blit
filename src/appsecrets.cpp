@@ -3,9 +3,15 @@
 // where it is installed and by blit's own rules in any case; each found in
 // Problems at its line, cut short.
 
+#include <cstdlib>
+
+#include <unistd.h>
+
 #include "app.hpp"
+#include "build.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "secretscan.hpp"
 
 namespace blit {
@@ -13,23 +19,37 @@ namespace blit {
 void App::secret_scan_show() {
     const std::string root = git_root();
     if (root.empty() || is_remote(root)) return notify("Scanning for secrets: a git repository on this machine", 1);
-    const std::string report = cache_dir() + "/gitleaks.json";
+    // (gitleaks' report holds the secrets whole: a file of the user's alone,
+    // a new name each time, taken away once read.)
     std::string err;
     fs_mkdirs(cache_dir(), &err);
-    fs_write(report, "", &err);
-    const std::string cmd = "if git diff --cached --quiet; then git diff HEAD -U0 --no-color --no-ext-diff; else git diff --cached -U0 --no-color --no-ext-diff; fi; "
+    std::string report = cache_dir() + "/gitleaks-XXXXXX";
+    const int fd = ::mkstemp(report.data());
+    if (fd < 0) return notify("Scanning for secrets: no file for gitleaks' report in " + cache_dir(), 1);
+    ::close(fd);
+    // (In a folder not trusted, with what keeps its own git settings from
+    // running anything, git.hpp: on blit's git, and for the git gitleaks
+    // runs, in git's environment too.)
+    std::string git = "git";
+    const std::vector<std::string> guard = git_guard("git", root);
+    for (const std::string& w : guard) git += " " + sh_word(w);
+    const std::string env = git_guard_sh(root);
+    const std::string cmd = env + "if " + git + " diff --cached --quiet; then " + git + " diff HEAD -U0 --no-color --no-ext-diff --no-textconv; else " + git +
+                            " diff --cached -U0 --no-color --no-ext-diff --no-textconv; fi; "
                             "if command -v gitleaks >/dev/null 2>&1; then "
-                            "{ gitleaks git --pre-commit --staged --no-banner --exit-code 0 -f json -r '" + report + "' . || "
-                            "gitleaks protect --staged --no-banner --exit-code 0 -f json -r '" + report + "'; } >/dev/null 2>&1; echo '@@blit-gitleaks' >&2; fi";
+                            "{ gitleaks git --pre-commit --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + " . || "
+                            "gitleaks protect --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + "; } >/dev/null 2>&1; echo '@@blit-gitleaks' >&2; fi";
     host_run({}, {"sh", "-c", cmd}, root, [this, root, report](int, const std::string& diff, const std::string& errs) {
         // (The diff looked at, and gitleaks' report read, on a worker: a
         // lockfile or a minified bundle is megabytes of added lines.)
         const bool leaks = errs.find("@@blit-gitleaks") != std::string::npos;
         cpp_job([root, report, diff, leaks](std::stop_token) -> std::function<void(App&)> {
             std::vector<SecretHit> hits = secret_scan_diff(diff);
+            // (gitleaks' report read, and taken away, whether or not it ran.)
+            std::string json;
+            if (leaks) fs_read(report, &json, 16u << 20);
+            ::unlink(report.c_str());
             if (leaks) {
-                std::string json;
-                fs_read(report, &json, 16u << 20);
                 for (SecretHit& h : secret_gitleaks(json))
                     if (std::ranges::none_of(hits, [&](const SecretHit& o) { return o.path == h.path && o.line == h.line; })) hits.push_back(std::move(h));
             }

@@ -726,7 +726,7 @@ def test_the_harness(t):
     # itself (AppKit's log lines; here a program started from Lua, as another
     # would) is not among blit's lines, which still are.
     if not t.mac:
-        t.skip("the system's own lines are left out on a Mac")
+        t.skip("only checked on a Mac (where the system writes its own lines)")
     fresh(t)
     t.check("the harness: the system's own lines left out, blit's kept", run(t, "lua:os.execute('echo the-system-says >&2');lua:print('blit says')"), "blit says")
 

@@ -9,6 +9,7 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "safewrite.hpp"
 #include "applua.hpp"
 #include "engine.hpp"
 #include "wake.hpp"
@@ -299,7 +300,7 @@ void App::vim_attach() {
     }
     vim_.buffer_id = d.id;
     vim_.read_only = d.read_only || d.vendor_locked();
-    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : "Vendored code (" + d.vendored + ")") +
+    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : d.vendored == "binary" ? "A binary file (it has NUL bytes)" : "Vendored code (" + d.vendored + ")") +
                                                  ": not changed here (\"Allow editing this vendored file\" lets you change it)"
                                            : std::string();
     const u64 ch = static_cast<u64>(text_ch());
@@ -625,11 +626,22 @@ void App::vim_after(u32 result) {
     keep_errors();
     for (const VimRequest& q : vim_.take()) {
         switch (q.kind) {
-            case VimRequest::kSave:
+            case VimRequest::kSave: {
                 if (q.n == 2) {  // :saveas, no name: asked for
                     save_as();
                     break;
                 }
+                // (:w!: written over what changed on disk, or a read-only
+                // file, without asking; let go of after, whatever the save did.)
+                const u64 id = pane_->doc->id;
+                if (q.force) pane_->doc->save_over = pane_->doc->save_read_only = true;
+                struct Unforce {
+                    App& a;
+                    u64 id;
+                    ~Unforce() {
+                        if (Doc* d = a.find_doc(id)) d->save_over = d->save_read_only = false;
+                    }
+                } unforce{*this, id};
                 if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
                     std::string path = q.arg;
                     if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
@@ -647,8 +659,9 @@ void App::vim_after(u32 result) {
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
                 else save_key();           // (:w: formatted first without waiting, with format.on_save)
                 if (q.then_close && (!pane_->doc->ed.modified() || remote_saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
-                else if (q.then_close && pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk)
+                else if (q.then_close && (pane_->doc->disk_moved || (!is_remote(pane_->doc->ed.path) && file_read_only(full_path(pane_->doc->ed.path)) && read_only_writable(full_path(pane_->doc->ed.path))))) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk, or the read-only file written)
                 break;
+            }
             case VimRequest::kSaveAll:
                 save_all();
                 if (q.then_close) request_quit();
@@ -1192,6 +1205,83 @@ bool App::vim_list(const VimRequest& q) {
     }
     if (is({"ju", "jumps"})) {
         vim_float("Jumps", jump_lines());
+        return true;
+    }
+    if (is({"changes"})) {
+        vim_float("Changes", vim_.changes_list(pane_->doc->ed));
+        return true;
+    }
+    if (is({"pw", "pwd"})) {  // the folder worked in (relative names are from it)
+        const std::string* root = panel_root();
+        notify(root ? *root : full_path("."));
+        return true;
+    }
+    if (is({"cd", "chd", "chdir", "lcd", "lch", "lchdir", "tcd", "tch", "tchdir"})) {
+        // :cd DIR: that folder worked in, as Open a folder does (a relative
+        // one from the folder worked in now; none, home; -, the one before).
+        static std::string before;
+        const std::string* root = panel_root();
+        const std::string now = root ? *root : full_path(".");
+        const char* home = std::getenv("HOME");
+        std::string to = q.arg;
+        if (to.empty() || to == "~") to = home ? home : "";
+        else if (to.starts_with("~/") && home) to = home + to.substr(1);
+        else if (to == "-") to = before;
+        else if (to[0] != '/' && !is_remote(to)) to = now + (now.ends_with("/") ? "" : "/") + to;
+        while (to.size() > 1 && to.ends_with("/")) to.pop_back();
+        SDL_PathInfo info;
+        if (to.empty()) return notify(q.arg == "-" ? "E186: No previous directory" : "E472: Command failed", 1), true;
+        if (!is_remote(to) && (!SDL_GetPathInfo(to.c_str(), &info) || info.type != SDL_PATHTYPE_DIRECTORY)) return notify("E344: Can't find directory \"" + q.arg + "\"", 1), true;
+        before = now;
+        project_open(to);
+        return true;
+    }
+    if (is({"te", "ter", "term", "terminal"})) {  // a terminal (with a command, running it), in the terminals' split
+        const std::string* root = panel_root();
+        if (q.arg.empty()) return term_new(), true;
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(root ? *root : std::string(), q.arg, q.arg);
+        return true;
+    }
+    if (is({"mak", "make"})) {  // the build task; with arguments, make with them in a terminal
+        if (q.arg.empty()) return build_run(-1), true;
+        const std::string* root = panel_root();
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(root ? *root : std::string(), "make " + q.arg, "make " + q.arg);
+        return true;
+    }
+    if (is({"windo", "wind", "bufdo", "bufd", "tabdo", "tabd"})) {
+        // :windo CMD: the command in each split, on the file in front of it;
+        // :bufdo (and :tabdo) in each tab of this split. Stopped by an error
+        // (but not by a pattern not found); left in the last one, as Vim.
+        if (q.arg.empty()) return notify("E471: Argument required", 1), true;
+        const bool splits = name.starts_with("wind");
+        std::vector<std::pair<u64, u64>> where;  // (each split's id and the file's)
+        if (splits) {
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (p->doc && !p->doc->term) where.push_back({p->id, p->doc->id});
+        } else {
+            for (const std::shared_ptr<Doc>& d : pane_->docs)
+                if (!d->term) where.push_back({pane_->id, d->id});
+        }
+        const std::string cmd = q.arg;
+        for (const auto& [pane_id, doc_id] : where) {
+            Pane* p = nullptr;
+            for (const std::unique_ptr<Pane>& x : panes_)
+                if (x->id == pane_id) p = x.get();
+            if (!p) continue;
+            focus_pane(p);
+            bool shown = false;
+            for (size_t i = 0; i < pane_->docs.size(); ++i)
+                if (pane_->docs[i]->id == doc_id) tab_show(i), shown = true;
+            if (!shown || pane_->doc->loading) continue;
+            vim_attach();
+            vim_.say({});
+            vim_.ex(pane_->doc->ed, cmd);
+            vim_after(Vim::kHandled);
+            const std::string& said = vim_.message();
+            if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) break;
+        }
         return true;
     }
     return false;

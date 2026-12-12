@@ -314,6 +314,7 @@ struct Doc {
     bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
     bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
     bool save_over = false;                // (and the answer was to save over it)
+    bool save_read_only = false;           // its file is read-only, and the answer was to write it anyway (:w!, Save anyway)
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
@@ -333,8 +334,9 @@ struct Doc {
     // was generated): why ("third_party/", "generated"), and whether the
     // person has said it may be changed (Allow editing this vendored file). Until
     // then typing in it is refused, with a word on why.
-    std::string vendored;
+    std::string vendored;  // (or "binary": a file with NUL bytes, kept from typing in the same way)
     bool vendor_allowed = false;
+    bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
@@ -1057,6 +1059,7 @@ private:
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
     void save_ask(u64 doc, bool wait = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free)
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
+    void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
@@ -1688,6 +1691,10 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
+    void settings_tick(bool now = false);  // (the switches left alone a moment, or now: init.lua run again)
+    int settings_wait_ms() const;
+    u64 settings_restart_due_ns_ = 0;  // when init.lua is to be run again for the settings screen's changes (0: not)
+    std::vector<std::pair<std::string, std::string>> settings_unlike_;  // (each key changed since, and the value it is to have then)
     void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
@@ -1697,6 +1704,7 @@ private:
     static std::string init_with(std::string text, const std::string& key, const std::string& line);
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
+    void watch_files();  // every open file here watched by itself, wherever it is
     void watch_take();
     void watch_tick();
     // The files that say what the project is (its build files, run and task
@@ -1797,7 +1805,7 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     void encoding_detect(Doc& d);
-    bool encoding_write(Doc& d, std::string* err);
+    bool encoding_write(Doc& d, std::string* err, unsigned flags = 0);
     void encoding_pick();
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path);
@@ -1901,6 +1909,30 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
+    // Changes made to many files at once (Replace in files, a rename's
+    // workspace edit): the text each file not open had before and has after,
+    // and the undo states of each open one, so that "Undo the last change to
+    // files" puts all of them back (appfind.cpp).
+    struct FilesUndo {
+        std::string what;  // ("the replace in files", "the rename")
+        struct File {
+            std::string path, before, after;
+        };
+        std::vector<File> files;
+        struct Open {
+            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
+            bool saved = false;                  // (and saved after, as it had no changes of its own)
+        };
+        std::vector<Open> open;
+    };
+    FilesUndo files_undo_;
+    // Those files not open written (as safewrite.hpp says). all: each looked
+    // at first, and none written if one cannot be, and those written put
+    // back if one then fails (half a rename is worse than none); else each
+    // that fails is passed over. *failed: those not written, and why.
+    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed);
+    void files_undo();
+    static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
     // The box that finds in the file in front (kFindFile), with "Replace
     // with" under it if asked; Search in files with that field (Cmd+Shift+H);
@@ -1929,6 +1961,7 @@ private:
     std::string vendor_reason(const std::string& full, std::string_view head) const;
     void vendor_note(Doc& d);
     bool vendor_refuse(Doc& d);
+    void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
     // Files used lately in the project folder, for Go to file's ranking
@@ -3064,7 +3097,7 @@ private:
     void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
     void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void matlab_test_diff_show(const std::string& name, const std::string& message);
-    bool nb_save(Doc& d, std::string* err);
+    bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
@@ -3276,9 +3309,12 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A cloned folder's own files wait for trust (trust.hpp): offered once
-    // a run, without stopping anything; trusted, they are read again.
-    void trust_offer(const std::string& dir);
+    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // without stopping anything, in a message whose button opens a box with
+    // Trust and Not now; trusted, they are read again.
+    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
+    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
+    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -3829,7 +3865,7 @@ private:
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
-    bool confirm(const std::string& what, const char* yes);
+    bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (enter_yes false: Return is `no`, as for trusting a folder)
     void git_rows();
     void git_panel_draw(struct TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);

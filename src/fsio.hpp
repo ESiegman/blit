@@ -78,7 +78,10 @@ int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::strin
 // the answer, though not for a connection); 0 if it is not there, or there
 // is no connection now.
 i64 fs_remote_stamp(const std::string& path);
-bool fs_write(const std::string& path, std::string_view text, std::string* err);
+// A file written whole: on this machine beside itself and then put in its
+// place (safewrite.hpp: a read-only file refused unless flags has
+// SafeWrite::kForce); on another, through its agent, which does the same.
+bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags = 0);
 // A file copied, here or to or from another machine, a part of a few MB at
 // a time (a dump or a core of gigabytes is never held here whole), written
 // beside the file named and put in its place once all of it is there. One
@@ -98,6 +101,10 @@ std::string blit_data_dir();
 // ~/.local/state/blit); on a Mac ~/Library/Application Support/blit.
 // BLIT_STATE_DIR overrides it (the tests).
 std::string blit_state_dir();
+// blit's cache, data and state folders (and `more`, its settings' folder)
+// made if they are not there, and made the user's alone (0700): they keep
+// copies of what the user works on, saved passwords' names, sessions.
+void fs_private_roots(const std::string& more);
 // Where blit keeps what it makes for the project at `root` (`what`: its
 // "profiles", "sizes", "bench", "waves", "ila", "captures", "gpu-dumps"):
 // not in the project, which blit does not write into uninvited, but in

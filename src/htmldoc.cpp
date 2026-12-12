@@ -48,10 +48,29 @@ std::string_view text_of(Node* n) {
 }
 
 // All the text under a node, as it is (a <pre>'s).
+// Each node under `top` (and it), in the page's order, with no stack: a
+// page nested 100,000 deep is walked as one that is not (a walk that
+// called itself ran out of stack, and blit with it). `fn` false: not into
+// that node's children.
+template <class Fn>
+void each_node(Node* top, Fn&& fn) {
+    for (Node* n = top; n;) {
+        if (fn(n) && n->first_child) {
+            n = n->first_child;
+            continue;
+        }
+        while (n != top && !n->next) n = n->parent;
+        if (n == top) break;
+        n = n->next;
+    }
+}
+
 void raw_text(Node* n, std::string* out) {
-    if (n->type == LXB_DOM_NODE_TYPE_TEXT) out->append(text_of(n));
-    else if (name_of(n) == "br") *out += '\n';
-    for (Node* c = n->first_child; c; c = c->next) raw_text(c, out);
+    each_node(n, [&](Node* at) {
+        if (at->type == LXB_DOM_NODE_TYPE_TEXT) out->append(text_of(at));
+        else if (name_of(at) == "br") *out += '\n';
+        return true;
+    });
 }
 
 // Left out: what is not the page's text.
@@ -75,7 +94,7 @@ bool chrome(Node* n) {
 Node* main_part(Node* root) {
     Node* best = nullptr;
     int best_rank = 99;
-    std::function<void(Node*)> walk = [&](Node* n) {
+    each_node(root, [&](Node* n) {
         if (n->type == LXB_DOM_NODE_TYPE_ELEMENT) {
             int rank = 99;
             const std::string_view name = name_of(n), id = attr(n, "id");
@@ -85,15 +104,20 @@ Node* main_part(Node* root) {
             else if (name == "div" && (has_class(n, "body") || has_class(n, "contents") || id == "content" || has_class(n, "document"))) rank = 3;
             if (rank < best_rank) best = n, best_rank = rank;
         }
-        for (Node* c = n->first_child; c; c = c->next) walk(c);
-    };
-    walk(root);
+        return true;
+    });
     return best;
 }
+
+// How deep the writer goes into the page's elements: what is deeper is
+// left out (no page that reads is nested this deep; one that is would run
+// the stack out).
+constexpr int kMostDepth = 200;
 
 struct Writer {
     std::string base;
     std::string out;
+    int depth = 0;             // (how deep in the page's elements this writer, and those that wrote what it is in, are)
     int list = 0;            // how deep in lists
     bool inline_only = false;  // (in a table's cell, a list's item, a heading: no blank lines)
     std::vector<int> numbers;  // each open list's next number (0: bullets)
@@ -133,6 +157,7 @@ struct Writer {
     std::string inline_of(Node* n) {
         Writer w;
         w.base = base;
+        w.depth = depth;
         w.inline_only = true;
         w.children(n);
         std::string s = w.out;
@@ -145,7 +170,12 @@ struct Writer {
     }
     void node(Node* n) {
         if (n->type == LXB_DOM_NODE_TYPE_TEXT) return text(text_of(n));
-        if (n->type != LXB_DOM_NODE_TYPE_ELEMENT || chrome(n)) return;
+        if (n->type != LXB_DOM_NODE_TYPE_ELEMENT || chrome(n) || depth >= kMostDepth) return;
+        ++depth;
+        element(n);
+        --depth;
+    }
+    void element(Node* n) {
         const std::string_view name = name_of(n);
         if (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') {
             const std::string t = inline_of(n);
@@ -259,6 +289,7 @@ struct Writer {
             if (inline_only) return children(n);
             Writer w;
             w.base = base;
+            w.depth = depth;
             w.children(n);
             std::string q = w.out;
             while (!q.empty() && q.back() == '\n') q.pop_back();
@@ -285,6 +316,7 @@ struct Writer {
             if (!at_line_start()) out += '\n';
             Writer w;
             w.base = base;
+            w.depth = depth;
             w.children(n);
             std::string d = w.out;
             while (!d.empty() && d.back() == '\n') d.pop_back();
@@ -303,7 +335,8 @@ struct Writer {
     void table(Node* n) {
         std::vector<std::vector<std::string>> rows;
         bool head = false;
-        std::function<void(Node*)> walk = [&](Node* at) {
+        std::function<void(Node*, int)> walk = [&](Node* at, int deep) {
+            if (deep > 8) return;  // (a table's bodies in bodies: a few, no more)
             for (Node* c = at->first_child; c; c = c->next) {
                 const std::string_view name = name_of(c);
                 if (name == "tr") {
@@ -320,11 +353,11 @@ struct Writer {
                     if (!row.empty()) rows.push_back(std::move(row));
                 } else if (name == "thead" || name == "tbody" || name == "tfoot") {
                     if (name == "thead") head = true;
-                    walk(c);
+                    walk(c, deep + 1);
                 }
             }
         };
-        walk(n);
+        walk(n, 0);
         if (rows.empty()) return;
         if (inline_only) {
             for (const auto& r : rows)
@@ -422,13 +455,12 @@ HtmlDoc html_read(std::string_view html, const std::string& url) {
     }
     Node* root = lxb_dom_interface_node(d);
     // Its title.
-    std::function<Node*(Node*, std::string_view)> find = [&](Node* n, std::string_view tag) -> Node* {
-        if (name_of(n) == tag) return n;
-        for (Node* c = n->first_child; c; c = c->next)
-            if (Node* f = find(c, tag)) return f;
-        return nullptr;
-    };
-    if (Node* t = find(root, "title")) {
+    Node* title = nullptr;
+    each_node(root, [&](Node* n) {
+        if (!title && name_of(n) == "title") title = n;
+        return !title;
+    });
+    if (Node* t = title) {
         std::string s;
         raw_text(t, &s);
         Writer w;

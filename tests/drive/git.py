@@ -1560,6 +1560,7 @@ def test_a_diff_by_syntax(t):
     # The file against the last commit, definition by definition: one
     # reformatted, one moved, one whose comment alone changed, one changed
     # (its tokens counted, its lines shown), one added and one removed.
+    t.grammar("c")
     setup(t)
     fresh(t)
     f = t.write("ada/calc.c", SYN_OLD)
@@ -1582,6 +1583,7 @@ def test_a_diff_by_syntax(t):
 
 def test_a_diff_by_syntax_of_verilog(t):
     # The same for SystemVerilog: its modules, one moved and reformatted, one changed.
+    t.grammar("systemverilog")
     setup(t)
     fresh(t)
     f = t.write("ada/top.sv", "module a(input logic x, output logic y);\n  assign y = x;\nendmodule\n\nmodule b(input logic x, output logic y);\n  assign y = ~x;\nendmodule\n")
@@ -1634,6 +1636,7 @@ def test_a_review_in_call_order(t):
     # it calls, with parse's test after it, one part; other alone, another.
     # Each with its callers outside the change (the header's declarations
     # are none). One marked reviewed: kept, and shown so.
+    t.grammar("c")
     setup(t)
     fresh(t)
     for rel, text in CALLS_OLD.items():

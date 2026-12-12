@@ -68,6 +68,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 #include "render.hpp"
 #include "livewatch.hpp"
 #include "streamplot.hpp"
@@ -5408,10 +5409,19 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // The project's own commands for its debugger (its folder's
                        // .lldbinit, .gdbinit): lldb-dap's before it makes the target,
                        // gdb's before the program runs. (Here; not a board's session.)
+                       // Only in a trusted folder (trust.hpp): their `shell`,
+                       // `python` and `script` run any program, which is why gdb
+                       // and lldb themselves never read a project's on their own.
                        if (v.python.empty() && !v.board && args.ends_with('}')) {
                            const std::string root = host_.folder();
+                           const char* init = v.gdb ? ".gdbinit" : ".lldbinit";
                            std::string text;
-                           if (!root.empty() && !is_remote(root) && fs_read(root + (v.gdb ? "/.gdbinit" : "/.lldbinit"), &text, 1u << 20)) {
+                           const bool has = !root.empty() && !is_remote(root) && fs_read(root + "/" + init, &text, 1u << 20);
+                           if (has && folder_held_back(root)) {
+                               host_.notify(std::string("The folder's ") + init + " was left out: the folder is not trusted (\"Trust this folder\" lets it run)", 1);
+                               text.clear();
+                           }
+                           if (has && !text.empty()) {
                                std::vector<std::string> lines;
                                for (size_t at = 0; at < text.size();) {
                                    size_t nl = text.find('\n', at);
@@ -6437,9 +6447,9 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         const i64 ref = b["variablesReference"].integer(), named = b["namedVariables"].integer();
         if (ref <= 0) return done(w->root, {});
         auto start = [w, ref, named] {
-            const ValueNode& r = *w->root;
-            if (r.points) w->seen.insert(r.points);
-            else if (r.addr) w->seen.insert(r.addr);
+            const ValueNode& top = *w->root;
+            if (top.points) w->seen.insert(top.points);
+            else if (top.addr) w->seen.insert(top.addr);
             ++w->left;  // (held while the first is asked for)
             w->open(w->root, ref, named, 0, false);
             if (--w->left == 0 && w->done) std::exchange(w->done, nullptr)(w->root, {});
