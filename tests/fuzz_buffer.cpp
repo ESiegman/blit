@@ -4828,6 +4828,40 @@ void script_test() {
         check(said.empty(), "a setting set to what it reads");
     }
     check(config_get(base, "font").kind == ConfigValue::kNone && config_get(base, "themes.blit-dark.background").kind == ConfigValue::kNone, "sections and colours are not one value");
+    // Every setting has its commented-out line in init.example.lua, which is
+    // where the settings screen takes its heading and its description from
+    // (a setting the template leaves out is listed under "others", unsaid),
+    // and the template names no setting that is not one.
+    {
+        static const char kTemplate[] = {
+#embed "../init.example.lua" suffix(, )
+            0};
+        const std::string_view tmpl(kTemplate, sizeof kTemplate - 1);
+        std::vector<std::string> named;
+        for (size_t at = 0; at < tmpl.size();) {
+            size_t end = tmpl.find('\n', at);
+            if (end == std::string_view::npos) end = tmpl.size();
+            std::string_view line = tmpl.substr(at, end - at);
+            at = end + 1;
+            if (!line.starts_with("-- blit.opt.")) continue;
+            line.remove_prefix(12);
+            const size_t eq = line.find_first_of(" =[");
+            if (eq != std::string_view::npos) named.emplace_back(line.substr(0, eq));
+        }
+        for (const char* k : config_keys()) {
+            const bool there = std::ranges::find(named, std::string(k)) != named.end();
+            if (!there) std::fprintf(stderr, "init.example.lua has no line for %s\n", k);
+            check(there, "every setting is in init.example.lua");
+        }
+        for (const std::string& k : named) {
+            // (tables of several: a server's, a grammar's, a theme's, a forge's; "theme" sets both)
+            const bool table = k == "theme" || k.starts_with("lsp.servers.") || k.starts_with("syntax.grammars.") || k.starts_with("themes.") || k == "syntax.styles" ||
+                               k == "git.forges" || k == "lsp.servers";
+            const bool known = table || std::ranges::find(config_keys(), std::string_view(k)) != config_keys().end();
+            if (!known) std::fprintf(stderr, "init.example.lua names %s, which is not a setting\n", k.c_str());
+            check(known, "init.example.lua names only settings");
+        }
+    }
     // One setting at a time: checked, and what is wrong leaves the rest.
     Config c = base;
     check(config_set(c, {"editor.tab_width", "2", "init.lua:3"}).empty() && c.tab_width == 2, "one setting");

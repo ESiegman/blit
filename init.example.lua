@@ -25,7 +25,7 @@
 
 ---------------------------------------------------------------- the theme
 -- Built in: "blit-dark", "blit-light" (the defaults), "rose-pine", "rose-pine-moon",
--- "rose-pine-dawn", "graphite", "paper". One is used while the system is in dark mode, the other
+-- "rose-pine-dawn", "graphite", "paper", "high-contrast-dark", "high-contrast-light". One is used while the system is in dark mode, the other
 -- while it is in light mode. blit.opt.theme = "NAME" sets both.
 -- blit.opt.theme.dark = "blit-dark"
 -- blit.opt.theme.light = "blit-light"
@@ -135,6 +135,9 @@
 -- blit.opt.lsp.semantic_colors = true       -- the server's colours over tree-sitter's
 -- blit.opt.lsp.highlight_uses = true        -- mark the other uses of the name under the cursor
 -- blit.opt.lsp.reference_counts = true      -- how many references each definition on show has, after its line
+-- blit.opt.lsp.code_lenses = true         -- the servers' code lenses (references, Run test, ...) after their lines
+-- blit.opt.lsp.code_actions_on_save = {}   -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }
+-- blit.opt.lsp.inline_completion = "auto"  -- ghost text from a server that offers it, Tab takes it: "auto", false, or one server's name ("copilot-language-server")
 
 -- A server of your own, or changes to a built-in one (same name: only what
 -- is listed changes). `languages` are blit's names for file types, the ones
@@ -158,6 +161,9 @@
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
 -- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
 -- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
+-- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
+-- blit.opt.git.change_coupling = true  -- the status bar says which files the one in front usually changes with, by git's history
+-- blit.opt.git.secret_scan = true      -- a commit from the Git tab looks for keys and tokens in what it takes, and asks before committing one
 
 ---------------------------------------------------------------- snippets
 -- Tab after the trigger puts one in; Tab goes on through its stops.
@@ -166,6 +172,7 @@
 
 ---------------------------------------------------------------- debugging
 -- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
+-- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
 ---------------------------------------------------------------- Python
 -- Each project's Python is its .venv's (or venv's), uv's, the active conda
@@ -175,6 +182,28 @@
 -- blit.opt.python.interpreter = "~/.pyenv/versions/3.12.4/bin/python"
 -- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
 -- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
+-- blit.opt.python.plots = true      -- what the Python programs blit starts plot shows in the Plots tab
+-- blit.opt.python.pytest_args = ""   -- more words for each of the Tests tab's pytest runs: "-x", "-k EXPR", "-p PLUGIN", "--maxfail=2"
+-- blit.opt.python.strip_outputs = false  -- a notebook saved without its cells' outputs and counts (they stay on show until it is opened again)
+-- blit.opt.python.kernel_wrap = {}   -- the words a notebook kernel's Python is run under: { "srun", "--pty" }, { "apptainer", "exec", "img.sif" }
+-- blit.opt.notebook.reactive = false -- after a cell runs, the cells below it that depend on it run too (as Pluto and marimo do)
+-- blit.opt.docstring.style = "google"  -- a docstring written from a def's signature (""" then Enter): "google", "numpy" or "sphinx"
+
+---------------------------------------------------------------- MATLAB
+-- blit.opt.matlab.release = ""       -- the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "": the PATH's, else the newest found
+-- blit.opt.matlab.session = true     -- a MATLAB kept running while a MATLAB file is open, so runs do not wait for one to start
+
+---------------------------------------------------------------- HDL and FPGAs
+-- blit.opt.hdl.filelist = ""         -- the design's file list, by name or path in the working folder; "": files.f, rtl.f, ... found there
+-- blit.opt.hdl.lint = "auto"         -- the lint run on a saved Verilog file: "auto" (Verilator, else verible), "verilator", "verible", "none"
+-- blit.opt.hdl.checks = true         -- blit's own checks of always blocks: latches, and = or <= in the wrong kind of block
+-- blit.opt.hdl.drivers = "design"    -- gD's drivers and loads: "design" (through the elaborated design, by yosys) or "text" (the module's lines that name it)
+-- blit.opt.hdl.simulator = "auto"    -- what runs a testbench from its gutter mark: "auto" (the project's own, else Icarus, Verilator, xsim; for VHDL GHDL, nvc, xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
+-- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
+
+---------------------------------------------------------------- GPUs
+-- blit.opt.gpu.arch = ""             -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
+-- blit.opt.gpu.status = false        -- the GPU's use in the status bar while something of this session runs on it
 
 ---------------------------------------------------------------- the commands
 -- Each kind's commands (in the command search, the command menu and the
@@ -226,6 +255,18 @@
 -- blit.opt.editor.clipboard = ""       -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
 -- blit.opt.editor.undo_levels = 1000   -- the most undo steps a file keeps (Vim's undolevels)
 -- blit.opt.pins.max = 4                -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
+-- blit.opt.editor.persistent_undo = true  -- a file's undo history (and the undo tree's branches) kept when it is closed, and back when it is opened unchanged
+-- blit.opt.editor.word_completion = true  -- where no server completes a file: the words of the open files and your snippets are offered
+-- blit.opt.editor.final_newline = true  -- a newline put at the end of a file being saved that has none (Vim's fixendofline)
+-- blit.opt.editor.trim_trailing = false  -- trailing spaces trimmed on save from the lines changed (where .editorconfig says nothing of it)
+-- blit.opt.editor.trim_whole_file = false  -- and from every line, not only those changed since the last commit
+-- blit.opt.format.on_save = false      -- the file's formatter (clang-format, ruff, black, ...) run on it before it is saved
+-- blit.opt.format.changed_lines = false  -- formatting on save changes only the lines changed since the last commit
+-- blit.opt.editor.paste_reindent = false  -- lines pasted (p, P, Cmd+V) moved to the cursor line's indentation, as ]p does
+-- blit.opt.editor.paste_strip_prompts = true  -- lines pasted that all start with a prompt (>>> and ... of Python, $ of a shell) pasted without it
+-- blit.opt.editor.primary_selection = true  -- Linux: what is selected is the PRIMARY selection, and the middle button pastes it
+-- blit.opt.editor.clipboard_history = 50  -- copies and yanks kept in the clipboard history's list (0: none)
+-- blit.opt.editor.keep_scratch = true  -- untitled tabs kept through a quit and back at the next start
 
 ---------------------------------------------------------------- commands beyond the daily work
 -- Each family's commands offered as the project has them ("auto", as without
@@ -253,6 +294,8 @@
 -- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
+-- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
+-- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
@@ -285,16 +328,36 @@
 -- blit.opt.remote.ports_detect = true -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
 -- blit.opt.remote.host_colors = true -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
 -- blit.opt.share.name = ""         -- the name the others in a shared session see you by ("": your user name)
+-- blit.opt.remote.askpass = true   -- blit answers the passwords and passphrases git and ssh ask for (as their askpass) in a box of its own
+-- blit.opt.remote.askpass_terminals = false  -- and those asked in a terminal's shell too
+-- blit.opt.remote.askpass_timeout = 120  -- seconds such a question waits for an answer before it is given up
+-- blit.opt.remote.poll = 5          -- seconds between looks at another machine's folder where blit's agent cannot watch it
+-- blit.opt.slurm.poll = 5           -- seconds, at the quickest, between looks at the queue while a job of blit's is in it
+-- blit.opt.paths.auto = true        -- a path printed elsewhere (a container, CI, another machine) that is not here: its leading folders left off until it names a project file
 
 ---------------------------------------------------------------- terminals
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 -- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
+-- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
+-- blit.opt.terminal.paste_confirm = true       -- a paste of several lines into a shell that has not asked for bracketed paste is asked about first
+-- blit.opt.terminal.predict = "auto"           -- on another machine, what is typed shown at once, underlined until its echo comes: "auto" (once echoes are slow), "on", "off"
+-- blit.opt.terminal.osc52 = "allow"            -- what a terminal's program (tmux, Vim over ssh) may do to the clipboard: "allow" (and say so), "ask" first, "off"
+-- blit.opt.terminal.env_project = true         -- a new terminal's shell gets the project's environment (.blit/env, direnv, mise)
+-- blit.opt.terminal.env_preset = true          -- and the CMake preset's
+-- blit.opt.terminal.env_run = true             -- and the run configuration's
+-- blit.opt.terminal.env_file = true            -- and the folder's .env file
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
 -- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
 -- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
+-- blit.opt.build.provenance = true   -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
+
+---------------------------------------------------------------- tests
+-- blit.opt.test.jobs = 0               -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
+-- blit.opt.test.max_runs = 100         -- the most runs "Run the test until it fails" makes
+-- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
@@ -304,6 +367,7 @@
 ---------------------------------------------------------------- waves and timelines
 -- blit.opt.timeline.max_mb = 2048  -- the memory a dump's waves may take: reading one stops there, and says how far it got
 -- blit.opt.wave.remote_fetch_mb = 512  -- a dump on another machine: its rows fetched before they are on show, up to this (past it, as they come on show)
+-- blit.opt.wave.source_values = true  -- the values at a wave tab's cursor shown after the lines of the design's source that name them
 
 ---------------------------------------------------------------- updates
 -- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
@@ -320,6 +384,9 @@
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
 -- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)
+
+---------------------------------------------------------------- agents
+-- blit.opt.agents.claude_code = "auto"  -- Claude Code's IDE integration (the open file, the selection, diffs to accept): "auto" (where Claude Code is installed), true, false
 
 -- Mappings, commands and events. For example:
 -- blit.map("i", "jk", "<Esc>")
