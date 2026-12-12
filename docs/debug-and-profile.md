@@ -29,6 +29,8 @@ debugs only if it went well (one that fails says so, and nothing starts).
 
 ![stopped at a breakpoint: the call stack, the variables and the line in front](media/debug.png)
 
+![F5: stopped at a breakpoint, three steps over with the values following, then on to the next hit](media/f5.gif)
+
 | | |
 |---|---|
 | Start, or continue | F5 |
@@ -306,6 +308,8 @@ it, Delete takes it away), and what the program printed.
 
 ### Disassembly, memory and registers
 
+![the disassembly stepped an instruction at a time, and memory below it](media/memory.png)
+
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the
@@ -361,6 +365,10 @@ it, Delete takes it away), and what the program printed.
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
   (lldb-dap and debugpy complete; gdb does not.)
+- **The debugger's log.** "Show the debugger's log" opens a tab of what
+  went to the debug adapter and what came back (the last 2,000 messages),
+  kept up to date while it is open: where to look when a debugger does
+  something unexpected.
 - **The debug console.** *Show the debug console* (Cmd+Option+Y) opens a
   tab in the terminals' split (Ctrl+` hides it and brings it back with
   them): what the program and the debugger print (the program's errors in
@@ -436,7 +444,9 @@ cursor, all its cases, as running it there does), and it stops at
 breakpoints in the test and in the code it calls. A program with HIP's code for the GPU in it is debugged with
 ROCm's `rocgdb`, where there is one (on the PATH, in `$ROCM_PATH/bin`,
 `/opt/rocm/bin` or the newest `/opt/rocm-*/bin`): a breakpoint in a kernel stops a GPU wave there, with the
-kernel's frame and variables. The GPU's waves, named by their work-group
+kernel's frame and variables. A HIP call that fails stops the program too
+(rocgdb's `catch hiperr`); "Stop when a HIP call fails (on or off)" turns
+that off, from the next session. The GPU's waves, named by their work-group
 and number ("GPU wave (0,0,0)/0"), are one row under the program's own
 threads, *GPU waves* and how many (there may be thousands): Right or Enter
 lists them below the variables (Left shuts the list), and the wave that
@@ -552,7 +562,9 @@ run every time, as often as you like. Breakpoints, stepping and continuing
 work as they do in a live program, and so does going backwards: **Step
 back**, **Step back into**, **Step back out of the function** and
 **Continue backwards** (gdb's `reverse-next`, `reverse-step`,
-`reverse-finish` and `reverse-continue`). rr needs gdb 14 or later, and
+`reverse-finish` and `reverse-continue`): Shift+F10, Shift+F7,
+Ctrl+Shift+F11, and Ctrl+Shift+F5 (Ctrl+F5 on Linux, where Ctrl+Shift+F5
+restarts). rr needs gdb 14 or later, and
 `perf_event_paranoid` at 1 or less to record.
 
 #### Recording without rr
@@ -620,8 +632,6 @@ program there runs on (Python's NumPy still raises). MATLAB has its own,
 "MATLAB: stop on NaN or Inf".
 
 ### Crashes
-
-#### Crashes
 
 "Open a crash…" lists macOS's crash reports
 (`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
@@ -849,6 +859,8 @@ Each recording opens in a tab of its own:
   - Tracy's: a `.tracy` capture (exported with `tracy-csvexport`) or that
     CSV, each zone on its thread's lane.
 
+![two profiles compared: what took longer in red, less in blue, each function before and after](media/profcompare.png)
+
 ### Attaching
 
 "Attach the profiler to a running program…" lists your
@@ -1048,8 +1060,6 @@ and the worst twenty. For two dimensions or more, |A - B| is written as a
 are.
 
 ### Tracy
-
-#### Tracy
 
 "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and

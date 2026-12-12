@@ -13,6 +13,8 @@ blit edits files on another machine over ssh, with the tree, the finder,
 git and the language server all working there, and nothing to install on
 it first:
 
+![a HIP project on another machine over ssh, with its tree and a terminal there](media/remote.png)
+
 ```bash
 ./build/blit ssh://devbox/home/me/project      # a folder there: the working directory
 ./build/blit ssh://devbox/home/me/notes.txt    # or one file
@@ -144,7 +146,9 @@ connections (ufw's `LIMIT` blocks after six) counts them too. Meanwhile
 the status bar says *reconnecting to box…*; click it to try now. A
 connection that was refused (the key, a password, a second factor) is not
 tried again by itself, so that a login that asks is not asked over and
-over: it says so in red, and a click connects again. A save made just
+over: it says so in red, and a click connects again. "Reconnect to the
+servers that dropped" connects again to every machine whose connection
+failed, and asks again what was asked of them. A save made just
 after the connection went waits for it to come back (ten seconds at most),
 and goes then. One that could not be made when a file or folder there was
 opened (from the command line, say): connected again, it opens then
@@ -173,7 +177,7 @@ host's name on the status bar (`box 38 ms`), in the warning colour from
 
 Each machine has a colour, made from its name
 (the same each time and on every computer), which tints its tabs' icons
-on the tab bar, a line along the foot of its tabs in the studio frame,
+on the tab bar, a line along the foot of its tabs in the toolbar frame,
 and its name on the status bar, so that a file on `prod` is not taken for
 one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
 (`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
@@ -467,6 +471,8 @@ machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
 that machine's agent, over the connection blit has to it, runs `docker
 exec` there, so nothing is asked twice (a second ssh login, a second
 code); the remote log says *docker exec on box, by its agent*.
+
+![a folder opened inside the dev container its devcontainer.json makes](media/container.png)
 
 Podman's containers are `podman://NAME/path` (and `podman://NAME@HOST/path`),
 reached through `podman exec` the same way (`$BLIT_PODMAN` names another

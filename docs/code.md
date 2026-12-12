@@ -100,6 +100,8 @@ made); on a Mac, every folder under it.
 
 ### Problems
 
+![the Problems tab: clangd's errors and warnings in each file, one with the places it relates to](media/problems.png)
+
 - **Problems** get a wavy underline in the colour of their kind (error,
   warning, information, hint). The line the cursor is on shows its first
   error in words at its end. That note is left out while you type (in
@@ -207,6 +209,10 @@ made); on a Mac, every folder under it.
 
 ### Going to definitions and references
 
+![the definition of step() peeked under the line that calls it](media/peek.png)
+
+![the calls to step(), as a tree](media/calls.png)
+
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file. Several (an overloaded name,
   a virtual call) are listed to choose from; with none, a definition the
@@ -305,6 +311,8 @@ made); on a Mac, every folder under it.
   the binding's line), is found only as far as its text says.
 
 ### Renaming, formatting and fixes
+
+![rename with clangd: step() becomes advance(), file by file](media/rename.gif)
 
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
@@ -449,6 +457,8 @@ uses the first one for the file's language that it finds on `PATH` or in
 `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin` or
 `~/go/bin`. `blit --info FILE` says which. Nothing is downloaded or
 installed.
+
+![a language server that is not installed, with Install on the message](media/install.png)
 
 | Language | Servers, the first one found is used |
 |---|---|
@@ -618,10 +628,15 @@ keeps it for when a server misbehaves.
 ## Syntax highlighting
 
 Files are coloured with [tree-sitter](https://tree-sitter.github.io) when a
-grammar for their type is installed. blit ships no grammars; it fetches and
-builds them itself. A grammar comes from its own repository on GitHub at a
-fixed commit, is compiled with the system's C compiler, and is kept with its
-highlight query under `~/.local/share/blit`:
+grammar for their type is installed. The releases carry the grammars of
+every language in the table below, built at the commits blit pins, so an
+installed blit colours files from the start
+([From the Releases page](install.md#from-the-releases-page)). A blit built
+from its sources has none of its own; it fetches and builds them itself. A
+grammar comes from its own repository on GitHub at a fixed commit, is
+compiled with the system's C compiler, and is kept with its highlight query
+under `~/.local/share/blit`. One installed there is used before the one a
+release carries.
 
 ```bash
 blit --grammars                      # what blit knows where to get, and what is installed
@@ -640,15 +655,16 @@ Nothing is fetched unless one of these asks for it, or the command "Install
 the grammar for this file's language" (in the command search, and first in
 the list a click on the status bar's language opens). A file whose
 language has no grammar installed says so there: `C++ (no colours)`. The
-bottom line says when a grammar is in (the file is coloured then), or why
-it could not be. It needs `curl`, `tar` and a C compiler (`cc`), which
+first time a language shows without colours, a message says so, with an
+**Install colours** button. The bottom line says when a grammar is in (the
+file is coloured then), or why it could not be. It needs `curl`, `tar` and a C compiler (`cc`), which
 macOS has once the command line tools are installed.
 
-Built in are C, C++, HIP and Python, and what the files around them are
-written in: CMake, Make, JSON, TOML, YAML, Markdown, shell scripts (Bash)
-and Lua (init.lua); and hardware, shader, GPU and firmware languages. These
-are the grammars blit knows where to get and the only file types it
-recognises by itself:
+blit knows where to get the grammars for C, C++, HIP and Python, for what
+the files around them are written in (CMake, Make, JSON, TOML, YAML,
+Markdown, shell scripts and Lua), and for hardware, shader, GPU, firmware
+and document languages. These are all of them, and the only file types
+blit recognises by itself:
 
 | Language | Grammar | Files |
 |---|---|---|
@@ -657,6 +673,7 @@ recognises by itself:
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |
+| VHDL | `vhdl` | `.vhd`, `.vhdl`, `.vho` |
 | Tcl (with XDC and SDC constraints) | `tcl` | `.tcl`, `.tk`, `.tm`, `.xdc`, `.sdc`, a `#!` line for `tclsh` |
 | GLSL | `glsl` | `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, `.rgen`, `.rint`, `.rahit`, `.rchit`, `.rmiss`, `.rcall`, `.vsh`, `.fsh` |
 | HLSL | `hlsl` | `.hlsl`, `.hlsli`, `.fx`, `.fxh` |
@@ -665,10 +682,14 @@ recognises by itself:
 | Metal | C++'s | `.metal` |
 | CUDA | `cuda` | `.cu`, `.cuh` |
 | Assembly | `asm` | `.s`, `.S`, `.asm` |
+| PIO (an RP2040's state machines) | assembly's | `.pio` |
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
 | MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` and `.mlapp` (shown as their code, read only: see "MATLAB" under Building) |
+| LaTeX | `latex` | `.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` |
+| BibTeX | `bibtex` | `.bib` |
+| Typst | `typst` | `.typ` |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
 Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,
@@ -676,9 +697,9 @@ or ends in a brace (`int main() {`); anything else (`% comment`,
 `function y = f(x)`, `x = 1;`, an empty file) is MATLAB's. A file it gets
 wrong takes its language from the status bar, as any file can.
 
-Verilog and Metal use another language's grammar under their own names
-(see `parser` below): installing either installs that grammar, and
-neither gets a server of that language. Each is installed when asked for,
+Verilog, Metal and PIO use another language's grammar under their own
+names (see `parser` below): installing one installs that grammar, and
+none of them gets a server of that language. Each is installed when asked for,
 as any grammar is; until then the status bar says `(no colours)` beside
 the language. A file of any other type, a `.rs` or a `.ts` say, opens as
 plain text.
@@ -847,6 +868,8 @@ mode; the matches Cmd+D adds are Visual mode's, so `c` changes them all.
 What is not about a place runs once, at the caret you were at: the `:`
 line, a search, `u` and Ctrl+R (after which one caret is left), macros.
 Neovim's own keys for carets work too (see [Multiple cursors](editing.md#multiple-cursors)).
+
+![the next matches added to the carets, all changed at once](media/carets.gif)
 
 ### Snippets
 
@@ -1221,6 +1244,8 @@ Ctrl+Shift+Tab go to the next and the previous tab. Every list in it moves
 with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.
 Drag the panel's edge to change its width.
+
+![files made and removed by another program appearing in the tree, then one dragged into a folder](media/tree.gif)
 
 **Files** is a tree of the working directory. Folders come first, each kind
 of file has its icon, and the file in front is picked out. Click a file to

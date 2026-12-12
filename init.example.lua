@@ -93,10 +93,11 @@
 -- blit.opt.syntax.bold = true            -- the same for bold
 -- blit.opt.syntax.bracket_colors = true  -- brackets coloured by how deep they are
 
--- Built in are C, C++ (HIP files too) and Python, and CMake, Make, JSON,
--- TOML, YAML, Markdown, shell scripts and Lua; SystemVerilog, Verilog and
--- Tcl; GLSL, HLSL, WGSL, Slang and Metal; CUDA; assembly, linker scripts,
--- devicetree and Kconfig. Any other language is
+-- blit knows where to get the grammars of C, C++ (HIP files too) and Python,
+-- CMake, Make, JSON, TOML, YAML, Markdown, shell scripts and Lua;
+-- SystemVerilog, Verilog, VHDL and Tcl; GLSL, HLSL, WGSL, Slang and Metal;
+-- CUDA; assembly, PIO, linker scripts, devicetree and Kconfig; MATLAB;
+-- LaTeX, BibTeX and Typst. Any other language is
 -- added here, and so is another revision of a built-in grammar (same name:
 -- only what is listed changes). `repo` is "owner/name" on GitHub, `rev` a
 -- commit or tag, `path` the folder in the repository that holds

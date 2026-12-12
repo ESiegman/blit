@@ -1,6 +1,6 @@
 # Installing blit
 
-How to install blit on a Mac or on Linux, how it keeps itself up to date with signed releases, how to remove it, and where it keeps its files.
+How to install blit on a Mac or on Linux, how it keeps itself up to date with signed releases, how to remove it, and where it keeps its files. Running `blit` from a terminal is in [Commands and keys](commands.md#the-command-line).
 
 ## The installer
 
@@ -49,17 +49,49 @@ it whole, so the installer refuses a folder that has other things in it,
 and marks the one it fills (`share/blit/installed-by-blit`) so that
 updates and `--uninstall` only ever replace or remove that folder.
 
-## Uninstalling
+## From the Releases page
 
-`blit --uninstall` takes out what the installer put in:
-blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
-to that blit), and the menu entry and its icons. Your settings
-(`~/.config/blit`) and blit's data (`~/.local/share/blit`: grammars, local
-history, plugins) stay unless `--purge` is given too, which takes them and
-blit's cache out as well. Without a blit to run it, the installer does the
-same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall`.
-A blit from Homebrew is `brew uninstall blit`; an AppImage is deleted as
-it is.
+Each version tag (`v0.2.0`) builds blit on
+GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
+
+- `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
+  SDL3 and FreeType (built from their sources for macOS 14) copied inside
+  it, so it runs on a Mac without them. It is signed ad hoc (not
+  notarized), so macOS stops the first start of a downloaded copy:
+  right-click it and choose Open, or
+  `xattr -dr com.apple.quarantine /Applications/blit.app`. install.sh
+  does this for you.
+- `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
+  the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
+  Debian 12, Fedora 36 and newer) and for RHEL 9 and its rebuilds (Rocky,
+  Alma). They carry SDL3 and the picture readers beside the program, and
+  take glibc, the Vulkan loader, fontconfig and FreeType from the system;
+  the workflow starts both on Ubuntu 22.04 and 24.04, Debian 12, Fedora,
+  Rocky Linux 9 and Arch before it releases them. Unpack the tarball
+  anywhere and run `bin/blit` (`bin/`, `lib/` and `share/` stay together).
+
+Both carry the grammars for syntax colours, built at the revisions blit
+pins (`share/blit/parsers`, `blit.app/Contents/Resources/parsers`), so a
+fresh install has colours without a C compiler; `blit --grammars` lists
+them. A grammar installed with `blit --install-grammar` is used before
+the one the release carries.
+
+A release can also be made by hand, `gh workflow run release.yml -f
+tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
+the run, and nothing is released (run from a branch, it builds that
+branch). Each release carries `install.sh` too, which is what the
+installer's address (`releases/latest/download/install.sh`) fetches.
+
+## From Homebrew
+
+On a Mac only (the formula depends on macOS), this repository is a tap of its own:
+
+```bash
+brew tap ESiegman/blit https://github.com/ESiegman/blit
+brew install --HEAD ESiegman/blit/blit
+```
+
+That builds blit.app from `main` and puts `blit` on the PATH.
 
 ## From its sources
 
@@ -119,39 +151,6 @@ started from the desktop's launcher (with no terminal) does the same, from
 `~/.cache/blit/login-env`. `BLIT_LOGIN_ENV=1` asks for it however blit was
 started, `=0` never.
 
-## From the Releases page
-
-Each version tag (`v0.2.0`) builds blit on
-GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
-
-- `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
-  SDL3 and FreeType (built from their sources for macOS 14) copied inside
-  it, so it runs on a Mac without them. It is signed ad hoc (not
-  notarized), so macOS stops the first start of a downloaded copy:
-  right-click it and choose Open, or
-  `xattr -dr com.apple.quarantine /Applications/blit.app`. install.sh
-  does this for you.
-- `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
-  the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
-  Debian 12, Fedora 36 and newer) and for RHEL 9 and its rebuilds (Rocky,
-  Alma). They carry SDL3 and the picture readers beside the program, and
-  take glibc, the Vulkan loader, fontconfig and FreeType from the system;
-  the workflow starts both on Ubuntu 22.04 and 24.04, Debian 12, Fedora,
-  Rocky Linux 9 and Arch before it releases them. Unpack the tarball
-  anywhere and run `bin/blit` (`bin/`, `lib/` and `share/` stay together).
-
-Both carry the grammars for syntax colours, built at the revisions blit
-pins (`share/blit/parsers`, `blit.app/Contents/Resources/parsers`), so a
-fresh install has colours without a C compiler; `blit --grammars` lists
-them. A grammar installed with `blit --install-grammar` is used before
-the one the release carries.
-
-A release can also be made by hand, `gh workflow run release.yml -f
-tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
-the run, and nothing is released (run from a branch, it builds that
-branch). Each release carries `install.sh` too, which is what the
-installer's address (`releases/latest/download/install.sh`) fetches.
-
 ## Updates
 
 A blit from the Releases page looks for a newer release on
@@ -195,55 +194,17 @@ workflow leaves the release a draft until it is). The release builds take their 
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.
 
-## From Homebrew
+## Uninstalling
 
-This repository is a tap of its own:
-
-```bash
-brew tap ESiegman/blit https://github.com/ESiegman/blit
-brew install --HEAD ESiegman/blit/blit
-```
-
-That builds blit.app from `main` and puts `blit` on the PATH.
-
-## `blit` in a terminal
-
-With a blit already running, `blit file` opens
-the file as a tab in its window and returns at once; with none running it
-starts one. `blit a.cpp b.cpp` opens both, `blit src/main.cpp:42` (or
-`:42:7`) opens at a line and column as compilers and grep print them, and
-`blit DIR` opens a folder to work in. `blit -w file` waits until the file's
-tab is closed, for git (`git config --global core.editor "blit -w"`), and
-`blit -n` starts a blit of its own even with one running. `blit -` reads
-what comes on stdin into a new untitled tab (`make 2>&1 | blit -`), in the
-blit running if there is one. The command
-"Put the blit command on the PATH" (Cmd+Shift+P) links this program as
-`/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
-to. Each program file has its own: a build being worked on never hands its
-files to the blit in Applications. (A socket in the user's temporary
-folder on macOS, and on Linux in `$XDG_RUNTIME_DIR` or else a `blit-UID`
-folder of the user's own in `/tmp`: `blit-UID-HASH.sock`, readable by that
-user alone, and each end checks that the other is the same user.)
-
-## Scripts asking a running blit
-
-`blit --remote-query state` prints the
-running blit's state as a line of JSON: the working folder, every tab
-(path, split, which is in front, modified, terminal), the cursor's file,
-line and column, and what is working. `blit --remote-command NAME` runs a
-command as the command search names it (or the start of its name; one that
-starts with `:` is an Ex command, with Vim's modes on), and `blit
---remote-eval LUA` runs Lua there as init.lua runs and prints what it
-returns (`blit --remote-eval "blit.info().path"`). Each prints
-`{"ok":true,...}` and exits 0, or `{"ok":false,"error":"..."}` and exits
-1; with no blit running it says so and exits 1. They go through the same
-socket, which takes them only from the account blit runs as (the socket's
-mode is the user's alone, and blit checks the caller's user id too): what
-`--remote-eval` runs is no more than init.lua could. `--remote-query
-network` gives the network log (below) as JSON; `problems`, `debug`,
-`fault`, `peripherals`, `live`, `waves` and `timing` give what an agent may
-read ([code.md](code.md#claude-code-and-other-agents), as `blit --mcp`
-does).
+`blit --uninstall` takes out what the installer put in:
+blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
+to that blit), and the menu entry and its icons. Your settings
+(`~/.config/blit`) and blit's data (`~/.local/share/blit`: grammars, local
+history, plugins) stay unless `--purge` is given too, which takes them and
+blit's cache out as well. Without a blit to run it, the installer does the
+same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall`.
+A blit from Homebrew is `brew uninstall blit`; an AppImage is deleted as
+it is.
 
 ## Where blit keeps things
 
@@ -266,6 +227,31 @@ another machine keeps it in its `.blit/` there. `.blit/run.json`,
 `.blit/tasks.json`, `.blit/init.lua` and `.blit/env` are the project's own
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
+
+### Environment variables
+
+These change where blit looks or what it uses, for one run or in a
+shell's profile:
+
+| Variable | What it does |
+|---|---|
+| `BLIT_STATE_DIR`, `BLIT_CACHE_DIR` | another folder for blit's state (the projects' kept files) or its cache |
+| `BLIT_GRAMMAR_INSTALL_DIR` | where `--install-grammar` puts the grammars it builds (the release workflow's: beside the program) |
+| `BLIT_PLUGIN_DIR` | another folder of plugins, in place of `plugins/` in blit's data folder |
+| `BLIT_LOGIN_ENV=1` | the login shell's environment asked for however blit was started (see [blit.app](#blitapp)) |
+| `BLIT_SUDO` | another program than sudo for saving files that are not yours (see [Saving files that are not yours](#saving-files-that-are-not-yours)) |
+| `BLIT_SOFTWARE=1` | draw with the CPU, as `--software` |
+| `BLIT_GPU_PREFER=discrete` | on a machine with two GPUs, the faster one, as `blit.opt.window.gpu` |
+| `BLIT_VIVADO_HOMES` | the folders Vivado is installed under, `:` between them, in place of the usual ones (`/tools/Xilinx` and `/opt/Xilinx`) |
+| `BLIT_DOCSETS` | the folders of docsets, `:` between them, in place of Dash's and Zeal's |
+| `BLIT_HUNSPELL_DIRS` | the folders of Hunspell's dictionaries, `:` between them, in place of the usual ones |
+| `BLIT_SHARE_NAME` | the name others see you by in a shared session (`blit.opt.share.name` comes first) |
+| `BLIT_LSP_LOG=FILE` | what blit and the language servers say to each other, written to FILE |
+| `BLIT_PY_SPY_NATIVE=0` | py-spy's profiles without the C extensions' frames |
+
+The other `BLIT_*` variables in the sources are the tests' (a shell, a
+folder or a program that is the same on every machine); see
+[Development](development.md).
 
 ## When blit crashes
 
@@ -349,7 +335,7 @@ the file is on another machine. When neither the portal nor zenity can
 show one, blit says why on the bottom line and asks in its own box.
 SDL chooses the way (the portal, else zenity); `SDL_FILE_DIALOG_DRIVER=zenity`
 (or `portal`) in the environment makes it use that one. A run with no
-window (`blit --script`) shows none unless that variable is set.
+window (the tests' runs of a Debug build) shows none unless that variable is set.
 
 ### When the GPU cannot be used
 

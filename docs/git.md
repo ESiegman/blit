@@ -81,6 +81,8 @@ in front is in). Choose another folder there and git follows. (Before the panel 
 ever been opened, that is the project of the file in front.) A file open
 from outside that repository gets no marks and no blame. From the top:
 
+![a hunk staged, a message written, and the commit made](media/commit.gif)
+
 - The branch, with how many commits it is ahead (↑) of and behind (↓) the
   branch it follows.
 - The commit message, a field that has the keyboard when the tab opens;
@@ -198,6 +200,8 @@ from outside that repository gets no marks and no blame. From the top:
   and numbers; Enter opens the file as it was at that revision, read only,
   at the line.
 
+![History as a graph: branches side by side, merged back and tagged, a commit open beside it, and the history being searched](media/gitgraph.png)
+
 From the keyboard: Up and Down (or `j` and `k`) pick, Enter does the usual
 thing with what is picked (a file's diff, switch to a branch, show a
 commit, a stash or a tag), `o` opens the file and `m` merges the branch,
@@ -299,6 +303,8 @@ green, what it leaves muted. `]` and `[` go to the next conflict and the one
 before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
+
+![a merge stopped for conflicts, in three columns: theirs, the result, and ours](media/merge.png)
 
 ## Rebasing interactively
 

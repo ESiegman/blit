@@ -8,6 +8,7 @@ On this page:
 - [The project's packages](#the-projects-packages)
 - [The Python console](#the-python-console)
 - [The Plots tab](#the-plots-tab): [Data tips](#data-tips)
+- [Debugging and profiling](#debugging-and-profiling)
 - [Notebooks](#notebooks): [The notebook's view](#the-notebooks-view) · [Running cells](#running-cells)
 
 ## The project's Python
@@ -255,6 +256,19 @@ on a live figure or one whose process has ended. Dragging with Shift
 held brushes the points in the rectangle drawn out: they are copied, x
 and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
 workspace: see [MATLAB](matlab.md)).
+
+## Debugging and profiling
+
+F5 debugs a Python file with debugpy, run by the project's Python, and the
+Profile tab records it with Python's own profilers: Tachyon or py-spy for
+its time, memray for its memory. [Debugging](debug-and-profile.md#debugging)
+and [Profiling](debug-and-profile.md#profiling) have the rest, including
+attaching to a Python that is already running, and debugging Python and
+native code together.
+
+![a Python program stopped at a breakpoint under debugpy: its stack, its variables, the values after the lines](media/pydebug.png)
+
+![a Python program's profile: its flame graph and the functions by their own time](media/pyprofile.png)
 
 ## Notebooks
 

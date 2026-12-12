@@ -386,6 +386,8 @@ eighth of it more each way), drawn over the overview. The range keys use
 the whole array's range; the value under the mouse is the finest one
 fetched there.
 
+![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](media/image.png)
+
 #### Comparing two pictures
 
 "Compare the picture with another…" (from a
@@ -570,6 +572,8 @@ comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
 separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
 many rows, how they are sorted and filtered, and what is being worked on.
+
+![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](media/table.png)
 
 | | |
 |---|---|

@@ -6,31 +6,49 @@ On this page: [Using it](#using-it) · [Modal editing](#modal-editing) · [The w
 
 ## Using it
 
-Started with no file, blit shows its start screen: its name, what can be
-done first, and the files and folders opened lately (Recent, with their
-icons). Each has a key, in one column at the left, and its shortcut at the
-right: `n` a new file (or Cmd+N), `p` a new project (the New project tab:
-see [New projects](build-and-test.md#new-projects)), `o` a file opened by its path, `f` Go
-to file, `s` Search in files, `d` a folder to work in, `r` a server to
-connect to, `c` the settings, `q` quit, and `1` to `9` what was
-opened lately (a folder becomes the project folder and the side panel shows
-it). The arrows and Enter, or the mouse, do the same. On the welcome page
-(the studio frame's) the keys start on New Project, and each arrow (or `h`
-`j` `k` `l`) goes to what is beside the chosen thing that way, as the page
-is laid out: along the big buttons and the small ones under them, down
-Recent Projects, across to the templates beside it and around their grid,
-where Enter starts a project of that kind; a run of Up and Down keeps to
-the column it began in. Tab and Shift+Tab (and on a Mac Ctrl+N and Ctrl+P;
-elsewhere those are New file and Go to file, as everywhere) go in the order
-the page reads in, Home and End to its first and last. In the plain frame
-the page is one column, and Up and Down (`j` and `k`) go down it. Esc
-leaves an empty file to type into. The status bar shows the project folder
-and the settings file (a click opens it). It goes once something is
-opened. The files and folders opened lately (up to 30) are kept in
-`recent` in blit's data folder (`~/.local/share/blit`, or under
-`$XDG_DATA_HOME`). `blit.opt.editor.start_screen = false` starts with an
-empty file instead. Ctrl+Tab goes between its two tabs, Start and New
-project.
+Started with no file, blit shows its welcome page:
+
+![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](media/welcome.png)
+
+- Four big buttons along the top: **New project** (the New project tab,
+  see [New projects](build-and-test.md#new-projects)), **Open a folder**,
+  **Open a file** by its path, and **Connect to a server** (over SSH, or a
+  container).
+- Smaller buttons under them: New file, Go to file, Search in files,
+  Settings and Quit.
+- **Recent projects**: the files and folders opened lately. A folder
+  becomes the project folder, and the side panel shows it.
+- **Start from a template**: a grid of project kinds (C++, HIP, C, Python,
+  Verilog, FPGA, STM32, ESP-IDF, MATLAB). Enter on one starts a project of
+  that kind in the New project tab.
+
+Each item has a letter key: `n` a new file (or Cmd+N), `p` a new project,
+`o` a file by its path, `f` Go to file, `s` Search in files, `d` a folder
+to work in, `r` a server to connect to, `c` the settings, `q` quit, and `1`
+to `9` what was opened lately. The keys start on New project. Each arrow
+(or `h` `j` `k` `l`) goes to what is beside the chosen item that way, as
+the page is laid out; a run of Up and Down keeps to the column it began
+in. Tab and Shift+Tab go in reading order, and Home and End go to the
+first and last item. On a Mac, Ctrl+N and Ctrl+P move too; elsewhere those
+keys are New file and Go to file, as everywhere. The mouse works as well.
+
+Esc leaves an empty file to type into. The page goes once something is
+opened. Ctrl+Tab goes between its two tabs, Start and New project. The
+status bar shows the project folder and the settings file (a click opens
+it).
+
+In the plain frame (`blit.opt.editor.toolbar = false`, see
+[The window](#the-window)) the start screen is one column instead: blit's
+name, the same items with their keys at the left and their shortcuts at
+the right, and the recent files. Up and Down (`j` and `k`) go down it.
+
+![the plain start screen, with a key for each action](media/start.png)
+
+The files and folders opened lately (up to 30) are kept in `recent` in
+blit's data folder (`~/.local/share/blit`, or under `$XDG_DATA_HOME`).
+`blit.opt.editor.start_screen = false` starts with an empty file instead.
+For a first project from start to finish, see
+[Getting started](getting-started.md).
 
 ### Sessions
 
@@ -186,6 +204,8 @@ the command line while one is typed (`:`, `/`, `?`), messages, the keys of a com
 cursor's line and column. The cursor is a block on a character in Normal and
 Visual mode, a bar in Insert mode, and a line under the character in Replace
 mode or while an operator waits for its motion.
+
+![a word changed, then the change repeated with n and .](media/vimdot.gif)
 
 Commands take a character as it is drawn: a letter and its marks, an emoji
 sequence, a flag, a Hangul syllable written in jamo or an Indic conjunct
@@ -640,7 +660,8 @@ to there), and in Visual mode it takes the selection there. Esc gives up.
 
 The window is framed by a toolbar along its top, a strip of tool buttons
 down each side and the status bar along the bottom; the splits fill the
-middle. Every colour in the frame is the theme's: its accent marks what is
+middle. This is the toolbar frame, the default; the plain frame, without
+the toolbar and strips, is at the end of this section. Every colour in the frame is the theme's: its accent marks what is
 lit (the tool shown, the tab in front, the main button), its selection what
 is chosen, and its own hues tell kinds of thing apart (targets, templates,
 tabs). Its lists, menus and boxes are written in the system's typeface;
@@ -879,6 +900,8 @@ one mode to the other; the same one again leaves it. Asking for the side
 panel (showing it, or one of its tabs) leaves the mode too, so that the
 panel is there to be used.
 
+![distraction-free mode, then presentation mode](media/focus.gif)
+
 Presenting a Markdown file shows its preview rather than its source, as
 a tab in front of the file in its split (the file's own tab comes back
 when the mode is left), and the terminals' split is hidden meanwhile.
@@ -901,6 +924,8 @@ a file are kept. A file on another machine (`ssh://host/path`,
 at the first save of a session, the text as it was last read from there,
 so the machine is never asked for it. Putting a version back is an edit
 like any other; saving it writes it there as any save does.
+
+![a file's local history, one version against the text now](media/history.png)
 
 "Show the file's local history" lists the versions, newest first: how long
 ago, whether at a save or while typing, and when. Moving through them
@@ -986,6 +1011,8 @@ adds it to the dictionary: the system's own on a Mac, blit's
 false` turns it off.
 
 ## Splits
+
+![a tab dragged to the right edge, becoming a split of its own](media/splitdrag.gif)
 
 ![three splits, each with its own tabs, and a terminal](media/splits.png)
 
@@ -1169,6 +1196,8 @@ far from the view are let go of. `blit.opt.editor.minimap = false` turns
 it off.
 
 ## Looks
+
+![choosing a theme: each one put on as the list comes to it](media/theme.gif)
 
 ![the side panel's file tree beside the code and a Markdown preview](media/hero.png)
 

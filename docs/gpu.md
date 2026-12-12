@@ -253,8 +253,6 @@ have them.
 
 ### Memory accesses (Omniprobe)
 
-#### Memory accesses (Omniprobe)
-
 "Check the GPU kernels' memory
 accesses (Omniprobe)…" asks for the program and its arguments (the Debug
 tab's, else the one the build made) and runs it under AMD Research's
@@ -294,6 +292,8 @@ folders beside it (rocprofv3's `%hostname%/%pid%`), on one timeline. A
 multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
 --hip-runtime-trace --rccl-trace --memory-allocation-trace
 --output-format csv -d out -- ./train` is read from any one of its files:
+
+![rocprofv3's trace: HIP calls, markers, kernels on the GPU's queue and copies, one dispatch's fields read out](media/gputrace.png)
 
 - **RCCL collectives**, first: a lane for each process with its RCCL
   calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late

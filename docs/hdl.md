@@ -115,8 +115,6 @@ problem.
 
 ![a VHDL UART transmitter, coloured by its grammar](media/vhdl.png)
 
-#### VHDL
-
 `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
 tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
 `gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
@@ -188,8 +186,6 @@ marked `differs`, its old value beside the new one at the cursor, and
 start: there are no checkpoints to start from near the cursor.
 
 ### Fuzzing a design (Verilator)
-
-#### Fuzzing a design
 
 **Fuzz the design with coverage (Verilator)…**
 (`\ h u z`) asks for a module with inputs (the one the cursor is in
@@ -263,6 +259,8 @@ design's). **w** on a task's row, or "Show the test's waves" (the Tests
 tab's test chosen, else the first that failed), opens its counterexample
 (`engine_0/trace.vcd`) in a [wave tab](#waves), the cursor at its end,
 the step that failed.
+
+![a SymbiYosys run in the Tests tab: an assertion failed under its line, and its counterexample in the waves](media/formal.png)
 
 ### Test runners
 
@@ -346,6 +344,8 @@ so, with Install where it can install it. Another machine's design
 (the working folder or the file in front there) is read there first,
 which blit says, and yosys runs there, on that machine's paths; `gd`
 goes to its sources there.
+
+![a UART receiver's schematic made by yosys, one register chosen](media/schematic.png)
 
 The tab shows one module, left to right:
 - its inputs at the left edge and its outputs at the right;
@@ -519,6 +519,8 @@ them; their waves run to the right under a ruler of times. The row at the
 bottom says the file, the stretch of time it covers, how many signals it
 has and how large it is, how much of it is read while it is being read,
 and how much time the view spans.
+
+![waves: a counter's bus opened into its bits, two markers and the time from each to the cursor](media/waves.png)
 
 The dump is read on a thread of its own (as fast as the disk gives it), and what has arrived shows while the rest comes.
 A VCD of 1 GB or more on this machine is read in parts at once: once its

@@ -21,6 +21,8 @@ what is wrong and on which line (`init.lua:12: unknown setting
 editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
+![the settings screen: relative numbers turned off, then a theme picked, each written to init.lua](media/settings.gif)
+
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
 default) and what it does, its keys on its first line. Enter changes the
@@ -279,6 +281,8 @@ one over a key of Vim's own, a plugin's key in the command menu over
 blit's, and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
 
+![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](media/keys.png)
+
 ### A command's own keys
 
 `blit.keys` gives one of blit's commands other
@@ -332,7 +336,7 @@ front):
 | `blit.ui.status(text)` | text on the right of the status bar (of Vim's bottom line, with the bar off) |
 | `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line; after a line longer than the split is wide, moved back to a cell after its text and cut at the edge, never drawn over it), `note_ink`, `sign` (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
 | `blit.panel.add(id, spec)` and the rest of `blit.panel` | a view of a plugin's own: a tab of the side panel or a tool window of the right strip; see [Panels, buttons and the menu](#panels-buttons-and-the-menu) |
-| `blit.toolbar.add(id, spec)`, `blit.toolbar.set(id, fields)`, `blit.toolbar.remove(id)` | a button on the toolbar (the studio frame's); spec: `icon`, `text`, `tip`, `ink`, `run`, `lit`, `enabled` |
+| `blit.toolbar.add(id, spec)`, `blit.toolbar.set(id, fields)`, `blit.toolbar.remove(id)` | a button on the toolbar (the toolbar frame's); spec: `icon`, `text`, `tip`, `ink`, `run`, `lit`, `enabled` |
 | `blit.status.add(id, text_or_spec)`, `blit.status.set(id, text_or_fields)`, `blit.status.remove(id)` | an item of the status bar; spec: `text`, `ink`, `side` (`right`, the default, or `left`), `priority` (0 to 9: on the right, the lowest goes first when there is no room), `run` (a click) |
 | `blit.menu.add(keys, label, fn_or_title)`, `blit.menu.group(keys, label)`, `blit.menu.remove(keys)` | a key of the command menu (\\ in Normal mode), after the menu's key; also `blit.menu.add(keys, { label =, run = fn or command = title or vim = keys })` |
 | `blit.menu.context(where, id, spec)`, `blit.menu.context_remove(where, id)` | an item of a right-click menu (`editor` or `tree`); see [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) |
@@ -442,7 +446,7 @@ has finished.
 
 A plugin's view is a panel: a tab of the side panel (`side = "left"`, the
 default) or a tool window of the right strip (`side = "right"`), each with
-a button on the studio frame's strips. What it shows is rows. The panel's
+a button on the toolbar frame's strips. What it shows is rows. The panel's
 `render` function gives them when the panel is shown and when
 `blit.panel.refresh(id)` asks; `blit.panel.set(id, { rows = … })` gives
 them at any time.

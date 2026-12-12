@@ -988,6 +988,8 @@ wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
 folder; GNU ld's and LLD's are both read), and shows them in a **Sizes**
 tab as a tree, with a **Treemap** tab beside it:
 
+![where the bytes are: a Cortex-M firmware as a tree of region, section, object and symbol, with a treemap](media/sizes.png)
+
 ```
 FLASH 4.0 KB of 512.0 KB (0.8%) · RAM 352 B of 128.0 KB (0.3%)
 from fw.map (GNU ld map)
@@ -1515,6 +1517,8 @@ for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
 
+![FreeRTOS's tasks and queues read from the stopped board: state, what each waits on, stack use, and who holds the mutex](media/rtos.png)
+
 - each task, highest priority first, with its state (running, ready,
   blocked, suspended, deleted) and priority. An inherited priority is
   shown with the task's own priority beside it.
@@ -1635,6 +1639,8 @@ zeroed) and its symbols, biggest first (**s** sorts them by address).
 a section's as it is where it runs. A `.hex` or `.srec` that is not one
 opens as text.
 
+![a firmware image by its address ranges: flash and RAM, its sections and biggest symbols](media/fwimage.png)
+
 **Compare the firmware image with another build…** compares the image in front (else the
 board's firmware) with one chosen: a tab says they are the same, or lists
 the address ranges where bytes differ and those only one of them has.
@@ -1654,6 +1660,8 @@ blit runs `idf.py confserver` (ESP-IDF's JSON server for IDEs) with the
 same environment as the Build tab's ESP-IDF tasks, reads the menus from
 `build/config/kconfig_menus.json` (which CMake writes as it configures,
 the first thing confserver does), and asks the server for every value.
+
+![ESP-IDF's Kconfig in a tab, as menuconfig has it](media/kconfig.png)
 
 Each line is a menu (`▸` shut, `▾` open), a choice (its option chosen
 after it, the options under it as `( )` and `(•)`), a switch (`[ ]`,
@@ -1692,6 +1700,8 @@ place, coloured by what it is used for (GPIO, a peripheral, the system's
 debug and oscillator pins, power), and its name and label beside it; a
 BGA's or WLCSP's balls are drawn as a grid. "Open as text" shows the
 file itself.
+
+![an STM32CubeMX project: its pins in package order with what each is assigned, and the package drawn](media/ioc.png)
 
 | Key (in Pins) | What it does |
 |---|---|
@@ -1778,6 +1788,8 @@ takes) or as a source meter (the PPK2 powers the board at that voltage,
 and stops powering it when the recording stops); `source 1800` or
 `ampere 3000` typed sets any voltage from 0.8 V to 5 V. **Stop recording
 the PPK2** ends it; the tab keeps what it has.
+
+![a Nordic PPK2 power trace: the board's current as it sleeps and wakes, with its logic pins under it](media/power.png)
 
 The current is the PPK2's 100,000 samples a second averaged to 10,000,
 in microamps (`current_uA`), with the lowest and highest sample of each
@@ -1889,6 +1901,8 @@ lines as text"), and what you type goes to the board. It opens in the
 terminals' split along the bottom, with the keyboard on it. blit opens
 the port itself, through termios, on both systems; no monitor program is
 run.
+
+![the serial monitor: a board printing readings, and the numbers plotted as they come](media/serial.png)
 
 - **"Open a serial port…"** lists the ports of the USB devices plugged
   in, named as the probe picker names them, with their serial numbers
@@ -2118,6 +2132,8 @@ stream, in the terminals' split, its ANSI colours drawn, Cmd+click on a
 serial tab's commands give them (those commands act on whichever of
 these tabs is in front), and crash dumps decoded in place with the
 board's ELF, their crashes in Problems under the tab's heading.
+
+![RTT: defmt logs decoded with the firmware's ELF, one record a line, each at its level](media/rtt.png)
 
 - **An RTT channel** is a tab of its own, named from the control block
   (`RTT 0: Terminal`, `RTT 1: defmt`) where the tool reads the names, else

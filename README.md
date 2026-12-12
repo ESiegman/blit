@@ -46,6 +46,11 @@ background, and installs only releases signed with its release key.
 has the options, the Releases page's AppImage and tarball, Homebrew, and
 building from source.
 
+The release carries the grammars for syntax colours. A blit built from
+its sources has none until `blit --install-grammar all` (which needs a C
+compiler, `cc`), or until you press **Install colours** on the message the
+first file without colours shows.
+
 Then `blit file`, `blit src/main.cpp:42`, or `blit .` for a folder. With
 a blit already running, the file opens as a tab in its window. `blit -w`
 waits for the tab to close (`git config --global core.editor "blit -w"`),
@@ -132,7 +137,7 @@ on, a Ctrl key Vim knows stays Vim's
 | Definition; references; rename | F12; Shift+F12; F2 |
 | Settings | Cmd+, |
 
-[Commands and keys](docs/commands.md) has every key.
+[Commands and keys](docs/commands.md) has the everyday keys and links to each tool's own.
 
 ## Experimental
 
@@ -184,8 +189,8 @@ its default.
 
 ## Documentation
 
-[docs/](docs/README.md) has a page for each kind of work, every feature
-and every key. [docs/media/make.sh](docs/media/make.sh) makes every
+[docs/](docs/README.md) has a page for each kind of work and every
+feature; [Getting started](docs/getting-started.md) is the place to begin. [docs/media/make.sh](docs/media/make.sh) makes every
 picture here from a Debug build.
 
 ## License

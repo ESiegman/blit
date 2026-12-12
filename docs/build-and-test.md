@@ -788,6 +788,8 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
+![the Tests tab: pytest's tests run, one failing, with what it said](media/tests.png)
+
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
@@ -865,6 +867,8 @@ fails if any of them failed, not only the last. A CTest test is debugged
 in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
 (valgrind, env, timeout) in front of its program.
 
+![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](media/testrun.gif)
+
 ### Until it fails
 
 **u**, or "Run the test until it fails" (`\` r u),
@@ -905,6 +909,8 @@ Tests tab lists each file's share, Enter opening it, and "Show or hide
 coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
+
+![pytest's coverage: lines the tests ran in green, those they did not in red, and each file's share](media/coverage.png)
 
 MATLAB's tests run with coverage through matlab.unittest's
 `CodeCoveragePlugin`, over the folder the tests are in (or the one above
@@ -998,8 +1004,6 @@ click on its mark) runs its task again; with tests of the runners here,
 they run and it is left out.
 
 ### Mutation testing
-
-#### Mutation testing
 
 "Run mutation testing (mutmut, mull)" (`\ r m`)
 changes the code on purpose, one small change at a time, runs the tests

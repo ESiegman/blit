@@ -2,6 +2,8 @@
 
 MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, the command window, figures, MEX files, coverage and Simulink models.
 
+![a MATLAB file with its Build tab tasks, and the figure it left in the Plots tab](media/matlab.png)
+
 A folder with a `buildfile.m` (MATLAB's build tool), or a MATLAB `.m` file
 at its top, has MATLAB's tasks in the Build tab, each run with `matlab
 -batch` (as its `PATH` has it) in the output terminal:
