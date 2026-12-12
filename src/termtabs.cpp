@@ -43,6 +43,7 @@
 #include "linktab.hpp"
 #include "look.hpp"
 #include "missing.hpp"
+#include "mltbx.hpp"
 #include "picture.h"
 #include "projenv.hpp"
 #include "pty.hpp"
@@ -1400,6 +1401,19 @@ TermTabs::News TermTabs::sync(TermView& v) {
                 while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);
                 while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.remove_suffix(1);
                 if (!name.empty() && name.find_first_of(" \t\n") == std::string_view::npos) n.missing = not_installed(name, v.host);
+            }
+    }
+    // A MATLAB run that needed a product not installed ("'rigidBodyTree'
+    // requires Robotics System Toolbox."): said, with Install (mpm) on it.
+    if (n.missing.empty() && v.status > 0 && v.host.empty() && !v.unstarted) {
+        TermLines got;
+        lines(v, &got);
+        std::string_view text = got.text;
+        if (text.size() > 16384) text.remove_prefix(text.size() - 16384);
+        if (text.find("' requires ") != std::string_view::npos)
+            for (const std::string& p : matlab_missing_products(text)) {
+                missing_note("matlab:" + p, "");
+                if (n.missing.empty()) n.missing = not_installed_quiet(p, "");
             }
     }
     return n;

@@ -97,6 +97,14 @@ struct App::Waves final : WaveTabs::Host {
     }
 };
 
+// The design's names for values asked again of every open dump (the
+// design's index has come since they were opened).
+void App::wave_names_again() {
+    if (!waves_) return;
+    for (WaveView* v : wave_views(false)) waves_->tabs.names_again(*v);
+    dirty_ = true;
+}
+
 // The views open, in their tabs' order (`front`: only those in front of their splits).
 std::vector<WaveView*> App::wave_views(bool front) const {
     std::vector<WaveView*> out;

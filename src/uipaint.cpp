@@ -143,7 +143,7 @@ void UiPaint::open(const std::string& code_font) {
         if (exists(f))
             if (auto x = load(f, 0, 400)) faces_.push_back(std::move(x));
     if (!code_font.empty() && code_font != path)
-        if (auto x = load(code_font, 0, 400)) faces_.push_back(std::move(x));
+        if (auto x = load(code_font, 0, 400)) mono_ = static_cast<int>(faces_.size()), faces_.push_back(std::move(x));
     for (const FontFile& ff : font_fallbacks()) {
         if (faces_.size() > 8) break;
         if (auto x = load(ff.path, ff.index, 400)) faces_.push_back(std::move(x));
@@ -190,7 +190,7 @@ void UiPaint::unclip() { clip(0, 0, std::max(w_, 1), std::max(h_, 1)); }
 
 // The characters of a line of text and where each starts (px, from 0), in
 // the faces that have them; the whole width.
-int UiPaint::shape(std::string_view s, int px, bool bold, std::vector<u32>* cps, std::vector<int>* xs) {
+int UiPaint::shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<int>* xs) {
     if (faces_.empty()) return 0;
     double pen = 0;
     const u8* p = reinterpret_cast<const u8*>(s.data());
@@ -198,11 +198,11 @@ int UiPaint::shape(std::string_view s, int px, bool bold, std::vector<u32>* cps,
         const Decoded d = decode_utf8(p + i, s.size() - i);
         i += std::max<size_t>(d.len, 1);
         const u32 cp = d.cp < 0x20 ? ' ' : d.cp;
-        Face* f = faces_[bold ? 1 : 0].get();
+        Face* f = faces_[static_cast<size_t>(face)].get();
         FT_UInt gi = FT_Get_Char_Index(f->face, cp);
         for (size_t k = 2; !gi && k < faces_.size(); ++k)
             if ((gi = FT_Get_Char_Index(faces_[k]->face, cp))) f = faces_[k].get();
-        if (!gi) f = faces_[bold ? 1 : 0].get();
+        if (!gi) f = faces_[static_cast<size_t>(face)].get();
         f->size(px);
         if (cps) cps->push_back(cp);
         if (xs) xs->push_back(static_cast<int>(std::lround(pen)));
@@ -212,11 +212,15 @@ int UiPaint::shape(std::string_view s, int px, bool bold, std::vector<u32>* cps,
     return static_cast<int>(std::ceil(pen));
 }
 
-int UiPaint::text_w(std::string_view s, float pt, bool bold) {
+int UiPaint::text_w(std::string_view s, float pt, bool bold) { return width_in(bold ? 1 : 0, s, pt); }
+int UiPaint::code_w(std::string_view s, float pt) { return width_in(mono_, s, pt); }
+
+int UiPaint::width_in(int face, std::string_view s, float pt) {
+    if (faces_.empty()) return 0;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
-    const u64 key = fnv(s.data(), s.size(), static_cast<u64>(px) * 2 + (bold ? 1 : 0));
+    const u64 key = fnv(s.data(), s.size(), static_cast<u64>(px) * 16 + static_cast<u64>(face));
     if (const auto it = widths_.find(key); it != widths_.end()) return it->second;
-    const int w = shape(s, px, bold, nullptr, nullptr);
+    const int w = shape(s, px, face, nullptr, nullptr);
     if (widths_.size() > 8192) widths_.clear();
     widths_[key] = w;
     return w;
@@ -230,18 +234,18 @@ int UiPaint::line_h(float pt) {
     return static_cast<int>(std::ceil((f->face->size->metrics.ascender - f->face->size->metrics.descender) / 64.0));
 }
 
-const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, bool bold, const float rgba[4]) {
+const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face, const float rgba[4]) {
     if (faces_.empty() || !gpu_ || s.empty()) return nullptr;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
-    const u64 key = fnv(s.data(), s.size(), (colour_key(rgba) * 1000003ull + static_cast<u64>(px)) * 4 + (bold ? 1 : 2));
+    const u64 key = fnv(s.data(), s.size(), (colour_key(rgba) * 1000003ull + static_cast<u64>(px)) * 32 + static_cast<u64>(face) + 1);
     if (auto it = cache_.find(key); it != cache_.end()) {
         it->second.used = frame_;
         return &it->second;
     }
     std::vector<u32> cps;
     std::vector<int> xs;
-    const int width = shape(s, px, bold, &cps, &xs);
-    Face* f0 = faces_[bold ? 1 : 0].get();
+    const int width = shape(s, px, face, &cps, &xs);
+    Face* f0 = faces_[static_cast<size_t>(face)].get();
     f0->size(px);
     const int asc = static_cast<int>(std::ceil(f0->face->size->metrics.ascender / 64.0));
     const int desc = static_cast<int>(std::ceil(-f0->face->size->metrics.descender / 64.0));
@@ -304,10 +308,13 @@ void UiPaint::put(const Entry& e, float x, float y, float w, float h, float radi
     pd.clear = clear;
 }
 
-int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, int most) {
-    if (s.empty() || most <= 0) return 0;
+int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, int most) { return text_in(bold ? 1 : 0, x, y, h, s, pt, rgba, most); }
+int UiPaint::code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most) { return text_in(mono_, x, y, h, s, pt, rgba, most); }
+
+int UiPaint::text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most) {
+    if (s.empty() || most <= 0 || faces_.empty()) return 0;
     std::string cut;
-    if (most != INT_MAX && text_w(s, pt, bold) > most) {
+    if (most != INT_MAX && width_in(face, s, pt) > most) {
         // Cut by whole characters, with an ellipsis.
         if (cut_.size() < 256) cut_.emplace_back(s);
         cut.assign(s);
@@ -316,12 +323,12 @@ int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float
             while (back > 0 && (static_cast<u8>(cut[back]) & 0xC0) == 0x80) --back;
             cut.erase(back);
             while (!cut.empty() && cut.back() == ' ') cut.pop_back();
-            if (text_w(cut + "\xE2\x80\xA6", pt, bold) <= most) break;
+            if (width_in(face, cut + "\xE2\x80\xA6", pt) <= most) break;
         }
         cut += "\xE2\x80\xA6";
         s = cut;
     }
-    const Entry* e = text_entry(s, pt, bold, rgba);
+    const Entry* e = text_entry(s, pt, face, rgba);
     if (!e) return 0;
     // The line's ink centred down the box: its caps' middle on the box's.
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));

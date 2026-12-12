@@ -69,6 +69,9 @@ public:
     // The same, centred on cx, or ending at x1.
     int text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
     int text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
+    // The same in the editor's monospace font (a signature, a value), and its width.
+    int code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most = INT_MAX);
+    int code_w(std::string_view s, float pt);
     // A box, rounded by `radius` px; `opacity` of its colour.
     void rect(int x, int y, int w, int h, const float rgba[4], float radius = 0, float opacity = 1);
     // An outlined box (a field's rim): a box and, inside it by `line`, another.
@@ -85,12 +88,16 @@ private:
         int base = 0;  // (text: its baseline, from the top)
         u64 used = 0;
     };
-    const Entry* text_entry(std::string_view s, float pt, bool bold, const float rgba[4]);
+    // (A face by its place in faces_: 0 regular, 1 semibold, mono_ the code font's.)
+    const Entry* text_entry(std::string_view s, float pt, int face, const float rgba[4]);
+    int text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most);
+    int width_in(int face, std::string_view s, float pt);
     void put(const Entry& e, float x, float y, float w, float h, float radius = 0, float opacity = 1, bool clear = true);
-    int shape(std::string_view s, int px, bool bold, std::vector<u32>* cps, std::vector<int>* xs);
+    int shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<int>* xs);
 
     std::vector<std::unique_ptr<Face>> faces_;  // regular, semibold, then fallbacks for characters they lack
     std::string path_;
+    int mono_ = 0;  // (the code font's face; 0, the UI face, where it is the code font or has none)
     bool opened_ = false;
     Renderer* gpu_ = nullptr;
     FrameDesc* fd_ = nullptr;
