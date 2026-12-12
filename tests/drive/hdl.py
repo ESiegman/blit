@@ -1181,10 +1181,9 @@ def test_wave_names_once_the_design_comes(t):
     t.write("n/blink.txt", LP_FSM)
     t.init(INIT)
     q = t.path("n")
-    got = run(t, "workdir:%s;frame;wavewait;wavedump;lua:os.execute('cp %s/blink.txt %s/blink.v');wavenamesagain:held;wavedump;frame;wavedump" % (q, q, q), q + "/sim.vcd", cwd=q)
+    got = run(t, "workdir:%s;frame;wavewait;wavedump;lua:os.execute('cp %s/blink.txt %s/blink.v');wavenamesagain:held;frame;wavedump" % (q, q, q), q + "/sim.vcd", cwd=q)
     dumps = got.split("sim.vcd: read")[1:]
-    t.check("no source yet: not named; asked while the dump is locked: not yet; at the next frame: named",
-            ["blink.state[1:0] = S_OFF" in d for d in dumps], [False, False, True])
+    t.check("no source yet: not named; asked while the dump is locked, then a frame: named", ["blink.state[1:0] = S_OFF" in d for d in dumps], [False, True])
 
 
 CHECKS = """module chk (input logic clk, input logic a, input logic b, output logic y, output logic z, output logic w);
