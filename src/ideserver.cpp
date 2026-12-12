@@ -1,4 +1,5 @@
 #include "ideserver.hpp"
+#include "process.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -28,7 +29,6 @@ constexpr u64 kHandshakeNs = 5'000'000'000ull;  // a connection has this long to
 
 void nonblocking(int fd) {
     ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
 void no_sigpipe([[maybe_unused]] int fd) {
@@ -137,7 +137,7 @@ bool IdeServer::start(const std::string& token, Events events, std::string* why)
     u16 bound = 0;
     fd_ = loopback_listen(0, &bound, why);  // (127.0.0.1 alone: nothing from another machine reaches it)
     if (fd_ < 0) return false;
-    if (::pipe(wake_) != 0) {
+    if (!pipe_cloexec(wake_)) {
         *why = std::strerror(errno);
         ::close(fd_);
         fd_ = -1;

@@ -1,7 +1,6 @@
 #include "notify.hpp"
 
 #include <fcntl.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <csignal>
 #include <unistd.h>
@@ -15,7 +14,7 @@
 #include <thread>
 
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -69,56 +68,26 @@ std::string gvariant(std::string_view s) {
 
 // The program run with its output thrown away, and waited for.
 void run(const std::vector<std::string>& argv) {
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    for (const int fd : {0, 1, 2}) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0);
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    pid_t pid = 0;
-    if (posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ) == 0) {
-        int st = 0;
-        while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
-        }
-    }
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.out = Stdio::kNull;
+    (void)process_run(spec, nullptr, 0);  // (said or not: a notice is best effort)
 }
 
 #if !defined(__APPLE__)
 // The program run, its output read (to its end, or until `line` says
-// enough: true), and waited for; -1 if it could not be started.
+// enough: true), and waited for: its exit status; -1 if it could not be started.
 int run_reading(const std::vector<std::string>& argv, const std::function<bool(std::string_view)>& line, pid_t* started = nullptr) {
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    int out[2];
-    if (::pipe(out) != 0) return -1;
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addclose(&fa, out[0]);
-    posix_spawn_file_actions_addclose(&fa, out[1]);
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    pid_t pid = 0;
-    const bool ok = posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ) == 0;
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(out[1]);
-    if (!ok) {
-        ::close(out[0]);
-        return -1;
-    }
+    ProcessSpec spec;
+    spec.argv = argv;
+    Process p;
+    if (!process_start(spec, &p)) return -1;
+    const pid_t pid = p.pid;
     if (started) *started = pid;
     std::string part;
     char buf[1024];
     bool enough = false;
-    for (ssize_t n; !enough && (n = ::read(out[0], buf, sizeof buf)) != 0;) {
+    for (ssize_t n; !enough && (n = ::read(p.out, buf, sizeof buf)) != 0;) {
         if (n < 0) {
             if (errno == EINTR) continue;
             break;
@@ -128,11 +97,8 @@ int run_reading(const std::vector<std::string>& argv, const std::function<bool(s
     }
     if (!enough && !part.empty()) line(part);
     if (enough) ::kill(pid, SIGTERM);
-    ::close(out[0]);
-    int st = 0;
-    while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    ::close(p.out);
+    return process_wait(pid);
 }
 
 // Through gdbus: the notification with a default action, then the bus

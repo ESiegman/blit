@@ -20,6 +20,7 @@
 #include "git.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
+#include "process.hpp"
 
 namespace blit {
 
@@ -47,26 +48,6 @@ std::string own_program() {
     const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
     return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
 #endif
-}
-
-// A program started on its own (its own session, not blit's child once
-// started: it outlives blit); false if it could not be.
-bool start_apart(const std::vector<std::string>& argv) {
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    const pid_t first = ::fork();
-    if (first < 0) return false;
-    if (first == 0) {
-        ::setsid();
-        if (::fork() != 0) ::_exit(0);
-        ::execv(args[0], args.data());
-        ::_exit(127);
-    }
-    int st = 0;
-    while (::waitpid(first, &st, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
 }  // namespace
@@ -119,7 +100,7 @@ void App::session_folder_window() {
         const std::string path = full_path(chosen);
         if (!win_) return (void)std::fprintf(stderr, "blit: opens %s in a new window\n", path.c_str());  // (a test run's: said, not started)
         const std::string self = own_program();
-        if (self.empty() || !start_apart({self, path})) return notify("Could not start another blit for " + tilde(path), 1);
+        if (self.empty() || !process_start_apart({self, path})) return notify("Could not start another blit for " + tilde(path), 1);
         notify("Opening " + tilde(path) + " in a new window");
     });
 }

@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -15,21 +14,13 @@
 #include <thread>
 
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
 namespace blit {
 
 namespace {
-
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
-}
 
 // A mark's line: \001, its letter, the command's id (after anything the
 // program put before it on the line: Vivado's prompt).
@@ -191,39 +182,15 @@ bool TclSession::start(const std::vector<std::string>& argv, const std::string& 
     if (split_remote(dir, &host, &there)) {
         l->remote_dir = dir;
     } else {
-        int in[2], out[2], er[2];
-        if (::pipe(in) || ::pipe(out) || ::pipe(er)) return *err = "cannot make a pipe", false;
-        for (const int fd : {in[1], out[0], er[0]}) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        posix_spawn_file_actions_t fa;
-        posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-        posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-        posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-        if (!dir.empty()) spawn_chdir(&fa, dir.c_str());
-        posix_spawnattr_t attr;
-        spawn_attr_init(&attr);
-        short flags = POSIX_SPAWN_SETPGROUP;
-        posix_spawnattr_setpgroup(&attr, 0);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#elif defined(__GLIBC__)
-        posix_spawn_file_actions_addclosefrom_np(&fa, 3);
-#endif
-        spawn_attr_flags(&attr, flags);
-        std::vector<std::string> words = argv;
-        std::vector<char*> args;
-        for (std::string& w : words) args.push_back(w.data());
-        args.push_back(nullptr);
-        const int rc = ::posix_spawnp(&l->pid, args[0], &fa, &attr, args.data(), environ);
-        posix_spawnattr_destroy(&attr);
-        posix_spawn_file_actions_destroy(&fa);
-        ::close(in[0]), ::close(out[1]), ::close(er[1]);
-        if (rc != 0) {
-            ::close(in[1]), ::close(out[0]), ::close(er[0]);
-            l->pid = -1;
-            return *err = "cannot run " + argv[0] + ": " + std::strerror(rc), false;
-        }
-        l->in = in[1], l->out = out[0], l->err = er[0];
+        ProcessSpec spec;
+        spec.argv = argv;
+        spec.cwd = dir;
+        spec.in = spec.out = spec.err = Stdio::kPipe;
+        spec.group = true;
+        Process p;
+        if (std::string why; !process_start(spec, &p, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
+        l->pid = p.pid;
+        l->in = p.in, l->out = p.out, l->err = p.err;
         l->up = true;
     }
     ::signal(SIGPIPE, SIG_IGN);

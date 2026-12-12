@@ -13,7 +13,34 @@ import sys
 RULES = [
     # Quoting for sh: shell.hpp's sh_quote, sh_word, sh_join.
     (re.compile(r"\"'\\\\''\""), {"src/shell.cpp"}, "quotes for sh by hand: use sh_quote, sh_word or sh_join (shell.hpp)"),
+    # Starting a program: process.hpp's process_start, process_run,
+    # process_start_apart (close-on-exec pipes, default signals, nothing else
+    # of blit's handed over, waiting and killing done once). Besides it: a
+    # terminal's child (pty.cpp, which the agent shares: a controlling
+    # terminal of its own, which posix_spawn cannot give), the agent, built
+    # apart from blit, and loginpath.cpp's fork that runs blit's own code
+    # before any thread has started.
+    (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
+     {"src/process.cpp", "src/pty.cpp", "src/agent/blit-agent.cpp", "src/loginpath.cpp"},
+     "starts a program by hand: use process_start, process_run or process_start_apart (process.hpp)"),
+    # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start.
+    (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
+     {"src/process.cpp", "src/pty.cpp", "src/agent/blit-agent.cpp", "src/pump.cpp"},
+     "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
 ]
+
+
+# The rules that look at the text as it is (a string's own quotes); the
+# others look at the code alone, comments and strings blanked out.
+IN_TEXT = {RULES[0][0]}
+
+STRIP = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^(\s]*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def code_of(text):
+    """The text with its comments and string and character literals blanked
+    (their newlines kept, so that line numbers stay right)."""
+    return STRIP.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
 def main():
@@ -26,10 +53,11 @@ def main():
             path = os.path.join(root, f)
             rel = os.path.relpath(path, top)
             text = open(path, errors="ignore").read()
+            code = code_of(text)
             for pattern, allowed, why in RULES:
                 if rel in allowed:
                     continue
-                for m in pattern.finditer(text):
+                for m in pattern.finditer(text if pattern in IN_TEXT else code):
                     line = text.count("\n", 0, m.start()) + 1
                     print(f"{rel}:{line}: {why}")
                     bad += 1

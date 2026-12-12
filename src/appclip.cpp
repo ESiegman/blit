@@ -23,6 +23,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
+#include "process.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -158,12 +159,13 @@ void App::clip_handoff() {
     if (clip_owned_.empty() || !win_) return;
     if (clip_get() != clip_owned_) return;  // (another program's now: not blit's to hand over)
     const bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
-    const char* tool = wayland && on_path("wl-copy") ? "wl-copy" : on_path("xclip") ? "xclip -selection clipboard -i" : on_path("xsel") ? "xsel --clipboard --input" : nullptr;
-    if (!tool) return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
-    if (FILE* f = ::popen(tool, "w")) {
-        std::fwrite(clip_owned_.data(), 1, clip_owned_.size(), f);
-        ::pclose(f);  // (they go on in the background, holding it)
-    }
+    ProcessSpec tool;
+    if (wayland && on_path("wl-copy")) tool.argv = {"wl-copy"};
+    else if (on_path("xclip")) tool.argv = {"xclip", "-selection", "clipboard", "-i"};
+    else if (on_path("xsel")) tool.argv = {"xsel", "--clipboard", "--input"};
+    else return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
+    tool.in = Stdio::kPipe, tool.out = tool.err = Stdio::kInherit;
+    (void)process_run(tool, nullptr, 5000, {}, clip_owned_);  // (they go on in the background, holding it; if not, nothing more can be done as blit quits)
 #endif
 }
 

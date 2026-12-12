@@ -53,7 +53,7 @@
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 #include "trust.hpp"
 #include "wake.hpp"
 
@@ -204,70 +204,14 @@ for m in z.namelist():
 // not installed); its exit status, or -1 if it could not be run or took
 // longer than `ms`.
 int run_here(const std::vector<std::string>& argv, const std::string& dir, std::string* out, int ms, bool errors = false) {
-    out->clear();
-    int pipe_out[2];
-    if (::pipe(pipe_out) != 0) return -1;
-    ::fcntl(pipe_out[0], F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, pipe_out[1], 1);
-    if (errors) posix_spawn_file_actions_adddup2(&fa, pipe_out[1], 2);
-    else posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addclose(&fa, pipe_out[1]);
-    if (!dir.empty()) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-        posix_spawn_file_actions_addchdir(&fa, dir.c_str());
-#else
-        posix_spawn_file_actions_addchdir_np(&fa, dir.c_str());
-#endif
-    }
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);
-#endif
-    std::vector<std::string> words = argv;
-    std::vector<char*> args;
-    for (std::string& w : words) args.push_back(w.data());
-    args.push_back(nullptr);
-    pid_t pid = -1;
-    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(pipe_out[1]);
-    if (rc != 0) {
-        ::close(pipe_out[0]);
-        if (errors && rc == ENOENT && argv[0].find('/') == std::string::npos) *out = not_installed(argv[0], {});  // (why, said as its errors would be)
-        return -1;
-    }
-    const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000;
-    char buf[16384];
-    for (bool late = false; !late;) {
-        const u64 now = now_ns();
-        if (now >= until) break;
-        pollfd p{pipe_out[0], POLLIN, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, 1000)));
-        if (r < 0 && errno != EINTR) break;
-        if (r <= 0) continue;
-        const ssize_t k = ::read(pipe_out[0], buf, sizeof buf);
-        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
-        if (k > 0) out->append(buf, static_cast<size_t>(k));
-        late = out->size() > (16u << 20);
-    }
-    ::close(pipe_out[0]);
-    int st = 0;
-    while (::waitpid(pid, &st, WNOHANG) == 0) {
-        if (now_ns() >= until) {
-            ::kill(pid, SIGKILL);
-            ::waitpid(pid, &st, 0);
-            return -1;
-        }
-        ::usleep(2000);
-    }
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.cwd = dir;
+    if (errors) spec.err = Stdio::kOut;
+    const int code = process_run(spec, out, ms);
+    if (code == kProcessFailed && errors && errno == ENOENT && argv[0].find('/') == std::string::npos)
+        *out = not_installed(argv[0], {});  // (why, said as its errors would be)
+    return code < 0 ? -1 : code;
 }
 
 // A script run by sh in a folder (one on another machine, there), with

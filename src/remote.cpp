@@ -6,7 +6,6 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <poll.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -37,7 +36,7 @@
 #include "finder.hpp"
 #include "missing.hpp"
 #include "sample.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -1120,9 +1119,6 @@ struct Remote::Impl {
     void connect() {
         const std::string& host = self->host_;
         // ssh, with its input, output and errors on pipes here.
-        int in[2], out[2], er[2];
-        if (::pipe(in) || ::pipe(out) || ::pipe(er)) return fail("cannot make a pipe");
-        for (const int fd : {in[1], out[0], er[0]}) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
         const char* ssh_env = std::getenv("BLIT_SSH");  // (the tests' stand-in for ssh)
         // ssh's questions (a password, a passphrase, a new host's key) come
         // to blit, which shows them; with nobody to ask, ssh asks nothing.
@@ -1168,7 +1164,6 @@ struct Remote::Impl {
             // exec run there by that machine's agent, over its connection, its
             // pipes standing for ssh's. (docker as a login shell there finds
             // it, or $BLIT_DOCKER: the tests'.)
-            ::close(in[0]), ::close(in[1]), ::close(out[0]), ::close(out[1]), ::close(er[0]), ::close(er[1]);
             const std::string machine = host.substr(on + 1);
             const std::string engine = host.starts_with("k8s:") ? "kubectl" : host.substr(0, host.find(':'));
             log_line(host, engine + " exec on " + machine + ", by its agent");
@@ -1213,9 +1208,6 @@ struct Remote::Impl {
                 log_line(host, std::format("programs started{}{}", w.empty() ? "" : " under " + w, hs.env.empty() ? "" : std::format(" with {} variable{}", hs.env.size(), hs.env.size() == 1 ? "" : "s")));
             }
         }
-        std::vector<char*> argv;
-        for (std::string& w : words) argv.push_back(w.data());
-        argv.push_back(nullptr);
         std::vector<std::string> env_words;
         for (char** e = environ; e && *e; ++e) {
             const std::string_view v(*e);
@@ -1227,33 +1219,20 @@ struct Remote::Impl {
             env_words.push_back("SSH_ASKPASS_REQUIRE=force");
             env_words.push_back("BLIT_ASKPASS_SOCKET=" + asking->path());
         }
-        std::vector<char*> envp;
-        for (std::string& e : env_words) envp.push_back(e.data());
-        envp.push_back(nullptr);
-        posix_spawn_file_actions_t fa;
-        posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-        posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-        posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-        posix_spawnattr_t attr;
-        spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-        posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-        pid_t pid = -1;
-        const int rc = ::posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), envp.data());
-        posix_spawnattr_destroy(&attr);
-        posix_spawn_file_actions_destroy(&fa);
-        ::close(in[0]), ::close(out[1]), ::close(er[1]);
+        ProcessSpec spec;
+        spec.argv = words;
+        spec.env = &env_words;
+        spec.in = spec.out = spec.err = Stdio::kPipe;
+        Process p;
+        const bool started = process_start(spec, &p);
+        const int rc = started ? 0 : errno;
         {
             std::lock_guard lock(mu);
-            ssh = rc == 0 ? pid : -1;
+            ssh = p.pid;
         }
-        to = in[1], from = out[0], errs = er[0];
-        if (rc != 0)  // (ssh, or docker for a container: which, where it is not installed)
+        if (!started)  // (ssh, or docker for a container: which, where it is not installed)
             return fail(rc == ENOENT && words[0].find('/') == std::string::npos ? not_installed(words[0], {}) : std::format("cannot run {}: {}", words[0], std::strerror(rc)));
+        to = p.in, from = p.out, errs = p.err;
         handshake(std::move(asking));
     }
 
@@ -1685,10 +1664,7 @@ struct Remote::Impl {
 
 Remote::Remote(std::string host) : host_(std::move(host)), impl_(std::make_unique<Impl>()) {
     impl_->self = this;
-    if (::pipe(impl_->stop) == 0)
-        for (const int fd : impl_->stop) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    else
-        impl_->stop[0] = impl_->stop[1] = -1;
+    if (!pipe_cloexec(impl_->stop)) impl_->stop[0] = impl_->stop[1] = -1;
 }
 
 Remote::~Remote() {
@@ -2511,7 +2487,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
         if (fn) given = fn(*this);
     }
     int in[2], o[2], e[2];
-    if (::pipe(in) || ::pipe(o) || ::pipe(e)) {
+    if (!pipe_cloexec(in) || !pipe_cloexec(o) || !pipe_cloexec(e)) {
         if (err) *err = "cannot make a pipe";
         return false;
     }
@@ -2520,8 +2496,6 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
         ::close(e[0]), ::close(e[1]);
         e[0] = e[1] = -1;
     }
-    for (const int fd : {in[0], in[1], o[0], o[1], e[0], e[1]})
-        if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     auto p = std::make_unique<Impl::Proc>();
     p->in_r = in[0], p->out_w = o[1], p->err_w = e[1];
     p->quiet = quiet;
@@ -2589,11 +2563,8 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     }
     // What is written to its input goes there (a terminal's ahead of what is
     // big, anything else's behind it); what it writes comes back into its pipes.
-    if (::pipe(proc->wake) == 0)
-        for (const int fd : proc->wake) {
-            ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-            ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-        }
+    if (pipe_cloexec(proc->wake))
+        for (const int fd : proc->wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     proc->pump_in = std::jthread([&m, proc, id, fd = in[0], bulk = rows == 0](std::stop_token stop) {
         // (Stopping writes to its wake pipe: a read that waits is not woken by closing its pipe.)
         std::stop_callback woken(stop, [w = proc->wake[1]] {

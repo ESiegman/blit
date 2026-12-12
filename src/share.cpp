@@ -1,4 +1,5 @@
 #include "share.hpp"
+#include "process.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -524,7 +525,6 @@ namespace {
 
 void nonblocking(int fd) {
     ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
 void no_sigpipe([[maybe_unused]] int fd) {
@@ -542,7 +542,7 @@ constexpr int kSendFlags = 0;
 
 bool make_pipe(int* r, int* w) {
     int p[2];
-    if (::pipe(p) != 0) return false;
+    if (!pipe_cloexec(p)) return false;
     nonblocking(p[0]);
     nonblocking(p[1]);
     *r = p[0];

@@ -12,7 +12,7 @@
 // smaller as it is read when it is larger than wanted. A web address is
 // fetched by curl.
 #include "picture.h"
-#include "spawn.hpp"
+#include "process.hpp"
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -20,7 +20,6 @@
 #include <png.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <turbojpeg.h>
 #include <unistd.h>
@@ -664,48 +663,24 @@ int draw_svg(const void* data, size_t size, int w, int h, int max_side, BlitPict
 // if it could not be run, -2 if it took longer than timeout_ms, -3 if out
 // stopped it (killed, both).
 int run_tool(std::vector<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said) {
-    int o[2], e[2];
-    if (pipe(o) != 0) return -1;
-    if (pipe(e) != 0) {
-        close(o[0]), close(o[1]);
-        return -1;
-    }
-    for (const int fd : {o[0], e[0]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, o[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, e[1], 2);
-#if defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (nothing else this process has open goes with it)
-#endif
-    std::vector<char*> argv;
-    for (std::string& w : words) argv.push_back(w.data());
-    argv.push_back(nullptr);
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    close(o[1]), close(e[1]);
-    if (rc != 0) {
-        close(o[0]), close(e[0]);
-        return -1;
-    }
+    blit::ProcessSpec spec;
+    spec.argv = std::move(words);
+    spec.err = blit::Stdio::kPipe;
+    blit::Process p;
+    if (!blit::process_start(spec, &p)) return -1;
     int ended = 0;  // (-2 late, -3 stopped)
     timespec t0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     std::vector<char> buf(1 << 16);
     for (bool o_open = true, e_open = true; (o_open || e_open) && !ended;) {
-        pollfd fds[2] = {{o_open ? o[0] : -1, POLLIN, 0}, {e_open ? e[0] : -1, POLLIN, 0}};
+        pollfd fds[2] = {{o_open ? p.out : -1, POLLIN, 0}, {e_open ? p.err : -1, POLLIN, 0}};
         const int n = poll(fds, 2, 200);
         if (n < 0 && errno != EINTR) break;
         timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
         if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 > timeout_ms) ended = -2;
         if (o_open && (fds[0].revents & (POLLIN | POLLHUP))) {
-            const ssize_t k = read(o[0], buf.data(), buf.size());
+            const ssize_t k = read(p.out, buf.data(), buf.size());
             if (k > 0) {
                 if (!out(std::string_view(buf.data(), static_cast<size_t>(k)))) ended = -3;
             } else if (k == 0 || errno != EINTR) {
@@ -713,17 +688,15 @@ int run_tool(std::vector<std::string> words, int timeout_ms, const std::function
             }
         }
         if (e_open && (fds[1].revents & (POLLIN | POLLHUP))) {
-            const ssize_t k = read(e[0], buf.data(), buf.size());
+            const ssize_t k = read(p.err, buf.data(), buf.size());
             if (k > 0 && said && said->size() < 4096) said->append(buf.data(), static_cast<size_t>(k));
             else if (k == 0 || (k < 0 && errno != EINTR)) e_open = false;
         }
     }
-    close(o[0]), close(e[0]);
-    if (ended) kill(pid, SIGKILL);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    if (ended) return ended;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    close(p.out), close(p.err);
+    if (ended) blit::process_kill(p, SIGKILL);
+    const int code = blit::process_wait(p.pid);
+    return ended ? ended : code;
 }
 
 }  // namespace

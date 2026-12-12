@@ -25,7 +25,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -46,6 +45,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "matlabsession.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -323,30 +323,15 @@ bool Adapter::start(const json::Value& args, std::string* why) {
     }
     const char* had = std::getenv("MATLABPATH");
     ::setenv("MATLABPATH", (dir_ + (had && *had ? ":" + std::string(had) : std::string())).c_str(), 1);
-    int in[2], out[2];
-    if (::pipe(in) != 0 || ::pipe(out) != 0) return *why = std::strerror(errno), false;
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 2);
-    posix_spawn_file_actions_addclose(&fa, in[1]);
-    posix_spawn_file_actions_addclose(&fa, out[0]);
     const std::string session = "blit_session('start', " + matlab_quote(dir_) + ", " + std::to_string(::getpid()) + ")";
-    std::string sh = "cd \"$2\" && exec \"$0\" -nodesktop -nosplash -r \"$1\"";
-    std::vector<std::string> argv = {"/bin/sh", "-c", sh, program, session, cwd};
-    std::vector<char*> av;
-    for (std::string& a : argv) av.push_back(a.data());
-    av.push_back(nullptr);
-    const int rc = ::posix_spawn(&pid_, "/bin/sh", &fa, nullptr, av.data(), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(in[0]);
-    ::close(out[1]);
-    if (rc != 0) return *why = std::string("cannot start MATLAB: ") + std::strerror(rc), false;
-    to_ = in[1];
-    from_ = out[0];
-    ::fcntl(to_, F_SETFD, FD_CLOEXEC);
-    ::fcntl(from_, F_SETFD, FD_CLOEXEC);
+    ProcessSpec spec;
+    spec.argv = {"/bin/sh", "-c", "cd \"$2\" && exec \"$0\" -nodesktop -nosplash -r \"$1\"", program, session, cwd};
+    spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kOut;
+    Process p;
+    if (std::string e; !process_start(spec, &p, &e)) return *why = "cannot start MATLAB: " + e, false;
+    pid_ = p.pid;
+    to_ = p.in;
+    from_ = p.out;
     return true;
 }
 

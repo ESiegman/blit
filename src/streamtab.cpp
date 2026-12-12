@@ -1,4 +1,5 @@
 #include "streamtab.hpp"
+#include "process.hpp"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -61,12 +62,9 @@ bool serial_return_parse(std::string_view s, SerialReturn* r) {
 
 StreamTab::StreamTab(SerialReturn ret, std::mutex& mu, Term& term) : mu_(mu), term_(term), ret_(ret) {
     int p[2];
-    if (::pipe(p) == 0) {
+    if (pipe_cloexec(p)) {
         wake_r_ = p[0], wake_w_ = p[1];
-        for (const int fd : p) {
-            ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-            ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        }
+        for (const int fd : p) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     }
 }
 

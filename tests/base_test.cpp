@@ -1,14 +1,19 @@
 // blit_base's helpers, linked alone (so that the library is seen to need
 // no other of blit's): words for sh (shell.hpp), trimming, splitting and
-// paths (strutil.hpp), CSV records (csv.hpp), and JSON strings with control
-// characters in them (json.hpp).
+// paths (strutil.hpp), CSV records (csv.hpp), JSON strings with control
+// characters in them (json.hpp), and starting programs (process.hpp).
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "csv.hpp"
 #include "json.hpp"
+#include "process.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -75,6 +80,69 @@ int main() {
     // JSON strings
     check("json::quoted", json::quoted("a\"b\\c"), "\"a\\\"b\\\\c\"");
     check("json::quoted, control characters", json::quoted("a\r\n\tb"), "\"a\\r\\n\\tb\"");
+
+    // Starting programs
+    {
+        auto sh = [](std::string script) {
+            ProcessSpec s;
+            s.argv = {"/bin/sh", "-c", std::move(script)};
+            return s;
+        };
+        std::string out, err;
+        int code = process_run(sh("echo hi; exit 3"), &out);
+        check("process_run, output", std::to_string(code) + " " + out, "3 hi\n");
+        ProcessSpec cat;
+        cat.argv = {"cat"};
+        cat.in = Stdio::kPipe;
+        const std::string big(300000, 'x');  // (more than a pipe holds: written as it is read)
+        code = process_run(cat, &out, 10000, {}, big);
+        check("process_run, input", std::to_string(code) + " " + std::to_string(out.size()), "0 300000");
+        ProcessSpec both = sh("echo out; echo err >&2");
+        both.err = Stdio::kPipe;
+        (void)process_run(both, &out, 10000, {}, {}, &err);
+        check("process_run, stderr apart", out + err, "out\nerr\n");
+        both.err = Stdio::kOut;
+        (void)process_run(both, &out);
+        check("process_run, stderr with stdout", out, "out\nerr\n");
+        ProcessSpec in_tmp = sh("pwd; echo $BLIT_X");
+        in_tmp.cwd = "/";
+        const std::vector<std::string> env = {"BLIT_X=y", "PATH=/usr/bin:/bin"};
+        in_tmp.env = &env;
+        (void)process_run(in_tmp, &out);
+        check("process_run, folder and environment", out, "/\ny\n");
+        check("process_run, time up", std::to_string(process_run(sh("sleep 5"), &out, 100)), std::to_string(kProcessKilled));
+        std::stop_source stop;
+        stop.request_stop();
+        check("process_run, stopped", std::to_string(process_run(sh("sleep 5"), &out, 0, stop.get_token())), std::to_string(kProcessKilled));
+        ProcessSpec none;
+        none.argv = {"blit-no-such-program"};
+        code = process_run(none, &out);
+        check("process_run, no such program", std::to_string(code) + (errno == ENOENT ? " ENOENT" : " other"), std::to_string(kProcessFailed) + " ENOENT");
+        // (A signal blit ignores is not ignored by what it starts: `yes | head -1` ends.)
+        std::signal(SIGPIPE, SIG_IGN);
+        code = process_run(sh("yes | head -1"), &out, 5000);
+        check("process_run, SIGPIPE as by default", std::to_string(code) + " " + out, "0 y\n");
+        // (Nothing of blit's own goes with it: not a pipe_cloexec's ends,
+        // which are close-on-exec, nor even what is open and is not.)
+        int fds[2];
+        if (!pipe_cloexec(fds)) check("pipe_cloexec", "failed", "made");
+        check("pipe_cloexec, close-on-exec", (::fcntl(fds[0], F_GETFD) & FD_CLOEXEC) && (::fcntl(fds[1], F_GETFD) & FD_CLOEXEC) ? "yes" : "no", "yes");
+        const int open_too = ::fcntl(fds[0], F_DUPFD, 100);  // (not close-on-exec)
+        (void)process_run(sh("ls /proc/self/fd 2>/dev/null || ls /dev/fd"), &out);
+        bool leaked = false;
+        for (const std::string_view f : str_split(out, '\n')) leaked |= f == std::to_string(open_too);
+        check("process_run, nothing else handed over", leaked ? "leaked" : "not", "not");
+        ::close(fds[0]), ::close(fds[1]), ::close(open_too);
+        Process p;
+        ProcessSpec waits = sh("read x; exit $x");
+        waits.in = Stdio::kPipe;
+        waits.out = Stdio::kNull;
+        if (!process_start(waits, &p)) check("process_start", "failed", "started");
+        check("process_wait, not yet", std::to_string(process_wait(p.pid, 0)), std::to_string(kProcessRunning));
+        (void)!::write(p.in, "7\n", 2);
+        ::close(p.in);
+        check("process_wait", std::to_string(process_wait(p.pid)), "7");
+    }
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("base: all passed\n");

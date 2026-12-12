@@ -34,7 +34,7 @@
 #include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 #include "trust.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
@@ -958,26 +958,12 @@ void App::index_failures_show() { text_tab("Files not read", index_failures_text
 
 namespace {
 
-// A program run, its output thrown away, waited for; its exit status (-1: not started).
+// A program run, its output thrown away, waited for; its exit status (-1: not started; 128 + the signal that ended it).
 int run_quiet(const std::vector<std::string>& argv) {
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    for (const int fd : {0, 1, 2}) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0);
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    pid_t pid = 0;
-    int st = -1;
-    if (posix_spawnp(&pid, args[0], &fa, &attr, args.data(), environ) == 0) {
-        while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
-        }
-        st = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-    }
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    return st;
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.out = Stdio::kNull;
+    return process_run(spec, nullptr, 0);
 }
 
 #if !defined(__APPLE__)  // (a Mac's Finder is told the path itself)

@@ -173,7 +173,7 @@ else()
   find_library(BLIT_VULKAN_LOADER NAMES vulkan libvulkan.so.1 REQUIRED)
   add_library(blit_gpu STATIC src/gpu_vulkan.cpp src/picture_linux.cpp)
   target_include_directories(blit_gpu SYSTEM PUBLIC third_party/vulkan-headers/include)
-  target_link_libraries(blit_gpu PUBLIC ${BLIT_VULKAN_LOADER} SDL3::SDL3)
+  target_link_libraries(blit_gpu PUBLIC ${BLIT_VULKAN_LOADER} SDL3::SDL3 blit_base)
   # Without link-time optimization here too, as on a Mac: GCC 16.2's got a
   # test in picture_linux.cpp wrong (Nov 2026: `w <= 0` with w = 240 came out
   # true, and an SVG asked for at 240 x 180 was drawn 1 x 1), and nothing in
@@ -231,7 +231,7 @@ set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF 
 # helpers, starting programs. The libraries above it form layers, each using
 # only those below it (CMakeLists.txt's links; .github/ci/layers.py checks
 # the includes of each library's sources against them).
-add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp)
+add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp src/process.cpp)
 target_include_directories(blit_base PUBLIC src)
 target_link_libraries(blit_base PUBLIC Threads::Threads)
 

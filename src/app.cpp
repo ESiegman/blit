@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
 #include "loginpath.hpp"
@@ -141,7 +142,7 @@ void on_quit_signal(int) {
 }
 
 void watch_quit_signals() {
-    if (pipe(g_signal_pipe) != 0) return;
+    if (!pipe_cloexec(g_signal_pipe)) return;
     std::thread([] {
         char byte;
         while (read(g_signal_pipe[0], &byte, 1) == 1) {

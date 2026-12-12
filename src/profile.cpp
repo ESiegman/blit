@@ -6,7 +6,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -33,7 +32,7 @@
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -1239,15 +1238,6 @@ struct Run {
     }
 };
 
-// Has the child start in a folder (as lsp.cpp does it).
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
-}
-
 // (env: more of the environment, "NAME=value", put in the program's own:
 // here only, and not through a program, so that a Mac keeps DYLD_ ones.)
 bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, Run* run, std::string* err,
@@ -1263,54 +1253,27 @@ bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>
         run->err = p.err;
         return true;
     }
-    int out[2], er[2];
-    if (::pipe(out) != 0) return *err = "cannot make a pipe", false;
-    if (::pipe(er) != 0) {
-        ::close(out[0]), ::close(out[1]);
-        return *err = "cannot make a pipe", false;
-    }
-    for (const int fd : {out[0], er[0]}) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-    if (!cwd.empty()) spawn_chdir(&fa, cwd.c_str());
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    short flags = POSIX_SPAWN_SETPGROUP;
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#elif defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-    spawn_attr_flags(&attr, flags);
-    posix_spawnattr_setpgroup(&attr, 0);
-    std::vector<std::string> words = argv;
-    std::vector<char*> args;
-    for (std::string& w : words) args.push_back(w.data());
-    args.push_back(nullptr);
-    std::vector<std::string> vars = env;
-    std::vector<char*> envp;
-    for (std::string& v : vars) envp.push_back(v.data());
-    for (char** e = environ; e && *e; ++e) {
+    std::vector<std::string> vars = env;  // (env's, then what of blit's own they do not name)
+    for (char** e = environ; !env.empty() && e && *e; ++e) {
         const std::string_view have(*e);
         const size_t eq = have.find('=');
-        if (std::ranges::none_of(env, [&](const std::string& v) { return v.compare(0, eq + 1, have.substr(0, eq + 1)) == 0; })) envp.push_back(*e);
+        if (std::ranges::none_of(env, [&](const std::string& v) { return v.compare(0, eq + 1, have.substr(0, eq + 1)) == 0; })) vars.emplace_back(have);
     }
-    envp.push_back(nullptr);
-    const int rc = ::posix_spawnp(&run->pid, args[0], &fa, &attr, args.data(), env.empty() ? environ : envp.data());
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(out[1]), ::close(er[1]);
-    if (rc != 0) {
-        ::close(out[0]), ::close(er[0]);
-        *err = std::string("cannot run ") + argv[0] + ": " + std::strerror(rc);
-        run->missing = rc == ENOENT && argv[0].find('/') == std::string::npos;
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.cwd = cwd;
+    spec.env = env.empty() ? nullptr : &vars;
+    spec.err = Stdio::kPipe;
+    spec.group = true;
+    Process p;
+    if (std::string why; !process_start(spec, &p, &why)) {
+        run->missing = errno == ENOENT && argv[0].find('/') == std::string::npos;
+        *err = "cannot run " + argv[0] + ": " + why;
         return false;
     }
-    run->out = out[0];
-    run->err = er[0];
+    run->pid = p.pid;
+    run->out = p.out;
+    run->err = p.err;
     return true;
 }
 

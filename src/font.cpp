@@ -32,6 +32,7 @@
 #include FT_MULTIPLE_MASTERS_H
 #include FT_SYNTHESIS_H
 
+#include "process.hpp"
 #include "shape.hpp"
 #include "utf8.hpp"
 
@@ -234,16 +235,6 @@ std::string desktop_mono(std::string* desktop) {
     const char* env = std::getenv("XDG_CURRENT_DESKTOP");
     const std::string d = env ? env : "";
     auto has = [&](const char* w) { return d.find(w) != std::string::npos; };
-    auto run = [](const char* cmd) {
-        std::string out;
-        if (FILE* p = popen(cmd, "r")) {
-            char buf[256];
-            while (std::fgets(buf, sizeof buf, p)) out += buf;
-            pclose(p);
-        }
-        while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
-        return out;
-    };
     if (has("KDE")) {
         const char* home = std::getenv("XDG_CONFIG_HOME");
         std::string file = home && *home ? std::string(home) : std::string(std::getenv("HOME") ? std::getenv("HOME") : "") + "/.config";
@@ -266,7 +257,11 @@ std::string desktop_mono(std::string* desktop) {
         return {};
     }
     if (!(has("GNOME") || has("Unity") || has("Pantheon") || has("Budgie") || has("Cinnamon") || has("MATE") || has("XFCE"))) return {};
-    std::string v = run("exec gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null");
+    std::string v;
+    ProcessSpec gsettings;
+    gsettings.argv = {"gsettings", "get", "org.gnome.desktop.interface", "monospace-font-name"};
+    if (process_run(gsettings, &v, 5000) != 0) v.clear();
+    while (!v.empty() && (v.back() == '\n' || v.back() == ' ')) v.pop_back();
     if (v.size() < 2 || v.front() != '\'' || v.back() != '\'') return {};
     v = v.substr(1, v.size() - 2);
     const size_t sp = v.find_last_of(' ');  // the size goes

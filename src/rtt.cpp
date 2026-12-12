@@ -2,7 +2,6 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -15,7 +14,7 @@
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -399,65 +398,19 @@ std::string defmt_line(const DefmtRecord& r) {
 
 Spawned spawn_piped(const std::vector<std::string>& argv, const std::string& dir, bool in, bool out, bool err, std::string* why) {
     Spawned s;
-    int pin[2] = {-1, -1}, pout[2] = {-1, -1}, perr[2] = {-1, -1};
-    auto make = [](int* p) {
-        if (::pipe(p) != 0) return false;
-        ::fcntl(p[0], F_SETFD, FD_CLOEXEC);
-        ::fcntl(p[1], F_SETFD, FD_CLOEXEC);
-        return true;
-    };
-    auto shut = [](int* p) {
-        for (int k = 0; k < 2; ++k)
-            if (p[k] >= 0) ::close(p[k]), p[k] = -1;
-    };
-    if ((in && !make(pin)) || (out && !make(pout)) || (err && !make(perr))) {
-        shut(pin), shut(pout), shut(perr);
-        *why = std::strerror(errno);
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.cwd = dir;
+    spec.in = in ? Stdio::kPipe : Stdio::kNull;
+    spec.out = out ? Stdio::kPipe : Stdio::kNull;
+    spec.err = err ? Stdio::kPipe : Stdio::kNull;
+    spec.group = true;  // (a group of its own: ending it ends what a shell line started)
+    Process p;
+    if (std::string e; !process_start(spec, &p, &e)) {
+        *why = errno == ENOENT && !argv.empty() && argv[0].find('/') == std::string::npos ? not_installed(argv[0], {}) : (argv.empty() ? std::string() : argv[0]) + ": " + e;
         return s;
     }
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    if (in) posix_spawn_file_actions_adddup2(&fa, pin[0], 0);
-    else posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    if (out) posix_spawn_file_actions_adddup2(&fa, pout[1], 1);
-    else posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-    if (err) posix_spawn_file_actions_adddup2(&fa, perr[1], 2);
-    else posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    if (!dir.empty()) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-        posix_spawn_file_actions_addchdir(&fa, dir.c_str());
-#else
-        posix_spawn_file_actions_addchdir_np(&fa, dir.c_str());
-#endif
-    }
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    // (A group of its own: ending it ends what a shell line started.)
-    short flags = POSIX_SPAWN_SETPGROUP;
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#endif
-    spawn_attr_flags(&attr, flags);
-    posix_spawnattr_setpgroup(&attr, 0);
-    std::vector<std::string> words = argv;
-    std::vector<char*> args;
-    for (std::string& w : words) args.push_back(w.data());
-    args.push_back(nullptr);
-    pid_t pid = -1;
-    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    if (pin[0] >= 0) ::close(pin[0]);
-    if (pout[1] >= 0) ::close(pout[1]);
-    if (perr[1] >= 0) ::close(perr[1]);
-    if (rc != 0) {
-        if (pin[1] >= 0) ::close(pin[1]);
-        if (pout[0] >= 0) ::close(pout[0]);
-        if (perr[0] >= 0) ::close(perr[0]);
-        *why = rc == ENOENT && argv[0].find('/') == std::string::npos ? not_installed(argv[0], {}) : argv[0] + ": " + std::strerror(rc);
-        return s;
-    }
-    s.pid = pid, s.in = pin[1], s.out = pout[0], s.err = perr[0];
+    s.pid = p.pid, s.in = p.in, s.out = p.out, s.err = p.err;
     for (const int fd : {s.in, s.out, s.err})
         if (fd >= 0) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     return s;

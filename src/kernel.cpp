@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -25,7 +24,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -34,14 +33,6 @@ namespace blit {
 namespace {
 
 extern const char kHelper[];
-
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
-}
 
 // The helper's file's name: named by what is in it, so that another blit's
 // (an older one's) is never this one's.
@@ -138,39 +129,15 @@ bool Kernel::start(const std::string& python, const std::string& dir, const std:
     } else {
         const std::string helper = helper_here(err);
         if (helper.empty()) return *err = "cannot write the kernel's helper: " + *err, false;
-        int in[2], out[2], er[2];
-        if (::pipe(in) || ::pipe(out) || ::pipe(er)) return *err = "cannot make a pipe", false;
-        for (const int fd : {in[1], out[0], er[0]}) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        posix_spawn_file_actions_t fa;
-        posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-        posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-        posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-        if (!dir.empty()) spawn_chdir(&fa, dir.c_str());
-        posix_spawnattr_t attr;
-        spawn_attr_init(&attr);
-        short flags = POSIX_SPAWN_SETPGROUP;
-        posix_spawnattr_setpgroup(&attr, 0);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#elif defined(__GLIBC__)
-        posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-        spawn_attr_flags(&attr, flags);
-        std::vector<std::string> words = {"/bin/sh", "-c", exports + "exec " + l->wrap + python + " \"$@\"", "sh", helper, notebook_dir};
-        std::vector<char*> args;
-        for (std::string& w : words) args.push_back(w.data());
-        args.push_back(nullptr);
-        const int rc = ::posix_spawn(&l->pid, args[0], &fa, &attr, args.data(), environ);
-        posix_spawnattr_destroy(&attr);
-        posix_spawn_file_actions_destroy(&fa);
-        ::close(in[0]), ::close(out[1]), ::close(er[1]);
-        if (rc != 0) {
-            ::close(in[1]), ::close(out[0]), ::close(er[0]);
-            l->pid = -1;
-            return *err = std::string("cannot run ") + python + ": " + std::strerror(rc), false;
-        }
-        l->in = in[1], l->out = out[0], l->err = er[0];
+        ProcessSpec spec;
+        spec.argv = {"/bin/sh", "-c", exports + "exec " + l->wrap + python + " \"$@\"", "sh", helper, notebook_dir};
+        spec.cwd = dir;
+        spec.in = spec.out = spec.err = Stdio::kPipe;
+        spec.group = true;
+        Process p;
+        if (std::string why; !process_start(spec, &p, &why)) return *err = std::string("cannot run ") + python + ": " + why, false;
+        l->pid = p.pid;
+        l->in = p.in, l->out = p.out, l->err = p.err;
         l->up = true;
     }
     ::signal(SIGPIPE, SIG_IGN);

@@ -25,9 +25,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
-#include "shell.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "process.hpp"
 #include "gitpanel.hpp"
 #include "lsp.hpp"
 #if defined(__APPLE__)
@@ -367,13 +367,12 @@ void App::dialogs_done() {
 namespace {
 
 // A short command's first line of output ("" if it could not run).
-std::string first_line(const char* command) {
+std::string first_line(std::vector<std::string> argv) {
+    ProcessSpec spec;
+    spec.argv = std::move(argv);
     std::string out;
-    if (FILE* p = ::popen(command, "r")) {
-        char buf[256];
-        if (std::fgets(buf, sizeof buf, p)) out = buf;
-        ::pclose(p);
-    }
+    if (process_run(spec, &out, 5000) < 0) out.clear();
+    if (const size_t nl = out.find('\n'); nl != std::string::npos) out.resize(nl);
     while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\'')) out.pop_back();
     while (!out.empty() && out.front() == '\'') out.erase(0, 1);
     return out;
@@ -417,12 +416,12 @@ int system_reduces_motion() {
     const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
     const bool kde = desktop && std::strstr(desktop, "KDE");
     if (!kde) {
-        const std::string g = first_line("gsettings get org.gnome.desktop.interface enable-animations 2>/dev/null");
+        const std::string g = first_line({"gsettings", "get", "org.gnome.desktop.interface", "enable-animations"});
         if (g == "false") return 1;
         if (g == "true") return 0;
     }
-    std::string k = first_line("kreadconfig6 --group KDE --key AnimationDurationFactor 2>/dev/null");
-    if (k.empty()) k = first_line("kreadconfig5 --group KDE --key AnimationDurationFactor 2>/dev/null");
+    std::string k = first_line({"kreadconfig6", "--group", "KDE", "--key", "AnimationDurationFactor"});
+    if (k.empty()) k = first_line({"kreadconfig5", "--group", "KDE", "--key", "AnimationDurationFactor"});
     return !k.empty() && std::strtod(k.c_str(), nullptr) == 0.0 ? 1 : 0;
 #endif
 }
@@ -448,7 +447,7 @@ std::string App::desktop_key_clashes() const {
     } else {
         static const std::vector<std::pair<std::string, std::string>> asked = [] {
             std::vector<std::pair<std::string, std::string>> out;
-            if (first_line("command -v gsettings 2>/dev/null").empty()) return out;
+            if (first_line({"/bin/sh", "-c", "command -v gsettings"}).empty()) return out;
             static constexpr std::pair<const char*, const char*> kKeys[] = {
                 {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-left"}, {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-right"},
                 {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-up"},   {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-down"},
@@ -458,7 +457,7 @@ std::string App::desktop_key_clashes() const {
                 {"org.freedesktop.ibus.panel.emoji", "unicode-hotkey"},
             };
             for (const auto& [schema, key] : kKeys) {
-                const std::string got = first_line(("gsettings get " + std::string(schema) + " " + key + " 2>/dev/null").c_str());
+                const std::string got = first_line({"gsettings", "get", schema, key});
                 const std::string what = std::string(std::string_view(schema).ends_with("emoji") ? "IBus's " : "the desktop's ") + key;
                 for (size_t at = 0; (at = got.find('<', at)) != std::string::npos;) {  // (['<Control><Alt>Left', '<Super>Page_Up'])
                     const size_t end = got.find_first_of("',]", at);
@@ -649,7 +648,7 @@ void App::doctor() {
     // The font as fontconfig would choose it for the family asked for.
     {
         const std::string family = cfg_.font_family.empty() ? std::string("monospace") : cfg_.font_family;
-        const std::string m = first_line(("fc-match " + sh_quote(family) + " 2>/dev/null").c_str());
+        const std::string m = first_line({"fc-match", family});
         std::printf("fontconfig  %s -> %s\n", family.c_str(), m.empty() ? "(no fc-match here)" : m.c_str());
     }
 #if defined(__linux__)

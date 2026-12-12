@@ -3,11 +3,8 @@
 
 #include <dirent.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,9 +16,9 @@
 #include <filesystem>
 #include <memory>
 
+#include "process.hpp"
 #include "remote.hpp"
 #include "safewrite.hpp"
-#include "spawn.hpp"
 
 extern char** environ;
 
@@ -373,34 +370,13 @@ std::string project_state(const std::string& root, std::string_view what) {
     return state + "/projects/" + (name.empty() ? std::string("root") : name) + "-" + hex + "/" + std::string(what);
 }
 
-namespace {
-
-// What comes out of fd until it closes, or until `until` (ns), or `stop`.
-void read_all(int fd, std::string* out, u64 until, const std::stop_token& stop = {}) {
-    char buf[16384];
-    for (;;) {
-        const u64 now = now_ns();
-        if (now >= until || stop.stop_requested()) return;
-        pollfd p{fd, POLLIN, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, stop.stop_possible() ? 200 : 1000)));
-        if (r < 0 && errno != EINTR) return;
-        if (r <= 0) continue;
-        const ssize_t k = ::read(fd, buf, sizeof buf);
-        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) return;
-        if (k > 0) out->append(buf, static_cast<size_t>(k));
-        if (out->size() > (64u << 20)) return;
-    }
-}
-
-}  // namespace
-
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) { return fs_run(dir, command, out, ms, std::stop_token()); }
 
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop) {
     out->clear();
     // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little.)
     const std::vector<std::string> argv = {"/bin/sh", "-c", "exec \"${SHELL:-/bin/sh}\" -lc \"$1\" </dev/null 2>/dev/null", "sh", command};
-    const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000;
+    const i64 until = process_now_ms() + ms;
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
         const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
@@ -409,80 +385,28 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         std::string err;
         if (!r || !r->spawn(argv, there, {}, &p, &err)) return false;
         ::close(p.in);
-        read_all(p.out, out, until, stop);
+        process_read_all(p.out, out, until, stop);
         ::close(p.out);
         if (!stop.stop_possible()) {
-            const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, static_cast<i64>(until - std::min(until, now_ns())) / 1'000'000)));
+            const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, until - process_now_ms())));
             if (code == -2) r->kill(p.id, SIGKILL);
             return code == 0;
         }
         for (;;) {  // (a little at a time, to see a stop)
             const int code = r->wait(p.id, 200);
             if (code != -2) return code == 0;
-            if (stop.stop_requested() || now_ns() >= until) {
+            if (stop.stop_requested() || process_now_ms() >= until) {
                 r->kill(p.id, SIGKILL);
                 return false;
             }
         }
     }
-    int pipe_out[2];
-    if (::pipe(pipe_out) != 0) return false;
-    ::fcntl(pipe_out[0], F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, pipe_out[1], 1);
-    posix_spawn_file_actions_addclose(&fa, pipe_out[1]);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    if (!dir.empty()) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-        posix_spawn_file_actions_addchdir(&fa, dir.c_str());
-#else
-        posix_spawn_file_actions_addchdir_np(&fa, dir.c_str());
-#endif
-    }
-    std::vector<std::string> words = argv;
-    std::vector<char*> args;
-    for (std::string& w : words) args.push_back(w.data());
-    args.push_back(nullptr);
-    // Nothing else this process has open goes into the command: not the pipes of a language server
-    // being started on another thread (whose reader would then wait for this command to end).
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    short flags = 0;
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#elif defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
     // (One that can be stopped: a process group of its own, which is
     // killed whole, the login shell and what it started.)
-    if (stop.stop_possible()) {
-        flags |= POSIX_SPAWN_SETPGROUP;
-        posix_spawnattr_setpgroup(&attr, 0);
-    }
-    spawn_attr_flags(&attr, flags);
-    pid_t pid = -1;
-    const int rc = ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(pipe_out[1]);
-    if (rc != 0) {
-        ::close(pipe_out[0]);
-        return false;
-    }
-    read_all(pipe_out[0], out, until, stop);
-    ::close(pipe_out[0]);
-    int st = 0;
-    while (::waitpid(pid, &st, WNOHANG) == 0) {
-        if (now_ns() >= until || stop.stop_requested()) {
-            ::kill(stop.stop_possible() ? -pid : pid, SIGKILL);
-            ::waitpid(pid, &st, 0);
-            return false;
-        }
-        ::usleep(2000);
-    }
-    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.cwd = dir;
+    return process_run(spec, out, ms, stop) == 0;
 }
 
 bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* procs) {

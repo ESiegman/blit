@@ -36,6 +36,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "process.hpp"
 #include "json.hpp"
 #include "render.hpp"
 #include "wake.hpp"
@@ -213,9 +214,8 @@ bool App::drive_begin() {
     std::fflush(stderr);
     const int answers = ::dup(1);
     int fds[2];
-    if (answers < 0 || ::pipe(fds) != 0) return false;
+    if (answers < 0 || !pipe_cloexec(fds)) return false;
     ::fcntl(answers, F_SETFD, FD_CLOEXEC);
-    ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
     // (blit's stderr, which on a Mac's offscreen run is not fd 2: main.cpp
     // keeps the system frameworks' own lines out of it, in /dev/null.)
     const int err = ::fileno(stderr);

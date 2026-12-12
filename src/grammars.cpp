@@ -16,14 +16,13 @@
 #include <cerrno>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "missing.hpp"
 #include "qos.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 extern char** environ;
 #endif
 #if defined(__APPLE__)
@@ -255,48 +254,22 @@ bool make_dirs(const std::string& path) {
     return true;
 }
 
-// Runs a program and waits for it. What it printed (both streams) goes to
-// *output. Returns its exit status, -2 if it could not be started (why in
-// *output), or -1 if it went wrong otherwise.
+// Runs a program and waits for it. What it printed (both streams, the first
+// 64 KB) goes to *output. Returns its exit status (128 + the signal that
+// ended it), -2 if it could not be started (why in *output), or -1 if it
+// went wrong otherwise.
 int run(const std::vector<std::string>& argv, std::string* output) {
-    int out[2];
-    if (pipe(out) != 0) return -1;
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 2);
-    posix_spawn_file_actions_addclose(&fa, out[0]);
-    posix_spawn_file_actions_addclose(&fa, out[1]);
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    // (Nothing else this process has open goes into the program: see git.cpp.)
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-    pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, args[0], &fa, &attr, args.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    close(out[1]);
-    if (rc != 0) {
-        close(out[0]);
-        if (output) *output = rc == ENOENT && argv[0].find('/') == std::string::npos ? not_installed(argv[0], {}) : std::string(argv[0]) + ": " + std::strerror(rc);
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.err = Stdio::kOut;
+    std::string said;
+    const int code = process_run(spec, &said, 0);
+    if (code == kProcessFailed) {
+        if (output) *output = errno == ENOENT && argv[0].find('/') == std::string::npos ? not_installed(argv[0], {}) : argv[0] + ": " + std::strerror(errno);
         return -2;
     }
-    char buf[4096];
-    for (ssize_t n; (n = read(out[0], buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR);)
-        if (n > 0 && output && output->size() < 64 * 1024) output->append(buf, static_cast<size_t>(n));
-    close(out[0]);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    if (output) *output = said.substr(0, 64 * 1024);
+    return code < 0 ? -1 : code;
 }
 
 // The last few lines of a tool's output, for an error message.

@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "common.hpp"
+#include "process.hpp"
 
 namespace blit {
 namespace {
@@ -112,32 +113,12 @@ struct Asked {
 };
 
 Asked ask_shell_start(int wait_ms) {
-    int out[2];
-    if (::pipe(out) != 0) return {};
-    const std::string sh = shell();
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        ::close(out[0]);
-        ::close(out[1]);
-        return {};
-    }
-    if (pid == 0) {
-        ::setsid();  // (no terminal: an interactive shell must not wait on one)
-        const int null = ::open("/dev/null", O_RDWR);
-        if (null >= 0) {
-            ::dup2(null, 0);
-            ::dup2(null, 2);
-        }
-        ::dup2(out[1], 1);
-        ::close(out[0]);
-        ::close(out[1]);
-        const std::string cmd = std::string("printf '\\n") + kMark + "'; env -0";
-        ::execl(sh.c_str(), sh.c_str(), "-l", "-i", "-c", cmd.c_str(), static_cast<char*>(nullptr));
-        ::_exit(127);
-    }
-    ::close(out[1]);
-    ::fcntl(out[0], F_SETFD, FD_CLOEXEC);  // (not handed to what blit starts meanwhile)
-    return {pid, out[0], now_ns() + static_cast<u64>(wait_ms) * 1'000'000ull};
+    ProcessSpec spec;
+    spec.argv = {shell(), "-l", "-i", "-c", std::string("printf '\\n") + kMark + "'; env -0"};
+    spec.session = true;  // (no terminal: an interactive shell must not wait on one)
+    Process p;
+    if (!process_start(spec, &p)) return {};
+    return {p.pid, p.out, now_ns() + static_cast<u64>(wait_ms) * 1'000'000ull};
 }
 
 std::vector<std::string> ask_shell_end(Asked& a) {
@@ -155,9 +136,8 @@ std::vector<std::string> ask_shell_end(Asked& a) {
         text.append(buf, static_cast<size_t>(n));
     }
     ::close(a.fd);
-    ::kill(-a.pid, SIGKILL);  // (its whole group, if it is still going)
-    int status = 0;
-    ::waitpid(a.pid, &status, 0);
+    process_kill({.pid = a.pid, .group = true}, SIGKILL);  // (its whole group, if it is still going)
+    (void)process_wait(a.pid);
     a = {};
     const size_t at = text.rfind(kMark);
     if (at == std::string::npos) return {};
@@ -224,7 +204,10 @@ void adopt_login_path() {
     if (const std::vector<std::string> kept = read_kept(file); !kept.empty()) {
         apply(kept);
         // The shell asked again for next time, by a grandchild nobody waits
-        // for (its parent goes at once and is waited for here).
+        // for (its parent goes at once and is waited for here). (The one
+        // fork outside process.cpp, as it starts no program but runs this
+        // code: main() calls this before any thread has started, and the
+        // shell asked is started by process_start.)
         const pid_t pid = ::fork();
         if (pid == 0) {
             if (::fork() == 0) {

@@ -44,6 +44,7 @@ src/match.*     Lua-pattern and regex matchers for query predicates
 src/grid.*      visible text -> cell grid
 src/render.*    a frame: the cells of each view and box, the uniforms and the draws
 src/frame.hpp   what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
+src/process.*   starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
 src/compat.hpp  stand-ins for the newest compiler and library (function_ref, #embed), so that clang tools on an older system can read the code
 src/gpu.h       the GPU interface (C): window or offscreen image, atlas, cells, draws
 src/gpu_metal.m the Metal side (Objective-C, built by Apple's clang)

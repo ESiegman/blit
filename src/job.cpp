@@ -10,7 +10,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -19,21 +18,10 @@
 #include <unistd.h>
 
 #include "missing.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
-namespace {
-// Has the child start in a folder: the call's name from macOS 26 on, the
-// older one before that and with glibc.
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
-}
-}  // namespace
 #endif
 
 namespace blit {
@@ -94,11 +82,8 @@ u64 Jobs::start(JobSpec spec, bool now) {
     job->id = next_++;
     Job* j = job.get();
 #if !defined(_WIN32)
-    if (pipe(j->wake) == 0)
-        for (const int fd : j->wake) {
-            fcntl(fd, F_SETFD, FD_CLOEXEC);
-            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-        }
+    if (pipe_cloexec(j->wake))
+        for (const int fd : j->wake) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
 #endif
     ++running_;
     if (held_ && !now) j->held = std::move(spec);
@@ -189,45 +174,6 @@ void Jobs::run(Job* job, JobSpec spec) {
         last.err = "no program to run";
         return finish();
     }
-    int in[2], out[2], err[2];
-    if (pipe(in) != 0) {
-        last.err = errno_text(errno);
-        return finish();
-    }
-    if (pipe(out) != 0) {
-        last.err = errno_text(errno);
-        close(in[0]), close(in[1]);
-        return finish();
-    }
-    if (pipe(err) != 0) {
-        last.err = errno_text(errno);
-        close(in[0]), close(in[1]), close(out[0]), close(out[1]);
-        return finish();
-    }
-    for (const int fd : {in[1], out[0], err[0]}) {
-        fcntl(fd, F_SETFD, FD_CLOEXEC);
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    }
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, err[1], 2);
-    for (const int fd : {in[0], out[1], err[1]}) posix_spawn_file_actions_addclose(&fa, fd);
-
-    std::vector<std::string> words = spec.argv;
-#if defined(__APPLE__) || defined(__GLIBC__)
-    if (!spec.cwd.empty()) spawn_chdir(&fa, spec.cwd.c_str());
-#else
-    // No way to say "in this folder" to posix_spawn here: a shell goes there first.
-    if (!spec.cwd.empty()) {
-        words = {"/bin/sh", "-c", "cd \"$1\" && shift && exec \"$@\"", "sh", spec.cwd};
-        words.insert(words.end(), spec.argv.begin(), spec.argv.end());
-    }
-#endif
-    std::vector<char*> argv;
-    for (std::string& w : words) argv.push_back(w.data());
-    argv.push_back(nullptr);
     // The environment: this process's, with the job's own on top.
     std::vector<std::string> env;
     for (char** e = environ; e && *e; ++e) {
@@ -238,33 +184,17 @@ void Jobs::run(Job* job, JobSpec spec) {
         if (!replaced) env.emplace_back(var);
     }
     for (const std::string& mine : spec.env) env.push_back(mine);
-    std::vector<char*> envp;
-    for (std::string& e : env) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    // Nothing else this process has open goes into the program: not the
-    // pipes of another program being started at the same time on another
-    // thread (whose reader would then wait for this one to end).
     // (In a process group of its own, which it leads: asked to end, the
     // program and what it started end together, nothing left running.)
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    posix_spawnattr_setpgroup(&attr, 0);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
-#else
-    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP);
-#if defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: CLOEXEC_DEFAULT's work, as the last of the file actions)
-#endif
-#endif
-    pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), envp.data());
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    close(in[0]), close(out[1]), close(err[1]);
-    if (rc != 0) {
-        close(in[1]), close(out[0]), close(err[0]);
+    ProcessSpec run;
+    run.argv = spec.argv;
+    run.cwd = spec.cwd;
+    run.env = &env;
+    run.in = run.out = run.err = Stdio::kPipe;
+    run.group = true;
+    Process p;
+    if (!process_start(run, &p)) {
+        const int rc = errno;
         // (A folder that is not there fails as the program would: the folder is to blame.)
         struct stat st;
         if (!spec.cwd.empty() && (::stat(spec.cwd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)))
@@ -276,12 +206,14 @@ void Jobs::run(Job* job, JobSpec spec) {
             last.err = "cannot run " + spec.argv[0] + ": " + errno_text(rc);
         return finish();
     }
+    for (const int fd : {p.in, p.out, p.err}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    const pid_t pid = p.pid;
     job->pid = pid;
     if (job->thread.get_stop_token().stop_requested()) kill(-pid, SIGTERM);  // (asked to end before it had begun)
 
     size_t sent = 0;
     bool in_open = true, out_open = true, err_open = true;
-    if (spec.input.empty()) close(in[1]), in_open = false;
+    if (spec.input.empty()) close(p.in), in_open = false;
     char buf[65536];
     // Once it has been asked to end it gets a moment to; then it is killed,
     // and whatever it left holding its pipes open is not waited for.
@@ -292,9 +224,9 @@ void Jobs::run(Job* job, JobSpec spec) {
         // (A job asked to stop is looked at every 50 ms; one that is not
         // sleeps until its program says something or stop() wakes it.)
         const bool stopping = stop.stop_requested();
-        pollfd fds[4] = {{in_open ? in[1] : -1, POLLOUT, 0},
-                         {out_open ? out[0] : -1, POLLIN, 0},
-                         {err_open ? err[0] : -1, POLLIN, 0},
+        pollfd fds[4] = {{in_open ? p.in : -1, POLLOUT, 0},
+                         {out_open ? p.out : -1, POLLIN, 0},
+                         {err_open ? p.err : -1, POLLIN, 0},
                          {stopping ? -1 : job->wake[0], POLLIN, 0}};
         const int n = ::poll(fds, 4, stopping ? 50 : -1);
         if (n < 0 && errno != EINTR) break;
@@ -308,9 +240,9 @@ void Jobs::run(Job* job, JobSpec spec) {
             }
         }
         if (in_open && (fds[0].revents & (POLLOUT | POLLERR | POLLHUP))) {
-            const ssize_t w = write(in[1], spec.input.data() + sent, spec.input.size() - sent);
+            const ssize_t w = write(p.in, spec.input.data() + sent, spec.input.size() - sent);
             if (w > 0) sent += static_cast<size_t>(w);
-            if (sent >= spec.input.size() || (w < 0 && errno != EAGAIN && errno != EINTR)) close(in[1]), in_open = false;
+            if (sent >= spec.input.size() || (w < 0 && errno != EAGAIN && errno != EINTR)) close(p.in), in_open = false;
         }
         auto drain = [&](int fd, std::string& into, bool& open, bool stream, u8 kind) {
             for (;;) {
@@ -337,12 +269,12 @@ void Jobs::run(Job* job, JobSpec spec) {
                 }
             }
         };
-        if (out_open && (fds[1].revents & (POLLIN | POLLERR | POLLHUP))) drain(out[0], last.out, out_open, spec.stream_out, JobEvent::kOut);
-        if (err_open && (fds[2].revents & (POLLIN | POLLERR | POLLHUP))) drain(err[0], last.err, err_open, spec.stream_err, JobEvent::kErr);
+        if (out_open && (fds[1].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.out, last.out, out_open, spec.stream_out, JobEvent::kOut);
+        if (err_open && (fds[2].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.err, last.err, err_open, spec.stream_err, JobEvent::kErr);
     }
-    if (in_open) close(in[1]);
-    if (out_open) close(out[0]);
-    if (err_open) close(err[0]);
+    if (in_open) close(p.in);
+    if (out_open) close(p.out);
+    if (err_open) close(p.err);
     int status = 0;
     // Waited for without letting go of it, so that stop() can still signal
     // it; then reaped, and forgotten, under the lock. Not in a wait that

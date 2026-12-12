@@ -35,6 +35,7 @@
 #include "forward.hpp"
 #include "share.hpp"
 #include "fsio.hpp"
+#include "process.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
@@ -1488,7 +1489,12 @@ void App::run_script(const char* script) {
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
             std::fprintf(stderr, "%s\n", tree_marks_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
-            if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
+            if (watch_) watch_->held([&] {
+                ProcessSpec sh;
+                sh.argv = {"/bin/sh", "-c", arg};
+                sh.out = sh.err = Stdio::kInherit;
+                (void)process_run(sh, nullptr, 0);  // (a test's: what it did is looked at after)
+            });
         } else if (verb == "remotelog") {  // each host's connection log, its times taken out
             std::string t = remote_log_text();
             for (size_t at = 0; (at = t.find("  ", at)) != std::string::npos;) {
