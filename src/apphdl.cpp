@@ -700,7 +700,7 @@ void App::hdl_hierarchy() {
     // (slang-server, where it runs for the file in front: the levels are its
     // elaborated ones, generate loops' blocks each a row; each top's first
     // level asked for in turn)
-    for (const auto& [name, server] : lsp_.commands())
+    for (const auto& [name, server] : lsp_->commands())
         if (name == "slang.getScope") h.slang = true;
     for (const std::string& t : ix->tops) {
         HdlUi::Row r;

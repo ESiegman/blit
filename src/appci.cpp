@@ -21,6 +21,7 @@
 #include "buildread.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 #include "tests.hpp"
 

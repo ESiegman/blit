@@ -4623,12 +4623,12 @@ namespace {
 // never asked for whole.
 constexpr i64 kChunk = 100;
 
-std::vector<Debugger::DebugVar> chunk_rows(i64 ref, i64 from, i64 n) {
+std::vector<DebugVar> chunk_rows(i64 ref, i64 from, i64 n) {
     i64 size = kChunk;
     while ((n + size - 1) / size > kChunk) size *= kChunk;
-    std::vector<Debugger::DebugVar> rows;
+    std::vector<DebugVar> rows;
     for (i64 at = from; at < from + n; at += size) {
-        Debugger::DebugVar d;
+        DebugVar d;
         d.chunk = at, d.chunk_count = std::min(size, from + n - at);
         d.name = "[" + std::to_string(at) + ".." + std::to_string(at + d.chunk_count - 1) + "]";
         d.ref = ref;

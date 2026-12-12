@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
 #include "look.hpp"

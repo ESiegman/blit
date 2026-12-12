@@ -266,4 +266,13 @@ std::string arduino_chip(std::string_view fqbn);
 // or ~/.espressif)"; "" where it is. (A worker's call, kept as find_esp_idf's.)
 std::string esp_idf_missing(const std::string& where);
 
+// What the Build tab, the Run button and the status bar draw from: counted
+// up as they change, and how many errors and warnings the runs have (the
+// app's own, so that the status bar asks at every key with no pointer).
+struct BuildCounts {
+    u64 gen = 1;       // what the Build tab or the Run button shows may have changed
+    u64 prob_gen = 1;  // the problems changed
+    u32 errors = 0, warnings = 0;
+};
+
 }  // namespace blit

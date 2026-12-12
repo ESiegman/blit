@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 
+#include "addrsrc.hpp"
 #include "app.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"

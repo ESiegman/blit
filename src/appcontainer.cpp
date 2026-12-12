@@ -27,6 +27,7 @@
 #include <format>
 
 #include "app.hpp"
+#include "gitpanel.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "json.hpp"

@@ -42,6 +42,8 @@
 #include <thread>
 
 #include "app.hpp"
+#include "grammars.hpp"
+#include "picturestore.hpp"
 #include "uipaint.hpp"
 #include "blockdesign.hpp"
 #include "dot.hpp"

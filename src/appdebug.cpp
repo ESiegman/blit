@@ -27,6 +27,7 @@
 #include "highlight.hpp"
 #include "rtt.hpp"
 #include "trust.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -39,7 +40,7 @@ struct App::DebugUi final : Debugger::Host {
     TabLooks looks() override { return app.tab_looks(); }
     void redraw() override { app.dirty_ = true; }
     bool modal() override { return app.cfg_.modal; }
-    bool vim_normal_idle() override { return app.vim_.mode() == Vim::kNormal && !app.vim_.pending() && app.vim_.showcmd().empty(); }
+    bool vim_normal_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
     bool inline_values() override { return app.cfg_.debug_inline_values; }
     bool debuginfod() override { return app.cfg_.debug_debuginfod; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }

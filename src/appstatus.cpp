@@ -30,10 +30,14 @@
 #include "app.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
+#include "grammars.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
 #include "remote.hpp"
+#include "termtabs.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 #include "utf8.hpp"
 
@@ -245,7 +249,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(git_gen_);
     mix(arch_gen_);
     mix(d.hunks_gen);
-    mix(lsp_.diagnostics_generation() * 1000003 + lsp_.state_generation());
+    mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
     mix(build_counts_.prob_gen);
     mix(std::hash<std::string>{}(script_status_));
     mix(script_status_gen());
@@ -253,7 +257,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(cols);
     mix(font.generation());
     mix(start ? 1 : 0);
-    mix(modal ? vim_.mode() + 1u : 0);
+    mix(modal ? vim_->mode() + 1u : 0);
     mix(round ? 1 : 0);
     mix(ui ? 1 : 0);
     mix(root ? std::hash<std::string>{}(*root) : 0);
@@ -359,7 +363,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
 
             // Vim's mode, first, on a lit run of its own.
             if (modal) {
-                const Vim::Mode m = vim_.mode();
+                const Vim::Mode m = vim_->mode();
                 const bool resting = m == Vim::kNormal || m == Vim::kCommand;
                 Seg s{mode_name(m), resting ? ink::kHeading : ink::kAccentStrong};
                 s.tone = resting ? kToneMuted : kToneAccent;
@@ -530,10 +534,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // same line, as serious) is counted once.
             u32 errors = build_counts_.errors, warnings = build_counts_.warnings;
             bool server_ready = false;
-            const std::string* server = lsp_.server_of(d.id, &server_ready);
-            if (const std::vector<Diagnostic>* diags = server ? lsp_.diagnostics_of(d.id) : nullptr) {
-                if (u.diag_gen != lsp_.diagnostics_generation() || u.diag_doc != d.id || u.diag_build != build_counts_.prob_gen) {
-                    u.diag_gen = lsp_.diagnostics_generation();
+            const std::string* server = lsp_->server_of(d.id, &server_ready);
+            if (const std::vector<Diagnostic>* diags = server ? lsp_->diagnostics_of(d.id) : nullptr) {
+                if (u.diag_gen != lsp_->diagnostics_generation() || u.diag_doc != d.id || u.diag_build != build_counts_.prob_gen) {
+                    u.diag_gen = lsp_->diagnostics_generation();
                     u.diag_doc = d.id;
                     u.diag_build = build_counts_.prob_gen;
                     u.errors = u.warnings = 0;
@@ -609,9 +613,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                                    const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
                                    const GrammarSource* src = find_grammar(list, grammar_parser(list, lang));
                                    if (!src || src->repo.empty()) return notify("No grammar is known for " + language_name(lang, cfg_.grammars), 1);
-                                   grammars_.set_notify([] { post_wake(Wake::kGrammar); });
-                                   grammars_.forgive();
-                                   grammars_.request(list, src->name);
+                                   grammars_->set_notify([] { post_wake(Wake::kGrammar); });
+                                   grammars_->forgive();
+                                   grammars_->request(list, src->name);
                                    notify("Installing the " + language_name(lang, cfg_.grammars) + " grammar\xE2\x80\xA6");
                                });
                 }
@@ -625,11 +629,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 // (A click fetches and builds its grammar, as the command does.)
                 if (u.no_colours) u.right.push_back({"(no colours)", ink::kMuted, kGrammar, 1, 1});
                 if (server && !server->empty()) {  // (the tab's own: none for a tab on no server; what it is busy with, as it says)
-                    const std::string* busy = server_ready ? lsp_.progress_of(d.id) : nullptr;
+                    const std::string* busy = server_ready ? lsp_->progress_of(d.id) : nullptr;
                     std::string named = *server;
-                    for (const std::string& other : lsp_.beside_of(d.id)) named += " + " + other;  // (the servers beside it: Ruff beside basedpyright)
+                    for (const std::string& other : lsp_->beside_of(d.id)) named += " + " + other;  // (the servers beside it: Ruff beside basedpyright)
                     u.right.push_back({"\xC2\xB7 " + named + (!server_ready ? " (starting)" : busy ? " (" + *busy + ")" : ""), ink::kMuted, kServers, 1, 2});  // (a click: every server, appdiag.cpp)  // (before the language)
-                } else if (const Lsp::Down* down = server ? nullptr : lsp_.down_of(d.id)) {
+                } else if (const Lsp::Down* down = server ? nullptr : lsp_->down_of(d.id)) {
                     // (The server it went without: one that stopped (held back,
                     // or about to start again) or would not start. A click:
                     // restart it, or its log.)

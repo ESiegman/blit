@@ -24,6 +24,7 @@
 #include "pio.hpp"
 #include "remote.hpp"
 #include "svd.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -326,7 +327,7 @@ void App::pio_fill(i64 at) {
 bool App::pio_key(const SDL_KeyboardEvent& k) {
     if (!pioui_ || !pioui_->doc || pane_->doc->id != pioui_->doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     PioUi& ui = *pioui_;
     if (k.key == SDLK_R) {
         term_drop_text_ = true;

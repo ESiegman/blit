@@ -18,6 +18,7 @@
 #include "app.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -714,8 +715,8 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     const std::string key = settings_key_here();
     switch (k.key) {

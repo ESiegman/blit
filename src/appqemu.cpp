@@ -11,6 +11,7 @@
 
 #include "app.hpp"
 #include "boarddebug.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 

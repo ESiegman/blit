@@ -33,6 +33,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "asm.hpp"
 #include "build.hpp"
@@ -560,7 +561,7 @@ void App::header_context_tell(const std::string& header) {
         json::quote(k, header);
         changes = "{" + k + ":{\"workingDirectory\":\"\",\"compilationCommand\":[]}}";  // (clangd's guess again: an empty command)
     }
-    lsp_.notify_named("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
+    lsp_->notify_named("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
 }
 
 // clangd, as it starts: the headers' contexts in its initializationOptions,
@@ -1101,11 +1102,11 @@ void App::build_output_show() {
 
 void App::include_unused_remove() {
     Doc& d = *pane_->doc;
-    if (lsp_.front() != d.id) return notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
+    if (lsp_->front() != d.id) return notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
     // (clangd's "included header ... is not used directly", code "unused-includes".)
     std::vector<u64> lines;
     const Buffer& b = d.ed.buf;
-    for (const Diagnostic& x : lsp_.diagnostics())
+    for (const Diagnostic& x : lsp_->diagnostics())
         if (x.code == "unused-includes" || x.message.find("not used directly") != std::string::npos) lines.push_back(b.line_of(x.start));
     std::ranges::sort(lines);
     lines.erase(std::unique(lines.begin(), lines.end()), lines.end());

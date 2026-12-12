@@ -37,6 +37,7 @@
 #include "remote.hpp"
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -640,7 +641,7 @@ bool App::tcl_text(const char* text) {
     TclUi& u = *tclui_;
     const std::string_view t = text;
     if (cfg_.modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_.mode() != Vim::kNormal || vim_.pending() || !vim_.showcmd().empty()) return false;
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty()) return false;
         u.typing = true;
         if (t == "I") u.at = 0;
         if (t == "A") u.at = u.input.size();

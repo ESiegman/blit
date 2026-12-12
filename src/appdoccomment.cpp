@@ -72,7 +72,7 @@ std::string python_body(const Editor& ed, u64 from, size_t indent) {
 bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
     if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;

@@ -24,6 +24,8 @@
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
+#include "git.hpp"
+#include "lsp.hpp"
 #include "netlog.hpp"
 #include <ctime>
 #include "fsio.hpp"
@@ -44,6 +46,7 @@
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -760,13 +763,13 @@ void App::script_started(bool fresh) {
         switch (what) {
             case 'c':
                 if (cfg_.modal) vim_attach();
-                vim_.ex(pane_->doc->ed, arg);
+                vim_->ex(pane_->doc->ed, arg);
                 vim_after(Vim::kHandled);
                 break;
             case 'n':
                 if (!cfg_.modal) break;
                 vim_attach();
-                vim_.keys(pane_->doc->ed, arg);
+                vim_->keys(pane_->doc->ed, arg);
                 vim_after(Vim::kHandled);
                 break;
             case 'o': open_path(full_path(arg).c_str()); break;
@@ -1065,7 +1068,7 @@ void App::keep_message(const std::string& text, int level) {
 // (:messages, "Show the messages", a cut message's "All of it").
 void App::messages_show() {
     if (!script_ || script_->messages.empty()) {
-        if (cfg_.modal) vim_.say("No messages");
+        if (cfg_.modal) vim_->say("No messages");
         else notify("No messages");
         return;
     }
@@ -1095,14 +1098,14 @@ bool App::message_said(const std::string& text) const {
 
 char App::script_mode_char() const {
     if (!cfg_.modal) return 'i';
-    switch (vim_.mode()) {
+    switch (vim_->mode()) {
         case Vim::kInsert: return 'i';
         case Vim::kReplace: return 'R';
         case Vim::kVisual: return 'v';
         case Vim::kVisualLine: return 'V';
         case Vim::kVisualBlock: return 'b';
         case Vim::kCommand: return 'c';
-        default: return vim_.pending() ? 'o' : 'n';
+        default: return vim_->pending() ? 'o' : 'n';
     }
 }
 
@@ -1186,7 +1189,7 @@ SDL_KeyboardEvent press_of(const MapKey& m) {
 // may: it is waiting for the keys after it).
 bool App::script_key(const SDL_KeyboardEvent& k) {
     ScriptUi& s = *script_;
-    if (s.unmapped || find_open_ || panel_has_keyboard() || (cfg_.modal && vim_.awaiting_char())) return false;
+    if (s.unmapped || find_open_ || panel_has_keyboard() || (cfg_.modal && vim_->awaiting_char())) return false;
     MapKey key;
     if (!map_key_of(k, &key)) return false;
     if (!s.pending.empty() && !s.pending_context.empty()) return false;  // (a context's keys under way)
@@ -1294,7 +1297,7 @@ bool App::script_text(const char* text) {
         }
         return true;
     }
-    if (cfg_.modal && vim_.awaiting_char()) return false;
+    if (cfg_.modal && vim_->awaiting_char()) return false;
     if (!s.pending.empty() && !s.pending_context.empty()) return false;
     s.pending_context.clear();
     ScriptUi::Pending p;
@@ -1391,8 +1394,8 @@ void App::script_replay(const ScriptUi::Pending& p) {
 void App::script_run_map(const Keymaps::Map& m) {
     ScriptUi& s = *script_;
     if (m.fn >= 0) {
-        s.count = cfg_.modal ? vim_.count() : 0;
-        if (cfg_.modal && s.count && !vim_.pending()) vim_.cancel();
+        s.count = cfg_.modal ? vim_->count() : 0;
+        if (cfg_.modal && s.count && !vim_->pending()) vim_->cancel();
         lua_rawgeti(s.L, LUA_REGISTRYINDEX, m.fn);
         script_call(0, 0, ("mapping " + key_notation(m.lhs)).c_str());
         if (script_) script_->count = 0;
@@ -1497,7 +1500,7 @@ void App::script_git_status(const std::string& root, const std::string& branch) 
 // blit.lsp.request's answers: each given to its function, as Lua's (nil and
 // why, when the server said it failed).
 void App::script_lsp_answers() {
-    std::vector<Lsp::RawAnswer> got = lsp_.take_raw();
+    std::vector<Lsp::RawAnswer> got = lsp_->take_raw();
     for (Lsp::RawAnswer& r : got) {
         if (!script_ || !script_->L) return;
         ScriptUi& s = *script_;
@@ -1713,7 +1716,7 @@ void App::script_ex(const VimRequest& q) {
         }
         if (script_ && path == script_->init_path) return script_restart();
         if (!path.ends_with(".lua")) {
-            vim_.say("E484: Only Lua files can be sourced: " + path);
+            vim_->say("E484: Only Lua files can be sourced: " + path);
             return;
         }
         script_file(path);
@@ -1765,14 +1768,14 @@ void App::script_ex(const VimRequest& q) {
         std::string err;
         std::vector<MapKey> keys;
         if (!parse_keys(lhs, cfg_.key_leader, &keys, &err)) {
-            vim_.say("E474: " + err);
+            vim_->say("E474: " + err);
             return;
         }
         if (un) {
             for (int gone : s.maps.remove(mode_bits, keys)) s.unref(gone);
         } else {
             if (rhs.empty()) {
-                vim_.say("E474: what the keys do is missing");
+                vim_->say("E474: what the keys do is missing");
                 return;
             }
             Keymaps::Map m;
@@ -1792,7 +1795,7 @@ void App::script_ex(const VimRequest& q) {
         const std::string cname(arg.substr(0, space));
         const std::string ex = space == std::string_view::npos ? std::string() : std::string(arg.substr(space + 1));
         if (cname.empty() || !std::isupper(static_cast<u8>(cname[0])) || ex.empty()) {
-            vim_.say("E183: :command Name what-it-does (the name starts with a capital)");
+            vim_->say("E183: :command Name what-it-does (the name starts with a capital)");
             return;
         }
         if (!script_ensure()) return;
@@ -1815,13 +1818,13 @@ void App::script_ex(const VimRequest& q) {
                 s.commands.erase(s.commands.begin() + static_cast<std::ptrdiff_t>(i));
                 return;
             }
-        vim_.say("E184: No such user-defined command: " + q.arg);
+        vim_->say("E184: No such user-defined command: " + q.arg);
         return;
     }
     // A script's command. (blit's own plugin commands make a Lua state when there is none: :PlugLoad a folder.)
     if (name.starts_with("Plug") && (!script_ || !script_->L) && !script_ensure()) return;
     if (!script_ || !script_->L) {
-        vim_.say("E492: Not an editor command: " + name);
+        vim_->say("E492: Not an editor command: " + name);
         return;
     }
     ScriptUi& s = *script_;
@@ -1829,15 +1832,15 @@ void App::script_ex(const VimRequest& q) {
     for (const ScriptUi::Command& have : s.commands)
         if (have.name == name) c = &have;
     if (!c) {
-        vim_.say("E492: Not an editor command: " + name);
+        vim_->say("E492: Not an editor command: " + name);
         return;
     }
     if (q.force && !c->bang) {
-        vim_.say("E477: No ! allowed");
+        vim_->say("E477: No ! allowed");
         return;
     }
     if (q.ranged && !c->range) {
-        vim_.say("E481: No range allowed");
+        vim_->say("E481: No range allowed");
         return;
     }
     const std::vector<std::string> fargs = [&] {
@@ -1855,7 +1858,7 @@ void App::script_ex(const VimRequest& q) {
     }();
     const std::string& n = c->nargs;
     if ((n == "0" && !fargs.empty()) || (n == "1" && q.arg.empty()) || (n == "+" && fargs.empty()) || (n == "?" && fargs.size() > 1)) {
-        vim_.say("E471: " + name + (n == "0" ? " takes no arguments" : n == "1" || n == "+" ? " needs an argument" : " takes one argument at most"));
+        vim_->say("E471: " + name + (n == "0" ? " takes no arguments" : n == "1" || n == "+" ? " needs an argument" : " takes one argument at most"));
         return;
     }
     if (c->native) {
@@ -1868,11 +1871,11 @@ void App::script_ex(const VimRequest& q) {
         std::string ex = c->ex;
         for (size_t at = 0; (at = ex.find("<args>", at)) != std::string::npos; at += q.arg.size()) ex.replace(at, 6, q.arg);
         if (s.expanding > 20) {
-            vim_.say("E169: Command too recursive: " + name);
+            vim_->say("E169: Command too recursive: " + name);
             return;
         }
         ++s.expanding;  // (what the command runs is carried out in vim_after: the count covers both)
-        vim_.ex(pane_->doc->ed, ex);
+        vim_->ex(pane_->doc->ed, ex);
         vim_after(Vim::kHandled);
         if (script_) --script_->expanding;
         return;
@@ -1943,7 +1946,7 @@ bool starts_nocase(std::string_view s, std::string_view prefix) {
 // the themes, what it is now for the rest. Tab again goes on to the next
 // that fits, Shift+Tab back. False: not a ":set" line.
 bool App::set_complete(int by) {
-    const std::string line = vim_.status();  // ":" and what is typed
+    const std::string line = vim_->status();  // ":" and what is typed
     const size_t space = line.find(' ');
     if (line.size() < 2 || line[0] != ':' || space == std::string::npos) return false;
     const std::string command = line.substr(1, space - 1);
@@ -1999,7 +2002,7 @@ bool App::set_complete(int by) {
         s.set_at = (s.set_at + n + (by > 0 ? 1 : n - 1)) % n;
     }
     const std::string text = s.set_head + s.set_options[s.set_at];
-    vim_.open_command(pane_->doc->ed, ':', text, false);
+    vim_->open_command(pane_->doc->ed, ':', text, false);
     s.set_made = ":" + text;
     dirty_ = true;
     return true;
@@ -2109,7 +2112,7 @@ void App::theme_write(bool dark, const std::string& name) {
 // enough, or a few of Vim's).
 void App::script_set_command(const std::string& arg, bool local) {
     if (arg.empty()) {
-        vim_.say("Settings: :set name=value (font.size=14, tab_width=2, ligatures, noligatures)");
+        vim_->say("Settings: :set name=value (font.size=14, tab_width=2, ligatures, noligatures)");
         return;
     }
     std::string said;
@@ -2134,13 +2137,13 @@ void App::script_set_command(const std::string& arg, bool local) {
         if ((name == "ft" || name == "filetype") && pane_ && pane_->doc) {
             if (ask || eq == std::string::npos) {
                 const std::string now = file_language();
-                vim_.say("filetype=" + (now.empty() ? std::string("text") : now));
+                vim_->say("filetype=" + (now.empty() ? std::string("text") : now));
                 return;
             }
             std::string lang = value == "text" || value == "none" ? std::string("-") : value;
             if (lang == "c++") lang = "cpp";
             if (lang != "-" && std::ranges::none_of(grammar_list(cfg_.grammars), [&](const GrammarSource& g) { return g.name == lang; })) {
-                vim_.say("E474: No language called " + value);
+                vim_->say("E474: No language called " + value);
                 return;
             }
             set_language(*pane_->doc, lang);
@@ -2152,7 +2155,7 @@ void App::script_set_command(const std::string& arg, bool local) {
             Doc& d = *pane_->doc;
             if ((name == "sw" || name == "shiftwidth" || name == "sts" || name == "softtabstop") && eq != std::string::npos) {
                 const int n = std::atoi(value.c_str());
-                if (n <= 0 || n > 16) return vim_.say("E487: Argument must be positive: " + word);
+                if (n <= 0 || n > 16) return vim_->say("E487: Argument must be positive: " + word);
                 d.indent_chosen = true, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
                 vim_attach();
                 continue;
@@ -2173,11 +2176,11 @@ void App::script_set_command(const std::string& arg, bool local) {
             flag = false;
         }
         if (key.empty()) {
-            vim_.say("E518: Unknown option: " + name);
+            vim_->say("E518: Unknown option: " + name);
             return;
         }
         if (key[0] == '?') {
-            vim_.say("E518: Which one: " + key.substr(1));
+            vim_->say("E518: Which one: " + key.substr(1));
             return;
         }
         const ConfigValue now = config_get(cfg_, key);
@@ -2218,11 +2221,11 @@ void App::script_set_command(const std::string& arg, bool local) {
         }
         const std::string wrong = script_set(key, toml, ":set");
         if (!wrong.empty()) {
-            vim_.say("E474: " + wrong.substr(0, wrong.find('\n')));
+            vim_->say("E474: " + wrong.substr(0, wrong.find('\n')));
             return;
         }
     }
-    if (!said.empty()) vim_.say(said);
+    if (!said.empty()) vim_->say(said);
 }
 
 // The finder box a script asked for has an answer: an item (by its

@@ -15,6 +15,7 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "json.hpp"
 #include "remote.hpp"
 

@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -60,8 +61,8 @@ void App::wrap_sync(Pane& p) {
     // new ones (the map moves them with each edit meanwhile, as the server's
     // own are moved). On the cursor's line too, where they are not drawn, so
     // that a line's rows stay as they are as the cursor comes and goes.
-    const std::vector<InlayHint>* hints = cfg_.lsp && cfg_.lsp_inlay_hints && lsp_.can_hint(d.id) ? lsp_.hints(d.id) : nullptr;
-    const u64 key = hints ? lsp_.hints_given(d.id) * 0x9E3779B97F4A7C15ull + reinterpret_cast<u64>(hints) : 0;
+    const std::vector<InlayHint>* hints = cfg_.lsp && cfg_.lsp_inlay_hints && lsp_->can_hint(d.id) ? lsp_->hints(d.id) : nullptr;
+    const u64 key = hints ? lsp_->hints_given(d.id) * 0x9E3779B97F4A7C15ull + reinterpret_cast<u64>(hints) : 0;
     if (key != p.wrap->hints_key()) {
         std::vector<Wrap::Hint> h;
         if (hints) {

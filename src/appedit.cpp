@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "app.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -52,7 +53,7 @@ void App::lines_move(int dir) {
         const bool forward = cursor >= anchor;
         ed.move_to(forward ? nlo : nhi, false);
         ed.move_to(forward ? nhi : nlo, true);
-        vim_.adopt_selection(ed);
+        vim_->adopt_selection(ed);
     } else {
         ed.move_to(moved_by(anchor), false);
         if (anchor != cursor) ed.move_to(moved_by(cursor), true);
@@ -83,7 +84,7 @@ void App::lines_copy(int dir) {
         const bool forward = cursor >= anchor;
         ed.move_to((forward ? lo : hi) + shift, false);
         ed.move_to((forward ? hi : lo) + shift, true);
-        vim_.adopt_selection(ed);
+        vim_->adopt_selection(ed);
     } else {
         ed.move_to(anchor + shift, false);
         if (anchor != cursor) ed.move_to(cursor + shift, true);
@@ -174,7 +175,7 @@ bool App::pair_text(const char* text) {
     const char close = closer_of(c);
     if (!close) return false;
     const bool quote = close == c;
-    if (ed.has_selection() && !(cfg_.modal && vim_.mode() != Vim::kInsert)) {  // round what is selected
+    if (ed.has_selection() && !(cfg_.modal && vim_->mode() != Vim::kInsert)) {  // round what is selected
         const u64 lo = ed.sel_min(), hi = ed.sel_max();
         ed.begin_group();
         ed.replace(hi, hi, std::string(1, close));
@@ -206,7 +207,7 @@ bool App::pair_text(const char* text) {
 bool App::pair_key(const SDL_KeyboardEvent& k) {
     if (!cfg_.close_pairs || (k.key != SDLK_BACKSPACE && k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
     if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
@@ -286,8 +287,8 @@ u64 past_blanks(const Editor& ed, u64 at, u64 limit) {
 void App::enter_indent() {
     Editor& ed = pane_->doc->ed;
     vim_language();
-    const IndentRules* rules = vim_.indent_rules;
-    const std::string unit = rules ? indent_unit() : std::string(), &marker = vim_.comment_left;
+    const IndentRules* rules = vim_->indent_rules;
+    const std::string unit = rules ? indent_unit() : std::string(), &marker = vim_->comment_left;
     const u64 lo = ed.sel_min(), hi = ed.sel_max(), line = ed.buf.line_of(lo), start = ed.buf.line_start(line);
     const u64 text = past_blanks(ed, start, lo), from = text == lo ? start : lo;
     const u64 skip = past_blanks(ed, hi, ed.line_end(ed.buf.line_of(hi)));
@@ -317,11 +318,11 @@ bool App::closer_coming(const char* text) {
     const char c = text[0];
     if (!c || text[1] || static_cast<unsigned char>(c) >= 0x80 || word_char(c)) return false;
     vim_language();
-    return vim_.indent_rules && closer_typed(*vim_.indent_rules, pane_->doc->ed, pane_->doc->ed.sel_min(), static_cast<u8>(c));
+    return vim_->indent_rules && closer_typed(*vim_->indent_rules, pane_->doc->ed, pane_->doc->ed.sel_min(), static_cast<u8>(c));
 }
 
 // And once it is in: the line a level out, if it is not out that far.
-void App::closer_out(u64 line) { indent_closer(*vim_.indent_rules, pane_->doc->ed, line, indent_unit(), vim_.comment_left); }
+void App::closer_out(u64 line) { indent_closer(*vim_->indent_rules, pane_->doc->ed, line, indent_unit(), vim_->comment_left); }
 
 // ---------------------------------------------------------------- more carets than one
 
@@ -331,7 +332,7 @@ void App::closer_out(u64 line) { indent_closer(*vim_.indent_rules, pane_->doc->e
 void App::caret_marks(FrameDesc& fd) {
     if (focus_view_ >= fd.view_count) return;
     const Editor& ed = pane_->doc->ed;
-    const u64 placed = cfg_.modal ? vim_.placed() : ~0ull;  // (a cursor Q put where the primary still is)
+    const u64 placed = cfg_.modal ? vim_->placed() : ~0ull;  // (a cursor Q put where the primary still is)
     if (!ed.multi() && placed == ~0ull) return;
     GridSpec& g = fd.views[focus_view_].grid;
     caret_decos_.assign(g.decos.begin(), g.decos.end());
@@ -343,7 +344,7 @@ void App::caret_marks(FrameDesc& fd) {
         }
     }
     const Buffer& b = ed.buf;
-    const bool visual = cfg_.modal && vim_.visual();
+    const bool visual = cfg_.modal && vim_->visual();
     for (const Editor::Caret& c : ed.carets()) {
         u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
         if (visual) hi = std::min(ed.next_char(hi), b.size());
@@ -373,7 +374,7 @@ void App::caret_add_match(bool every, bool skip) {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
     if (cfg_.modal) vim_attach();  // (first: taken up, Vim puts the selection away)
-    if (cfg_.modal && vim_.visual()) carets_from_visual();  // (Visual mode's selections, as the editor's)
+    if (cfg_.modal && vim_->visual()) carets_from_visual();  // (Visual mode's selections, as the editor's)
     if (!ed.has_selection()) {
         ed.select_word(ed.cursor());
         caret_word_ = ed.selection_text();
@@ -453,7 +454,7 @@ void App::caret_pop() {
     Editor& ed = pane_->doc->ed;
     if (cfg_.modal) vim_attach();
     if (!ed.multi()) return;
-    const bool visual = cfg_.modal && vim_.visual();
+    const bool visual = cfg_.modal && vim_->visual();
     if (visual) carets_from_visual();
     Editor::Caret back;
     bool found = false;
@@ -484,7 +485,7 @@ void App::caret_pop() {
 void App::carets_per_line() {
     Editor& ed = pane_->doc->ed;
     if (cfg_.modal) vim_attach();
-    if (cfg_.modal && vim_.visual()) carets_from_visual();
+    if (cfg_.modal && vim_->visual()) carets_from_visual();
     std::vector<Editor::Caret> made;
     for (const Editor::Caret& c : ed.all_carets()) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
@@ -510,7 +511,7 @@ void App::carets_per_line() {
 // each selected with a caret of its own; split: the text between them.
 void App::carets_by_pattern(bool split) {
     if (cfg_.modal) vim_attach();
-    if (cfg_.modal && vim_.visual()) carets_from_visual();
+    if (cfg_.modal && vim_->visual()) carets_from_visual();
     Editor& ed = pane_->doc->ed;
     if (!ed.has_selection() && !ed.multi()) return notify("Select the text to look in first");
     find_choose(kFindInput, split ? "Split by" : "Select", "", [this, split](const std::string& typed) {
@@ -590,9 +591,9 @@ void App::carets_to_visual() {
     vim_attach();
     std::vector<Editor::Caret> others = ed.carets();
     ed.clear_carets();
-    vim_.adopt_selection(ed);
+    vim_->adopt_selection(ed);
     Editor::Caret primary = ed.caret();
-    primary.anchor = vim_.visual() ? vim_.visual_start() : primary.cursor;
+    primary.anchor = vim_->visual() ? vim_->visual_start() : primary.cursor;
     ed.set_caret(primary);
     for (Editor::Caret c : others) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
@@ -608,7 +609,7 @@ void App::carets_from_visual() {
     std::vector<Editor::Caret> all = ed.all_carets();
     u64 plo = 0, phi = 0;
     const bool primary_sel = vim_selection(&plo, &phi);
-    vim_.keys(ed, "<Esc>");
+    vim_->keys(ed, "<Esc>");
     vim_after(Vim::kHandled);
     ed.clear_carets();
     const u64 size = ed.buf.size();

@@ -22,8 +22,11 @@
 #include <cstdlib>
 
 #include "applua.hpp"
+#include "git.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
 #include "uipaint.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -1412,7 +1415,7 @@ void App::editor_context(float mx, float my) {
     if (writable) own("Paste");
     own("Select all");
     bool server_ready = false;
-    if (lsp_.server_of(d.id, &server_ready) && server_ready) {
+    if (lsp_->server_of(d.id, &server_ready) && server_ready) {
         items.push_back({});
         own("Show what this is");
         own("Go to the definition");
@@ -1425,7 +1428,7 @@ void App::editor_context(float mx, float my) {
         }
     }
     if (writable) vim_attach(), vim_language();  // (its comment syntax: the language's)
-    if (writable && !vim_.comment_left.empty()) {
+    if (writable && !vim_->comment_left.empty()) {
         if (items.empty() || !items.back().label.empty()) items.push_back({});
         own("Comment or uncomment the lines");
     }

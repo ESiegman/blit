@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "mlx.hpp"
 #include "table.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -402,7 +403,7 @@ bool App::matlab_console_text(const char* text) {
     MatlabUi& u = *matlabui_;
     const std::string_view t = text;
     if (cfg_.modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_.mode() != Vim::kNormal || vim_.pending() || !vim_.showcmd().empty()) return false;
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty()) return false;
         u.typing = true;
         if (t == "I") u.cur = 0;
         if (t == "A") u.cur = u.input.size();

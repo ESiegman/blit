@@ -9,7 +9,9 @@
 #include "app.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
+#include "picturestore.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 
 namespace blit {
 
@@ -18,7 +20,7 @@ struct App::Pictures final : ImageTabs::Host {
     PictureStore store;
     ImageTabs tabs;
 
-    explicit Pictures(App& a) : app(a), store(a.gpu_), tabs(*this, store, a.gpu_) {}
+    explicit Pictures(App& a) : app(a), store(*a.gpu_), tabs(*this, store, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }

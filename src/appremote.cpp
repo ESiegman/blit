@@ -18,6 +18,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "remotewatch.hpp"
+#include "gitpanel.hpp"
+#include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
 #include "tabletabs.hpp"
@@ -234,9 +237,9 @@ void App::remote_saved() {
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
-        if (lsp_doc_ == d && lsp_.attached()) lsp_.did_save();
+        if (lsp_doc_ == d && lsp_->attached()) lsp_->did_save();
         else if (d == pane_->doc) lsp_pending_ = true;  // (a new file has a name now: a server can have it)
-        if (cfg_.git) git_.refresh();  // git has something new to say about it
+        if (cfg_.git) git_->refresh();  // git has something new to say about it
         if (script_) script_write(true, x.doc);
         // (As a save here does: the run configurations read again, a build
         // file's tabs following, once it is written there.)
@@ -524,7 +527,7 @@ void App::remote_sync() {
         ports_watch();  // (the project's machine's listening ports, a new one offered)
         panel_refresh();
         if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
-        if (cfg_.git) git_.refresh();
+        if (cfg_.git) git_->refresh();
         lsp_pending_ = true;
         remote_->files.listing_again();
         // (What could not be opened for want of the connection, opened now.)

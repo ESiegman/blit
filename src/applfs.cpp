@@ -5,6 +5,7 @@
 // and their locks shown.
 #include "app.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "lfs.hpp"
 
 namespace blit {

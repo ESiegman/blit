@@ -17,6 +17,7 @@
 #include <cstdlib>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 

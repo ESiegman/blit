@@ -8,7 +8,9 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "scripthooks.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -60,9 +62,9 @@ void App::peek_show(LspLocation loc) {
     if (d.loading) {
         d.goto_line = loc.line;
         d.goto_col = loc.character;
-        d.goto_utf16 = lsp_.counts_utf16();
+        d.goto_utf16 = lsp_->counts_utf16();
     } else {
-        d.ed.move_to(Lsp::offset_at(d.ed.buf, loc.line, loc.character, lsp_.counts_utf16()), false);
+        d.ed.move_to(Lsp::offset_at(d.ed.buf, loc.line, loc.character, lsp_->counts_utf16()), false);
     }
     peek_place(*p, *host);
     // The definition's line a little way down the box.
@@ -156,7 +158,7 @@ void App::peek_layout() {
 bool App::peek_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_ESCAPE || !peek_ || pane_ != peek_pane() || find_open_ || panel_has_keyboard()) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && (vim_.mode() != Vim::kNormal || vim_.pending() || !vim_.showcmd().empty())) return false;
+    if (cfg_.modal && (vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty())) return false;
     if (pane_->doc->ed.multi() || snippet_) return false;
     peek_close();
     return true;

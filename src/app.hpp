@@ -22,31 +22,22 @@
 #include <vector>
 
 #include "build.hpp"
-#include "builds.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
-#include "debugger.hpp"
 #include "editor.hpp"
 #include "folds.hpp"
+#include "frame.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
-#include "git.hpp"
-#include "gitpanel.hpp"
-#include "grammars.hpp"
+#include "githunk.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
-#include "lsp.hpp"
-#include "picturestore.hpp"
 #include "project.hpp"
-#include "remotefiles.hpp"
-#include "render.hpp"
-#include "termtabs.hpp"
 #include "syntax.hpp"
-#include "vim.hpp"
-#include "remotewatch.hpp"
-#include "watch.hpp"
+#include "remotefiles.hpp"
+#include "vimpattern.hpp"
 #include "wrap.hpp"
 
 namespace blit {
@@ -199,6 +190,41 @@ class SerialTab;     // a serial monitor's tab (serialtab.hpp)
 class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
+class Lsp;           // the language servers' client (lsp.hpp)
+enum class LspPlaceKind : u8;
+struct LspWorkspaceEdit;
+struct CompletionItem;  // (lsp.hpp)
+struct InlayHint;
+struct LspLink;
+struct LspLocation;
+struct LspPlace;
+struct LspSymbol;
+class Git;           // git, run on a worker (git.hpp)
+struct GitBlame;
+struct GitBranch;
+struct GitCode;
+struct GitCodeRun;
+struct GitCommit;
+struct GitStash;
+struct GitStatus;
+class Vim;           // modal editing (vim.hpp)
+struct VimKey;
+struct VimRequest;
+class Renderer;      // the GPU that draws a frame (render.hpp)
+class Debugger;      // the debugger's engine (debugger.hpp)
+struct DebugVar;
+struct DebugProbeNote;
+class Builds;        // the Build tab's engine (builds.hpp)
+struct BuildGroup;
+struct BuildJobRow;
+struct GitResult;    // (git.hpp)
+struct TermLit;      // a terminal's text found on screen (termtabs.hpp)
+struct TermLines;    // a terminal's lines (termtabs.hpp)
+struct PrintedPort;  // a port a program on another machine printed (forward.hpp)
+class DirWatch;      // the folder worked in, watched (watch.hpp)
+class RemoteWatch;   // the same on another machine (remotewatch.hpp)
+struct PictureInfo;  // a picture read (picturestore.hpp)
+class GrammarInstaller;  // tree-sitter grammars fetched and built (grammars.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 // What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
@@ -401,10 +427,8 @@ struct Doc {
         }
     } closers;
 
-    // (Git's worker may be reading the text: it lets go first.)
-    ~Doc() {
-        if (git) git->forget(id);
-    }
+    // (Git's worker may be reading the text: it lets go first. app.cpp)
+    ~Doc();
 };
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
@@ -534,7 +558,7 @@ struct ResultHit {
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct ResultReplace {
-    Vim::Pattern pattern;
+    VimPattern pattern;
     std::string with;
     bool rules = false;
 };
@@ -577,7 +601,7 @@ private:
     void on_mouse_motion(const SDL_MouseMotionEvent& m);
     void drag_thumb(float y);
 
-    Renderer::Result frame(FrameStats* st = nullptr);
+    FrameResult frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
     void choose_images();  // how many images of the window may be under way, for what is drawn now
     // The GPU's device lost (a reset, a driver after suspend, a compositor
@@ -594,7 +618,7 @@ private:
     int frames_failed_ = 0;  // frames in a row the GPU did not draw (not lost: failed)
     bool window_lost_ = false;  // (another window's frame found the device lost)
     u64 redraw_ns_ = 0;  // (the window's next image not had in time: a frame tried again then)
-    Renderer::Result no_image_ = Renderer::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
+    FrameResult no_image_ = FrameResult::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
     // The first window can be seen: not minimized, hidden, nor covered whole
     // (as its window system says). A frame is not drawn while it cannot be;
     // one is drawn as it can be again.
@@ -1248,7 +1272,7 @@ private:
     // declarations (one gone to, several listed as references are); the
     // header for a source file or the source for a header; the file's
     // outline; the project's symbols, asked for as they are typed.
-    void lsp_places(Lsp::PlaceKind kind);
+    void lsp_places(LspPlaceKind kind);
     void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
     void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
     void lsp_switch_header();
@@ -2067,7 +2091,7 @@ private:
     void find_file_open(bool replace, const std::string& typed);  // appfind.cpp
     void find_replace_in_files();                // appfind.cpp
     void find_file_step(int by);                 // appfind.cpp
-    const Vim::Pattern* find_highlight() const;  // appfind.cpp
+    const VimPattern* find_highlight() const;  // appfind.cpp
     // The box's toggles: regular expressions (Option+R), exact case
     // (Option+C), whole words (Option+W), the case of each match kept when
     // replacing (Option+P), and in Search in files vendored code left out
@@ -2333,7 +2357,7 @@ private:
     void job_submit();
     void jobs_sync();
     bool jobs_busy();
-    std::vector<Builds::Host::Job> jobs_rows();
+    std::vector<BuildJobRow> jobs_rows();
     std::string jobs_word();
     std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
     bool gpu_live();
@@ -3589,7 +3613,7 @@ private:
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
     // A board's stop at a fault (fault.hpp): read, named, reported.
-    using DebugVar = Debugger::DebugVar;  // a member of a reference, as the debugger gives it (debug_variables)
+    // (DebugVar: a member of a reference, as the debugger gives it; debugger.hpp)
     void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
     void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
     void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
@@ -3612,7 +3636,7 @@ private:
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
     void debug_probes_clear();
     std::string debug_probe_dump();
-    std::vector<Debugger::ProbeNote> debug_probe_notes(u32 vi) const;
+    std::vector<DebugProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();
@@ -4076,7 +4100,7 @@ private:
     // one column or two; and the offer a change's mark in the gutter makes.
     void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0);
     void git_view_ask(Doc& d, bool again);
-    void git_view_set(Pane& p, Doc& d, Git::Result& r);
+    void git_view_set(Pane& p, Doc& d, GitResult& r);
     void git_view_want(Doc& d);
     void git_view_note(FrameDesc& fd);
     void git_offer_layout(FrameDesc& fd);
@@ -4769,7 +4793,7 @@ private:
 
     Options opt_;
     SDL_Window* win_ = nullptr;
-    Renderer gpu_;
+    std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
     std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
     std::shared_ptr<Pdfs> pdfs_;  // (after gpu_ too)
     std::shared_ptr<Tables> tables_;
@@ -4795,12 +4819,12 @@ private:
     std::shared_ptr<Terms> terms_;    // (made the first time)
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
-    Lsp lsp_;
+    std::unique_ptr<Lsp> lsp_;
     Doc* lsp_doc_ = nullptr;  // the document the language server is following, if any
     u64 lsp_marks_gen_ = 0;   // counts up whenever lsp_gutter()'s marks may have changed
-    Git git_;                 // (after the documents too: its worker reads their text)
+    std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
     std::shared_ptr<GitUi> gitui_;
-    Vim vim_;                 // modal editing, for the document in front
+    std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
     u64 vim_doc_ = 0;         // which document that was when Vim last looked
     u64 vim_pane_ = 0;        // and in which split (a file two splits show: its selection is drawn in that one)
     std::shared_ptr<VimUi> vimui_;
@@ -5083,7 +5107,7 @@ private:
     u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
     u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)
     std::unique_ptr<Assist> assist_;  // popups and squiggles; see applsp.cpp
-    GrammarInstaller grammars_;
+    std::unique_ptr<GrammarInstaller> grammars_;
     std::shared_ptr<Side> side_;  // the side panel; see apppanel.cpp
     std::shared_ptr<Drag> drag_;  // a divider, tab, tab group or file being dragged; see appsplit.cpp
     u32 focus_view_ = 0;          // which of the frame's text views is the focused pane's

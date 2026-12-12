@@ -4009,7 +4009,7 @@ std::string Lsp::uri_path(std::string_view uri) {
     return uri_to_path(uri);
 }
 bool Lsp::can_references() const { return asked_doc(caps_references); }
-bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[kind]); }
+bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[static_cast<u8>(kind)]); }
 bool Lsp::can_highlight() const { return asked_doc(caps_highlight); }
 bool Lsp::can_hierarchy(bool types) const { return asked_doc(types ? caps_types : caps_calls); }
 bool Lsp::can_outline() const { return asked_doc(caps_outline); }
@@ -4207,7 +4207,7 @@ void Lsp::places(u64 offset, PlaceKind kind) {
     if (!can_place(kind)) return;
     static const char* const kMethods[] = {"textDocument/implementation", "textDocument/typeDefinition", "textDocument/declaration", "textDocument/definition"};
     place_kind_ = kind;
-    ask(asked_doc(kPlaceCaps[kind]), kMethods[kind], offset, kInPlaces, {}, &place_id_);
+    ask(asked_doc(kPlaceCaps[static_cast<u8>(kind)]), kMethods[static_cast<u8>(kind)], offset, kInPlaces, {}, &place_id_);
 }
 
 void Lsp::highlight(u64 offset) {

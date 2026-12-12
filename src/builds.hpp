@@ -46,13 +46,10 @@ struct BuildGroup {
     u32 first = 0, count = 0;
 };
 
-// What the Build tab, the Run button and the status bar draw from: counted
-// up as they change, and how many errors and warnings the runs have (the
-// app's own, so that the status bar asks at every key with no pointer).
-struct BuildCounts {
-    u64 gen = 1;       // what the Build tab or the Run button shows may have changed
-    u64 prob_gen = 1;  // the problems changed
-    u32 errors = 0, warnings = 0;
+// (BuildCounts: build.hpp, so that App can hold one without this header.)
+
+struct BuildJobRow {
+    std::string id, state, name;
 };
 
 class Builds {
@@ -125,9 +122,7 @@ public:
         virtual void git_look() = 0;
         // The batch jobs submitted from this blit (appslurm.cpp), a row each
         // in a Jobs section under the tasks: its id, its state, its name.
-        struct Job {
-            std::string id, state, name;
-        };
+        using Job = BuildJobRow;
         virtual std::vector<Job> jobs() = 0;
         virtual void job_follow(size_t i) = 0;  // its log opened
         virtual void job_cancel(size_t i) = 0;

@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "render.hpp"
 #include "tabbar.hpp"
 
 namespace blit {
@@ -74,7 +75,7 @@ bool App::zoom_sync(bool tight) {
         }
     }
     std::string err;
-    if (!gpu_.set_pages(keep, &err)) return false;
+    if (!gpu_->set_pages(keep, &err)) return false;
     std::erase_if(zoom_fonts_, [&](const ZoomFont& z) { return std::ranges::find(keep, z.font.get()) == keep.end(); });
     return true;
 }

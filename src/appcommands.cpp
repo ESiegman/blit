@@ -16,7 +16,11 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "addrsrc.hpp"
 #include "app.hpp"
+#include "debugger.hpp"
+#include "git.hpp"
+#include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "flash.hpp"
 #include "imagetabs.hpp"
@@ -27,6 +31,7 @@
 #include "regex.hpp"
 #include "remote.hpp"
 #include "tabletabs.hpp"
+#include "vim.hpp"
 #include "wavetabs.hpp"
 #include "wake.hpp"
 
@@ -426,15 +431,15 @@ void App::Commands::find_next(App& a, bool forward) {
     if (a.cfg_.modal) {
         a.vim_attach();
         const char* keys = forward ? "n" : "N";
-        if (a.vim_.mode() == Vim::kCommand) {
+        if (a.vim_->mode() == Vim::kCommand) {
             // A search being typed is looked for (Enter); a command line is left alone.
-            const std::string line = a.vim_.status();
+            const std::string line = a.vim_->status();
             if (line.empty() || (line[0] != '/' && line[0] != '?')) return;
             keys = forward ? "<CR>" : "<CR>N";
-        } else if (a.vim_.mode() == Vim::kInsert || a.vim_.mode() == Vim::kReplace) {
+        } else if (a.vim_->mode() == Vim::kInsert || a.vim_->mode() == Vim::kReplace) {
             keys = forward ? "<C-o>n" : "<C-o>N";  // (and on typing there)
         }
-        a.vim_.keys(ed, keys);
+        a.vim_->keys(ed, keys);
         a.vim_after(Vim::kHandled);
         return;
     }
@@ -1258,7 +1263,7 @@ void App::commands_create() {
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {
-        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);
+        if (cfg_.modal) vim_->end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
         dirty_ = true;
     });
@@ -1724,11 +1729,11 @@ void App::comment_lines() {
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
     vim_language();  // (the file's comment syntax)
-    if (vim_.comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
+    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
     Editor& ed = d.ed;
-    if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
-        const bool visual = vim_.mode() == Vim::kVisual || vim_.mode() == Vim::kVisualLine || vim_.mode() == Vim::kVisualBlock;
-        vim_.keys(ed, visual ? "gc" : "gcc");
+    if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
+        const bool visual = vim_->mode() == Vim::kVisual || vim_->mode() == Vim::kVisualLine || vim_->mode() == Vim::kVisualBlock;
+        vim_->keys(ed, visual ? "gc" : "gcc");
         vim_after(Vim::kHandled);
         dirty_ = true;
         return;
@@ -1737,8 +1742,8 @@ void App::comment_lines() {
     const u64 l0 = ed.buf.line_of(lo);
     u64 l1 = ed.buf.line_of(hi);
     if (hi > lo && l1 > l0 && hi == ed.buf.line_start(l1)) --l1;  // (a selection that ends where a line starts leaves that line be)
-    vim_.toggle_comment(ed, l0, l1);
-    if (!vim_.message().empty()) notify(vim_.message());
+    vim_->toggle_comment(ed, l0, l1);
+    if (!vim_->message().empty()) notify(vim_->message());
     vim_after(Vim::kHandled);
     dirty_ = true;
 }
@@ -1765,7 +1770,7 @@ void App::find_in_file(bool replace) {
     lsp_close(kPopAll);
     if (cfg_.modal && !replace) {
         if (find_open_) find_close(false);
-        vim_.open_command(ed, '/', regex_escape(what), true);
+        vim_->open_command(ed, '/', regex_escape(what), true);
         vim_after(Vim::kHandled);
         return;
     }

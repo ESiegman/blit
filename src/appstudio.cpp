@@ -31,9 +31,12 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "keymap.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 #include "tabbar.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -359,7 +362,7 @@ void App::studio_begin(int w, int h, FrameDesc& fd) {
         s.ui.open(font_->path());
         ui_ = &s.ui;
     }
-    s.ui.begin(&gpu_, &fd, scale_ * cfg_.ui_scale, w, h);
+    s.ui.begin(gpu_.get(), &fd, scale_ * cfg_.ui_scale, w, h);
     s.spots.clear();
     s.ink = chrome();
 }
@@ -834,12 +837,12 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 // status bar counts them: worked out again as either changes.)
                 static u64 seen_lsp = ~0ull, seen_build = ~0ull;
                 static u32 lsp_errors = 0, lsp_warnings = 0;
-                if (seen_lsp != lsp_.diagnostics_generation() || seen_build != build_counts_.prob_gen) {
-                    seen_lsp = lsp_.diagnostics_generation(), seen_build = build_counts_.prob_gen;
+                if (seen_lsp != lsp_->diagnostics_generation() || seen_build != build_counts_.prob_gen) {
+                    seen_lsp = lsp_->diagnostics_generation(), seen_build = build_counts_.prob_gen;
                     lsp_errors = lsp_warnings = 0;
                     std::multiset<std::tuple<std::string, u32, u8>> built;
                     for (const BuildProblem& p : build_problems()) built.emplace(p.path, p.line, p.severity);
-                    for (const ProblemFile& f : lsp_.problems())
+                    for (const ProblemFile& f : lsp_->problems())
                         for (const ProblemFile::Item& it : f.items) {
                             if (it.severity > 2) continue;
                             if (const auto b = built.find({f.path, it.line + 1, it.severity}); b != built.end()) {
@@ -1331,7 +1334,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHHeadNew: command_by_title("New file in the project\xE2\x80\xA6") || (panel_show_tab(0), panel_focus(true), panel_begin_input(1), true); break;
         case kHHeadRefresh:
             panel_refresh();
-            if (panel_tab() == 2 && cfg_.git) git_.refresh();
+            if (panel_tab() == 2 && cfg_.git) git_->refresh();
             break;
         case kHHeadHide: panel_toggle(); break;
         case kHScriptStrip: {

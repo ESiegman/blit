@@ -23,6 +23,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "history.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -209,7 +210,7 @@ void App::undo_tree_show() {
         Doc* dd = find_doc(doc);
         if (!dd || i < 0 || static_cast<size_t>(i) >= ids->size()) return;
         if (dd->ed.undo_to((*ids)[static_cast<size_t>(i)])) {
-            if (cfg_.modal && dd == pane_->doc) vim_.cancel();
+            if (cfg_.modal && dd == pane_->doc) vim_->cancel();
             dd->ed.move_to(std::min(dd->ed.changed_at(), dd->ed.buf.size()), false);
             pane_->cache_rev = ~0ull;
             dirty_ = true;

@@ -23,6 +23,7 @@
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tclsession.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -341,7 +342,7 @@ void App::ila_tick() {
 // Enter; on a capture Enter; anywhere r, t, p and R.
 bool App::ila_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !ila_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     IlaUi& u = *ilaui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

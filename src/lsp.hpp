@@ -254,6 +254,11 @@ struct ProblemFile {
     std::vector<Item> items;
 };
 
+// What Lsp::places() asks for. (kDefinitions: as definition() asks, but
+// every place, as a list.) Outside the class so that app.hpp can name it
+// without this header.
+enum class LspPlaceKind : u8 { kImplementation, kTypeDefinition, kDeclaration, kDefinitions };
+
 class Lsp final : public EditListener {
 public:
     // What poll() reports as new.
@@ -291,9 +296,9 @@ public:
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
-    // What places() asks for. (kDefinitions: as definition() asks, but
-    // every place, as a list.)
-    enum PlaceKind : u8 { kImplementation, kTypeDefinition, kDeclaration, kDefinitions };
+    // What places() asks for (LspPlaceKind: Lsp::kImplementation and the rest).
+    using PlaceKind = LspPlaceKind;
+    using enum LspPlaceKind;
 
     Lsp();
     Lsp(const Lsp&) = delete;

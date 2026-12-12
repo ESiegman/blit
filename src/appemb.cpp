@@ -35,11 +35,13 @@
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "json.hpp"
+#include "lsp.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
 #include "sizemap.hpp"
 #include "streamtab.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -940,7 +942,7 @@ bool App::emb_key(const SDL_KeyboardEvent& k) {
     const u64 id = pane_->doc->id;
     if (id != ui.gpio_doc && id != ui.clock_doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     if (k.key != SDLK_R) return false;
     term_drop_text_ = true;
     if (id == ui.gpio_doc) gpio_show();

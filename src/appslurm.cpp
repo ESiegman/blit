@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "scripthooks.hpp"
 #include "remote.hpp"
 #include "slurm.hpp"

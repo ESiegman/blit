@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "gitpanel.hpp"
 #include "uipaint.hpp"
 #include "profile.hpp"
 #include "remote.hpp"

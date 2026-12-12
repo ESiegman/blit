@@ -14,6 +14,7 @@
 #include "buffer.hpp"
 #include "callorder.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
 #include "syntax.hpp"
 #include "tests.hpp"

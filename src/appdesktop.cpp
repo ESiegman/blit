@@ -27,11 +27,13 @@
 #include "app.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "lsp.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
 #include "remote.hpp"
+#include "render.hpp"
 #include "termtabs.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
@@ -243,8 +245,8 @@ void App::sudo_done() {
         d->disk_stamp = file_stamp(d->ed.path);
         d->disk_moved = d->gone = false;
         history_saved(*d);
-        if (cfg_.git) git_.refresh();
-        if (lsp_doc_ == d && lsp_.attached()) lsp_.did_save();
+        if (cfg_.git) git_->refresh();
+        if (lsp_doc_ == d && lsp_->attached()) lsp_->did_save();
         if (script_) script_write(true, x.doc);
     }
     if (desktop_->pending == 0) desktop_->threads.clear();  // (each has ended)
@@ -629,10 +631,10 @@ void App::doctor() {
         }
     }
 #endif
-    std::printf("drawing     %s\n", !gpu_.software()          ? "the GPU's driver (--software or BLIT_SOFTWARE=1: with the CPU, lavapipe)"
-                                     : gpu_.gpu_failed().empty() ? "with the CPU (lavapipe), as asked"
-                                                                 : ("with the CPU (lavapipe): the GPU failed: " + gpu_.gpu_failed()).c_str());
-    if (*gpu_.driver()) std::printf("            %s; %s\n", gpu_.driver(), gpu_.draw_info());
+    std::printf("drawing     %s\n", !gpu_->software()          ? "the GPU's driver (--software or BLIT_SOFTWARE=1: with the CPU, lavapipe)"
+                                     : gpu_->gpu_failed().empty() ? "with the CPU (lavapipe), as asked"
+                                                                 : ("with the CPU (lavapipe): the GPU failed: " + gpu_->gpu_failed()).c_str());
+    if (*gpu_->driver()) std::printf("            %s; %s\n", gpu_->driver(), gpu_->draw_info());
 #if defined(__linux__)
     std::printf("            on a machine with two GPUs: %s\n",
                 std::getenv("DRI_PRIME") || std::getenv("MESA_VK_DEVICE_SELECT") ? "as DRI_PRIME or MESA_VK_DEVICE_SELECT chooses"

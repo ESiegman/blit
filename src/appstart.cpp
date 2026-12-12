@@ -36,6 +36,7 @@
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
 #include "libraries.hpp"
 #include "look.hpp"

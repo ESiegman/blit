@@ -14,6 +14,7 @@
 #include "look.hpp"
 #include "tabbar.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -182,7 +183,7 @@ void App::focus_pane(Pane* p) {
     // ends there, at that view's cursor) and takes up the other's.
     if (cfg_.modal && pane_ && pane_->doc && p->doc == pane_->doc && vim_doc_ == pane_->doc->id) {
         place_view(pane_);
-        vim_.suspend(pane_->doc->ed);
+        vim_->suspend(pane_->doc->ed);
         pane_->doc->ed.watch = nullptr;
         vim_doc_ = 0;
     }

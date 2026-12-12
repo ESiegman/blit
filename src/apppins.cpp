@@ -24,6 +24,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -35,6 +36,7 @@
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tclsession.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -602,7 +604,7 @@ bool App::pins_mouse_up() {
 // Keys in the tab: Enter, a; h j k l and the arrows over the balls.
 bool App::pins_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !pins_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     PinsUi& u = *pinsui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = pane_->doc->ed;

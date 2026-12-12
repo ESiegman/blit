@@ -25,7 +25,10 @@
 #include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 #include "serialtab.hpp"
+#include "termtabs.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -33,7 +36,7 @@ struct App::Terms final : TermTabs::Host {
     App& app;
     TermTabs tabs;
 
-    explicit Terms(App& a) : app(a), tabs(*this, a.gpu_) {}
+    explicit Terms(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     bool clipboard_set(const std::string& text) override {
@@ -1340,7 +1343,7 @@ void App::term_send_lines() {
     std::string text = ed.buf.text(lo, hi - lo);
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     if (text.empty()) return notify("Nothing to send: the line is blank");
-    if (chosen && cfg_.modal) vim_.keys(ed, "<Esc>");  // (Visual mode ends)
+    if (chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
     Doc* d = term_doc(term_last_);
     if (d && (TermTabs::ended(*d->term) || TermTabs::keep(*d->term) || TermTabs::follow(*d->term))) d = nullptr;
     if (!d) {  // (none: one in the terminals' split, the keyboard back in the file)

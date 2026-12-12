@@ -19,6 +19,8 @@
 #include "benchres.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
+#include "termtabs.hpp"
 
 namespace blit {
 

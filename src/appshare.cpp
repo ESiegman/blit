@@ -36,6 +36,7 @@
 #include "base64.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"

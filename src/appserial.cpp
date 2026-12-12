@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "termtabs.hpp"
 #include "uipaint.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"

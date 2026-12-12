@@ -24,6 +24,7 @@
 #include "job.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -282,7 +283,7 @@ bool App::fwimage_busy() const { return fwui_ && fwui_->busy > 0; }
 bool App::fwimage_key(const SDL_KeyboardEvent& k) {
     if (!fwui_ || !pane_->doc || !fwui_->views.contains(pane_->doc->id)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     const u64 id = pane_->doc->id;
     FwUi::View& v = fwui_->views[id];
     if (!v.img) return false;

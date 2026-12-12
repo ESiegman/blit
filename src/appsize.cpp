@@ -25,6 +25,7 @@
 #include "imagetabs.hpp"
 #include "picturestore.hpp"
 #include "sizemap.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -453,7 +454,7 @@ void App::size_paint() {
 bool App::size_key(const SDL_KeyboardEvent& k) {
     if (!sizeui_ || !sizeui_->doc || pane_->doc->id != sizeui_->doc || !sizeui_->tree) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     SizeUi& ui = *sizeui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

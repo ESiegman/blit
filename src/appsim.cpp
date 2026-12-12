@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "termtabs.hpp"
 #include "tests.hpp"
 #include "wake.hpp"
 #include "wavetabs.hpp"

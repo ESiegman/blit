@@ -22,6 +22,7 @@
 #include "app.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -169,7 +170,7 @@ void App::gitlab_mrs() {
                                      case 0:
                                          glab_run({"mr", "checkout", n}, [this, n](int c, const std::string& o, const std::string& e) {
                                              if (c != 0) return notify(glab_failed(c, o, e), 1);
-                                             if (cfg_.git) git_.refresh();
+                                             if (cfg_.git) git_->refresh();
                                              notify("Checked out !" + n);
                                          });
                                          break;

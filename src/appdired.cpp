@@ -12,6 +12,7 @@
 #include "lsp.hpp"
 #include "pyimports.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -276,8 +277,8 @@ bool App::dired_key(const SDL_KeyboardEvent& k) {
     if (plain) {
         if (!cfg_.modal) return false;  // (Enter types a line break)
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m != Vim::kNormal || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m != Vim::kNormal || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     if (!plain && !primary) return false;
     Doc& d = *pane_->doc;

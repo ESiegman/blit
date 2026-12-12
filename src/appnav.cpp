@@ -19,9 +19,11 @@
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
+#include "lsp.hpp"
 #include "missing.hpp"
 #include "regex.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -108,7 +110,7 @@ void App::qf_from_problems() {
 }
 
 void App::qf_say(const std::string& text, bool error) {
-    if (cfg_.modal) vim_.say(text);
+    if (cfg_.modal) vim_->say(text);
     else notify(text, error ? 1 : 0);
     if (error) keep_message(text, 2);  // (applua.hpp's kError)
     dirty_ = true;
@@ -194,12 +196,12 @@ void App::qf_do(const std::string& cmd, bool per_file) {
                 break;
             }
             vim_attach();
-            vim_.say({});
-            vim_.ex(pane_->doc->ed, cmd);
+            vim_->say({});
+            vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             ++ran;
             qf_.at = static_cast<i64>(i);
-            const std::string& said = vim_.message();
+            const std::string& said = vim_->message();
             if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) {  // (a pattern not found on one line is no reason to stop)
                 qf_say(said, true);
                 return;

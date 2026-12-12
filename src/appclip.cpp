@@ -23,6 +23,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -100,10 +101,10 @@ void App::clip_history_show() {
         if (d->read_only) return notify("The tab in front is not one to type in");
         const ClipEntry e = clip_hist_[static_cast<size_t>(i)];
         clip_note(e.text, e.linewise);  // (to the front: the newest again)
-        if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {
+        if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_attach();
-            vim_.set_register('"', e.text, e.linewise);
-            vim_.keys(d->ed, "p");
+            vim_->set_register('"', e.text, e.linewise);
+            vim_->keys(d->ed, "p");
             vim_after(Vim::kHandled);
         } else {
             std::string text = e.text;
@@ -142,7 +143,7 @@ bool App::clip_primary_paste(u64 at) {
     ed.clear_carets();
     ed.move_to(std::min(at, ed.buf.size()), false);
     ed.insert(text);
-    if (cfg_.modal) vim_.adopt_selection(ed);
+    if (cfg_.modal) vim_->adopt_selection(ed);
     scroll_to_cursor();
     dirty_ = true;
     return true;

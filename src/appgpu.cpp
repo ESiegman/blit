@@ -16,11 +16,13 @@
 #include "app.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
 #include "hipify.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "termtabs.hpp"
 #include "wake.hpp"
 
 namespace blit {

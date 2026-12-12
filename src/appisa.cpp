@@ -29,6 +29,7 @@
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -356,8 +357,8 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.visual() || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->visual() || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     // ]s and [s: the next and previous hottest instruction (the tab's own ] and [; Vim's would look for a misspelt word).
     const int bracket = std::exchange(isa_bracket_, 0);

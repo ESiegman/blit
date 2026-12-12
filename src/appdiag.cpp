@@ -26,6 +26,7 @@
 #include "app.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
 #include "lsp.hpp"
@@ -36,6 +37,7 @@
 #include "spawn.hpp"
 #include "trust.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 extern char** environ;
@@ -429,7 +431,7 @@ void App::trust_folder(const std::string& dir) {
     }
     build_changed();
     py_again(true);              // (its .venv's Python, now that it may be run)
-    if (cfg_.git) git_.refresh();  // (git with the folder's own settings and hooks)
+    if (cfg_.git) git_->refresh();  // (git with the folder's own settings and hooks)
     notify("Trusted " + top + ": its own files run from now on");
 }
 
@@ -626,7 +628,7 @@ std::string App::remote_answer(const InstanceAsk& ask) {
         if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"
             if (!cfg_.modal) return failed("Ex commands need Vim's modes (editor.modal)");
             vim_attach();
-            vim_.ex(pane_->doc->ed, ask.command.substr(1));
+            vim_->ex(pane_->doc->ed, ask.command.substr(1));
             vim_after(Vim::kHandled);
         } else if (!command_run_named(ask.command)) {
             return failed("no command called \"" + ask.command + "\"");
@@ -830,7 +832,7 @@ std::string App::diag_text() {
     out += "  terminals: " + std::to_string(terms) + ", pictures: " + std::to_string(pictures) + ", PDFs: " + std::to_string(pdfs) + ", tables: " + std::to_string(tables) +
            ", waves: " + std::to_string(waves) + ", profiles: " + std::to_string(profiles) + "\n";
     if (script_ && script_->L) out += "  Lua (init.lua and plugins): " + mb(static_cast<u64>(lua_gc(script_->L, LUA_GCCOUNT, 0)) * 1024) + "\n";
-    const std::vector<Lsp::ServerRow> servers = lsp_.server_rows();
+    const std::vector<Lsp::ServerRow> servers = lsp_->server_rows();
     out += "  language servers: " + std::to_string(servers.size()) + " (programs of their own: their memory is theirs)\n";
     out += "\nWorking in the background (Stop a background job\xE2\x80\xA6 stops one):\n";
     const std::vector<JobItem> jobs = jobs_list();
@@ -869,18 +871,18 @@ void App::net_log_show() { text_tab("Network log", net_log_text()); }
 
 std::string App::lsp_servers_text() {
     std::string out = "Language servers\n\n";
-    const std::vector<Lsp::ServerRow> rows = lsp_.server_rows();
+    const std::vector<Lsp::ServerRow> rows = lsp_->server_rows();
     if (rows.empty()) out += "None running.\n";
     for (const Lsp::ServerRow& r : rows) {
         out += r.shown + "  " + r.state + "  " + std::to_string(r.docs) + (r.docs == 1 ? " file" : " files") + ", " + std::to_string(r.errors) +
                (r.errors == 1 ? " error" : " errors") + "\n";
         out += "  project: " + r.root + "\n  program: " + r.program + "\n  log: " + Lsp::log_path(r.name) + "\n";
-        const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
+        const std::vector<std::pair<std::string, std::string>> bad = lsp_->fatal_files(r.shown);
         if (!bad.empty()) out += "  could not read " + std::to_string(bad.size()) + (bad.size() == 1 ? " file" : " files") + " whole (Show the files the language servers could not read)\n";
     }
     // (This machine's that went, by project: stopped by themselves, or would not start.)
     bool said = false;
-    for (const Lsp::Down& d : lsp_.downs()) {
+    for (const Lsp::Down& d : lsp_->downs()) {
         if (d.crashed && !d.held && d.due) continue;  // (started again)
         if (!said) out += "\nStopped, or would not start (Restart this file's language server, or the status bar's mark, tries one again):\n";
         said = true;
@@ -902,7 +904,7 @@ void App::lsp_servers_show() { text_tab("Language servers", lsp_servers_text());
 // Each server running (and each that failed): its log, opened.
 void App::lsp_servers_choose() {
     std::vector<std::string> names;
-    for (const Lsp::ServerRow& r : lsp_.server_rows())
+    for (const Lsp::ServerRow& r : lsp_->server_rows())
         if (std::ranges::find(names, r.name) == names.end()) names.push_back(r.name);
     for (const std::string& f : lsp_failed())
         if (const std::string n = f.substr(0, f.find('@')); std::ranges::find(names, n) == names.end()) names.push_back(n);
@@ -921,8 +923,8 @@ void App::lsp_servers_choose() {
 std::string App::index_failures_text() {
     std::string out = "Files the language servers could not read\n\n";
     size_t any = 0;
-    for (const Lsp::ServerRow& r : lsp_.server_rows()) {
-        const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
+    for (const Lsp::ServerRow& r : lsp_->server_rows()) {
+        const std::vector<std::pair<std::string, std::string>> bad = lsp_->fatal_files(r.shown);
         std::vector<std::string> said;
         std::string log;
         if (fs_read(Lsp::log_path(r.name), &log, 4u << 20)) {

@@ -6,6 +6,7 @@
 #include "applua.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "json.hpp"
 
 #include <algorithm>
@@ -21,11 +22,13 @@
 
 #include "finder.hpp"
 #include "loginpath.hpp"
+#include "lsp.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
 #include "secret.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "vivadomsgs.hpp"
 #include "wake.hpp"
 
@@ -787,11 +790,11 @@ struct ScriptApi {
         {
             const std::string line(str_at(L, 1));
             if (a.cfg_.modal) a.vim_attach();
-            a.vim_.say({});
-            a.vim_.ex(a.pane_->doc->ed, line);
+            a.vim_->say({});
+            a.vim_->ex(a.pane_->doc->ed, line);
             a.vim_after(Vim::kHandled);
         }
-        const std::string& said = a.vim_.message();
+        const std::string& said = a.vim_->message();
         if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1]))) return fail("%s", said.c_str());
         return 0;
     }
@@ -802,7 +805,7 @@ struct ScriptApi {
         if (!a.font_) return later(L, 'n');
         if (!a.cfg_.modal) return fail("blit.normal: Vim's modes are off (editor.modal)");
         a.vim_attach();
-        a.vim_.keys(a.pane_->doc->ed, str_at(L, 1));
+        a.vim_->keys(a.pane_->doc->ed, str_at(L, 1));
         a.vim_after(Vim::kHandled);
         return 0;
     }
@@ -3324,7 +3327,7 @@ struct ScriptApi {
         std::string params;
         if (lua_istable(L, 3) && !json_of(L, 3, params)) return fail("blit.lsp.request: the params hold what JSON cannot (a function, or keys that are not strings)");
         if (method.starts_with("textDocument/") && (params.empty() || params.find("\"textDocument\"") == std::string::npos)) {
-            const std::string uri = a.lsp_.uri_of(d->id);
+            const std::string uri = a.lsp_->uri_of(d->id);
             if (uri.empty()) return lua_pushboolean(L, false), 1;
             std::string td = R"({"textDocument":{"uri":)";
             json::quote(td, uri);
@@ -3333,7 +3336,7 @@ struct ScriptApi {
         }
         App::ScriptUi& s = ui(L);
         const u64 tag = s.next_lsp_ask++;
-        if (!a.lsp_.request_raw(d->id, method, params, tag)) return lua_pushboolean(L, false), 1;
+        if (!a.lsp_->request_raw(d->id, method, params, tag)) return lua_pushboolean(L, false), 1;
         lua_pushvalue(L, 4);
         s.lsp_asks[tag] = {luaL_ref(L, LUA_REGISTRYINDEX), owner(L)};
         lua_pushboolean(L, true);
@@ -3342,7 +3345,7 @@ struct ScriptApi {
     // blit.lsp.uri(buf) -> the buffer's URI as its language server knows it (nil: none)
     static int lsp_uri(lua_State* L) {
         Doc* d = doc_at(L, 1);
-        const std::string uri = d ? app(L).lsp_.uri_of(d->id) : std::string();
+        const std::string uri = d ? app(L).lsp_->uri_of(d->id) : std::string();
         if (uri.empty()) lua_pushnil(L);
         else lua_pushlstring(L, uri.data(), uri.size());
         return 1;
@@ -3353,7 +3356,7 @@ struct ScriptApi {
     static int diagnostics_get(lua_State* L) {
         Doc* d = doc_at(L, 1);
         if (!d) return fail("blit.diagnostics.get: no such buffer");
-        const std::vector<Diagnostic>* list = app(L).lsp_.diagnostics_of(d->id);
+        const std::vector<Diagnostic>* list = app(L).lsp_->diagnostics_of(d->id);
         lua_createtable(L, list ? static_cast<int>(std::min<size_t>(list->size(), 1u << 16)) : 0, 0);
         if (!list) return 1;
         const Buffer& b = d->ed.buf;

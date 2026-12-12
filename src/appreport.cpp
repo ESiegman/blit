@@ -13,7 +13,9 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "lsp.hpp"
 #include "report.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -101,7 +103,7 @@ bool App::report_outline() {
 // Enter in a report: a table's line, its table; else the word's place in the design.
 bool App::report_key(const SDL_KeyboardEvent& k) {
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     const Report* r = report_here();
     if (!r) return false;
     Doc& d = *pane_->doc;

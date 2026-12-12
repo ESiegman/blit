@@ -19,9 +19,13 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
+#include "lsp.hpp"
+#include "remotewatch.hpp"
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -622,7 +626,7 @@ void App::panel_show_tab(u32 tab) {
     if (!s.open) panel_toggle();
     s.tab = tab;
     panel_script_id_.clear();
-    if (tab == kTabGit && cfg_.git) git_.refresh();
+    if (tab == kTabGit && cfg_.git) git_->refresh();
     s.touch();
     dirty_ = true;
 }
@@ -654,7 +658,7 @@ size_t App::panel_problem() const { return side_->problem; }
 // files (in the order the Problems tab has them), round the ends.
 void App::problem_step(int by) {
     if (build_step(by)) return;
-    const std::vector<ProblemFile>& files = lsp_.problems();
+    const std::vector<ProblemFile>& files = lsp_->problems();
     const size_t n = count_problems(files);
     if (n == 0) {
         if (const std::string failed = build_failure(); !failed.empty()) notify(failed, 1);
@@ -697,7 +701,7 @@ void App::problem_step(int by) {
 // The language servers' problem i, counted across files: its file comes to
 // the front (opened, if it is not), at its line.
 void App::lsp_go_problem(size_t i) {
-    const std::vector<ProblemFile>& files = lsp_.problems();
+    const std::vector<ProblemFile>& files = lsp_->problems();
     const ProblemFile* file = nullptr;
     const ProblemFile::Item* it = lsp_problem(files, i, &file);
     if (!it) return;
@@ -726,7 +730,7 @@ std::string App::problems_dump() {
     term_sync();
     const std::vector<BuildProblem>& bp = build_problems();
     const std::vector<BuildGroup>& groups = build_groups();
-    const std::vector<ProblemFile>& files = lsp_.problems();
+    const std::vector<ProblemFile>& files = lsp_->problems();
     const size_t n = count_problems(files);
     std::string out = "button: " + build_label() + " | " + (!groups.empty() ? group_words(groups[0]) : "file " + std::to_string(n));
     const Side& s = *side_;
@@ -800,7 +804,7 @@ void App::panel_show_git() {
     Side& s = *side_;
     s.tab = kTabGit;
     panel_focus(true);
-    git_.refresh();
+    git_->refresh();
     s.touch();
     dirty_ = true;
 }
@@ -825,7 +829,7 @@ void App::panel_session_set(bool open, const std::string& tab, int cols) {
     context_close("tree");
     if (open && !s.rooted) panel_set_workdir(default_workdir());
     s.open = open;  // (not panel_toggle(): the views stay where the session put them)
-    if (s.tab == kTabGit) git_.refresh();
+    if (s.tab == kTabGit) git_->refresh();
     s.touch();
     pane_->cache_rev = ~0ull;
     dirty_ = true;
@@ -1080,7 +1084,7 @@ void App::watch_tick() {
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
     if (std::exchange(watch_files_, false)) reload_changed();  // (an open file another program wrote)
-    if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_.refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
+    if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_->refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
     if (std::exchange(project_heard_, false)) project_files_check();
 }
 
@@ -1248,7 +1252,7 @@ std::string App::tree_marks_dump() {
 void App::panel_marks() {
     Side& s = *side_;
     const std::string& root = s.tree.root();
-    const u64 diag = lsp_.problems_generation(), bprob = build_counts_.prob_gen;
+    const u64 diag = lsp_->problems_generation(), bprob = build_counts_.prob_gen;
     if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
     s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
     s.marks.clear();
@@ -1300,7 +1304,7 @@ void App::panel_marks() {
         ++(severity == 1 ? m.errors : m.warnings);
         up(p, severity == 1 ? kInkDiagnostic : kInkDiagnostic + 1, severity == 1 ? 5 : 3);
     };
-    for (const ProblemFile& f : lsp_.problems())
+    for (const ProblemFile& f : lsp_->problems())
         for (const ProblemFile::Item& it : f.items) problems(f.path, it.severity);
     for (const BuildProblem& b : build_problems()) problems(b.path, b.severity);
 }
@@ -1677,7 +1681,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         at = (at + (shift ? all.size() - 1 : 1)) % all.size();
         s.tab = all[at].first;
         panel_script_id_ = all[at].second;
-        if (s.tab == kTabGit) git_.refresh();
+        if (s.tab == kTabGit) git_->refresh();
         s.touch();
         dirty_ = true;
         return true;
@@ -1728,7 +1732,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         // goes to the first), Left goes from a note to its problem and
         // closes an open one.
         const std::vector<BuildProblem>& bp = build_problems();
-        const std::vector<ProblemFile>& files = lsp_.problems();
+        const std::vector<ProblemFile>& files = lsp_->problems();
         const u32 nb = static_cast<u32>(bp.size()), n = nb + static_cast<u32>(count_problems(files));
         const auto notes = [&](u32 i) { return static_cast<i32>(i < n ? note_count(bp, files, i) : 0); };
         const auto is_open = [&](u32 i) { return notes(i) > 0 && s.problem_open.contains(problem_key(bp, files, i)); };
@@ -1985,7 +1989,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
         for (size_t t = 0; t < all.size() && t < s.tab_x.size(); ++t)
             if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = all[t].first, panel_script_id_ = all[t].second;
-        if (s.tab == kTabGit) git_.refresh();
+        if (s.tab == kTabGit) git_->refresh();
         if (s.tab == kTabScript) script_panels_seen();
         return true;
     }
@@ -2019,7 +2023,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (s.tab == kTabProblems) {
         const std::vector<BuildProblem>& bp = build_problems();
-        const std::vector<ProblemFile>& files = lsp_.problems();
+        const std::vector<ProblemFile>& files = lsp_->problems();
         const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
         const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
         if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
@@ -2198,7 +2202,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         s.top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(rows, s.body_rows)));
     } else {
         const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(w.y * 3));
-        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(build_groups(), build_problems(), lsp_.problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
+        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(build_groups(), build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
     }
     s.touch();
     dirty_ = true;
@@ -2235,7 +2239,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     const std::string made = s.tab == kTabDebug || s.tab == kTabProfile ? build_program() : std::string();
     const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
-                       (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
+                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
                        (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_) ||
                        (s.drawn_script != script_panels_gen());
@@ -2246,7 +2250,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_rows = rows;
         s.drawn_cols = cols;
         s.drawn_file = open_file;
-        s.drawn_diag = lsp_.problems_generation();
+        s.drawn_diag = lsp_->problems_generation();
         s.drawn_bprob = build_counts_.prob_gen;
         s.drawn_git = git_gen_;
         s.drawn_prof = prof_gen_;
@@ -2507,7 +2511,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             // files, then what the language servers report, across files too.
             const std::vector<BuildProblem>& bp = build_problems();
             const std::vector<BuildGroup>& groups = build_groups();
-            const std::vector<ProblemFile>& files = lsp_.problems();
+            const std::vector<ProblemFile>& files = lsp_->problems();
             const size_t nl = count_problems(files);
             auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
                 const std::string count = std::to_string(n);
@@ -2516,7 +2520,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             };
             auto lsp_heading = [&](u32 r) {
                 if (nl) heading(r, "Problems", nl);
-                else if (!lsp_.attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
+                else if (!lsp_->attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
                 else words_at(r, 0, "No problems", ink::kMuted, cols);
             };
             // A run's heading: its name, how many, and how it goes (in the

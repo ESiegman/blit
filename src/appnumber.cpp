@@ -6,6 +6,7 @@
 // and binary, Enter putting the one chosen in at the cursor.
 #include "app.hpp"
 #include "calc.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -63,8 +64,8 @@ void App::calc_open(const std::string& expr) {
             if (!d || d != pane_->doc || i < 0 || static_cast<size_t>(i) >= rows.size() || d->read_only) return;
             if (cfg_.modal) {
                 vim_attach();
-                vim_.set_register('"', rows[static_cast<size_t>(i)], false);
-                vim_.keys(d->ed, vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace ? "<C-r>\"" : "p");
+                vim_->set_register('"', rows[static_cast<size_t>(i)], false);
+                vim_->keys(d->ed, vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace ? "<C-r>\"" : "p");
                 vim_after(Vim::kHandled);
             } else {
                 d->ed.insert(rows[static_cast<size_t>(i)]);

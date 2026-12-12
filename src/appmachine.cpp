@@ -37,6 +37,7 @@
 
 #include "app.hpp"
 #include "datafile.hpp"
+#include "debugger.hpp"
 #include "gpusample.hpp"
 #include "missing.hpp"
 #include "remote.hpp"

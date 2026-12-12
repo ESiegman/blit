@@ -29,6 +29,7 @@
 #include "matlab.hpp"
 #include "matlabsession.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -416,7 +417,7 @@ bool App::docs_key(const SDL_KeyboardEvent& k) {
     if (!d || !d->docs) return false;
     // Enter on a link: a documentation page in the Docs tab; Shift+Enter: in the browser.
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-        if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+        if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
         const Buffer& b = d->ed.buf;
         const u64 at = d->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
         const std::string text = b.text(start, d->ed.line_end(line) - start);
@@ -460,7 +461,7 @@ bool App::docs_key(const SDL_KeyboardEvent& k) {
 
 // The hover shown, in the Docs tab (a second K or Cmd+I on the same place).
 void App::docs_from_hover(const std::string& word) {
-    const std::string& md = lsp_.hover_markdown();
+    const std::string& md = lsp_->hover_markdown();
     if (md.empty()) return notify("Nothing to show: the language server says nothing here", 1);
     docs_open(word.empty() ? "hover" : word, md);
 }

@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "pathmap.hpp"
+#include "termtabs.hpp"
 #include "trust.hpp"
 #include "builds.hpp"
 #include "flash.hpp"

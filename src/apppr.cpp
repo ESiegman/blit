@@ -161,7 +161,7 @@ void App::pr_menu(i64 n) {
 void App::pr_checkout(i64 n) {
     if (is_remote(git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
         const std::string branch = "pr-" + std::to_string(n);
-        git_.run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
+        git_->run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
         git_act({"switch", branch}, "Switch to " + branch);
         pr_comments(n, false);
         return;
@@ -169,7 +169,7 @@ void App::pr_checkout(i64 n) {
     pr_run({"pr", "checkout", std::to_string(n)}, [this, n](int code, const std::string& out, const std::string& err) {
         if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         git_switch_mark();  // (its branch's working set back without asking: it was checked out here)
-        if (cfg_.git) git_.refresh();
+        if (cfg_.git) git_->refresh();
         reload_changed();  // (the files are the pull request's now)
         notify("Checked out #" + std::to_string(n));
         pr_comments(n, false);
@@ -561,7 +561,7 @@ void App::pr_tab_fill(i64 n, const std::string& view) {
     // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
     const std::string root = git_root();
     if (!root.empty() && is_remote(root))  // (there: by blit's git, which runs where the repository is)
-        git_.text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
+        git_->text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
     else if (!root.empty())
         script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
     dirty_ = true;

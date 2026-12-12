@@ -37,6 +37,7 @@
 
 #include "app.hpp"
 #include "json.hpp"
+#include "render.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -229,7 +230,7 @@ bool App::drive_begin() {
 }
 
 int App::run_drive() {
-    if (opt_.off_w == 0 && !gpu_.set_offscreen(px_w_, px_h_)) return 1;
+    if (opt_.off_w == 0 && !gpu_->set_offscreen(px_w_, px_h_)) return 1;
     if (!drive_begin()) return 1;
     DrivePrinted& printed = *g_printed;
     const int answers = g_answers, err = ::fileno(stderr);

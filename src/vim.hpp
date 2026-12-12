@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "editor.hpp"
+#include "vimpattern.hpp"
 #include "regex.hpp"
 
 namespace blit {
@@ -299,15 +300,7 @@ public:
     // The search pattern whose matches are to be shown (hlsearch), or empty.
     // A pattern with nothing special in it is looked for as text (the
     // fastest way); any other is a regular expression (regex.hpp).
-    struct Pattern {
-        std::string text;  // what to look for, literally; with `re`, the pattern as typed
-        bool ignore_case = false, word = false;
-        std::shared_ptr<const VimRegex> re;
-        std::string error;  // it is no pattern: Vim's message saying why
-        bool keep_case = false;  // (replacing: what replaces a match takes its case, see match_case)
-        bool empty() const { return text.empty() && !re; }
-        bool bad() const { return !error.empty(); }
-    };
+    using Pattern = VimPattern;  // (vimpattern.hpp)
     const Pattern& highlight() const {
         static const Pattern none;
         return highlight_on_ ? pattern_ : none;

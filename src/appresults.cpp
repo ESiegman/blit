@@ -16,7 +16,9 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "lsp.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -121,7 +123,7 @@ void App::results_open(int kind) {
             h.severity = p.severity;
             hits.push_back(std::move(h));
         }
-        for (const ProblemFile& f : lsp_.problems())
+        for (const ProblemFile& f : lsp_->problems())
             for (const ProblemFile::Item& it : f.items) {
                 ResultHit h;
                 h.path = f.path, h.line = it.line, h.col = it.col;
@@ -281,8 +283,8 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.visual() || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->visual() || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     } else if (t.editing) {
         return false;
     }

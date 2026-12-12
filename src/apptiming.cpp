@@ -20,6 +20,7 @@
 #include "hdlindex.hpp"
 #include "netlist.hpp"
 #include "timingpaths.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -281,7 +282,7 @@ void App::timing_schematic(i32 path, i32 hop) {
 // Keys in the tab: Enter opens a path or goes to a hop's place; gd, g w, g s.
 bool App::timing_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !timing_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     TimingUi& u = *timingui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = pane_->doc->ed;

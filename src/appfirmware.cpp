@@ -23,6 +23,7 @@
 #include "remote.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
+#include "termtabs.hpp"
 #include "usb.hpp"
 #include "wake.hpp"
 

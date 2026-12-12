@@ -400,11 +400,11 @@ bool App::git_binary_view(const std::vector<std::string>& args, const std::strin
     w.kind = kind_of;
     w.a.name = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
     w.a.have = true;
-    git_.text(d.id, {"show", old_rev + ":" + rel}, {});
+    git_->text(d.id, {"show", old_rev + ":" + rel}, {});
     ++w.waiting;
     if (kind == gitui::kViewStaged) {
         w.b.name = "staged", w.b.have = true;
-        git_.text(d.id, {"show", ":" + rel}, {});
+        git_->text(d.id, {"show", ":" + rel}, {});
         ++w.waiting;
     } else {
         w.b.name = "now", w.b.path = file;

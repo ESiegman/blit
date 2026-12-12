@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 
 namespace blit {
 
@@ -16,7 +17,7 @@ struct App::Pdfs final : PdfTabs::Host {
     App& app;
     PdfTabs tabs;
 
-    explicit Pdfs(App& a) : app(a), tabs(*this, a.gpu_) {}
+    explicit Pdfs(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }

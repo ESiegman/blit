@@ -8,10 +8,12 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wrap.hpp"
 
 namespace blit {
@@ -113,7 +115,7 @@ void App::select_grow(bool grow) {
         } else {
             ed.move_to(r.first, false);
         }
-        if (cfg_.modal) vim_.adopt_selection(ed);
+        if (cfg_.modal) vim_->adopt_selection(ed);
         u64 a = 0, b = 0;
         const bool v = vim_selection(&a, &b);
         selected(ed, v, a, b, &g.now.first, &g.now.second);
@@ -957,7 +959,7 @@ void App::ruler_layout(const TextView& v) {
     }
     if (!p.ruler) p.ruler = std::make_shared<Ruler>();
     Ruler& r = *p.ruler;
-    const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id);
+    const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
     const std::vector<u64>* matches = find_file_matches(d.id);
     const u32 places = rows * 3;
     auto place_of = [&](u64 line) { return static_cast<u32>(std::min<u64>(places - 1, row_of_line(line) * places / total)); };
@@ -970,7 +972,7 @@ void App::ruler_layout(const TextView& v) {
     mix(rows);
     mix(total);
     mix(d.folds.generation());
-    mix(lsp_.diagnostics_generation());
+    mix(lsp_->diagnostics_generation());
     mix(diags ? diags->size() : 0);
     mix(d.hunks_gen);
     mix(debug_gen_);

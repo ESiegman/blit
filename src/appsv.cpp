@@ -55,6 +55,7 @@
 #include "svuvm.hpp"
 #include "svxtrace.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 #include "waveflow.hpp"
 #include "wavetabs.hpp"
@@ -2145,7 +2146,7 @@ void App::sv_explain(const std::string& given) {
 bool App::sv_key(const SDL_KeyboardEvent& k) {
     Doc* d = pane_->doc;
     if (!d || !d->sv || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     SvTab& t = *d->sv;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());

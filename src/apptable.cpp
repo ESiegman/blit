@@ -16,6 +16,7 @@
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 #include "table.hpp"
 #include "tabletabs.hpp"
 #include "tfevents.hpp"
@@ -28,7 +29,7 @@ struct App::Tables final : TableTabs::Host {
     App& app;
     TableTabs tabs;
 
-    explicit Tables(App& a) : app(a), tabs(*this, a.gpu_) {}
+    explicit Tables(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }

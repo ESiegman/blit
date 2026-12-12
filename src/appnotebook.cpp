@@ -28,6 +28,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "projenv.hpp"
 #include "fsio.hpp"
 #include "inspect.hpp"
@@ -44,6 +45,7 @@
 #include "remote.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -957,7 +959,7 @@ bool App::nb_key(const SDL_KeyboardEvent& k) {
         return nb_command_mode();
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if ((!pane_->doc->nb && !nb_matlab_here(*pane_->doc)) || find_open_ || panel_has_keyboard()) return false;
-    if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;
+    if (cfg_.modal && vim_->mode() == Vim::kCommand) return false;
     const SDL_Keymod mods = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT);
     if (mods && !(mods & ~SDL_KMOD_CTRL)) return nb_cell(CellOp::kRunStay);
     if (mods && !(mods & ~SDL_KMOD_GUI)) return nb_cell(CellOp::kRunStay);

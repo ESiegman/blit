@@ -47,6 +47,8 @@
 #include <set>
 
 #include "app.hpp"
+#include "grammars.hpp"
+#include "lsp.hpp"
 #include "netlog.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
@@ -634,7 +636,7 @@ void App::py_sync() {
     }
     for (const std::string& s : said) notify(s);
     for (const std::string& dir : news)
-        if (const std::optional<PyFound> f = py_known(dir); f && !f->exe.empty()) lsp_.set_python(dir, f->exe);
+        if (const std::optional<PyFound> f = py_known(dir); f && !f->exe.empty()) lsp_->set_python(dir, f->exe);
     std::vector<std::function<void()>> go;
     for (size_t i = 0; i < u.waiting.size();) {
         if (py_known(u.waiting[i].first)) {
