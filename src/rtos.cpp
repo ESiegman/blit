@@ -669,7 +669,7 @@ std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std:
         "      d = 0\n"
         "      while f is not None and d < 8 and f.function() is not None:\n"
         "        s = f.find_sal()\n"
-        "        print('W %d %d %s %s:%d' % (tcb, d, f.function().name, s.symtab.filename if s.symtab else '??', s.line))\n"
+        "        print('W %d %d %s %s:%d' % (tcb, d, f.function().name, s.symtab.filename if s.symtab else '?\?', s.line))\n"
         "        f = f.older()\n"
         "        d += 1\n"
         "    except Exception:\n"

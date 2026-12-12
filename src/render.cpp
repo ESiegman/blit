@@ -734,14 +734,14 @@ void Renderer::find_emoji(Font& font, const FrameDesc& fd, const u32* cells, con
 void Renderer::fd_reset() {
     FrameDesc& fd = *fd_;
     static const TextView kView{};
-    static const Popup kPopup{};
+    static const Popup kNoPopup{};
     static const PictureDraw kPicture{};
     static const FrameDesc* const kFresh = new FrameDesc;  // (its scalars and theme)
     const u32 views = std::min(std::max(fd_views_, fd.view_count) + 1, kMaxViews);
     const u32 popups = std::min(std::max(fd_popups_, fd.popup_count) + 1, kMaxPopups);
     const u32 pictures = std::min(std::max(fd_pictures_, fd.picture_count) + 1, kMaxPictures);
     std::fill(fd.views, fd.views + views, kView);
-    std::fill(fd.popups, fd.popups + popups, kPopup);
+    std::fill(fd.popups, fd.popups + popups, kNoPopup);
     std::fill(fd.pictures, fd.pictures + pictures, kPicture);
     fd.view_count = fd.popup_count = fd.picture_count = 0;
     fd.guide_px = kFresh->guide_px;

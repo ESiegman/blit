@@ -5909,9 +5909,9 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                    std::erase_if(lines, [&](const std::string& l) { return std::ranges::find(v.after, l) != v.after.end(); });  // (a restart's: there already)
                                    v.after.insert(v.after.begin(), lines.begin(), lines.end());
                                } else if (!lines.empty()) {
-                                   std::string init = ",\"initCommands\":[";
-                                   for (size_t k = 0; k < lines.size(); ++k) init += (k ? "," : "") + json::quoted(lines[k]);
-                                   args.insert(args.size() - 1, init + "]");
+                                   std::string cmds = ",\"initCommands\":[";
+                                   for (size_t k = 0; k < lines.size(); ++k) cmds += (k ? "," : "") + json::quoted(lines[k]);
+                                   args.insert(args.size() - 1, cmds + "]");
                                }
                            }
                        }

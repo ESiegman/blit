@@ -297,17 +297,17 @@ void in_pool(std::function<void()> f) {
     if (pool_threads >= kPoolMost) return;
     ++pool_threads;
     std::thread([] {
-        std::unique_lock lock(pool_mu);
+        std::unique_lock held(pool_mu);
         for (;;) {
             ++pool_idle;
-            const bool some = pool_cv.wait_for(lock, std::chrono::seconds(30), [] { return !pool_jobs.empty(); });
+            const bool some = pool_cv.wait_for(held, std::chrono::seconds(30), [] { return !pool_jobs.empty(); });
             --pool_idle;
             if (!some) break;
             std::function<void()> job = std::move(pool_jobs.front());
             pool_jobs.pop_front();
-            lock.unlock();
+            held.unlock();
             job();
-            lock.lock();
+            held.lock();
         }
         --pool_threads;
     }).detach();
@@ -327,13 +327,13 @@ void in_order(const std::shared_ptr<Serial>& q, std::function<void()> f) {
     q->jobs.push_back(std::move(f));
     if (std::exchange(q->running, true)) return;
     std::thread([q] {
-        std::unique_lock lock(q->mu);
+        std::unique_lock held(q->mu);
         while (!q->jobs.empty()) {
             std::function<void()> job = std::move(q->jobs.front());
             q->jobs.pop_front();
-            lock.unlock();
+            held.unlock();
             job();
-            lock.lock();
+            held.lock();
         }
         q->running = false;
     }).detach();
@@ -2040,10 +2040,10 @@ void poll_add(Client::Watching& w, const std::string& path, bool file) {
                 p->cv.wait_for(lock, kPollEvery, [&] { return p->stop; });
                 if (p->stop) break;
                 std::vector<std::pair<std::string, bool>> todo;
-                for (const auto& [path, it] : p->items) todo.emplace_back(path, it.second);
+                for (const auto& [where, it] : p->items) todo.emplace_back(where, it.second);
                 lock.unlock();
                 std::vector<uint64_t> now;
-                for (const auto& [path, f] : todo) now.push_back(signature(path, f));
+                for (const auto& [where, f] : todo) now.push_back(signature(where, f));
                 lock.lock();
                 bool any = false;
                 for (size_t i = 0; i < todo.size(); ++i) {
