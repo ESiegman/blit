@@ -13,7 +13,7 @@ namespace blit {
 
 void App::ec_load(Doc& d) {
     d.ec_read = true;
-    if (d.ed.path.empty() || is_remote(d.ed.path) || d.term || d.table || d.image || d.pdf || d.prof || d.wave) return;
+    if (d.ed.path.empty() || is_remote(d.ed.path) || d.drawn_over()) return;
     auto ec = std::make_shared<EditorConfig>(editorconfig_for(d.ed.path));
     if (!ec->any()) return;
     if (ec->tab_width > 0) d.ed.tab_width = static_cast<u32>(ec->tab_width);

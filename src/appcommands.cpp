@@ -89,10 +89,6 @@ std::string word_at(const Buffer& buf, u64 off) {
     return buf.text(w0, w1 - w0);
 }
 
-// A tab with text of its own to search (not a terminal, a profile, a
-// preview, a picture, a PDF or waves).
-bool has_text(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
-
 // What a command needs to be offered (App::CommandNeed), by its name: the
 // one place that says it, for the command search, the command menu and the
 // menu bar. A name here that is no command is a test's failure
@@ -424,7 +420,7 @@ bool App::Commands::git_ready(App& a) {
 // selection on, round the ends, and chosen.
 void App::Commands::find_next(App& a, bool forward) {
     Doc& d = *a.pane_->doc;
-    if (!has_text(d)) return;
+    if (!d.has_own_text()) return;
     if (a.panel_has_keyboard()) a.panel_focus(false);
     Editor& ed = d.ed;
     a.lsp_close(kPopAll);
@@ -1688,14 +1684,14 @@ u32 App::front_have() const {
     if (front.pdf) have |= kNeedPdf;
     if (front.hex) have |= kNeedHex;
     const std::string& path = front.ed.path;
-    if (front.jtree || (has_text(front) && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
+    if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
     if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
     else if (self.stream_here(nullptr, false)) have |= kNeedStream;
-    if (has_text(front)) have |= kNeedText;
+    if (front.has_own_text()) have |= kNeedText;
     return have;
 }
 
@@ -1725,7 +1721,7 @@ bool App::command_here(std::string_view title) const {
 // either case, the box that finds (and replaces) in the file.
 void App::comment_lines() {
     Doc& d = *pane_->doc;
-    if (!has_text(d) || d.settings) return;
+    if (!d.has_own_text() || d.settings) return;
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
     vim_language();  // (the file's comment syntax)
@@ -1756,7 +1752,7 @@ void App::find_in_file(bool replace) {
         find_file_open(false, {});
         return;
     }
-    if (!has_text(d) || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
+    if (!d.has_own_text() || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
     if (panel_has_keyboard()) panel_focus(false);
     Editor& ed = d.ed;
     u64 lo = ed.sel_min(), hi = ed.sel_max();
@@ -2092,7 +2088,7 @@ void App::tab_to_split(Edge edge) {
         // The split was made with a new empty file in it: that goes.
         for (size_t i = 0; i < to->docs.size(); ++i) {
             const Doc& d = *to->docs[i];
-            if (to->docs.size() > 1 && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && d.title.empty()) {
+            if (to->docs.size() > 1 && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty()) {
                 Pane* const keep = pane_;
                 pane_ = to;
                 tab_close(i, true);

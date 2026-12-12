@@ -454,7 +454,7 @@ void App::share_stop() {
 namespace {
 
 bool session_file(const Doc& d) {
-    return !d.ed.path.empty() && d.title.empty() && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.hex && !d.nb && !d.sch && !d.trace &&
+    return !d.ed.path.empty() && d.title.empty() && d.has_own_text() && !d.hex && !d.nb && !d.sch &&
            !d.asmv && !d.dired && !d.merge && !d.rebase && !d.gitview && !d.loading && !d.settings;
 }
 

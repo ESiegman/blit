@@ -248,7 +248,7 @@ const char* severity_word(u8 s) {
 
 // A tab whose text a language server could follow (not a diff, a
 // terminal, a profile, a preview, a picture or a PDF).
-bool server_text(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table; }
+bool server_text(const Doc& d) { return !d.read_only && d.has_own_text(); }
 
 // The program a server is run as, as a warning names it ("basedpyright-langserver", not the entry's "pyright").
 std::string program_of(const LspServer& s) {
@@ -2754,7 +2754,7 @@ void App::hover_script(u64 doc, u64 off, std::vector<HoverLine> lines) {
 // that completes, and text one types in.
 bool App::own_completion() const {
     const Doc* d = pane_->doc;
-    if (!cfg_.word_completion || !d || d->read_only || d->term || d->wave || d->sch || d->image || d->pdf || d->table || d->prof) return false;
+    if (!cfg_.word_completion || !d || d->read_only || d->drawn_over() || d->sch) return false;
     return !(lsp_->ready() && lsp_->can_complete() && lsp_doc_ == d);
 }
 

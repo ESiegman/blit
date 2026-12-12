@@ -204,7 +204,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // has a view blit made and drew without line numbers, a dashboard, the
     // Sizes, the stack's depth: its own words, not a file's place and language.)
     const bool view = d.no_numbers && d.read_only && ed.path.empty() && !d.title.empty();
-    const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave && !view;
+    const bool text = (d.has_own_text() || d.md) && !view;
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
@@ -513,7 +513,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
                 else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
-                else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
+                else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
@@ -905,7 +905,7 @@ void App::status_pick(int what) {
 // A file's line ends made all one kind ("\r\n", or "\n"), as one step to undo;
 // what Enter puts in from then on is that kind.
 void App::set_line_ends(Doc& d, bool crlf) {
-    if (d.read_only || d.term || d.prof || d.image || d.pdf || d.table) return;
+    if (d.read_only || d.drawn_over()) return;
     Editor& ed = d.ed;
     const std::string text = ed.buf.text(0, ed.buf.size());
     std::string out;

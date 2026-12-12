@@ -1219,7 +1219,7 @@ static std::vector<char> offered_all(const App& a, bool modal) {
 bool App::leader_ready() {
     if (!cfg_.modal || find_open_ || panel_has_keyboard() || start_shown()) return false;
     const Doc& d = *pane_->doc;
-    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (d.drawn_over()) return false;
     vim_attach();
     return vim_->idle() && vim_->showcmd().empty() && !vim_->awaiting_char();
 }
@@ -1484,7 +1484,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     std::string prefix;
     if (cfg_.modal && !u.open && !find_open_ && !panel_has_keyboard() && !start_shown()) {
         const Doc& d = *pane_->doc;
-        if (!d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave && vim_->mode() != Vim::kCommand) prefix = vim_prefix(vim_->showcmd());
+        if (d.has_own_text() && vim_->mode() != Vim::kCommand) prefix = vim_prefix(vim_->showcmd());
     }
     if (prefix != u.prefix) {
         u.prefix = prefix;

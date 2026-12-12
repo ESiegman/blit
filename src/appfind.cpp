@@ -1171,7 +1171,7 @@ bool App::Find::open_in(App& a, Pane* dest, const std::string& path, bool drop_b
         a.focus_pane(dest);
         for (size_t i = 0; drop_blank && i < a.pane_->docs.size() && a.pane_->docs.size() > 1; ++i) {
             const Doc& d = *a.pane_->docs[i];
-            if (d.id != id && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.title.empty() && !d.term && !d.prof) {
+            if (d.id != id && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.title.empty() && d.has_own_text()) {
                 a.tab_close(i, true);
                 break;
             }

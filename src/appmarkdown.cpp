@@ -975,7 +975,7 @@ bool App::md_hit(int px, int py, Pane** pane, u32* row, u32* col) {
 void App::md_present() {
     Doc& d = *pane_->doc;
     if (d.md) return;  // (the preview in front already)
-    if (d.term || d.prof || d.image || d.pdf || d.table || d.wave || file_language() != "markdown") return;
+    if (d.drawn_over() || file_language() != "markdown") return;
     const u64 id = d.id;
     for (size_t i = 0; i < pane_->docs.size(); ++i)  // (its preview a tab of this split already)
         if (pane_->docs[i]->md && pane_->docs[i]->md->source == id && !pane_->docs[i]->md->notebook) {

@@ -748,7 +748,7 @@ void App::sync_grammars() {
 // is made again, not at every frame.
 bool App::grammar_missing() {
     const Doc& d = *pane_->doc;
-    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (!cfg_.syntax || d.syntax.active() || !d.syntax_wanted()) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
     SyntaxOptions so;
@@ -1305,7 +1305,7 @@ bool App::save() {
 // finds things, which starts at the name it has (save_named() saves it).
 void App::save_as() {
     const Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table) return;  // (no text of its own to write)
+    if (d.read_only || d.drawn_over()) return;  // (no text of its own to write)
     if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
     save_as_box();
 }
@@ -1553,7 +1553,7 @@ void App::jump_record() { jump_note(*pane_->doc, pane_->doc->ed.cursor()); }
 
 bool App::jump_note(const Doc& d, u64 off) {
     if (!jumps_ || jumps_->going) return false;
-    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
+    if (!d.restorable()) return false;  // (no text to come back to)
     Jumps& j = *jumps_;
     const Buffer& b = d.ed.buf;
     Jumps::Place p;

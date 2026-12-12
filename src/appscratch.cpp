@@ -32,7 +32,7 @@ std::string App::scratch_dir() const {
 }
 
 bool App::scratch_kept(const Doc& d) const {
-    return d.ed.path.empty() && d.title.empty() && !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.hex && !d.nb &&
+    return d.ed.path.empty() && d.title.empty() && !d.read_only && d.has_own_text() && !d.hex && !d.nb &&
            d.ed.buf.size() > 0 && d.ed.buf.size() <= kScratchMost && !scratch_dir().empty();
 }
 

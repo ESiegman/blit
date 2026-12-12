@@ -1396,7 +1396,7 @@ bool App::context_pick(std::string_view label) {
 // is selected), and what is done to the text there and the plugins' items.
 void App::editor_context(float mx, float my) {
     Doc& d = *pane_->doc;
-    if (d.term || d.prof || d.loading || d.wave || d.sch || d.image || d.pdf || d.table) return;  // (text only: those have their own clicks)
+    if (d.drawn_over() || d.loading || d.sch) return;  // (text only: those have their own clicks)
     Editor& ed = d.ed;
     const u64 off = offset_at_point(mx, my);
     u64 lo = ed.sel_min(), hi = ed.sel_max();

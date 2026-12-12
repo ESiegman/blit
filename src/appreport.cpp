@@ -39,7 +39,7 @@ std::string design_name(std::string word) {
 // The report in front, read (again, when its text has changed); null if the file is no report.
 const Report* App::report_here() {
     Doc* d = pane_->doc;
-    if (!d || d->term || d->table || d->pdf || d->image || !report_path(d->ed.path)) return nullptr;
+    if (!d || d->drawn_over() || !report_path(d->ed.path)) return nullptr;
     auto& [rev, rep] = reports_[d->id];
     if (rev != d->ed.revision() + 1) {
         rep = std::make_shared<Report>(report_read(d->ed.buf.text(0, d->ed.buf.size())));

@@ -371,7 +371,7 @@ bool App::vim_owns_key(const SDL_KeyboardEvent& k) {
     if (!(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     if (find_open_ || panel_has_keyboard()) return false;
     const Doc& d = *pane_->doc;
-    if (d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (d.drawn_over()) return false;
     if ((k.key == SDLK_N || k.key == SDLK_P) && lsp_completing()) return false;
     vim_attach();
     return vim_takes_ctrl(k.key, vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace);
@@ -384,7 +384,7 @@ std::string App::key_taken_by(const SDL_KeyboardEvent& k) {
         const bool arrow = k.key == SDLK_LEFT || k.key == SDLK_RIGHT || k.key == SDLK_UP || k.key == SDLK_DOWN;
         return k.key < 128 && !arrow ? "the terminal program's" : "";
     }
-    if (!cfg_.modal || (k.mod & SDL_KMOD_ALT) || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return {};
+    if (!cfg_.modal || (k.mod & SDL_KMOD_ALT) || d.drawn_over()) return {};
     vim_attach();
     const Vim::Mode m = vim_->mode();
     const bool insert = m == Vim::kInsert || m == Vim::kReplace;

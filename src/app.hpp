@@ -273,6 +273,9 @@ struct OtherViews final : EditWatch {
     void edited(u64 start, u64 old_end, u64 new_end) override;
 };
 
+// What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
+enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave };
+
 struct Doc {
     Editor ed;
     Syntax syntax;  // after ed: it must let go of the buffer first
@@ -389,9 +392,9 @@ struct Doc {
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
     std::shared_ptr<struct SvTab> sv;            // a SystemVerilog view's tab: a regression, a simulation's log, assertions, coverage, UVM's structure, registers (appsv.cpp)
-    std::shared_ptr<struct ContainersTab> containers;
-    std::shared_ptr<struct MachineTab> machine;
-    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)
+    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -407,6 +410,29 @@ struct Doc {
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
+    // What the tab is: its text (a file's, or the lines of a tab of blit's
+    // own: Git's, results, settings...), or a view of its own drawn over the
+    // text area, one of those above. Asked through these, not by a list of
+    // the views at each place, so that a new view is added once: here.
+    DocKind kind() const {
+        if (term) return DocKind::kTerminal;
+        if (prof) return DocKind::kProfile;
+        if (trace) return DocKind::kTrace;
+        if (md) return DocKind::kMarkdown;
+        if (image) return DocKind::kImage;  // (a schematic's too: its picture is image's)
+        if (pdf) return DocKind::kPdf;
+        if (table) return DocKind::kTable;
+        if (wave) return DocKind::kWave;
+        return DocKind::kText;
+    }
+    // A view drawn over the text area: the text under it is not what is
+    // seen, and is not edited, completed, parsed, saved or brought back.
+    bool drawn_over() const { return kind() != DocKind::kText; }
+    bool has_own_text() const { return kind() == DocKind::kText; }
+    // Its text parsed for syntax; its tab brought back with the session (one
+    // with no file and no text: nothing to come back to).
+    bool syntax_wanted() const { return has_own_text(); }
+    bool restorable() const { return has_own_text() && !(ed.path.empty() && ed.buf.size() == 0); }
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
     bool ui_face = false;  // a page of blit's own (Settings): its text drawn in the UI face (App::ui_view_layout)

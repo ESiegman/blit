@@ -27,6 +27,12 @@ RULES = [
     (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
      {"src/process.cpp", "src/pty.cpp", "src/agent/blit-agent.cpp", "src/pump.cpp"},
      "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
+    # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
+    # has_own_text, syntax_wanted, restorable), not a list of the views at
+    # each place (lists that each left out a different one).
+    (re.compile(r"(?:(?:\|\||&&)\s*!?\s*(?:\w+(?:\.|->))+(?:term|prof|trace|md|image|pdf|table|wave)\b(?!\s*(?:\.|->|\())[^\n;]*?){3}"),
+     {"src/app.hpp"},
+     "a list of the tab views: ask Doc::kind, drawn_over or has_own_text (app.hpp)"),
 ]
 
 

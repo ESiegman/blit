@@ -376,7 +376,7 @@ void App::nb_script_kernel() {
         if (!nb_run_cell()) notify("The file has no # %% cells");
         return;
     }
-    if (d.term || d.read_only || d.md || d.table || d.prof) return notify("Not a script", 1);
+    if (d.drawn_over() || d.read_only) return notify("Not a script", 1);
     const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
     if (!python) return notify("Only a Python script's cells run in a kernel", 1);
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
@@ -1678,7 +1678,7 @@ void App::nb_gather() {
 // A MATLAB script with %% sections: Ctrl+Return and Shift+Return run them
 // (in the MATLAB blit keeps running, appmatlab.cpp), as a notebook's cells.
 bool App::nb_matlab_here(const Doc& d) {
-    if (d.nb || d.term || d.read_only || d.table || d.md || d.prof) return false;
+    if (d.nb || d.drawn_over() || d.read_only) return false;
     if (doc_language(d) != "matlab" && !d.ed.path.ends_with(".m")) return false;
     const std::vector<CellLines> lines = notebook_cell_lines(d.ed.buf.text(0, std::min<u64>(d.ed.buf.size(), 8u << 20)));
     return !lines.empty() && !(lines.size() == 1 && lines[0].head == lines[0].first);

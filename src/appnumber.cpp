@@ -20,7 +20,7 @@ bool c_like(const std::string& lang) {
 
 std::vector<std::string> App::number_hover(u64 off) const {
     const Doc& d = *pane_->doc;
-    if (d.term || d.image || d.pdf || d.table || d.wave || off >= d.ed.buf.size()) return {};
+    if (d.drawn_over() || off >= d.ed.buf.size()) return {};
     const u64 line = d.ed.buf.line_of(off), ls = d.ed.buf.line_start(line), le = d.ed.line_end(line);
     if (le - ls > 4096) return {};
     const std::string text = d.ed.buf.text(ls, le - ls);

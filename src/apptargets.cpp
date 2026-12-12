@@ -2195,7 +2195,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const int inner = width - pt(28);
     // What it inspects: the split in front, or (a terminal, a picture in
     // front) the split with text last in front.
-    auto texty = [](const Doc& x) { return !x.term && !x.prof && !x.trace && !x.image && !x.pdf && !x.table && !x.wave; };
+    auto texty = [](const Doc& x) { return x.has_own_text() || x.md; };  // (a Markdown preview's: its file's)
     Pane* src = pane_;
     if (!texty(*pane_->doc)) {
         for (const std::unique_ptr<Pane>& p : panes_)

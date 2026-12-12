@@ -276,7 +276,7 @@ void App::split_close() {
         windows_closing_.push_back(p->win);
         return;
     }
-    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && d.title.empty(); };
+    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty(); };
     const bool last = std::ranges::none_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane(); });
     if (last) {  // (beside the terminals' split, if that is on show, there is no other)
         for (size_t i = p->docs.size(); i-- > 0;) {

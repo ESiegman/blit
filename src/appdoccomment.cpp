@@ -71,7 +71,7 @@ bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
     if (cfg_.modal && vim_->mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
+    if (d.read_only || d.vendor_locked() || d.drawn_over() || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
     const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
     if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
@@ -109,7 +109,7 @@ bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
 void App::doc_comment_insert() {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.term || d.image || d.pdf || d.table) return notify("Not in a file of code", 1);
+    if (d.read_only || d.drawn_over()) return notify("Not in a file of code", 1);
     const std::string lang = file_language();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;

@@ -122,7 +122,7 @@ KindLook kind_look(u8 k) {
     }
 }
 
-bool texty(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave; }
+bool texty(const Doc& d) { return d.has_own_text() || d.md; }  // (a Markdown preview's: its file's)
 
 std::string clock_of(i64 ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
