@@ -156,7 +156,7 @@ case: a match all in capitals is replaced in capitals, one all in small
 letters in small letters, one with a capital first with a capital first
 (`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
 mix is replaced as typed. Each is in the command search too (**Find: whole
-words on or off**, **Replace: keep each match's case, or not**).
+words on or off**, **Replace: keep each match's case (on or off)**).
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of
@@ -790,7 +790,8 @@ what the project's folder adds to a login shell there, asked once a folder (by y
 the machine the folder is on) and kept; a PATH it puts folders before or
 after is those around blit's own. What it adds comes from
 `.blit/env`, a shell snippet blit
-sources there (`module load rocm`, `export CUDA_HOME=...`), direnv's
+sources there (`module load rocm`, `export CUDA_HOME=...`) once you trust
+the folder, and as it was then (see Trusting a folder in plugins.md), direnv's
 `.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
 tools and variables as mise trusts its file. The project's folder is the
 nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
@@ -817,6 +818,23 @@ opens any one's log. **Show the files the language servers could not
 read** (`\ xf`) lists the files whose server gave up on them (a fatal
 error: a header not found, too many errors), with why, and the errors each
 server's log has (clangd's `E[...]` lines), the last thirty.
+
+A server that stops by itself (a crash, or out of memory) is said to
+have stopped, with how ("clangd stopped (Segmentation fault)"), and is
+started again after a moment, its files opened on it again: half a
+second, then one, two and four. If it stops five times in three minutes
+it is not started again for that project (other projects keep theirs),
+the bottom line marks it ("· clangd (stopped)"; a click starts it again
+or shows its log), and the message has a Restart button. A server that
+would not start is marked "(would not start)" in the same way, and
+another server for the language is tried for that project.
+**Restart this file's language server** starts the front file's server
+again alone, the others left as they are.
+
+What a server says to you, an error or a warning (a configuration it
+cannot use, a workspace it cannot load), is shown as a message, each
+once; its other messages go to its log. A question it asks comes with
+its answers as a button (or a list to choose from).
 
 **Restart the language server** (in the command palette) stops every
 server and starts the open files' servers again, trying once more any
@@ -846,7 +864,13 @@ made); on a Mac, every folder under it.
   line has several problems, only warnings, or a message longer than the
   room there), the line's problems are shown in full under it, except
   while typing or when another box is open. Resting the mouse on an
-  underline, or Cmd+I with the cursor there, shows all of it.
+  underline, or Cmd+I with the cursor there, shows all of it. Code a
+  server says is not needed (an unused import or variable, from pyright,
+  Ruff or clangd) is drawn faded rather than underlined when it is a
+  hint, and deprecated code (a problem saying so, or the server's colours
+  marking it) is struck through, in the completion list too. Where a
+  problem names a page explaining its rule (Ruff's, clang-tidy's), Option+Enter
+  offers to open it.
 - **clangd without a compile command.** When a C or C++ source clangd has
   isn't in the `compile_commands.json` clangd would find (beside it, in a
   folder above, in a build folder, or the one `.clangd` names), or there
@@ -929,9 +953,15 @@ made); on a Mac, every folder under it.
   name (`std::vector`, `printf`) in its C and C++ sets before the man
   pages, and its pages, links and all, are read from it. `docs.devdocs`
   names another place to fetch from (a mirror).
-- **Signature help** appears after `(` and follows the argument being typed.
+- **Signature help** appears after `(` and follows the argument being
+  typed, through an inner call's `)` and onto the next line of an argument
+  list; it closes when the server says the cursor has left the call.
+  Option+Up and Option+Down (Alt elsewhere) go through the overloads.
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
-  definition in another file opens that file.
+  definition in another file opens that file. Several (an overloaded name,
+  a virtual call) are listed to choose from; with none, a definition the
+  syntax tree has in the file, else "No definition found", with the
+  project searched for the name a click away.
 - **Document links**: where the server marks a stretch of text as a link
   (an `#include`'s file, an address in a comment), Cmd+click on it (Ctrl+click
   off a Mac) or Vim's `gx` follows it, rather than going to a definition. A
@@ -984,8 +1014,10 @@ made); on a Mac, every folder under it.
   for a call coming in, the line where it calls; otherwise where the
   function or type is. clangd gives both hierarchies (its calls going out
   from version 20).
-- **A symbol in the project** with Cmd+Option+P: the server is asked again
-  as the name is typed. A kind and a colon first narrow it to that kind:
+- **A symbol in the project** with Cmd+Option+P: every server for the
+  project is asked (clangd and pyright in a pybind11 project, from either
+  kind of file, or with no file open), again as the name is typed, their
+  answers put together as they come. A kind and a colon first narrow it to that kind:
   `fn:` (or `function:`, `method:`) functions and methods, `type:`
   (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
   `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
@@ -1039,7 +1071,13 @@ made); on a Mac, every folder under it.
 - **Formatting** with Option+Shift+F: the whole file, or the lines of the
   selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
   Visual selection). One undo takes it back. With `lsp.format_on_save`
-  the file is formatted before it is written. A language can have a
+  the file is formatted before it is written. The server is told the
+  file's own indentation (as the bottom line shows it: 2 spaces, a tab),
+  not how wide a tab is drawn.
+- **Organize imports** and **Fix all in file** (in the command palette)
+  make the server's action of that kind for the whole file (Ruff's,
+  clangd's unused includes). `lsp.code_actions_on_save` names kinds made
+  before each save, in order, ahead of formatting. A language can have a
   program of its own that formats it instead, reading the file on its
   input and writing it formatted, `{file}` in its words standing for the
   file's path. It formats the whole file, on the file's machine, and
@@ -1078,11 +1116,15 @@ made); on a Mac, every folder under it.
   method, class and struct on show (as the syntax tree finds them), how
   many references the server finds to it, muted ("3 references", the
   definition itself not counted). They are asked for once typing has
-  paused for a moment, each as its definition comes into view, and again
-  when the text changes or a file is saved. A click on one lists those
-  references, as Find references does. None are shown while clangd knows
-  only the open files (they would count those alone), and all come once
-  its index is built.
+  paused for a moment, a few at a time as their definitions come into
+  view. Each keeps its count while you type (only a new or renamed
+  definition is asked for), and all are asked again when the file is
+  saved. A click on one lists those references, as Find references does.
+  None are shown while clangd knows only the open files (they would count
+  those alone), and all come once its index is built; none are asked
+  while a server says it is busy (indexing). pyright, basedpyright and
+  pylsp search the whole project for each, so they are asked only when
+  the settings set `lsp.reference_counts = true` themselves.
 - **Code lenses**, with `lsp.code_lenses`: what a server says about a
   stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
   count of implementations) after its line, muted, beside the reference
@@ -1126,6 +1168,7 @@ blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
 blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
 blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
 blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
+blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }  -- made before a save (none)
 ```
 
 The server's colours use the theme's colour for what tree-sitter calls the
@@ -1309,3 +1352,82 @@ finish (or turn it on) to rename those.
 
 The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
 keeps it for when a server misbehaves.
+
+## Claude Code and other agents
+
+**Claude Code in blit's terminals.** blit speaks Claude Code's IDE
+protocol, the one its VS Code and JetBrains extensions and Neovim's
+claudecode.nvim speak. Run `claude` in a terminal of blit's and it
+connects to blit by itself (`/ide` shows it as "blit"): it sees the file
+in front and what is selected there (as it changes), the files open and
+whether they have unsaved changes, and the problems the language servers
+and the build found; it can open a file at a place, and save one. A change
+it proposes opens as a diff in a tab of its own, "FILE (proposed by Claude
+Code)", and Claude Code waits: **a** accepts it (Claude Code then writes
+the file), **r** rejects it, and closing the tab rejects it too. The leader
+menu's `\a` group has the same as commands ("Accept the change Claude Code
+proposed", "Reject…"), and `\am` ("Send the selection to Claude Code")
+puts the selection, or the cursor's line, into Claude Code's prompt as an
+@-mention.
+
+How it finds blit: blit listens on a port of 127.0.0.1 (never another
+address) and writes `~/.claude/ide/PORT.lock` (`$CLAUDE_CONFIG_DIR/ide`
+where that is set), readable by your account alone, with a random 128-bit
+token that a connection must bring (a connection without it, or with
+another, is refused before anything is read); a shell blit starts has
+`CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION=true` in its
+environment. The lock file goes when blit quits. A terminal on another
+machine (`ssh://`) works the same way: blit's agent there listens on a port
+of that machine's loopback that reaches blit here, and the lock file is
+written there, so `claude` run there connects as well (a terminal opened
+there before that port is up finds blit with `/ide`). Each connection is
+in the network log. Nothing runs because of it: Claude Code asks, and blit
+shows, opens, saves or answers. "Show Claude Code's connection" (`\as`)
+says where blit listens and who is connected.
+
+`agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
+on the PATH, or its `~/.claude` folder there), `true` or `false`:
+
+```lua
+blit.opt.agents.claude_code = false  -- no server, no lock file, nothing in the shells' environment
+```
+
+**Agents reading blit's state.** `blit --mcp` is an MCP server on stdin
+and stdout that answers from the blit running, read only: its files and
+cursor, the problems, the debugger (running or stopped and why, threads,
+the stack, the frame's variables, the watches, the breakpoints), a
+firmware fault's report (the fault registers decoded, the stacked
+registers, where it happened), the peripherals tab and the live watch, the
+wave tab's signals at the cursor or at a time, and the FPGA build's timing
+paths. Add it to Claude Code with
+
+```sh
+claude mcp add blit -- blit --mcp
+```
+
+and ask "why did the board HardFault?" or "what is `state` at 1200 ns?".
+`blit --mcp-commands` adds one tool that runs a command of blit's by its
+name, for an agent you let act. The same questions are `blit
+--remote-query` words for scripts: `problems` (or `problems:PATH`),
+`debug`, `fault`, `peripherals`, `live`, `waves` (or `waves:TIME`, in the
+dump's units), `timing`, besides `state` and `network`.
+
+**Ghost text.** A language server that offers LSP 3.18's
+`textDocument/inlineCompletion` is asked for a suggestion when typing
+pauses (in Insert mode, with Vim's modes), and it shows dim after the
+cursor: **Tab** takes it (the completion list, when it is open, has Tab
+first), **Alt+]** and **Alt+[** go through the others, **Esc** or moving
+on lets it go. "Suggest a completion as ghost text" (`\ag`) asks at once.
+blit brings no model: the suggestions are the server's. GitHub Copilot's
+server is known to blit; it sends what you type to GitHub, so it starts
+only once you name it, and signs in with the account Copilot in another
+editor signed in with:
+
+```lua
+blit.opt.lsp.inline_completion = "copilot-language-server"  -- (npm install -g @github/copilot-language-server)
+-- "auto" (the default): any server of the file's that offers it; false: none
+```
+
+A server of your own (a local model behind an LSP shim) is an
+`lsp.servers` entry with `roles = { "inline" }` and `languages = { "*" }`
+for every language, named the same way.

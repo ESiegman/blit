@@ -250,10 +250,22 @@ private:
     u64 tool_ld_fn_at_ = 0;
     u32 tool_ld_found_ = 0;
     size_t tool_ld_last_ = 0;  // (count_ after ld's last problem was added: for a note under it)
+    // Icarus's cascade of "syntax error" and "error: Invalid module item."
+    // lines, folded into the problem its first made (while it is the last
+    // added): how many, to which line, and a "sorry:" in it to lead with.
+    bool tool_icarus(std::string_view file, u32 line, std::string_view m);
+    u32 tool_icarus_n_ = 0, tool_icarus_to_ = 0;
+    size_t tool_icarus_at_ = 0;
+    std::string tool_icarus_sorry_, tool_icarus_hint_;
     // Whose bare "ERROR:" and "Warning:" lines these are (Yosys's or
     // nextpnr's), and the files their commands named, as make echoed them.
     enum : u8 { kRunNone, kRunYosys, kRunNextpnr } tool_run_ = kRunNone;
     std::string tool_qsb_, tool_spv_, tool_pcf_, tool_metal_;
+    // Vivado's: the script its command sources (-source build.tcl), and the
+    // last of its commands it echoed ("# synth_design ..."), for a message
+    // with no file of its own (Common 17-69: the command that failed).
+    std::string tool_tcl_, tool_echo_;
+    std::string sim_end_;  // (Outcome::sim_end, as read)
     bool tool_metal_looked_ = false;  // (the project's one .metal file, looked for once)
     // pre-commit's hook that failed: its name and id.
     bool tool_hook_ = false;
@@ -337,6 +349,7 @@ public:
         u32 passed = 0, failed = 0, skipped = 0;
         std::vector<SizeUsed> sizes;
         std::string timing;
+        std::string sim_end;  // a simulation's end, as its simulator said it: "$finish at 100 ns", "$fatal at 40 ns"
     };
     std::vector<TestResult>& test_results() { return results_; }  // (since last emptied: the caller takes them)
     const Outcome& outcome() const { return outcome_; }

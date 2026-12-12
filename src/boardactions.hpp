@@ -47,7 +47,11 @@ struct OptionRegister {
     u32 addr = 0;
 };
 struct Stm32Options {
-    std::string family;        // OpenOCD's flash driver: "stm32h7x", "stm32f2x", "stm32l4x", "stm32f1x"
+    std::string family;  // OpenOCD's flash driver: "stm32h7x", "stm32f2x", "stm32l4x", "stm32f1x"
+    // (The flash interface's registers: where they start, which differs
+    // within a driver (an STM32WB's at 0x58004000, an L4's at 0x40022000),
+    // and the ones read. OpenOCD's option_write takes an offset from base.)
+    u32 base = 0;
     std::vector<OptionRegister> regs;
     // (Where RDP is: the register's index in regs, and its lowest bit. A
     // byte on every family but the F0/F1/F3's, whose register has the
@@ -55,6 +59,7 @@ struct Stm32Options {
     size_t rdp_reg = 0;
     u32 rdp_shift = 8;
     bool rdp_bits = false;  // (F0/F1/F3: OBR's RDPRT, bit 1 set when protected)
+    u32 rdp_mask = 1;       // (with rdp_bits: 1 on the F1, 3 on the F0/F3, whose 3 is level 2)
 };
 Stm32Options stm32_options(std::string_view chip);
 // The lines the read prints, "BLIT-OPT NAME HEX", as the table's rows:
@@ -67,8 +72,9 @@ std::string option_registers_read(const Stm32Options& o, const std::string& prob
 // The read-out protection level the lines say (0, 1 or 2); -1 when they
 // do not say.
 int option_rdp_level(std::string_view chip, std::string_view out);
-// What a write of an option byte does that should be asked about first,
-// though it can be undone: RDP level 1, whose way back erases the flash.
+// What a write of an option byte does that can be undone, but only by
+// erasing the flash: RDP level 1 (RDP not 0xAA or 0xCC, however written;
+// an STM32F1's RDPRT set). "" otherwise. option_byte_question words it so.
 std::string option_byte_warning(std::string_view chip, std::string_view name, std::string_view value);
 
 // STM32CubeProgrammer's `-ob displ`: "   Read Out Protection:" sections,
@@ -84,7 +90,13 @@ std::vector<BoardValue> parse_efuses(std::string_view out);
 std::string tool_error_line(std::string_view out);
 
 // Whether writing an option byte so cannot be undone, and what it does
-// for good ("" when it can be).
+// for good ("" when it can be): read-out protection level 2 (0xCC, however
+// it is written: 0x00CC, 204), an STM32H7's SECURITY bit set, an STM32H5's
+// PRODUCT_STATE moved on.
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value);
+// What writing an option byte does, as every write is asked about first
+// (where the chip starts, write protection, TrustZone, the watchdogs, read-
+// out protection's level 1 and its way back): in words, never "".
+std::string option_byte_question(std::string_view chip, std::string_view name, std::string_view value);
 
 }  // namespace blit

@@ -10,6 +10,7 @@ namespace blit {
 
 namespace {
 
+#if defined(__APPLE__)  // (symbols are a Mac's: elsewhere keys are named in words)
 // A chord's parts, as the manual (docs/manual.md) writes them: "Cmd", "Shift", "P".
 struct Named {
     std::string_view word;
@@ -21,7 +22,6 @@ const Named kKeys[] = {
     {"Right", 0x2192},  {"PageUp", 0x21DE},   {"PageDown", 0x21DF}, {"Home", 0x2196},  {"End", 0x2198},
 };
 
-#if defined(__APPLE__)  // (symbols are a Mac's: elsewhere keys are named in words)
 void append_utf8(std::string& out, u32 cp) {
     if (cp < 0x80) {
         out += static_cast<char>(cp);

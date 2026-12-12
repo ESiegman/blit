@@ -155,6 +155,13 @@ void tcl_settings(std::string_view path, std::string_view text, std::vector<PinS
             } else {
                 put(port_names(w[3]), prop_of(w[1]), w[2]);
             }
+        } else if (w[0] == "create_clock" && w.size() >= 2) {  // (-period 10 [get_ports clk]: the port a clock, its period)
+            std::string period;
+            for (size_t k = 1; k + 1 < w.size(); ++k)
+                if (w[k] == "-period") period = w[k + 1];
+            const std::string& last = w.back();
+            const bool named = last.starts_with('[') || (!last.starts_with('-') && w.size() >= 3 && w[w.size() - 2] != "-period" && w[w.size() - 2] != "-name" && w[w.size() - 2] != "-waveform");
+            if (named) put(port_names(last), "clock", period.empty() ? "?" : period);
         } else if (w[0] == "ldc_set_location" && w.size() >= 4) {  // (Radiant: -site {A1} [get_ports x])
             for (size_t k = 1; k + 1 < w.size(); ++k)
                 if (w[k] == "-site") put(port_names(w.back()), "pin", w[k + 1]);
@@ -456,6 +463,19 @@ std::vector<PinProblem> pins_check(const std::string& top, const std::vector<Pin
             else if (!p->second->user()) out.push_back({r.file, r.line, false, r.pin + " is " + p->second->function + ", not a user I/O"});
         }
         if (!r.bank.empty() && pins_voltage(r.iostd) > 0) banks[r.bank].push_back(&r);
+        // (A clock's input, by its name, on a clock-capable pin where the
+        // package says, with no create_clock in an XDC or SDC: Vivado then
+        // checks no timing on it, Timing 38-313, which a build only says at its end.)
+        const std::string low = [&] {
+            std::string l = r.port.name;
+            for (char& c : l) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return l;
+        }();
+        const bool clockish = r.port.dir == "input" && (low.find("clk") != std::string::npos || low.find("clock") != std::string::npos);
+        const bool capable = r.function.empty() || r.function.find("CC_") != std::string::npos || r.function.find("GCLK") != std::string::npos;
+        if (clockish && capable && (r.file.ends_with(".xdc") || r.file.ends_with(".sdc")) &&
+            std::ranges::none_of(settings, [&](const PinSetting& s) { return s.prop == "clock" && (pins_match(s.name, r.port.name) || s.name == r.port.name.substr(0, r.port.name.find('['))); }))
+            out.push_back({r.file, r.line, true, r.port.name + " looks like a clock but has no create_clock: Vivado checks no timing on it (Timing 38-313)"});
     }
     for (const auto& [bank, list] : banks) {
         const double first = pins_voltage(list.front()->iostd);

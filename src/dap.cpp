@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -24,6 +25,47 @@ extern char** environ;
 namespace blit {
 
 namespace {
+
+u64 steady_ns() { return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
+
+// A value as JSON text for the log, no more than about `room` bytes of it
+// (a readMemory's base64, a variables answer of thousands, are cut short:
+// the log keeps 400 characters of a line).
+void dump_short(std::string& out, json::Value v, size_t room) {
+    if (out.size() >= room) return;
+    switch (v.type()) {
+        case json::Type::String: json::quote(out, v.str().substr(0, room - out.size())); break;
+        case json::Type::Array:
+        case json::Type::Object: {
+            const bool object = v.type() == json::Type::Object;
+            out += object ? '{' : '[';
+            bool first = true;
+            for (json::Value e : v) {
+                if (out.size() >= room) break;
+                if (!first) out += ',';
+                first = false;
+                if (object) {
+                    json::quote(out, e.key());
+                    out += ':';
+                }
+                dump_short(out, e, room);
+            }
+            out += object ? '}' : ']';
+            break;
+        }
+        default: json::dump(out, v);
+    }
+}
+
+// The commands not watched for an answer that does not come (overdue): a
+// pause and an ending are waited for otherwise, and a step's or a run's
+// answer is not the stop, which may take as long as the program takes.
+bool watched(std::string_view command) {
+    for (const char* c : {"pause", "disconnect", "terminate", "cancel", "continue", "next", "stepIn", "stepOut", "stepBack", "reverseContinue", "goto", "restart",
+                          "launch", "attach", "configurationDone", "initialize"})
+        if (command == c) return false;
+    return true;
+}
 
 inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
 #if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
@@ -88,6 +130,7 @@ struct Dap::Link {
     std::deque<Message> queue;
     std::string errors;
     std::atomic<bool> ended{false};
+    std::atomic<u64> wake_at{0};  // (a steady clock's ns: the client woken then, a request's deadline; 0 none)
     std::jthread reader;  // (last: it is stopped and joined by end(), never by the Dap)
 
     bool start_remote(std::stop_token stop);
@@ -240,6 +283,7 @@ void Dap::Link::read_loop(std::stop_token stop) {
         }
         const int r = ::poll(fds, 4, 100);
         if (r < 0 && errno != EINTR) break;
+        if (u64 w = wake_at.load(); w && steady_ns() >= w && wake_at.compare_exchange_strong(w, 0) && notify) notify();  // (a request's deadline)
         if (r <= 0) continue;
         if (fds[2].revents)
             while (::read(wake_r, buf, sizeof buf) > 0) {
@@ -268,14 +312,35 @@ void Dap::Link::read_loop(std::stop_token stop) {
             const size_t at = in_text.find("Content-Length:");
             if (at == std::string::npos) {  // (no header yet: whole lines are the program's; what follows the last may be the start of one)
                 if (in_text.find('\n') != std::string::npos) {
-                    const size_t cut = in_text.rfind('\n') + 1;
-                    program_wrote(in_text.substr(0, cut));
-                    in_text.erase(0, cut);
+                    size_t cut = in_text.rfind('\n') + 1;
+                    // (The protocol's other headers, Content-Type, before a
+                    // Content-Length still to come: kept for it.)
+                    while (cut > 0) {
+                        const size_t prev = cut >= 2 ? in_text.rfind('\n', cut - 2) : std::string::npos;
+                        const size_t from = prev == std::string::npos ? 0 : prev + 1;
+                        if (!std::string_view(in_text).substr(from, cut - from).starts_with("Content-")) break;
+                        cut = from;
+                    }
+                    if (cut > 0) {
+                        program_wrote(in_text.substr(0, cut));
+                        in_text.erase(0, cut);
+                    }
                 }
                 break;
             }
             if (at > 0) {
-                program_wrote(in_text.substr(0, at));
+                // (The protocol's other headers before it, Content-Type's,
+                // are no one's output: passed over. What is before them is
+                // the program's.)
+                size_t keep = at;
+                while (keep > 0) {
+                    const size_t prev = keep >= 2 ? in_text.rfind('\n', keep - 2) : std::string::npos;
+                    const size_t from = prev == std::string::npos ? 0 : prev + 1;
+                    const std::string_view line = std::string_view(in_text).substr(from, keep - from);
+                    if (!line.starts_with("Content-") || !line.ends_with("\r\n")) break;
+                    keep = from;
+                }
+                if (keep > 0) program_wrote(in_text.substr(0, keep));
                 in_text.erase(0, at);
                 continue;
             }
@@ -289,7 +354,26 @@ void Dap::Link::read_loop(std::stop_token stop) {
             std::string text = in_text.substr(head_end + 4, length);
             in_text.erase(0, head_end + 4 + length);
             auto doc = std::make_shared<json::Doc>();
-            if (!doc->parse(std::move(text))) continue;
+            if (std::string copy = text; !doc->parse(std::move(copy))) {
+                // (Not JSON, an adapter that crashed halfway through one, say:
+                // logged; and where the request it answers can be read, that
+                // request has failed, so that what waits for it is told.)
+                Message m;
+                m.type = "unreadable";
+                m.success = false;
+                m.message = "its answer was not JSON: " + text.substr(0, 300);
+                if (const size_t q = text.find("\"request_seq\":"); q != std::string::npos) {
+                    size_t d = q + 14;
+                    while (d < text.size() && text[d] == ' ') ++d;
+                    std::from_chars(text.data() + d, text.data() + text.size(), m.request_seq);
+                    if (m.request_seq > 0) m.type = "response";
+                }
+                if (const size_t c = text.find("\"command\":\""); c != std::string::npos) m.name = text.substr(c + 11, text.find('"', c + 11) - (c + 11));
+                std::lock_guard lock(mu);
+                queue.push_back(std::move(m));
+                any = true;
+                continue;
+            }
             const json::Value v = doc->root();
             Message m;
             m.type = std::string(v["type"].str());
@@ -383,7 +467,8 @@ i64 Dap::request(std::string_view command, std::string_view arguments, Done done
     json += arguments;
     json += "}";
     if (done) waiting_.emplace_back(seq, std::move(done));
-    open_.emplace_back(seq, std::string(command));
+    open_.push_back({seq, std::string(command), steady_ns()});
+    wake_for(open_.back());
     log_line("\xE2\x86\x92 " + json);
     link_->send("Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json);
     return seq;
@@ -404,8 +489,8 @@ void Dap::log_line(std::string line) {
 size_t Dap::cancel_open() {
     size_t n = 0;
     std::vector<i64> ids;
-    for (const auto& [seq, command] : open_)
-        if (command != "pause" && command != "disconnect" && command != "terminate" && command != "cancel") ids.push_back(seq);
+    for (const Open& o : open_)
+        if (o.command != "pause" && o.command != "disconnect" && o.command != "terminate" && o.command != "cancel") ids.push_back(o.seq);
     for (const i64 id : ids) {
         request("cancel", "{\"requestId\":" + std::to_string(id) + "}");
         ++n;
@@ -434,16 +519,23 @@ std::vector<Dap::Message> Dap::poll() {
     for (Message& m : got) {
         {
             // (Logged as a line: what kind, its name, and its body.)
-            std::string line = m.type == "response" ? "\xE2\x86\x90 " + m.name + (m.success ? "" : " (failed: " + m.message + ")") : m.type == "event" ? "\xE2\x86\x90 event " + m.name : "\xE2\x86\x90 asks " + m.name;
+            std::string line = m.type == "response" ? "\xE2\x86\x90 " + m.name + (m.success ? "" : " (failed: " + m.message + ")")
+                               : m.type == "event"  ? "\xE2\x86\x90 event " + m.name
+                               : m.type == "unreadable" ? "\xE2\x86\x90 (unreadable) " + m.message
+                                                        : "\xE2\x86\x90 asks " + m.name;
             if (m.doc) {
                 std::string body;
-                json::dump(body, m.doc->root()["body"]);
+                dump_short(body, m.doc->root()["body"], 420);  // (the log line keeps 400 characters)
                 if (!body.empty() && body != "null") line += " " + body;
             }
             log_line(std::move(line));
         }
+        if (m.type == "unreadable") continue;
         if (m.type == "response") {
-            std::erase_if(open_, [&](const std::pair<i64, std::string>& o) { return o.first == m.request_seq; });
+            if (m.name.empty())  // (one not read: named as it was asked)
+                for (const Open& o : open_)
+                    if (o.seq == m.request_seq) m.name = o.command;
+            std::erase_if(open_, [&](const Open& o) { return o.seq == m.request_seq; });
             for (size_t i = 0; i < waiting_.size(); ++i)
                 if (waiting_[i].first == m.request_seq) {
                     Done done = std::move(waiting_[i].second);
@@ -456,6 +548,37 @@ std::vector<Dap::Message> Dap::poll() {
         }
     }
     return events;
+}
+
+// (The reader wakes the client when this request's deadline comes, unless it is woken sooner for another's.)
+void Dap::wake_for(const Open& o) {
+    if (!deadline_ns_ || !link_ || !watched(o.command)) return;
+    const u64 when = o.sent_ns + deadline_ns_;
+    u64 had = link_->wake_at.load();
+    while ((had == 0 || had > when) && !link_->wake_at.compare_exchange_weak(had, when)) {
+    }
+}
+
+void Dap::deadlines_from_now() {
+    const u64 now = steady_ns();
+    for (Open& o : open_) o.sent_ns = now;
+}
+
+bool Dap::overdue(std::string* command, i64* seq) {
+    if (!deadline_ns_) return false;
+    const u64 now = steady_ns();
+    const Open* oldest = nullptr;
+    for (const Open& o : open_)
+        if (watched(o.command) && (!oldest || o.sent_ns < oldest->sent_ns)) oldest = &o;
+    if (!oldest) return false;
+    if (now - oldest->sent_ns < deadline_ns_) {
+        wake_for(*oldest);  // (not yet: woken when it is)
+        return false;
+    }
+    *command = oldest->command, *seq = oldest->seq;
+    for (const Open& o : open_)  // (the next to come, woken for)
+        if (watched(o.command) && now - o.sent_ns < deadline_ns_) wake_for(o);
+    return true;
 }
 
 bool Dap::ended() const { return !link_ || link_->ended; }

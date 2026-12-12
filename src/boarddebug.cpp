@@ -1,8 +1,11 @@
 #include "boarddebug.hpp"
 
+#include <cctype>
 #include <cstdlib>
+#include <format>
 #include <random>
 
+#include "elf.hpp"
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
@@ -64,6 +67,29 @@ std::string json_of(std::string_view s) {
 }
 
 }  // namespace
+
+std::string qemu_machine(const Board& b, std::string* why) {
+    if (!b.debug_machine.empty()) return b.debug_machine;
+    std::string c;
+    for (const char ch : b.chip)
+        if (ch != '-' && ch != '_' && ch != ' ') c += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (c.empty()) return *why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", std::string();
+    // (The microcontroller boards in QEMU 9's qemu-system-arm -M help, by
+    // their chips.)
+    static constexpr std::pair<std::string_view, std::string_view> kMachine[] = {
+        {"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"}, {"stm32l475", "b-l475e-iot01a"},
+        {"nrf51", "microbit"},             {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"},
+    };
+    for (const auto& [chip, machine] : kMachine)
+        if (c.starts_with(chip)) return std::string(machine);
+    // (An ESP32's, in Espressif's QEMU: esp32, esp32c3, esp32s3, the chip's
+    // own name.)
+    if (c.starts_with("esp32")) return c;
+    const bool mcu = c.starts_with("stm32") || c.starts_with("nrf5") || c.starts_with("rp2") || c.starts_with("samd") || c.starts_with("atsam") || c.starts_with("mimxrt") || c.starts_with("lpc");
+    if (!mcu) return b.chip;  // (perhaps a machine's name itself: as the board says)
+    return *why = "QEMU has no machine for " + b.chip + ": debug.machine names one of qemu-system-arm -M help (mps2-an500 for a generic Cortex-M7, mps2-an386 for a Cortex-M4, mps2-an385 for a Cortex-M3)",
+           std::string();
+}
 
 std::string board_preset(const Board& b) {
     if (!b.debug.empty()) return b.debug;
@@ -162,7 +188,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         if (b.chip.empty()) return d.why = "probe-rs needs the board's chip", d;
         const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
         server_named("probe-rs");
-        server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here});
+        server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here}) +
+                 (b.debug_under_reset ? words({"--connect-under-reset"}) : std::string());
         target = here;
         // (The memory map probe-rs's server sends has the flash and the RAM
         // only: gdb then refuses to read anything else, so every peripheral
@@ -192,6 +219,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  words({"-c", "telnet_port disabled"}) +
                  (esp && attach ? words({"-c", "set ESP_FLASH_SIZE 0"}) : std::string()) + words({"-f", iface}) +
                  (openocd_adapter(b).empty() ? std::string() : words({"-c", openocd_adapter(b)})) + words({"-f", tgt}) +
+                 // (Connecting under reset: the reset line held while the probe
+                 // connects, as the flash's own does: flash.cpp.)
+                 (b.debug_under_reset ? words({"-c", "reset_config srst_only srst_nogate connect_assert_srst"}) : std::string()) +
+                 // (An RTOS's tasks as gdb's threads, each with its own call
+                 // stack, where OpenOCD finds the kernel's symbols (FreeRTOS,
+                 // Zephyr, ThreadX...); none, no threads but the core. Espressif's
+                 // has FreeRTOS's on already.)
+                 (esp ? std::string() : words({"-c", "[target current] configure -rtos auto"})) +
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
                  words({"-c", "[target current] configure -event gdb-detach { resume }"});
@@ -206,6 +241,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // ends when gdb lets go). `monitor reset` resets and halts.
         const std::string device = !b.flash_device.empty() ? b.flash_device : b.chip;
         if (device.empty()) return d.why = "The J-Link GDB Server needs the board's chip (its device), or flash.device", d;
+        // (Connecting under reset: no word of the server's for it here; a
+        // J-Link tries a reset of its own when the core will not halt.)
         const int n = std::atoi(port.c_str());
         server_named("JLinkGDBServerCLExe JLinkGDBServer");
         server = "\"$BLIT_SERVER\"" + words({"-device", device, "-if", "SWD", "-speed", "4000", "-port", port, "-swoport", std::to_string(n + 1), "-telnetport", std::to_string(n + 2)}) +
@@ -222,7 +259,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         for (const char c : b.chip) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
         server_named("pyocd");
         server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", probe_serial_bytes(b)})) +
-                 words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + st.server_words;
+                 words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + (b.debug_under_reset ? words({"-O", "connect_mode=under-reset"}) : std::string()) + st.server_words;
         target = here;
     } else if (p == "blackmagic") {
         // The probe is the gdb server: its GDB port, as extended-remote,
@@ -238,14 +275,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     } else if (p == "qemu") {
         // QEMU started by gdb through a pipe (-gdb stdio), halted before its
         // first instruction (-S), the ELF loaded (-kernel); the machine is
-        // debug.machine, else the chip (qemu-system-arm -M help: mps2-an385,
-        // netduinoplus2, olimex-stm32-h405, ...). Attaching: to a QEMU
+        // debug.machine, else the one QEMU has for the chip (qemu_machine). Attaching: to a QEMU
         // already running with its gdb port (-s, or -gdb tcp::PORT).
         if (attach) {
             target = here;
         } else {
-            const std::string machine = !b.debug_machine.empty() ? b.debug_machine : b.chip;
-            if (machine.empty()) return d.why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", d;
+            std::string why;
+            const std::string machine = qemu_machine(b, &why);
+            if (machine.empty()) return d.why = why, d;
             sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in 243) Q='qemu-system-riscv32' ;; 94) Q='qemu-system-xtensa' ;; *) Q='qemu-system-arm' ;; esac; ";
             sh += "BLIT_SERVER=$(pick $Q) || missing \"$Q\"; export BLIT_SERVER; ";
             servers = "qemu-system-*";
@@ -333,8 +370,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // none (Espressif's OpenOCD, after esptool on the lab's ESP32-S3).
     // Found by its ids and serial number: /sys/bus/usb on Linux, IOKit's
     // USB plane (ioreg) on a Mac. (10 s by the clock, not 100 looks: an
-    // ioreg of a busy Mac's whole USB tree takes most of a second.)
-    if (!attach && !sim && b.probe_usb.size() == 9) {
+    // ioreg of a busy Mac's whole USB tree takes most of a second.) Only a
+    // probe that goes away with a flash: an ESP32's own USB, a Pico's (its
+    // boot ROM's, its SDK's serial), a DFU boot ROM's. An ST-LINK, a
+    // CMSIS-DAP or a J-Link stays; and an ST-LINK V2's serial number, as
+    // blit writes it (hex), is never what the system shows (its bytes as
+    // text), so every F5 waited all 10 s for it.)
+    const bool comes_back = b.probe_kind.starts_with("esp-") || b.probe_kind == "pico-serial" || b.probe_kind == "rp-boot" || b.probe_kind == "dfu" || p == "esp";
+    if (!attach && !sim && b.probe_usb.size() == 9 && comes_back) {
         const std::string vid = b.probe_usb.substr(0, 4), pid = b.probe_usb.substr(5);
         const std::string mac = !b.probe.empty() ? "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"USB Serial Number\" = \"" + b.probe + "\"")
                                                  : "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"idProduct\" = " + std::to_string(std::strtoul(pid.c_str(), nullptr, 16)));
@@ -381,6 +424,75 @@ void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d) {
         q += c;
     }
     d->after.insert(d->after.begin(), q + "\"");
+}
+
+namespace {
+
+// QEMU's Cortex-M and RISC-V microcontroller machines (QEMU 9's hw/arm and
+// hw/riscv): their memory, as [start, end) ranges, and their CPU.
+struct QemuMachine {
+    std::string_view name, cpu;
+    std::vector<std::pair<u64, u64>> memory;
+};
+
+const std::vector<QemuMachine>& qemu_machines() {
+    static const std::vector<QemuMachine> k = {
+        {"mps2-an385", "Cortex-M3", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an386", "Cortex-M4", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an500", "Cortex-M7", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an511", "Cortex-M3", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an505", "Cortex-M33", {{0x00000000, 0x00400000}, {0x10000000, 0x10400000}, {0x20000000, 0x20400000}, {0x28000000, 0x28800000}, {0x30000000, 0x30400000}, {0x38000000, 0x38800000}}},
+        {"lm3s6965evb", "Cortex-M3", {{0x00000000, 0x00040000}, {0x20000000, 0x20010000}}},
+        {"lm3s811evb", "Cortex-M3", {{0x00000000, 0x00010000}, {0x20000000, 0x20002000}}},
+        {"stm32vldiscovery", "Cortex-M3", {{0x00000000, 0x00020000}, {0x08000000, 0x08020000}, {0x20000000, 0x20002000}}},
+        {"netduino2", "Cortex-M3", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x20000000, 0x20020000}}},
+        {"netduinoplus2", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10010000}, {0x20000000, 0x20030000}}},
+        {"olimex-stm32-h405", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10010000}, {0x20000000, 0x20030000}}},
+        {"b-l475e-iot01a", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10008000}, {0x20000000, 0x20018000}}},
+        {"microbit", "Cortex-M0", {{0x00000000, 0x00040000}, {0x10001000, 0x10002000}, {0x20000000, 0x20004000}}},
+        {"sifive_e", "RISC-V", {{0x20000000, 0x40000000}, {0x80000000, 0x80004000}}},
+    };
+    return k;
+}
+
+}  // namespace
+
+std::string qemu_map_check(const std::string& machine, const std::string& elf) {
+    std::string m;
+    for (const char c : machine) m += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string chip;
+    for (const char c : m)
+        if (c != '-' && c != '_' && c != ' ') chip += c;
+    // (A chip QEMU has a machine for: the machine's.)
+    for (const auto& [prefix, name] : {std::pair<std::string_view, std::string_view>{"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"},
+                                       {"stm32l475", "b-l475e-iot01a"}, {"nrf51", "microbit"}, {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"}})
+        if (chip.starts_with(prefix)) m = name;
+    const auto known = std::ranges::find(qemu_machines(), std::string_view(m), &QemuMachine::name);
+    if (known == qemu_machines().end()) return {};
+    std::string why;
+    const std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
+    if (!e) return {};
+    auto inside = [](const QemuMachine& q, u64 a, u64 n) {
+        return std::ranges::any_of(q.memory, [&](const std::pair<u64, u64>& r) { return a >= r.first && a + n <= r.second; });
+    };
+    auto fits = [&](const QemuMachine& q) {
+        for (const ElfSegment& s : e->segments())
+            if (s.type == 1 && ((s.memsz && !inside(q, s.vaddr, s.memsz)) || (s.filesz && !inside(q, s.paddr, s.filesz)))) return false;
+        return true;
+    };
+    if (fits(*known)) return {};
+    u64 at = 0;
+    for (const ElfSegment& s : e->segments())
+        if (s.type == 1 && s.filesz && !inside(*known, s.paddr, s.filesz)) {
+            at = s.paddr;
+            break;
+        }
+    std::string others;
+    const bool riscv = e->machine() == 243;
+    for (const QemuMachine& q : qemu_machines())
+        if (&q != &*known && (q.cpu == "RISC-V") == riscv && fits(q)) others += std::string(others.empty() ? "" : ", ") + std::string(q.name) + " (" + std::string(q.cpu) + ")";
+    return std::format("{} is linked for memory QEMU's {} has not got (it loads at 0x{:08x}): it would not run there. {}", elf.substr(elf.rfind('/') + 1), m, at,
+                       others.empty() ? std::string("debug.machine names one whose memory has it (qemu-system-arm -M help)") : "debug.machine: one whose memory has it, " + others);
 }
 
 }  // namespace blit

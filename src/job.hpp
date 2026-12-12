@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -48,8 +49,15 @@ public:
 
     // Called on a job's thread whenever take() has something new.
     void set_notify(std::function<void()> fn);
-    // Starts a program. The number is the job's from then on.
-    u64 start(JobSpec spec);
+    // Starts a program. The number is the job's from then on. `now`: even
+    // while held (one waited for by the thread that sets the environment,
+    // which does nothing else until it ends).
+    u64 start(JobSpec spec, bool now = false);
+    // Jobs started meanwhile are kept, and started on release: while blit
+    // starts up and still sets its own environment (setenv, which no other
+    // thread may be reading or spawning with as it does).
+    void hold();
+    void release();
     // Asks a job to end (SIGTERM). False if it is not running.
     bool stop(u64 id);
     void stop_all();
@@ -64,6 +72,8 @@ private:
         std::mutex pid_mu;  // held to signal the program, and to reap it (so a pid is never signalled once it is free to be another's)
         std::atomic<bool> done{false};
         int wake[2] = {-1, -1};  // a pipe that stop() writes to: the thread is waiting on the program's pipes
+        std::optional<JobSpec> held;  // (started while held: run on release)
+        bool held_stopped = false;    // (and asked to end before that: never run)
         std::jthread thread;
         ~Job();
     };
@@ -76,6 +86,7 @@ private:
     std::vector<std::unique_ptr<Job>> jobs_;
     std::atomic<size_t> running_{0};
     u64 next_ = 1;
+    bool held_ = false;
 };
 
 }  // namespace blit

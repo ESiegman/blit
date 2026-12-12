@@ -10,9 +10,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <format>
 #include <mutex>
 #include <thread>
 
+#include "addrsrc.hpp"
 #include "app.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
@@ -33,6 +35,7 @@ struct App::FwUi {
         std::string bytes;  // (an ELF section's own: shown where it runs, not where it is stored)
         bool has_bytes = false;
         bool open = false;  // (it has bytes to show)
+        bool symbol = false, function = false;  // (a symbol's line: Enter goes to its source, d disassembles a function)
     };
     struct View {
         std::string name, other_name, path;
@@ -40,6 +43,7 @@ struct App::FwUi {
         std::vector<FwDiff> diffs;
         std::vector<Line> lines;
         bool by_addr = false, compare = false;
+        std::shared_ptr<AddrSource> src;  // (its addresses to source, made when first asked)
     };
     struct Done {
         u64 doc = 0;
@@ -212,6 +216,7 @@ void App::fwimage_fill(u64 id, i64 at) {
             const ElfSymbol& s = *syms[i];
             FwUi::Line l;
             l.addr = s.value, l.len = s.size, l.name = std::string(s.name);
+            l.symbol = true, l.function = s.type == 2;
             for (const ElfSection& sec : e->sections())
                 if (sec.type != 8 && (sec.flags & 2) && s.value >= sec.addr && s.value + s.size <= sec.addr + sec.size) {
                     l.bytes = std::string(e->data(sec).substr(static_cast<size_t>(s.value - sec.addr), static_cast<size_t>(s.size)));
@@ -270,9 +275,10 @@ void App::fwimage_done() {
 
 bool App::fwimage_busy() const { return fwui_ && fwui_->busy > 0; }
 
-// The tab's keys: Enter on a range, a section, a symbol or a difference
-// shows its bytes (a difference's: both images' there); s sorts the
-// symbols by size or by address.
+// The tab's keys: Enter on a range, a section or a difference shows its
+// bytes (a difference's: both images' there), on a symbol goes to its
+// source (by the ELF's debug information); x shows a symbol's bytes, d
+// disassembles a function; s sorts the symbols by size or by address.
 bool App::fwimage_key(const SDL_KeyboardEvent& k) {
     if (!fwui_ || !pane_->doc || !fwui_->views.contains(pane_->doc->id)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
@@ -288,10 +294,42 @@ bool App::fwimage_key(const SDL_KeyboardEvent& k) {
         fwimage_fill(id, static_cast<i64>(line));
         return true;
     }
-    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || shift) return false;
+    const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
+    if (!enter && !((k.key == SDLK_X || k.key == SDLK_D) && !shift && !v.compare)) return false;
     term_drop_text_ = true;
-    if (line >= v.lines.size() || !v.lines[line].open) return true;
+    if (line >= v.lines.size()) return true;
     const FwUi::Line l = v.lines[line];
+    if (k.key == SDLK_D) {  // (a function's instructions, by the toolchain's objdump)
+        if (!l.function || v.path.empty() || is_remote(v.path)) return notify(l.function ? "Its file is on another machine: not disassembled here" : "d disassembles a function: on a function's line", 1), true;
+        fwimage_disassemble(v.path, v.img->elf ? v.img->elf->machine() : 0, l.name, l.addr, l.len);
+        return true;
+    }
+    if (enter && l.symbol && v.img->elf) {  // (its source, where the debug information has it)
+        if (!v.src) v.src = std::make_shared<AddrSource>(v.img->elf);
+        std::string path;
+        u32 at = 0;
+        const std::vector<SourceFrame> frames = v.src->lookup(l.addr);
+        for (auto f = frames.rbegin(); f != frames.rend() && path.empty(); ++f)
+            if (!f->path.empty() && f->line) path = f->path, at = f->line;
+        if (!path.empty()) {
+            // (A path as the build had it, moved since or mapped: the file of
+            // that name beside the ELF, else in the folder.)
+            if (fs_kind(path) != 1 && !v.path.empty()) {
+                const std::string base = path.substr(path.rfind('/') + 1), dir = v.path.substr(0, v.path.rfind('/'));
+                if (fs_kind(dir + "/" + base) == 1) path = dir + "/" + base;
+                else if (const std::vector<std::string> found = build_root().empty() || is_remote(build_root()) ? std::vector<std::string>() : files_under(build_root(), {"/" + base}, 5, 1); !found.empty()) path = found.front();
+            }
+            if (fs_kind(path) == 1 || is_remote(path)) {
+                open_place(OpenAsk{path, at, 0});
+                return true;
+            }
+            notify(l.name + " is at " + path + ":" + std::to_string(at) + ", not found here: its bytes (x)", 1);
+            return true;
+        }
+        notify((v.src->has_debug() ? "The debug information does not place " + l.name : "No debug information in " + v.name + " (built without -g?)") + ": x shows its bytes, d its instructions", 1);
+        return true;
+    }
+    if (!l.open) return true;
     constexpr u64 kMost = 1u << 20;  // (a megabyte shown at most)
     const u64 len = std::min(l.len, kMost);
     std::string text;
@@ -314,6 +352,36 @@ bool App::fwimage_key(const SDL_KeyboardEvent& k) {
     tab_show(pane_->tab + 1);
     debug_tab_fill(*d, std::move(text), {}, {}, 0, 0);
     return true;
+}
+
+// A function of an ELF here disassembled with its source lines: by its
+// machine's cross objdump (Arm's, RISC-V's, Xtensa's), else llvm-objdump
+// (every machine's), else the system's; in a tab of its own.
+void App::fwimage_disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len) {
+    const std::string cross = machine == 40    ? "arm-none-eabi-objdump"
+                              : machine == 243 ? "riscv64-unknown-elf-objdump riscv32-esp-elf-objdump riscv64-elf-objdump"
+                              : machine == 94  ? "xtensa-esp32-elf-objdump xtensa-esp32s3-elf-objdump xtensa-esp-elf-objdump"
+                                               : "";
+    const std::string cmd = "for o in " + cross + " llvm-objdump objdump; do command -v \"$o\" >/dev/null 2>&1 && exec \"$o\" -d -l -C " +
+                            std::format("--start-address=0x{:x} --stop-address=0x{:x} ", addr, addr + std::max<u64>(len, 2)) + sh_word(elf) +
+                            "; done; echo 'no objdump' >&2; exit 127";
+    const std::string dir = elf.substr(0, elf.rfind('/')), title = elf.substr(elf.rfind('/') + 1) + ": " + name + " (instructions)";
+    cpp_job([=](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        const bool ok = fs_run(dir, cmd, &out, 60'000);
+        // (objdump's own header, down to the function's label, left out.)
+        if (const size_t at = out.find(">:\n"); at != std::string::npos) out = out.substr(out.rfind('\n', at) + 1);
+        if (!ok || out.find(">:") == std::string::npos)
+            return [name, machine](App& a) { a.notify("Could not disassemble " + name + (machine == 40 ? ": arm-none-eabi-objdump or llvm-objdump installed?" : ": an objdump for its machine installed?"), 1); };
+        return [title, out = std::move(out)](App& a) mutable {
+            Doc* d = a.add_doc(a.pane_->tab + 1);
+            d->title = title;
+            d->read_only = true;
+            d->no_numbers = true;
+            a.tab_show(a.pane_->tab + 1);
+            a.debug_tab_fill(*d, std::move(out), {}, {}, 0, 0);
+        };
+    });
 }
 
 // The image "Compare with another image..." and the read-back start from:

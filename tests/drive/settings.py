@@ -47,7 +47,11 @@ def test_changed_in_place(t):
     setup(t)
     case(t, "it opens on the first setting", BASE, "settingsopen", FAMILY, "")
     case(t, "Enter flips a switch, written into init.lua", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "blit.opt.font.ligatures = true|")
-    case(t, "flipped back: the line changed, not another added", BASE + "\nblit.opt.font.ligatures = true", "settingsopen:font.ligatures;key:Space", "font.ligatures false draw -> != => <= and friends joined, if the font can", "blit.opt.font.ligatures = false|")
+    case(t, "flipped back: the line changed, not another added", BASE + "\nblit.opt.font.ligatures = true", "settingsopen:font.ligatures;key:Return", "font.ligatures false draw -> != => <= and friends joined, if the font can", "blit.opt.font.ligatures = false|")
+    case(t, "Space only moves: init.lua as it was", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Space", "font.size 16 points", "blit.opt.font.size = 16|")
+    case(t, "d: back to the default, asked first", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:d", "font.size 13 points", "-- blit.opt.font.size = 16|")
+    case(t, "a setting of a few words: picked from them", BASE, "settingsopen:look.reduce_motion;key:Return;text:off;key:Return",
+         'look.reduce_motion "off" "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop\'s setting is', 'blit.opt.look.reduce_motion = "off"|')
     case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points", "blit.opt.font.size = 16|")
     case(t, "not a number: nothing written", BASE, "settingsopen:font.size;key:Return;text:x;key:Return", "font.size 13 points", "")
     case(t, "a list typed, with commas", BASE, "settingsopen:font.features;key:Return;text:ss01, zero;key:Return", 'font.features { "ss01", "zero" } OpenType features, for example { "ss01", "zero" }', 'blit.opt.font.features = { "ss01", "zero" }|')

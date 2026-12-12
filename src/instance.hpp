@@ -56,6 +56,9 @@ int instance_hand_over(const InstanceAsk& ask, void (*taken)() = nullptr);
 // A script's ask (InstanceAsk::remote): its answer, a line of JSON. False
 // when no blit of this program is running (or it would not answer).
 bool instance_remote(const InstanceAsk& ask, std::string* reply);
+// `blit --mcp`: an MCP server on stdin and stdout whose tools are those
+// asks (mcpstdio.cpp), read only unless `commands`; returns at stdin's end.
+int mcp_stdio(bool commands);
 
 // The running blit's side: a thread that takes the asks and passes each to
 // `got` (which is called on that thread; the main thread opens the files).

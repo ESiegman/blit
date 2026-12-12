@@ -11,7 +11,8 @@
 // read as a build's output is (its paths on the runner, /builds/GROUP/
 // PROJECT/..., taken as the repository's here); r runs its failed jobs
 // again and x cancels it (each asked first). Where origin is on a host
-// named gitlab, "Git: Pull requests" and "Show the CI runs" come here.
+// named gitlab (or git.forge, git.forges say it is GitLab's), "Git: Pull
+// requests" and "CI: Show the runs" come here.
 
 #include <SDL3/SDL.h>
 
@@ -125,13 +126,8 @@ std::string tidy_log(std::string_view raw) {
 
 }  // namespace
 
-bool App::gitlab_origin() const {
-    const std::string o = git_origin();
-    const size_t scheme = o.find("://");
-    const std::string_view host = std::string_view(o).substr(scheme == std::string::npos ? 0 : scheme + 3, 80);
-    return host.substr(0, host.find_first_of("/:")).find("gitlab") != std::string_view::npos ||
-           (scheme == std::string::npos && o.substr(0, o.find(':')).find("gitlab") != std::string::npos);
-}
+// (Origin on a host named gitlab, or one git.forge or git.forges says is GitLab's.)
+bool App::gitlab_origin() const { return git_forge() == "gitlab"; }
 
 // glab run in the repository (where it is: another machine's on that machine).
 void App::glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
@@ -358,7 +354,7 @@ bool App::gitlab_key(const SDL_KeyboardEvent& k) {
         case SDLK_X: {
             term_drop_text_ = true;
             const bool cancel = k.key == SDLK_X;
-            if (!confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel It" : "Run Again")) return true;
+            if (!confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel it" : "Run again")) return true;
             glab_run({"api", "-X", "POST", "projects/:id/pipelines/" + std::to_string(p->id) + (cancel ? "/cancel" : "/retry")},
                      [this, p, cancel](int c, const std::string& o, const std::string& e) {
                          if (c != 0) return notify(glab_failed(c, o, e), 1);

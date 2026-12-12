@@ -7,8 +7,10 @@
 #include <dirent.h>
 #include <glob.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <cctype>
 #include <cerrno>
@@ -21,8 +23,11 @@
 #include <thread>
 
 #include "app.hpp"
+#include "applua.hpp"
+#include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
+#include "encoding.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -37,6 +42,8 @@
 #include "wake.hpp"
 
 namespace blit {
+
+std::string command_former_names(std::string_view title);  // (appcommands.cpp)
 
 namespace {
 
@@ -55,7 +62,6 @@ constexpr size_t kMostRecent = 8;  // Go to file with nothing typed: how many fi
 
 // The keys the footer names, by what the box is for.
 constexpr std::string_view kCmdEnter = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Enter" : "Ctrl+Enter";
-constexpr std::string_view kCmdShiftO = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+O" : "Ctrl+Shift+O";
 constexpr std::string_view kCmdShiftF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+F" : "Ctrl+Shift+F";
 constexpr std::string_view kCmdShiftH = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+H" : "Ctrl+Shift+H";
 constexpr std::string_view kCmdOptionF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Option+F" : "Ctrl+Alt+F";
@@ -110,7 +116,7 @@ constexpr u32 kPreviewUnder = 6;            // and else, under them, so many row
 struct FindPreview {
     struct Ask {
         u64 serial = 0;
-        std::string path;   // a file on this machine
+        std::string path;   // a file here, or on another machine (ssh://host/...)
         i64 line = -1;      // the line found (from 0); -1: the file's top
         u32 rows = 14;      // how many lines are shown
         SyntaxOptions syntax;
@@ -185,22 +191,41 @@ struct FindPreview {
         g->path = a.path;
         g->line = a.line;
         std::string text;
-        FILE* fp = std::fopen(a.path.c_str(), "rb");
-        if (!fp) {
-            g->note = "Not read: " + std::string(std::strerror(errno));
-            return publish(std::move(g));
-        }
         // Read on until the lines wanted are in (and, for colours, from the
         // start of the file: a fragment begun inside a comment colours badly).
         const u64 want_lines = static_cast<u64>(a.line < 0 ? 0 : a.line) + a.rows + kPreviewLines;
         u64 lines = 0;
-        char buf[65536];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
-            lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
-            text.append(buf, n);
-            if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+        std::string there;
+        if (is_remote(a.path)) {  // (another machine's: asked of its agent a part at a time, as far as the lines wanted)
+            const std::shared_ptr<Remote> r = remote_for(a.path, &there, 5'000);
+            RemoteStat st;
+            if (!r || !r->stat(there, &st) || st.kind != 1) {
+                g->note = !r ? "Not read: " + remote_error(a.path) : "Not read: not a file there";
+                return publish(std::move(g));
+            }
+            constexpr u64 kPart = 256u << 10;
+            for (u64 at = 0; at < st.size && lines <= want_lines && text.size() < kPreviewReadMost && !overtaken();) {
+                std::string part;
+                if (r->fetch(there, at, std::min(kPart, st.size - at), kPart, &part) != 0 || part.empty()) break;
+                lines += static_cast<u64>(std::ranges::count(part, '\n'));
+                text += part;
+                at += part.size();
+            }
+            if (overtaken()) return;
+        } else {
+            FILE* fp = std::fopen(a.path.c_str(), "rb");
+            if (!fp) {
+                g->note = "Not read: " + std::string(std::strerror(errno));
+                return publish(std::move(g));
+            }
+            char buf[65536];
+            for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
+                lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
+                text.append(buf, n);
+                if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+            }
+            std::fclose(fp);
         }
-        std::fclose(fp);
         if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) {
             g->note = "A binary file";
             return publish(std::move(g));
@@ -500,6 +525,8 @@ struct App::Find {
     // goes here instead of being opened (a path) or to a script (a line).
     std::function<void(const std::string&)> chose;
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
+    std::function<void(std::vector<int>)> chose_marked;  // (one whose rows Tab marks: find_on_mark)
+    std::set<u32> marked;                                 // (and the items marked)
     // The last finder shut ("Reopen the last finder"): its kind, what was
     // typed and the row it was on; a list of blit's own with its rows and
     // what choosing one does (one whose rows come as it is typed asks again).
@@ -882,11 +909,24 @@ void App::Find::list_near(App& a) {
     std::ranges::stable_sort(used, [](const auto& x, const auto& y) { return x.first > y.first; });
     for (const auto& [boost, full] : used) prefer(*full);
     f.engine->set_preferred(std::move(preferred), std::move(boosts));
+    // (The files open from outside the folder: found by name too, as Search
+    // everywhere finds them; not those of the session's other folders, which
+    // the list has already.)
+    const std::vector<std::string> extras = is_remote(f.root) ? std::vector<std::string>() : a.panel_extras();
+    auto listed = [&](const std::string& full) {
+        return full.starts_with(f.root + "/") || std::ranges::any_of(extras, [&](const std::string& e) { return full.starts_with(e + "/"); });
+    };
+    std::vector<std::string> outside;
+    for (const std::unique_ptr<Pane>& p : a.panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (!d->ed.path.empty() && d->title.empty() && !is_remote(d->ed.path))
+                if (std::string full = full_path(d->ed.path); !listed(full) && std::ranges::find(outside, full) == outside.end()) outside.push_back(std::move(full));
+    f.engine->set_outside(std::move(outside));
 }
 
 // The chosen row's file, for the preview: asked of its reader when it is
-// another file or line than the one last asked for. One on another machine
-// is not read for it (what the preview says instead).
+// another file or line than the one last asked for (one on another
+// machine: read there by its agent, as far as the lines shown).
 void App::Find::preview_ask(App& a) {
     Find& f = *a.find_;
     std::string path;
@@ -905,10 +945,6 @@ void App::Find::preview_ask(App& a) {
     f.pv_note.clear();
     f.touch();
     if (path.empty()) return;
-    if (is_remote(path)) {
-        f.pv_note = "A file on another machine: not previewed";
-        return;
-    }
     if (!f.preview) f.preview = std::make_shared<FindPreview>();
     FindPreview::Ask ask;
     ask.serial = ++f.pv_serial;
@@ -1054,8 +1090,8 @@ void App::command_used(const std::string& title) {
         std::string out;
         for (const std::string& t : recent_commands_) out += t + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-        const std::string tmp = file + ".tmp";
-        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+        std::string err;
+        fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -1367,7 +1403,8 @@ void App::Find::files_ask(App& a) {
 // Every hit replaced. A file open in a tab is changed there (one undo step)
 // and saved, unless it had changes of its own, which are not written for
 // it (the bottom line names it); any other is read, changed and written,
-// here or on another machine.
+// here or on another machine, what it had kept: "Undo the last change to
+// files" puts every one of them back.
 void App::Find::files_replace(App& a) {
     Find& f = *a.find_;
     f.asking = false;
@@ -1381,8 +1418,10 @@ void App::Find::files_replace(App& a) {
     const bool rules = f.regex;
     const u64 most = f.walked_opt.max_file_bytes;
     u64 hits = 0, changed = 0;
-    std::string failed;
+    std::vector<std::string> failed;
     std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
+    FilesUndo undo{"the replace in files", {}, {}};
+    std::vector<u64> counts;  // (the hits in each of undo.files)
     for (const u32 i : files) {
         const std::string rel(r->index->path(i));
         const std::string full = index_path(*r->index, rel);
@@ -1392,33 +1431,149 @@ void App::Find::files_replace(App& a) {
         if (a.find_open(full_path(full), &where, &at)) {
             Doc& d = *where->docs[at];
             if (d.read_only || d.loading) {
-                failed = rel;
+                failed.push_back(rel + (d.read_only ? " (read only)" : " (still loading)"));
                 continue;
             }
             const bool had_changes = d.ed.modified();
+            const u64 before = d.ed.save_point();
             n = Vim::replace_all(d.ed, p, with, rules, 0, d.ed.buf.size() + 1);
             where->cache_rev = ~0ull;
-            if (n) (had_changes ? dirty : clean).push_back(d.id);
+            if (n) {
+                (had_changes ? dirty : clean).push_back(d.id);
+                undo.open.push_back({d.id, before, d.ed.save_point(), !had_changes});
+            }
         } else {
-            std::string text, err;
+            std::string text;
             if (!fs_read(full, &text, most + 1) || text.size() > most) {
-                failed = rel;
+                failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
                 continue;
             }
-            const std::string out = Vim::replace_text(text, p, with, rules, &n);
-            if (n && !fs_write(full, out, &err)) {
-                failed = rel + " (" + err + ")";
-                continue;
+            std::string out = Vim::replace_text(text, p, with, rules, &n);
+            if (n) {
+                undo.files.push_back({full, std::move(text), std::move(out)});
+                counts.push_back(n);
             }
+            continue;
         }
         hits += n;
         changed += n ? 1 : 0;
     }
+    {
+        std::vector<FilesUndo::File> want = undo.files;
+        std::vector<std::string> unwritten;
+        a.files_write(undo.files, false, &unwritten);
+        for (size_t k = 0, w = 0; k < want.size(); ++k) {  // (the hits of those written counted)
+            if (w < undo.files.size() && undo.files[w].path == want[k].path) {
+                hits += counts[k];
+                ++changed;
+                ++w;
+            }
+        }
+        for (std::string& u : unwritten) failed.push_back(std::move(u));
+    }
     a.find_close(true);
     const std::string unsaved = a.save_changed(clean, dirty);
+    for (FilesUndo::Open& o : undo.open)
+        if (o.saved && a.find_doc(o.doc) && a.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
+    if (!undo.files.empty() || !undo.open.empty()) a.files_undo_ = std::move(undo);
     if (a.cfg_.modal) a.vim_attach();
     say(a, "Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not in " + failed) + unsaved);
+               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + files_said(failed)) + unsaved);
+}
+
+std::string App::files_said(const std::vector<std::string>& names) {
+    std::string out;
+    const size_t shown = std::min<size_t>(names.size(), 5);
+    for (size_t i = 0; i < shown; ++i) out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+    if (names.size() > shown) out += " and " + std::to_string(names.size() - shown) + " more";
+    return out;
+}
+
+bool App::files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed) {
+    const size_t failed_before = failed->size();
+    auto name = [](const std::string& path) { return std::string(base_name(path)); };
+    if (all) {
+        // (Each looked at first: one that is read-only, or cannot be
+        // written, and none is.)
+        for (const FilesUndo::File& f : files) {
+            if (is_remote(f.path)) continue;
+            if (file_read_only(f.path)) failed->push_back(name(f.path) + " (read-only)");
+            else if (::access(f.path.c_str(), W_OK) != 0) failed->push_back(name(f.path) + " (" + std::strerror(errno) + ")");
+        }
+        if (failed->size() != failed_before) {
+            files.clear();
+            return false;
+        }
+    }
+    std::vector<FilesUndo::File> written;
+    for (FilesUndo::File& f : files) {
+        std::string err;
+        if (fs_write(f.path, f.after, &err)) {
+            written.push_back(std::move(f));
+            continue;
+        }
+        failed->push_back(name(f.path) + " (" + err + ")");
+        if (all) {  // (those written put back: none changed)
+            for (const FilesUndo::File& w : written) fs_write(w.path, w.before, &err);
+            written.clear();
+            break;
+        }
+    }
+    files = std::move(written);
+    return failed->size() == failed_before;
+}
+
+// The last change to many files at once put back: each file not open that
+// still has what it was given, its text before written again (read again
+// in a tab opened since, as a step undo takes back); each open one taken
+// back to its undo state before, if it is still in the one after (and
+// saved again if it was saved then). One changed since is let be, and said.
+void App::files_undo() {
+    FilesUndo u = std::exchange(files_undo_, {});
+    if (u.files.empty() && u.open.empty()) return notify("No change to files to undo", 1);
+    std::vector<std::string> since, failed;
+    std::vector<u64> save;
+    size_t done = 0;
+    for (const FilesUndo::Open& o : u.open) {
+        Doc* d = find_doc(o.doc);
+        if (!d) continue;
+        if (d->ed.save_point() != o.after || !d->ed.undo_to(o.before)) {
+            since.push_back(base_name(d->ed.path));
+            continue;
+        }
+        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+        if (o.saved) save.push_back(d->id);
+        ++done;
+    }
+    for (const FilesUndo::File& f : u.files) {
+        const std::string name(base_name(f.path));
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* open = find_open(is_remote(f.path) ? f.path : full_path(f.path), &where, &at) ? where->docs[at].get() : nullptr;
+        std::string now, err;
+        if (open ? open->ed.modified() || open->ed.buf.size() != f.after.size() || open->ed.buf.text(0, open->ed.buf.size()) != f.after
+                 : !fs_read(f.path, &now, f.after.size() + 1) || now != f.after) {
+            since.push_back(name);
+            continue;
+        }
+        if (!fs_write(f.path, f.before, &err)) {
+            failed.push_back(name + " (" + err + ")");
+            continue;
+        }
+        if (open) {
+            reread(*where, *open, &f.before);
+            open->disk_stamp = stamp_of(open->ed.path);
+        }
+        ++done;
+    }
+    save_docs(save);
+    if (cfg_.modal) vim_attach();
+    find_stale();
+    dirty_ = true;
+    std::string said = "Put back " + std::to_string(done) + (done == 1 ? " file" : " files") + " (" + u.what + ")";
+    if (!since.empty()) said += "; changed since, so let be: " + files_said(since);
+    if (!failed.empty()) said += "; not written: " + files_said(failed);
+    notify(said, since.empty() && failed.empty() ? 0 : 1);
 }
 
 // Search in files' hits for a results tab (appresults.cpp): those on show
@@ -1623,6 +1778,8 @@ void App::find_open(int mode, const std::string& typed) {
     if (find_open_ && f.script() && !(mode == f.mode && f.script())) find_close(false);  // (a script's picker is answered "nothing")
     f.chose = nullptr;  // (see find_choose)
     f.chose_item = nullptr;
+    f.chose_marked = nullptr;
+    f.marked.clear();
     f.typed_changed = nullptr;
     f.as_given = false;
     f.waiting.clear();
@@ -1846,12 +2003,48 @@ void App::Find::load_commands(App& a) {
         if (!(it.id & 0x80000000u) && !a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA; never a plugin's)
         std::string words = it.title + " " + it.keys;
         // (Words a command is looked for by that its name does not have.)
-        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {{"Choose the probe\xE2\x80\xA6", " board cable port"}};
+        // (Other editors' words, VS Code's mostly, for the commands people look for by them.)
+        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {
+            {"Choose the probe\xE2\x80\xA6", " board cable port"},
+            {"Comment or uncomment the lines", " toggle line comment"},
+            {"Go to line\xE2\x80\xA6", " goto line number"},
+            {"Make the text bigger", " zoom in font size increase"},
+            {"Make the text smaller", " zoom out font size decrease"},
+            {"Reset text size", " zoom reset font size"},
+            {"Make the interface bigger", " zoom ui scale"},
+            {"Make the interface smaller", " zoom ui scale"},
+            {"Reset the interface size", " zoom ui scale"},
+            {"Show the keys", " keybindings keyboard shortcuts hotkeys"},
+            {"Open the manual", " help documentation docs"},
+            {"About blit", " version"},
+            {"Command search", " command palette"},
+            {"Go to file", " quick open"},
+            {"Search in files", " find in files grep"},
+            {"Replace in files", " find and replace in files"},
+            {"Show or hide the side panel", " toggle sidebar explorer"},
+            {"Show Files", " explorer sidebar tree"},
+            {"Show or hide the terminal", " toggle panel integrated terminal"},
+            {"Soft wrap (on or off)", " word wrap"},
+            {"Settings", " preferences options configuration"},
+            {"Choose a theme\xE2\x80\xA6", " color colour scheme"},
+            {"Go to a symbol in the project", " workspace symbol"},
+            {"Show the file's outline", " document symbol breadcrumbs"},
+            {"Format the file, or the selected lines", " format document prettier"},
+            {"Rename the symbol\xE2\x80\xA6", " refactor"},
+            {"Move the lines up", " move line up"},
+            {"Move the lines down", " move line down"},
+            {"Split to the right", " split editor"},
+            {"Close the tab", " close editor"},
+            {"Show what this is", " hover"},
+        };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
+        words += command_former_names(it.title);
         for (char& ch : words)
             if (ch == '+') ch = ' ';
-        f.item_syms.push_back(key_symbols(it.keys, *a.font_));
+        // (One that turns something on or off says which it is now, before its keys.)
+        const std::string syms = key_symbols(it.keys, *a.font_);
+        f.item_syms.push_back(it.state < 0 ? syms : std::string(it.state ? "on" : "off") + (syms.empty() ? "" : "  " + syms));
         f.items.push_back(std::move(it.title));
         f.item_keys.push_back(std::move(it.keys));
         f.item_search.push_back(std::move(words));
@@ -1898,6 +2091,7 @@ void App::Find::build_all(App& a) {
             for (size_t i = 0; i < f.shown->hits.size() && f.near.size() - from < kAllFiles; ++i) {
                 const std::string_view rel = f.shown->index->path(f.shown->hits[i].file);
                 if (!current && fuzzy_path_score(terms, rel) < 0) continue;  // (an earlier search's, until this one's come: those that still match)
+                if (rel.starts_with("../")) continue;  // (an open file outside the folder: below, by its whole path)
                 Near e;
                 e.full = index_path(*f.shown->index, rel);
                 const size_t slash = rel.rfind('/');
@@ -2135,6 +2329,13 @@ void App::find_on_side(std::function<bool(int, bool)> fn) {
     if (find_open_) find_->on_side = std::move(fn);
 }
 
+void App::find_on_mark(std::function<void(std::vector<int>)> marked) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->chose_marked = std::move(marked);
+    find_->marked.clear();
+    if (find_->question.empty()) find_ask_footer("Tab marks a row (or unmarks it), Enter takes the marked");
+}
+
 // A list of blit's own given other rows while it is open, the choice on
 // the row at `at` (with nothing typed, the rows are in their order).
 void App::find_set_rows(std::vector<std::string> items, size_t at) {
@@ -2207,7 +2408,7 @@ void App::find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vec
         u32 col = 0;
         for (u64 i = from; i < at && i < text.size();) {
             const Decoded c = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
-            col += term_width(c.cp) == 2 ? 2 : 1;
+            col += static_cast<u32>(term_width(c.cp));  // (a mark is in the cell of the character before it)
             i += std::max<u32>(c.len, 1);
         }
         return col;
@@ -2704,11 +2905,12 @@ void App::find_accept() {
         // (A password or passphrase kept by the system, to be answered from
         // there next time: remote.remember_passwords; a key's passphrase a
         // program asked for, with Tab.)
+        // (Never a one-time code's: remote_prompt_keepable.)
         const bool keep = f.ask_program ? f.ask_keep && f.ask_keeping : cfg_.remember_passwords && f.secret;
         if (keep && !f.typed.empty()) {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
-                if (a.id == id) key = ask_key(a.program, a.host, a.prompt);
+                if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = ask_key(a.program, a.host, a.prompt);
             if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
             else if (!key.empty() && f.ask_program) ask_kept(key, true);
         }
@@ -2738,6 +2940,14 @@ void App::find_accept() {
         if (f.heading(f.sel)) return;
         const int index = f.mode == kFindPick ? static_cast<int>(f.entries[f.sel].index) : -1;
         const std::string typed = f.typed;
+        if (f.chose_marked && !f.marked.empty()) {  // (the rows marked with Tab, not the one chosen)
+            auto chose = std::move(f.chose_marked);
+            std::vector<int> marked(f.marked.begin(), f.marked.end());
+            f.chose_item = nullptr;
+            find_close(true);
+            chose(std::move(marked));
+            return;
+        }
         if (f.chose_item) {  // blit's own list
             auto chose = f.chose_item;  // (a copy: the list is kept for Reopen the last finder as it shuts)
             find_close(true);
@@ -2890,6 +3100,17 @@ void App::find_tab() {
         dirty_ = true;
         return;
     }
+    if (f.mode == kFindPick && f.chose_marked) {  // (a list whose rows Tab marks: this one marked, or not, and the next chosen)
+        if (f.sel >= f.entries.size() || f.heading(f.sel)) return;
+        const u32 i = f.entries[f.sel].index;
+        if (!f.marked.erase(i)) f.marked.insert(i);
+        f.item_notes.resize(f.items.size());
+        f.item_notes[i] = f.marked.contains(i) ? "\xE2\x9C\x93 marked" : "";
+        if (f.sel + 1 < f.entries.size()) ++f.sel;
+        f.touch();
+        dirty_ = true;
+        return;
+    }
     if (f.mode == kFindInput && f.on_tab) {  // (a line of blit's own that Tab completes)
         const auto fn = f.on_tab;
         fn(f.typed);
@@ -2939,7 +3160,7 @@ void App::find_step(int by) {
     Find& f = *find_;
     const std::shared_ptr<const FindResults> r = f.last;
     if (!r || !r->index || r->hits.empty()) {
-        Find::say(*this, "No search in files yet: " + key_symbols(kCmdShiftF, *font_));
+        Find::say(*this, "No search in files yet: " + command_keys_now("Search in files"));
         return;
     }
     const i64 n = static_cast<i64>(r->hits.size());
@@ -3442,6 +3663,21 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 break;
             default: break;
         }
+        // (A hint that names a command's key: the key it has now, as
+        // init.lua's blit.keys may have changed it, and that works here.)
+        std::vector<Hint> live(hints.begin(), hints.end());
+        std::array<std::string, 8> live_keys;
+        {
+            static constexpr std::pair<std::string_view, std::string_view> kOf[] = {
+                {kCmdShiftF, "Search in files"}, {kCmdShiftH, "Replace in files"}, {kCmdOptionF, "Replace in this file"}, {kOptionK, "Command search: find by keys"}};
+            for (size_t i = 0; i < live.size() && i < live_keys.size(); ++i)
+                for (const auto& [lit, title] : kOf)
+                    if (live[i].first == lit) {
+                        SDL_KeyboardEvent e{};
+                        if (command_key_now(title, &e)) live_keys[i] = chord_text(e.key, e.mod), live[i].first = live_keys[i];
+                    }
+            hints = live;
+        }
         if (names || f.mode == kFindAll) where = tilde(f.root);
         if (text) where = f.where_text();  // (and which of its files: the scope)
         // What the footer says in place of where: the question before
@@ -3477,7 +3713,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 empty = reading && !files   ? std::string("Reading the folder\xE2\x80\xA6")
                         : f.shown && !f.shown->note.empty() ? f.shown->note  // (another machine's that cannot be listed: why)
                         : !asked.empty()    ? "No file matches " + quoted
-                        : !panel_root()     ? "Choose a project folder: " + key_symbols(kCmdShiftO, font)
+                        : !panel_root()     ? "Choose a project folder: " + command_keys_now("Open a folder\xE2\x80\xA6")
                                             : "No files in " + tilde(f.root);
             } else if (text) {
                 empty = f.pattern.bad()                                                                   ? std::string("Not a pattern: see below")
@@ -3910,6 +4146,27 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
 std::string App::find_heading() const { return find_open_ ? find_->prompt : "closed"; }
 
+// For a screen reader: what the box is for, what is typed in it (a secret
+// as stars), and the row chosen in its list ("" none).
+void App::find_a11y(std::string* heading, std::string* typed, std::string* chosen) const {
+    const Find& f = *find_;
+    *heading = f.prompt.empty() ? std::string("Find") : f.prompt;
+    *typed = f.mode == kFindAsk && f.secret ? std::string(f.typed.size(), '*') : f.typed;
+    chosen->clear();
+    if (f.everywhere() || f.nearby()) {
+        if (f.sel < f.near.size()) *chosen = f.near[f.sel].folder.empty() ? f.near[f.sel].name : f.near[f.sel].folder + "/" + f.near[f.sel].name;
+    } else if (f.mode == kFindNames && f.shown && f.sel < f.shown->hits.size()) {
+        *chosen = std::string(f.shown->index->path(f.shown->hits[f.sel].file));
+    } else if (f.mode == kFindText && f.shown && f.sel < f.shown->hits.size()) {
+        const FindHit& h = f.shown->hits[f.sel];
+        *chosen = std::string(f.shown->index->path(h.file)) + " line " + std::to_string(h.line + 1) + ": " + h.text;
+    } else if (f.sel < f.entries.size()) {
+        *chosen = f.entries[f.sel].name;
+        if (f.mode == kFindCommand && f.entries[f.sel].index < f.item_keys.size() && !f.item_keys[f.entries[f.sel].index].empty())
+            *chosen += ", " + f.item_keys[f.entries[f.sel].index];
+    }
+}
+
 // (Tests.) The preview as last drawn: beside or under the rows (and their
 // columns), the file and the line it is of, its first lines (as many as
 // asked, `most`) with the line found marked, and whether it is coloured.
@@ -4136,6 +4393,22 @@ void App::vendor_note(Doc& d) {
     d.vendored = vendor_reason(full_path(d.ed.path), head);
 }
 
+// A file with a NUL in its first 8 KB (and not UTF-16, whose NULs are its
+// ASCII's other halves): an object file, a firmware image, a .dat opened by
+// a click or gf. Not typed in until allowed ("Allow editing this vendored
+// file"; "Open the file as hex" edits its bytes), and, typed in or not,
+// saved with its bytes as they are (no last newline put on, nothing
+// trimmed). (Open as text: the text_open_ of a command that asked for its
+// text is let be.)
+void App::binary_note(Doc& d) {
+    if (d.ed.path.empty() || d.encoding == static_cast<u8>(Encoding::kUtf16Le) || d.encoding == static_cast<u8>(Encoding::kUtf16Be)) return;
+    char head[8192];
+    const u64 n = d.ed.buf.read(0, head, sizeof head);
+    if (std::memchr(head, '\0', static_cast<size_t>(n)) == nullptr) return;
+    d.binary = true;
+    if (!text_open_ && d.vendored.empty()) d.vendored = "binary";
+}
+
 // An edit to a document that is vendored code: refused, and said why (once
 // a second at most: a held key says it once).
 bool App::vendor_refuse(Doc& d) {
@@ -4144,8 +4417,11 @@ bool App::vendor_refuse(Doc& d) {
     if (now_ns() - said_ns > 1'000'000'000ull) {
         said_ns = now_ns();
         const std::string name = d.ed.path.substr(d.ed.path.rfind('/') + 1);
-        notify(name + (d.vendored == "generated" ? " says it was generated" : " is vendored code (" + d.vendored + ")") +
-                   ": not changed here. \"Allow editing this vendored file\" lets you change it", 1);
+        if (d.vendored == "binary")
+            notify(name + " looks binary (it has NUL bytes): not changed here. \"Open the file as hex\" changes its bytes; \"Allow editing this vendored file\" lets you type in it as text", 1);
+        else
+            notify(name + (d.vendored == "generated" ? " says it was generated" : " is vendored code (" + d.vendored + ")") +
+                       ": not changed here. \"Allow editing this vendored file\" lets you change it", 1);
     }
     dirty_ = true;
     return true;

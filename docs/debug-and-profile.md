@@ -37,6 +37,8 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | The Debug tab | Cmd+Shift+D |
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
 | In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
+| In the Debug tab: copy a value / `name = value` / as an expression | y (or Ctrl+C) / Shift+Y / E |
+| In the Debug tab, on the stack: copy the call stack / every thread's | y / Shift+Y |
 | In the Debug tab, on a variable or a watch: its value in hex, then binary, then as the debugger writes it | X |
 
 The Debug tab's top says what F5 debugs and with what: under
@@ -78,8 +80,14 @@ it, Delete takes it away), and what the program printed.
   the session is over the tab says it is done.
 - **A condition and a hit count.** Shift+F9 asks for a breakpoint's
   condition (`x == 2`: it stops only where that holds), then its hit count
-  (`3`: it stops the third time it gets there), each as it is now; nothing
-  typed in either is a plain breakpoint. On the cursor's line (which gets
+  (`3`: it stops from the third time it gets there on), each as it is now; nothing
+  typed in either is a plain breakpoint. A hit count is a number, but under
+  debugpy, which takes `>= 3` and `% 2` too; a debugger that has no hit
+  counts or no logpoints (it says so when it starts) is not given one, and
+  the breakpoint is *not verified*, with why, rather than stopping every
+  time. "Add a conditional breakpoint…" and "Add a logpoint…" ask the one
+  question; "Remove every breakpoint" and "Disable every breakpoint (or
+  enable them)" act on all of them at once. On the cursor's line (which gets
   a breakpoint if it has none), or, with the Debug tab's keyboard on one,
   on that breakpoint. One that waits for something is a diamond in the
   gutter, and the tab says what it waits for (`count.c:8 if x == 2, hit 3`).
@@ -110,6 +118,16 @@ it, Delete takes it away), and what the program printed.
 - **A function's breakpoint.** *Break at a function…* stops where the
   function named starts, wherever it is; the Debug tab lists them under
   *Function breakpoints* (Enter changes the name, Delete takes one away).
+- **Big arrays and deep stacks.** An array of more than a hundred
+  elements (a `std::vector`, a NumPy array) opens as rows of a hundred,
+  `[0..99]`, `[100..199]` (rows of rows past ten thousand), each read
+  when it is opened. The stack is read 64 frames at first; a *N more
+  frames* row under it reads the next 200. The disassembly reads more as
+  the cursor nears either end.
+- **A step the debugger refuses.** gdb's Step out of `main`, say: the
+  program stays stopped where it was, and blit says why. A question the
+  debugger has not answered after a while (a stack, the variables) is said
+  in the Debug tab, with the choice to keep waiting, end it, or see its log.
 - **Hex and binary.** X on a variable or a watch in the Debug tab shows
   its value in hex, again in binary (grouped by four bits), and again as
   the debugger writes it. It is an integer's that changes (a char's
@@ -118,10 +136,14 @@ it, Delete takes it away), and what the program printed.
   their own. The choice is kept for each variable and watch, in the
   folder's session.
 - **Setting a value.** F2 on a variable in the Debug tab asks for its new
-  value; the program goes on with it, and the watches are evaluated again.
+  value; the program goes on with it, and the frame's variables (what was
+  open stays open) and the watches are read again. One typed after the
+  program has moved on is not set.
 - **Watching a variable's writes.** W on a variable stops the program where
   it is next written, wherever that is (W again, or Delete under *Writes
-  watched*, no longer). The machine has only a few of these (four on most).
+  watched*, no longer); Shift+W chooses its writes, its reads, or both.
+  Under gdb, a member is watched by the whole expression the debugger
+  names it by (`watch -l inv->count`). The machine has only a few of these (four on most).
 - **A Python value as a table.** T on a variable of a Python program
   stopped under debugpy (one of the frame's, not a member of one) opens it
   in the table view, as a notebook's value at the cursor opens: a pandas or
@@ -427,14 +449,16 @@ through it as written).
 **The project's own debugger commands.** A `.lldbinit` in the project's
 folder is read by lldb-dap as it starts (its `initCommands`), and a
 `.gdbinit` there by gdb before the program runs: breakpoints, settings and
-pretty printers of the project's own.
+pretty printers of the project's own. Their commands can run any program
+(`shell`, `python`, `script`), so only in a folder you trust: in one you
+have not, F5 asks first, showing them, and Not now debugs without them.
 
 **Watches opened.** A watch with members (a struct, a class, an array)
 opens as a variable does: Right or Enter shows its members under it, Left
 shuts it, and it stays open at the next stop.
 
 **A value in its own view.** Stopped, "Show the value at the cursor in its
-own view" (`\ d T`) reads the name at the cursor (or what is selected)
+own view" (`\ d e`) reads the name at the cursor (or what is selected)
 whole: its members, and what each pointer points at, each place once (a
 pointer back to one already read is left closed), 400 values at most. A
 script gives a type a view of its own with `blit.debug.view(type, fn)`:

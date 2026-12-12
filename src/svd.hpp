@@ -31,7 +31,7 @@ struct SvdRegister {
     u64 address = 0;  // (the peripheral's base and its offset: where it is)
     u32 size = 32;    // bits
     std::string access;   // "read-only", "read-write", ...
-    bool read_clears = false;  // (its readAction: reading it changes it, so it is not read unasked)
+    bool read_clears = false;  // (its readAction, or known to: reading it changes it, so it is not read unasked)
     std::string modified;  // modifiedWriteValues, for its fields that say none
     u64 reset = 0;  // resetValue
     u64 key = 0, key_mask = 0;  // (a key its writes carry in those bits, as AIRCR's VECTKEY: none in an SVD's)
@@ -59,8 +59,15 @@ struct Svd {
     const SvdInterrupt* interrupt(u32 n) const;
 };
 
-// The SVD's text read; false, with why, if it is no SVD.
+// The SVD's text read; false, with why, if it is no SVD (or one too large
+// to be real: a dim of millions). Registers whose read changes them that
+// the file does not mark (a UART's DR: svd_mark_reads_change) are marked.
 bool svd_read(std::string_view xml, Svd* out, std::string* why);
+// Registers whose read changes what they hold (a UART's received byte, an
+// ADC's conversion, a FIFO's word), which vendors' SVDs leave unmarked,
+// marked read_clears (not read unasked); and `more`, "USART2.DR", those a
+// board names (run.json's "svd": {"no_read": [...]}).
+void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more);
 
 // A field's value in a register's, and its name where it has one ("Output").
 u64 svd_field_value(const SvdField& f, u64 reg);

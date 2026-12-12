@@ -1,0 +1,6 @@
+cov.sv:3: syntax error
+cov.sv:3: error: Invalid module item.
+cov.sv:4: syntax error
+cov.sv:4: error: Invalid module item.
+cov.sv:5: syntax error
+cov.sv:6: error: Invalid module item.

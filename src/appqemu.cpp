@@ -27,8 +27,9 @@ void App::qemu_record() {
     const std::string root = build_root();
     if (root.empty() || is_remote(root)) return notify("Recording under QEMU works in a folder on this machine");
     const Board& b = c->board;
-    const std::string machine = !b.debug_machine.empty() ? b.debug_machine : b.chip;
-    if (machine.empty()) return notify("QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip");
+    std::string why;
+    const std::string machine = qemu_machine(b, &why);
+    if (machine.empty()) return notify(why, 1);
     const std::string elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     char stamp[32];
     const std::time_t now = std::time(nullptr);
@@ -47,6 +48,8 @@ void App::qemu_record() {
                             "echo \"blit: recording under QEMU into " + dir + ": stop it when the bug has happened\"; exec $Q -M " + sh_word(machine) +
                             " -nographic -monitor none -serial stdio -kernel " + d + "/firmware.elf -icount " + sh_word("shift=auto,rr=record,rrfile=" + dir + "/rec.bin,rrsnapshot=init") +
                             " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
+    // (An ELF linked for another chip's memory: said, as QEMU would only hang on it.)
+    if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return notify(w, 1);
     build_first("the firmware", [this, root, cmd, dir] {
         const u64 doc = build_command(root, cmd, "Record under QEMU");
         ended_then_[doc] = [this, dir](int) {

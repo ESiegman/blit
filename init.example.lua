@@ -19,6 +19,7 @@
 --                                     -- (italic and bold tokens use the matching faces of the same family)
 -- blit.opt.font.size = 13             -- points
 -- blit.opt.font.line_height = 1.0     -- 1.2 adds 20% to the font's own line spacing
+-- blit.opt.font.contrast = 1.0        -- how much heavier the edges of the code's letters are drawn, as the menus' and status bar's are (0: as the font draws them; 2: heavier still)
 -- blit.opt.font.ligatures = false     -- draw -> != => <= and friends joined, if the font can
 -- blit.opt.font.features = {}         -- OpenType features, for example { "ss01", "zero" }
 
@@ -155,6 +156,8 @@
 -- Cmd+Option+B or the Git tab's Blame turns it on.
 -- blit.opt.git.enabled = true
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
+-- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
+-- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
 
 ---------------------------------------------------------------- snippets
 -- Tab after the trigger puts one in; Tab goes on through its stops.
@@ -172,6 +175,18 @@
 -- blit.opt.python.interpreter = "~/.pyenv/versions/3.12.4/bin/python"
 -- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
 -- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
+
+---------------------------------------------------------------- the commands
+-- Each kind's commands (in the command search, the command menu and the
+-- macOS menu bar): offered when the project has that kind of target or
+-- code ("auto"), always ("on") or never ("off").
+-- blit.opt.commands.fpga = "auto"    -- an FPGA's: Vivado, the timing paths, the pins, programming it
+-- blit.opt.commands.hdl = "auto"     -- HDL's: simulation, waves, UVM, register maps
+-- blit.opt.commands.mcu = "auto"     -- a microcontroller's: flashing, the probe, RTT, the RTOS, the peripherals
+-- blit.opt.commands.esp32 = "auto"   -- ESP-IDF's: Kconfig, NVS, partitions, secure boot
+-- blit.opt.commands.stm32 = "auto"   -- STM32's: CubeMX, SWO
+-- blit.opt.commands.gpu = "auto"     -- a GPU's: ISA, waves, Omniprobe
+-- blit.opt.commands.matlab = "auto"  -- MATLAB's and Simulink's
 
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of
@@ -208,6 +223,8 @@
 -- blit.opt.editor.smart_case = false   -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
 -- blit.opt.editor.whitespace = false   -- spaces and tabs drawn as faint dots and arrows (Vim's list)
 -- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
+-- blit.opt.editor.clipboard = ""       -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
+-- blit.opt.editor.undo_levels = 1000   -- the most undo steps a file keeps (Vim's undolevels)
 -- blit.opt.pins.max = 4                -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
 
 ---------------------------------------------------------------- commands beyond the daily work
@@ -249,6 +266,7 @@
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+-- blit.opt.look.ui_scale = 1          -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
 
 ---------------------------------------------------------------- files
 -- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)
@@ -257,6 +275,7 @@
 ---------------------------------------------------------------- the window
 -- blit.opt.window.width = 1100    -- size of a new window, in points
 -- blit.opt.window.height = 760
+-- blit.opt.window.gpu = "integrated"  -- the GPU that draws, on a machine with two ("discrete": the faster one, which uses more power; read when blit starts)
 
 ---------------------------------------------------------------- other machines
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
@@ -297,6 +316,7 @@
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
+-- blit.opt.script.input_timeout_ms = 200  -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
 -- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)

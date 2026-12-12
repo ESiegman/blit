@@ -81,5 +81,8 @@ struct FpgaBoard {
 };
 
 const std::vector<FpgaBoard>& fpga_boards();
+// The part an FPGA project builds for, as its tasks, Vivado project, Tcl
+// scripts or Makefile name it ("xc7a35tcpg236-1"); "" for none (apppins.cpp).
+std::string fpga_project_part(const std::string& root);
 
 }  // namespace blit

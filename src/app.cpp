@@ -1,6 +1,8 @@
 #include "app.hpp"
+#include "loginpath.hpp"
 #include "lfs.hpp"
 #include "applua.hpp"
+#include "fsio.hpp"
 
 #include "doclib.hpp"
 #include "projenv.hpp"
@@ -17,6 +19,7 @@
 #include <cmath>
 #include <array>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -29,6 +32,8 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "safewrite.hpp"
+#include "trust.hpp"
 #include "wake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -181,6 +186,7 @@ int App::run(const Options& opt) {
     }
     if (opt_.info) {
         const bool dark = App::dark();
+        std::printf("version     %s\n", build_line().c_str());
         std::printf("init.lua    %s%s\n", init_path_.c_str(), file_stamp(init_path_) ? "" : "  (not there: the defaults)");
         std::printf("theme       %s  (dark: %s, light: %s)\n", (dark ? cfg_.theme_dark : cfg_.theme_light).c_str(),
                     cfg_.theme_dark.c_str(), cfg_.theme_light.c_str());
@@ -203,8 +209,8 @@ int App::run(const Options& opt) {
                                               ? ("no grammar installed for " + lang + "; `blit --install-grammar " + lang + "` gets it").c_str()
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
-        const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
-        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lang, &program) : nullptr;
+        const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers, cfg_.lsp_ghost);
+        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lsp_language(lang), &program) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"
                                         : pane_->doc->ed.path.empty()   ? "no file"
@@ -225,6 +231,7 @@ int App::run(const Options& opt) {
     loop();
     clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
     instance_stop();  // (those waiting on their tabs are told)
+    ide_stop();  // (the lock files gone, here and on the other machines)
     session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
@@ -234,9 +241,38 @@ bool App::init(std::string* err) {
     cfg_ = make_config();  // the defaults; init.lua sets the rest
     init_path_ = default_init_path();
     const u64 t_script = now_ns();
+    // (A mark left while they load, with blit's process number in it: still
+    // there at the next start, left by a blit no longer running, blit
+    // stopped while they loaded, and blit --clean, which runs none of them,
+    // is offered. Not another blit's that is loading them as this one
+    // starts, nor one with another state folder's: BLIT_STATE_DIR's.)
+    const std::string state = opt_.clean || opt_.info ? std::string() : blit_state_dir();
+    const std::string loading = state.empty() ? std::string() : state + "/scripts-loading";
+    bool stopped_loading = false;
+    if (std::string was; !loading.empty() && fs_read(loading, &was)) {
+        const long pid = std::atol(was.c_str());
+#if defined(_WIN32)
+        stopped_loading = true;
+#else
+        stopped_loading = pid <= 0 || pid == static_cast<long>(::getpid()) || (::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH);
+#endif
+    }
+#if defined(_WIN32)
+    const std::string mine = "0";
+#else
+    const std::string mine = std::to_string(::getpid());
+#endif
+    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored)) fs_write(loading, mine, &ignored);
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
+    if (std::string now; !loading.empty() && fs_read(loading, &now) && now == mine) std::remove(loading.c_str());  // (not another blit's, started since)
+    if (stopped_loading)
+        notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
+    if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
     if (script_) t_script_ns_ = now_ns() - t_script;
     crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
+#if !defined(_WIN32)
+    adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
+#endif
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
@@ -294,6 +330,7 @@ bool App::init(std::string* err) {
     SDL_SetAppMetadata("blit", nullptr, "blit");
     SDL_SetHint(SDL_HINT_APP_ID, "blit");
     SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
+    if (!offscreen) wayland_frames_check();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         if (opt_.doctor) doctor_display_ = SDL_GetError();
         if (!opt_.doctor || !SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy") || !SDL_Init(SDL_INIT_VIDEO)) {
@@ -344,7 +381,15 @@ bool App::init(std::string* err) {
     }
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
+    blit_gpu_prefer(cfg_.window_gpu.c_str());  // (window.gpu: the GPU built in, or one of its own)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
+    // blit's own environment is set (setenv: the login shell's, the plots'
+    // and MATLAB's helpers', above, and the Vulkan driver chosen by the
+    // GPU's start): no thread of blit's may read it or spawn with it as that
+    // happens, so the programs init.lua and the plugins started meanwhile
+    // start only now. (blit sets nothing in it after this.)
+    env_settled_ = true;
+    if (script_ && script_->jobs) script_->jobs->release();
     if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
     apply_present_mode();
@@ -428,6 +473,7 @@ bool App::init(std::string* err) {
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
+    if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
     if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
@@ -438,6 +484,7 @@ bool App::init(std::string* err) {
     scratch_restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
+    ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
     crash_offer();  // (and a crash of the last run's, said)
     return true;
@@ -494,6 +541,7 @@ bool App::load_font(std::string* err) {
     auto f = std::make_unique<Font>();
     std::string warnings;
     if (!f->init(font_spec(scale_), err, &warnings)) return false;
+    f->set_gamma(text_gamma_);
     print_warnings("font", warnings);
     return adopt_font(std::move(f), err);
 }
@@ -508,6 +556,17 @@ void App::pick_theme() {
     const ThemeColors& tc = shown;
     theme_ = make_theme(tc);
     ++theme_gen_;
+    // The code's glyph edges as heavy as the UI's text (UiPaint: light text
+    // on a dark ground a little heavier, as the system draws it), as much as
+    // font.contrast says.
+    {
+        const float lum = tc.foreground.r * 0.3f + tc.foreground.g * 0.59f + tc.foreground.b * 0.11f;
+        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (lum > 0.5f ? 0.78f : 0.92f));
+        if (font_) font_->set_gamma(text_gamma_);
+        for (const ZoomFont& z : zoom_fonts_) z.font->set_gamma(text_gamma_);
+        for (const std::unique_ptr<AppWindow>& w : windows_)
+            if (w->font) w->font->set_gamma(text_gamma_);
+    }
     script_theme_seen();
     guide_inks_ = static_cast<u32>(std::min<size_t>(tc.guides.size(), kInkGuides));
     // The documents on show (the one in front in each split) share the
@@ -625,6 +684,10 @@ void App::want_grammars() {
         const std::string lang = file_language();
         if (!lang.empty() && find_grammar(list, lang)) wanted.push_back(lang);
     }
+    // (And what each is installed along with, which one installed before it was may lack.)
+    for (size_t i = 0, n = wanted.size(); i < n; ++i)
+        if (const GrammarSource* g = find_grammar(list, grammar_parser(list, wanted[i])))
+            for (const std::string& w : g->with) wanted.push_back(w);
     bool asked = false;
     for (std::string& name : wanted) {
         name = grammar_parser(list, name);  // (an alias: the grammar it uses)
@@ -651,7 +714,10 @@ void App::sync_grammars() {
         // An open file may have been waiting for it (an alias's file too).
         const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
         for_each_doc([&] {
-            if (d.name != grammar_parser(list, file_language()) || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name)) return;
+            const std::string own = grammar_parser(list, file_language());
+            const GrammarSource* g = find_grammar(list, own);
+            const bool along = g && std::ranges::find(g->with, d.name) != g->with.end() && pane_->doc->syntax.active();  // (what it is installed along with: painted again, with it)
+            if (!along && (d.name != own || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name))) return;
             stop_syntax();
             start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(text_ch()));
         });
@@ -782,9 +848,18 @@ void App::apply_config(Config next) {
     const bool python_changed = next.python_interpreter != cfg_.python_interpreter;
     const bool crash_changed = next.crash_reports != cfg_.crash_reports;
     cfg_ = std::move(next);
+    trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) crash_start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
+    Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
+    vim_.clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
+    for (size_t at = 0; at <= cfg_.clipboard.size();) {
+        const size_t comma = std::min(cfg_.clipboard.find(',', at), cfg_.clipboard.size());
+        const std::string_view one = std::string_view(cfg_.clipboard).substr(at, comma - at);
+        vim_.clipboard |= one == "unnamed" ? 1 : one == "unnamedplus" ? 2 : 0;
+        at = comma + 1;
+    }
     for (const std::unique_ptr<Pane>& p : panes_) {
         for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
         p->cache_rev = ~0ull;  // columns depend on the tab width
@@ -942,7 +1017,14 @@ bool App::open_path(const char* p, bool must_exist) {
         if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
-        if (!fresh->nb && !fresh->mlx) undo_restore(*fresh);  // (its undo history, kept when it was last closed with this text)
+        binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
+        // (Its undo history, kept when it was last closed with this text:
+        // a session's tabs' read once the window is up, a few a frame, not
+        // all before the first; each reads its file through to hash it.)
+        if (!fresh->nb && !fresh->mlx) {
+            if (restoring_) undo_later_.push_back(fresh->id);
+            else undo_restore(*fresh);
+        }
     } else {
         SDL_PathInfo info;
         if (SDL_GetPathInfo(p, &info)) {  // it is there, and cannot be read
@@ -953,6 +1035,9 @@ bool App::open_path(const char* p, bool must_exist) {
     }
     if (!remote && SDL_GetPathInfo(p, nullptr)) recent_add(p, false);  // (one that is there: a new one is not, yet)
     if (!remote) fresh->disk_stamp = file_stamp(p);
+    // (A text report blit wrote in its cache, OpenMP's, a topology's ...: read as one.)
+    static const std::string cache = cache_dir() + "/";
+    if (!remote && full.starts_with(cache) && full.ends_with(".txt")) fresh->report = fresh->read_only = fresh->no_numbers = true;
     fresh->id = next_doc_id_++;
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
     size_t at = pane_->tab + 1;
@@ -984,6 +1069,7 @@ bool App::open_path(const char* p, bool must_exist) {
     tab_show(at);
     pick_theme();
     dirty_ = true;
+    if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
@@ -1020,8 +1106,8 @@ void App::open_config() {
     if (!SDL_GetPathInfo(init_path_.c_str(), &info)) {
         const size_t slash = init_path_.find_last_of("/\\");
         if (slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (const std::string_view t = init_template(); !SDL_SaveFile(init_path_.c_str(), t.data(), t.size())) {
-            tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
+        if (std::string err; !fs_write(init_path_, init_template(), &err)) {
+            tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + init_path_ + " (" + err + ")").c_str());
             return;
         }
     }
@@ -1109,8 +1195,32 @@ bool App::save() {
     const u64 id = pane_->doc->id;
     // (Its file changed on disk under its changes here: asked about first, once.)
     const bool over = std::exchange(pane_->doc->save_over, false);
+    // (And looked at now, whether the watcher heard of it or not: a file in
+    // a folder the tree has not read, one outside the project, the panel
+    // closed. Not for a Save as, which asked about the file it writes over.)
+    if (Doc& d = *pane_->doc; !over && !d.disk_moved && !is_remote(d.ed.path) && (!d.renamed_from || *d.renamed_from == d.ed.path)) {
+        if (const i64 now = file_stamp(d.ed.path); now && now != d.disk_stamp) {
+            d.disk_stamp = now;
+            d.gone = false;
+            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
+                reread(*pane_, d, nullptr);
+                notify(base_name(d.ed.path) + " changed on disk: read again (it had no changes here to save)", 1);
+                return true;
+            }
+            disk_changed_under(d);
+        }
+    }
     if (pane_->doc->disk_moved && !over) {
         save_ask(id, saving_all_);
+        return false;
+    }
+    // (A file made read-only on purpose: asked first, as Vim's E45 is; :w!
+    // and "Save anyway" write it, keeping its mode. One this user cannot
+    // write even so, in a folder it cannot write in either: saving fails,
+    // and saving as root is offered, save_denied.)
+    const unsigned force = std::exchange(pane_->doc->save_read_only, false) ? static_cast<unsigned>(SafeWrite::kForce) : 0u;
+    if (const std::string full = full_path(pane_->doc->ed.path); !force && !is_remote(pane_->doc->ed.path) && file_read_only(full) && read_only_writable(full)) {
+        save_ask_read_only(id);
         return false;
     }
     if (script_ && !script_write(false, id)) return false;  // (BufWritePre: a handler may change it first, or close it)
@@ -1137,9 +1247,9 @@ bool App::save() {
         notify("Made the folder " + dir + " for it", 1);
     }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
-    const bool saved = notebook ? nb_save(*pane_->doc, &err)  // (a notebook: written as one)
-                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err)  // (in the encoding it was read in)
-                       : pane_->doc->ed.save(&err);
+    const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
+                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err, force)  // (in the encoding it was read in)
+                       : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
         if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_.attached()) {
@@ -1151,6 +1261,7 @@ bool App::save() {
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
         pane_->doc->disk_moved = pane_->doc->gone = false;
+        watch_files();  // (a new file in its place: watched again)
     }
     if (cfg_.git) git_.refresh();  // git has something new to say about it
     const std::string path = pane_->doc->ed.path;
@@ -2126,7 +2237,12 @@ void App::update_refresh() {
 void App::pace() {
     if (frame_period_ns_ && !last_frame_paced_) {
         const u64 now = now_ns(), earliest = last_frame_ns_ + frame_period_ns_;
-        if (now < earliest) SDL_DelayPrecise(earliest - now);
+        // (One sleep, to half a millisecond before: the frame is shown at the
+        // display's next refresh anyway. SDL_DelayPrecise sleeps a
+        // millisecond at a time and spins the end: five wakes a frame, and
+        // a busy CPU, at 160 Hz, for nothing that shows.)
+        constexpr u64 kEarly = 500'000;
+        if (now + kEarly < earliest) SDL_DelayNS(earliest - now - kEarly);
     }
     last_frame_ns_ = now_ns();
 }
@@ -2139,6 +2255,53 @@ void App::pace() {
 // late in some runs). So: three while the view scrolls, two otherwise.
 void App::choose_images() {
     if (win_ && !opt_.present) gpu_.set_images(animating_ ? 3 : 2);
+}
+
+bool App::on_screen() const {
+    return !win_ || !(SDL_GetWindowFlags(win_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED));
+}
+
+void App::device_recover() {
+    // (The unsaved text kept first, should no device start again.)
+    if (snap_due_ns_) {
+        snap_due_ns_ = now_ns();
+        snap_tick();
+    }
+    const bool was_software = gpu_.software();
+    std::string err;
+    if (!gpu_.recover(&err)) {
+        device_retry_ns_ = now_ns() + 2'000'000'000ull;
+        std::fprintf(stderr, "blit: the GPU could not be started again: %s\n", err.c_str());
+        if (!device_box_said_ && win_) {
+            device_box_said_ = true;
+            const std::string what = "The GPU stopped working, and blit could not start it again (" + err + "). It tries again every two seconds. Your unsaved text has been kept.";
+            tell(SDL_MESSAGEBOX_ERROR, what.c_str());
+        }
+        return;
+    }
+    device_retry_ns_ = 0;
+    device_box_said_ = false;
+    frames_failed_ = 0;
+    window_lost_ = false;
+    picture_sync();  // (the pictures made again on the new device: PictureStore::sync)
+    std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_.driver());
+    notify(std::string("The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again") +
+               (gpu_.software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
+           1);
+    dirty_ = true;
+}
+
+int App::device_wait_ms() const {
+    const u64 at = device_retry_ns_ ? device_retry_ns_ : redraw_ns_;
+    if (!at) return -1;
+    const u64 now = now_ns();
+    return at <= now ? 0 : static_cast<int>((at - now) / 1'000'000 + 1);
+}
+
+void App::device_tick() {
+    const u64 now = now_ns();
+    if (device_retry_ns_ && now >= device_retry_ns_) device_recover();
+    if (redraw_ns_ && now >= redraw_ns_) redraw_ns_ = 0, dirty_ = true;
 }
 
 Renderer::Result App::frame(FrameStats* st) {
@@ -2163,15 +2326,39 @@ Renderer::Result App::frame(FrameStats* st) {
     windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
     dirty_ = false;
     ++frames_;
-    Renderer::Result r;
-    {
+    // (Not drawn: while the window cannot be seen, when loop_once had no
+    // image of it, and while there is no device, device_tick trying again.)
+    Renderer::Result r = no_image_ != Renderer::kDrawn ? no_image_ : Renderer::kSkipped;
+    const bool draw = on_screen() && no_image_ == Renderer::kDrawn && !device_retry_ns_;
+    no_image_ = Renderer::kDrawn;
+    if (draw) {
         // The first window with its own splits alone (if there are others:
         // appwindows.cpp); off a display, the window a script has chosen.
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
         r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
     }
-    if (win_ && !windows_.empty() && !scoped_) windows_draw();
+    if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
     if (r == Renderer::kDrawn) picture_drawn();
+    if (r == Renderer::kLost || window_lost_) {
+        device_recover();
+    } else if (r == Renderer::kFailed) {
+        // Failed, the device not lost: tried again shortly; said once, and
+        // the device made again if it goes on.
+        ++frames_failed_;
+        if (frames_failed_ == 3) {
+            std::fprintf(stderr, "blit: the GPU has failed to draw 3 frames in a row\n");
+            notify("The GPU failed to draw the window 3 times in a row: blit is trying again. blit --doctor says more", 1);
+        }
+        if (frames_failed_ >= 30) device_recover();
+        else if (!redraw_ns_) redraw_ns_ = now_ns() + 100'000'000ull;
+    } else if (r == Renderer::kDrawn) {
+        frames_failed_ = 0;
+    } else if (r == Renderer::kSkipped && win_ && on_screen() && !device_retry_ns_ && !redraw_ns_) {
+        // (On show, and no image of it to be had: a window being resized,
+        // a compositor that is slow to give one back. Tried again shortly,
+        // not at once, which would wait as long again.)
+        redraw_ns_ = now_ns() + 100'000'000ull;
+    }
     last_frame_paced_ = st->wait_ns > frame_period_ns_ / 4;
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
     if (lsp_pending_) {  // and so may a language server
@@ -2182,10 +2369,12 @@ Renderer::Result App::frame(FrameStats* st) {
         grammars_pending_ = false;
         want_grammars();
     }
+    undo_later_take();  // (and the undo histories a session's tabs came back without)
     git_follow();  // and git, about the file in front
     build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
-        // Nothing to present to (minimized): settle instead of spinning.
+        // Nothing to present to (minimized, covered, no image of the
+        // window to be had): settle instead of spinning.
         for (const std::unique_ptr<Pane>& p : panes_) {
             p->scroll_x = p->target_x;
             p->scroll_y = p->target_y;
@@ -2208,6 +2397,11 @@ bool App::event_watch(void* self, SDL_Event* e) {
 }
 
 void App::handle(const SDL_Event& e) {
+    if (!windows_.empty()) {  // (the windows an event may change drawn again: its own; any, for a worker's news but a terminal's)
+        if (e.type == SDL_EVENT_USER && e.user.code != static_cast<Sint32>(Wake::kTerm)) windows_touch();
+        else if (const int win = event_window(e); win > 0)
+            if (AppWindow* w = window_of(static_cast<u32>(win))) w->dirty = true;
+    }
     if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
         handle_event(e);
@@ -2224,6 +2418,8 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_EXPOSED:
+        case SDL_EVENT_WINDOW_SHOWN:
+        case SDL_EVENT_WINDOW_RESTORED:  // (not drawn while it could not be seen: drawn now)
             dirty_ = true;
             break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
@@ -2265,6 +2461,7 @@ void App::handle_event(const SDL_Event& e) {
             py_again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_.refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
+            dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
@@ -2273,6 +2470,7 @@ void App::handle_event(const SDL_Event& e) {
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
+            dirty_ = true;
             break;
         case SDL_EVENT_KEY_DOWN:
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
@@ -2299,7 +2497,7 @@ void App::handle_event(const SDL_Event& e) {
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
                 if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
-                if (toast_mouse_down(e.button)) break;  // a message's button (Install)
+                if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
                 if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
                 if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
@@ -2345,10 +2543,12 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
             hover_update(-1, -1);
+            toast_hover(-1, -1);
             break;
         case SDL_EVENT_MOUSE_MOTION:
             mouse_x_ = e.motion.x;
             mouse_y_ = e.motion.y;
+            if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
             if (context_mouse_motion(e.motion)) break;
             if (leader_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
@@ -2418,7 +2618,7 @@ void App::handle_event(const SDL_Event& e) {
                 man_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
+            if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
                 hdl_far_done();
                 break;
             }
@@ -2598,6 +2798,10 @@ void App::handle_event(const SDL_Event& e) {
                 instance_take();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kIde)) {  // Claude Code has connected, asked something, or gone (appide.cpp)
+                ide_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kMarkdown)) {  // a Markdown preview has been drawn
                 md_sync();
                 break;
@@ -2659,7 +2863,14 @@ void App::on_text(const char* text) {
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
-        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return;
+        if (vim_.mode() == Vim::kInsert && !ed.multi()) {
+            const bool closer = closer_coming(text);
+            const u64 line = ed.buf.line_of(ed.sel_min());
+            if (pair_text(text)) {  // ("{}" under a bare if, as without Vim: out to it; a closer stepped over: as the cursor moving on, the signature asked again)
+                if (closer && ed.buf.size() != size) closer_out(line);
+                return lsp_after_key(SDLK_RIGHT);
+            }
+        }
         vim_text(text);
         pairs_follow(cursor, size, rev);
         return;
@@ -2680,9 +2891,12 @@ void App::on_text(const char* text) {
     }
     const bool closer = closer_coming(text);
     if (closer) pane_->doc->ed.begin_group();
-    if (pair_text(text)) {  // (a closer stepped over: nothing typed)
-        if (closer) pane_->doc->ed.end_group();
-        return;
+    if (const u64 line = ed.buf.line_of(ed.sel_min()); pair_text(text)) {  // (a closer stepped over: nothing typed, the cursor moved on: the signature asked again; or a pair put in)
+        if (closer) {
+            if (ed.buf.size() != size) closer_out(line);  // ("{}" under a bare if: the brace goes out to it)
+            pane_->doc->ed.end_group();
+        }
+        return lsp_after_key(SDLK_RIGHT);
     }
     const u64 at = ed.sel_min();
     pane_->doc->ed.insert(text);
@@ -2727,6 +2941,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
@@ -2783,6 +2998,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         vim_key(k);
         return;
     }
+    if (!find_open_ && lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands added in appcommands.cpp
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
@@ -2791,6 +3007,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     const bool cmd = k.mod & kCmd;
     const i64 page = std::max(1, visible_rows() - 1);
     if (k.key == SDLK_ESCAPE && script_) script_close_floats();
+    // Esc with nothing else to stop (Normal mode with nothing typed, or no
+    // modes): the messages' boxes shut too (an offer on one stays in the
+    // Messages list). It still goes on to do what it does.
+    if (k.key == SDLK_ESCAPE && script_ && !find_open_ && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) &&
+        (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty())))
+        toasts_dismiss();
 
     if ((find_open_ || cmd || (kCtrlShared && (k.mod & SDL_KMOD_ALT))) && find_key(k)) return;  // the box that finds things is open, or this opens it
     if (const JumpFrom from = jump_from(); panel_key(k)) {  // the side panel had the keyboard, or it was one of its shortcuts
@@ -2902,7 +3124,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_Y:
                 if (pane_->doc->ed.redo()) scroll_to_cursor();
                 return;
-            case SDLK_S: save(); return;
+            case SDLK_S: save_key(); return;  // (formatted first off the main thread, with format.on_save)
             case SDLK_N:  // a new file (the file tree, with the keyboard, has had Cmd+N first: a new file there)
                 if (shift || (k.mod & SDL_KMOD_ALT)) break;
                 tab_new();
@@ -3166,7 +3388,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3174,6 +3396,7 @@ bool App::loop_once(int block_ms) {
             happened = true;
             while (SDL_PollEvent(&e)) handle_timed(e);
         }
+        device_tick();  // (no device: tried again; no image of the window had: a frame tried again)
         lsp_tick();
         git_tick();
         fx_tick();
@@ -3184,8 +3407,10 @@ bool App::loop_once(int block_ms) {
         snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
         proj_tick();   // (typing paused in a function with projection boxes: its example run again)
+        settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)
@@ -3193,6 +3418,7 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
+    a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
@@ -3207,15 +3433,17 @@ bool App::loop_once(int block_ms) {
         if (fx_moving_) step_fx(dt);
         last_step_ns_ = now;
     }
-    if (dirty_ && running_ && win_) {
+    if (dirty_ && running_ && win_ && on_screen() && !device_retry_ns_) {
         // The wait for the display comes first, and then whatever input
         // came in during it is taken in, so that it is in this frame
         // and not the next one (a key typed while the view glides or
-        // scrolls shows a frame sooner).
+        // scrolls shows a frame sooner). No image had: the frame draws
+        // nothing (asking again would wait as long again).
         choose_images();
         pace();
-        if (gpu_.acquire() == Renderer::kDrawn)
-            while (running_ && SDL_PollEvent(&e)) handle(e);
+        const Renderer::Result got = gpu_.acquire();
+        if (got == Renderer::kDrawn) while (running_ && SDL_PollEvent(&e)) handle(e);
+        else no_image_ = got;  // (frame() says what is done about it)
         if (!running_) gpu_.release();
     }
     if (dirty_ && running_) {
@@ -3227,6 +3455,7 @@ bool App::loop_once(int block_ms) {
         gpu_.release();
     }
     if (!instance_waits_.empty()) instance_check_waits();
+    if (ide_) ide_tick();  // (the selection told to Claude Code as it changes, the folders, the diffs closed)
     return happened;
 }
 
@@ -3296,6 +3525,8 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(sudo_busy(), "saving as root");
+    add(settings_restart_due_ns_ != 0, "settings");
+    add(!formatting_.empty(), "formatting");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");

@@ -18,6 +18,11 @@ bool blit_emoji_rgba(uint32_t cp, int w, int h, uint8_t* out);
 // joiners, an emoji with a skin tone, a flag), shaped together: false
 // unless the font draws all of it as one glyph.
 bool blit_emoji_seq_rgba(const uint32_t* cps, size_t n, int w, int h, uint8_t* out);
+// The file of the font CoreText draws a character with, where Menlo has
+// none (its cascade for the user's preferred languages, then its own
+// choice), and that face's PostScript name (to find it in a collection).
+// Not a colour font's. False if there is none.
+bool blit_font_file_for(uint32_t cp, char* path, size_t path_size, char* name, size_t name_size);
 
 #ifdef __cplusplus
 }

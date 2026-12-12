@@ -28,6 +28,7 @@ struct App::Waves final : WaveTabs::Host {
 
     TabLooks looks() override { return app.tab_looks(); }
     void source_of(const std::string& path) override { app.hdl_go_path(path); }
+    void source_at(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
     void drivers_of(const std::string& path) override { app.hdl_drivers_path(path); }
     void why_of(const std::string& path) override { app.sv_why(path); }
     WaveTabs::Settings settings() override {
@@ -52,6 +53,16 @@ struct App::Waves final : WaveTabs::Host {
             if (d && d->wave && i >= 0) answer(*d->wave, i);
         });
         if (!swatches.empty()) app.find_swatches(swatches);
+    }
+    void ask_choices(u64 doc, const std::string& title, std::vector<std::string> items, std::function<void(WaveView&, std::vector<int>)> answer) override {
+        app.find_choose_item(title, std::move(items), [this, doc, answer](int i) {
+            Doc* d = app.find_doc(doc);
+            if (d && d->wave && i >= 0) answer(*d->wave, {i});
+        });
+        app.find_on_mark([this, doc, answer](std::vector<int> marked) {
+            Doc* d = app.find_doc(doc);
+            if (d && d->wave && !marked.empty()) answer(*d->wave, std::move(marked));
+        });
     }
     // A signal's names for its values from the design's sources (the HDL
     // index, as the path map has it): its enum type's, or the localparams a
@@ -99,6 +110,10 @@ struct App::Waves final : WaveTabs::Host {
 
 // The design's names for values asked again of every open dump (the
 // design's index has come since they were opened).
+void App::waves_keep() {
+    if (waves_) waves_->tabs.keep(wave_views(false));
+}
+
 void App::wave_names_again() {
     if (!waves_) return;
     for (WaveView* v : wave_views(false)) waves_->tabs.names_again(*v);
@@ -362,6 +377,15 @@ bool App::wave_until(const std::string& path) {
         if (frames_ != drawn) drawn = frames_, quiet = now_ns();
     }
     return true;
+}
+
+// The wave tab in front (else the first open) for an agent (blit
+// --remote-query waves, blit --mcp): WaveTabs::agent_json.
+std::string App::wave_state_json(std::string_view at) {
+    std::vector<WaveView*> views = waves_ ? wave_views(true) : std::vector<WaveView*>{};
+    if (views.empty() && waves_) views = wave_views(false);
+    if (views.empty()) return R"({"ok":true,"note":"no wave tab is open"})";
+    return waves_->tabs.agent_json(*views.front(), at);
 }
 
 // (The tests: the first wave tab in front, or with "load" the first open.)

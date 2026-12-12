@@ -144,13 +144,16 @@ include folders) where there is one, else the Verilog sources beside it
 and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
 says by what: `"auto"` (the default: the project's own simulator, the one
 its `.blit/sim.json` configuration or its Makefile names, else Icarus
-Verilog where it is installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+Verilog where it is installed, else Verilator, else Vivado's xsim; on
+another machine, the first of those installed there), `"icarus"` (`iverilog
 -g2012 -s TB`, then `vvp`), `"verilator"` (`--binary --trace`, with the configuration's options, its program run)
 or `"xsim"` (`xvlog`, `xelab -debug typical`, then `xsim -tclbatch` with
 a script of blit's that logs every signal into `build/TB.vcd`, runs it to
 the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
 (`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
+A testbench that writes no dump of its own gets one, `build/TB.vcd` of the
+whole design, by a small module of blit's compiled beside it.
 
 **Rerun on save.** **Rerun the simulation on each save** (`\ h u s`, again
 to turn it off) does the last simulation run again (a testbench's, or a

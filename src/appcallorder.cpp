@@ -224,7 +224,7 @@ void App::review_calls_show(const std::string& rev) {
     });
 }
 
-// "Git: Mark a function of the review as reviewed (or not)…": the last
+// "Git: Mark a function of the review as reviewed (on or off)…": the last
 // review's functions listed, the one chosen marked (kept for the branch,
 // until its changed lines change), the review shown again.
 void App::review_calls_mark() {

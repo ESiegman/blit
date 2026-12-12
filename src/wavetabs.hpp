@@ -49,6 +49,11 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         virtual void source_of(const std::string& path) = 0;  // gd: a signal's place in the source, by its path in the dump (the HDL path map)
+        // The same, with the place the dump itself gives ("": none), for where the design's sources say nothing of it.
+        virtual void source_at(const std::string& path, const std::string& file, u32 line) {
+            (void)file, (void)line;
+            source_of(path);
+        }
         virtual void drivers_of(const std::string& path) = 0;  // gD: what drives and reads it there
         virtual void why_of(const std::string& path) { (void)path; }  // w: why it has its value at the cursor
         // A question about tab `doc` (its view given to the answer, if the
@@ -57,6 +62,10 @@ public:
         virtual void ask_choice(u64 doc, const std::string& title, std::vector<std::string> items, std::vector<std::array<float, 4>> swatches,
                                 std::function<void(WaveView&, int)> answer) = 0;
         virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) = 0;
+        // The same, any number of `items` chosen at once (marked with Tab), in their order.
+        virtual void ask_choices(u64 doc, const std::string& title, std::vector<std::string> items, std::function<void(WaveView&, std::vector<int>)> answer) {
+            ask_choice(doc, title, std::move(items), {}, [answer = std::move(answer)](WaveView& v, int i) { answer(v, {i}); });
+        }
         // Names for signals' values from the design's source, by path in the
         // dump (a signal of an enum type, a state machine's localparams);
         // asked once the dump's signals are known, its lock held.
@@ -85,8 +94,8 @@ public:
     // view kept beside `root` (the project, or the dump's folder) brought back.
     std::shared_ptr<WaveView> open(const std::string& full, u64 doc, const std::string& root);
     static const std::string& path(const WaveView& v);
-    void changed(WaveView& v);
-    void names_again(WaveView& v);  // (the design's names for values asked again: its index came after the dump)  // to be read again once on show (a run that wrote it has ended)
+    void changed(WaveView& v);      // to be read again once on show (a run that wrote it has ended)
+    void names_again(WaveView& v);  // the design's names for values asked again (its index came after the dump): now, or once the load lets go of it
     static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
     // Compared with another tab's run (its marker a lined up with this one's).
     static void compare(WaveView& v, const WaveView& other);
@@ -97,6 +106,9 @@ public:
     void recheck(std::span<WaveView* const> all);
     // What the reading, the painters and the kept views' thread have done.
     void sync(std::span<WaveView* const> all);
+    // The views changed by hand kept now (blit closing), without waiting
+    // for a frame to draw them.
+    void keep(std::span<WaveView* const> all);
     // The views on show, each where its tab is, drawn.
     struct Placed {
         WaveView* view;
@@ -161,6 +173,10 @@ public:
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);
+    // For an agent (blit --remote-query waves): the file, the cursor's time
+    // (or `at`, a time in the dump's units), and each signal shown with its
+    // value then, as JSON.
+    std::string agent_json(WaveView& v, std::string_view at);
     static std::string dump_load(const WaveView& v, bool on_show);
     void bench_step(WaveView& v, bool zoom, int i, bool page);
 

@@ -52,6 +52,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "spawn.hpp"
+#include "trust.hpp"
 #include "wake.hpp"
 
 extern char** environ;
@@ -90,9 +91,12 @@ print(int(d)))py";
 // kProbe, then the folders an interpreter was chosen for, each with it.
 // Says root=, from=, python=, console=, sig=, then the interpreter's
 // version=, exe= and debugpy=, and missing=: the program that would run it
-// where it is not on the PATH (python3; uv, for a uv project).
-constexpr const char* kFind = R"sh(d=$1 top=$2 pin=$3 known=$4 probe=$5
-shift 5
+// where it is not on the PATH (python3; uv, for a uv project). `own` 0: the
+// folder is not trusted (trust.hpp), so none of its own is run, not its
+// .venv's, venv's or pixi's Python, nor uv, Poetry or Hatch there (which
+// build the project, or take plugins its pyproject.toml names): PATH's.
+constexpr const char* kFind = R"sh(d=$1 top=$2 pin=$3 known=$4 probe=$5 own=$6
+shift 6
 case $d/ in "$top"/*) ;; *) top=$d ;; esac
 while [ "$d" != "$top" ] && [ ! -e "$d/pyproject.toml" ] && [ ! -e "$d/pixi.toml" ] && [ ! -e "$d/.venv" ] && [ ! -e "$d/venv" ] && [ ! -e "$d/uv.lock" ]; do d=${d%/*}; done
 cd "$d" 2>/dev/null || exit 0
@@ -101,6 +105,7 @@ while [ $# -ge 2 ]; do [ "$1" = "$d" ] && chosen=$2; shift 2; done
 con=
 if [ -n "$chosen" ]; then py=$chosen from=chosen
 elif [ -n "$pin" ]; then py=$pin from=pinned
+elif [ "$own" != 1 ]; then py=python3 from=PATH
 elif [ -x .venv/bin/python ]; then py=$d/.venv/bin/python from=.venv
 elif [ -x venv/bin/python ]; then py=$d/venv/bin/python from=venv
 elif { [ -e pixi.toml ] || grep -q '\[tool\.pixi' pyproject.toml 2>/dev/null; } && [ -x .pixi/envs/default/bin/python ]; then py=$d/.pixi/envs/default/bin/python from=pixi
@@ -111,7 +116,7 @@ elif [ -n "${CONDA_PREFIX:-}" ] && [ -x "$CONDA_PREFIX/bin/python" ]; then py=$C
 else py=python3 from=PATH; fi
 case $py in "~/"*) py=$HOME/${py#??} ;; /*) ;; */*) [ -x "$d/$py" ] && py=$d/$py ;; esac
 case $py in /*/bin/*) e=${py%/bin/*}; { [ "$from" = .venv ] || [ "$from" = venv ] || [ "$from" = poetry ] || [ "$from" = hatch ] || [ -e "$e/pyvenv.cfg" ] || [ -d "$e/conda-meta" ]; } && [ -x "$e/bin/ipython" ] && con=$e/bin/ipython ;; esac
-if [ "$from" = PATH ]; then for e in .venv venv; do [ -x "$e/bin/ipython" ] && { con=$d/$e/bin/ipython; break; }; done; fi
+if [ "$from" = PATH ] && [ "$own" = 1 ]; then for e in .venv venv; do [ -x "$e/bin/ipython" ] && { con=$d/$e/bin/ipython; break; }; done; fi
 sig="$d|$from|$py"
 case "
 $known" in *"
@@ -120,6 +125,7 @@ $sig
 if [ -x "$py" ]; then set -- "$py"
 elif [ "$from" = uv ]; then set -- "$(uv python find 2>/dev/null)"; [ -n "$1" ] || set -- python3
 else set -- $py; fi
+[ "$own" = 1 ] || set -- "$@" -I  # (isolated: nothing of the folder's imported in place of Python's own)
 info=$("$@" -c "$probe" 2>/dev/null </dev/null)
 miss=
 if [ "$from" = uv ]; then command -v uv >/dev/null 2>&1 || miss=uv
@@ -134,7 +140,7 @@ printf '%s\n' "$info" | sed -n -e '1s/^/version=/p' -e '2s/^/exe=/p' -e '3s/^/de
 // each: kind, name, path, version, and the file it is in the end (two that
 // are one file are listed once; a venv is its own). Run with the folder and
 // kProbe.
-constexpr const char* kList = R"sh(d=$1 probe=$2
+constexpr const char* kList = R"sh(d=$1 probe=$2 own=$3
 cd "$d" 2>/dev/null || exit 0
 say() {
     [ -x "$3" ] || return 0
@@ -142,6 +148,8 @@ say() {
     [ -n "$v" ] || return 0
     printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$v" "$(realpath "$3" 2>/dev/null || echo "$3")"
 }
+# (The folder's own, once it is trusted: trust.hpp.)
+if [ "$own" = 1 ]; then
 for e in */ .*/; do
     e=${e%/}
     case $e in .|..|'*'|'.*') continue ;; esac
@@ -157,6 +165,7 @@ if [ -e poetry.lock ] || grep -q '\[tool\.poetry' pyproject.toml 2>/dev/null; th
 fi
 if [ -e hatch.toml ] || grep -q '\[tool\.hatch' pyproject.toml 2>/dev/null; then
     e=$(hatch env find 2>/dev/null </dev/null | sed -n 1p) && [ -n "$e" ] && say hatch hatch "$e/bin/python"
+fi
 fi
 if [ -n "${CONDA_PREFIX:-}" ]; then
     base=${CONDA_PREFIX%/envs/*}
@@ -375,7 +384,7 @@ void App::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
 }
 
 void App::PyUi::find(const Job& j) {
-    std::vector<std::string> args = {there_of(j.dir), there_of(j.top), {}, {}, kProbe};
+    std::vector<std::string> args = {there_of(j.dir), there_of(j.top), {}, {}, kProbe, folder_held_back(j.dir) ? "0" : "1"};
     {
         std::lock_guard lock(mu);
         args[2] = pin;
@@ -425,7 +434,7 @@ void App::PyUi::find(const Job& j) {
 
 void App::PyUi::list(const Job& j) {
     std::string out;
-    run_in(j.dir, kList, {there_of(j.dir), kProbe}, &out, 60000);
+    run_in(j.dir, kList, {there_of(j.dir), kProbe, folder_held_back(j.dir) ? "0" : "1"}, &out, 60000);
     std::vector<Candidate> all;
     std::set<std::string> paths, files;  // (each once; two that are one file, once, but each venv is its own)
     for (size_t at = 0; at < out.size();) {

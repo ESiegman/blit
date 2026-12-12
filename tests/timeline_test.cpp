@@ -1403,8 +1403,8 @@ void writer_fst_test(const std::string& scratch) {
                 fstWriterEmitValueChange(f, bit, b.data());
                 fstWriterEmitValueChange(f, up, u.data());
                 fstWriterEmitValueChange(f, mem, u.data() + 4);
-                // (h and l are read as 1 and 0; u, w and - as x.)
-                const char d = b[0] == 'h' ? '1' : b[0] == 'l' ? '0' : std::strchr("uw-", b[0]) ? 'x' : b[0];
+                // (std_logic's h l u w - kept, as H L U W -.)
+                const char d = std::strchr("hluw", b[0]) ? static_cast<char>(b[0] - 'a' + 'A') : b[0];
                 ref_set(ref[bit], t, std::string(1, d));
                 ref_set(ref[up], t, u);
                 ref_set(ref[mem], t, u.substr(4));

@@ -46,11 +46,16 @@ TOOLS = ("esptool", "openocd", "openocd-esp32", "probe-rs", "JLinkExe", "openFPG
 # The stand-ins: each writes its name and its arguments (one with a space
 # in it quoted) to the log, J-Link's command file under it, then replays
 # the sample named in $SAMPLE. openFPGALoader asked for --scan-usb or
-# --detect replays $OFL_SCAN or $OFL_DETECT instead.
+# --detect replays $OFL_SCAN or $OFL_DETECT instead. What a flash that went
+# well wrote is kept by a stand-in chip (fakechip.py), which a read (blit's
+# read-back of what it flashed last) answers from, unlogged.
 STANDIN = """#!/bin/sh
 case "${1:-}" in
     --scan-usb) exec sh "HERE/replay.sh" "$OFL_SCAN" ;;
     --detect) printf '%s %s\\n' "TOOL" "$*" >>"$OFL_LOG"; exec sh "HERE/replay.sh" "$OFL_DETECT" ;;
+esac
+case " $* " in
+    *" read "*|*"mdw "*|*" -r32 "*|*" cmd "*) exec "PY" "HERE/drive/fakechip.py" read "TOOL" "$@" ;;
 esac
 {
     printf '%s' "TOOL"
@@ -59,7 +64,10 @@ esac
     case " $* " in *" -CommandFile "*|*" -source "*) for a in "$@"; do f=$a; done; sed 's/^/  | /' "$f" ;; esac
 } >>"$LOG"
 [ -n "${MCS:-}" ] && : >"$f.mcs" && : >"$f.prm"  # (what Vivado's write_cfgmem writes beside the Tcl file)
-exec sh "HERE/replay.sh" "$(cat "$SAMPLE")"
+sh "HERE/replay.sh" "$(cat "$SAMPLE")"
+s=$?
+[ $s -eq 0 ] && "PY" "HERE/drive/fakechip.py" write "$@" 2>/dev/null
+exit $s
 """
 
 # mkelf FILE LOADED TAIL: a 32-bit ARM ELF whose one PT_LOAD segment (at
@@ -104,7 +112,7 @@ RPI_RP2 = "UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n"
 
 
 def standin(t, tool):
-    t.write("bin/" + tool, STANDIN.replace("HERE", t.here).replace("TOOL", tool), 0o755)
+    t.write("bin/" + tool, STANDIN.replace("HERE", t.here).replace("TOOL", tool).replace("PY", sys.executable), 0o755)
 
 
 def mkelf(t, file, loaded, tail):
@@ -392,7 +400,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "an ST-LINK V2 through OpenOCD: by where it is plugged in",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
     )
     # Plugged in again, the clone gives another serial number (the lab box's,
     # the second time): the one ST-LINK V2 there is taken all the same, and
@@ -401,7 +409,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "(its serial number changed since: the one there is)",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
     )
     board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "probe-rs"'))
     t.check(
@@ -414,7 +422,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "(not plugged in: its serial number)",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
     )
 
 
@@ -953,6 +961,35 @@ def test_only_if_changed(t):
     )
 
 
+def test_remembered_by_the_chip(t):
+    # What was flashed is the chip's (its probe's), not a run
+    # configuration's: two configurations on one probe (an application and
+    # a test firmware), A, then B, then A again, flash A again. And anything
+    # else that writes the chip forgets it: Board actions' erase; an erase
+    # blit did not see (the chip read back before a flash it would skip
+    # holds something else), which is flashed whole and said.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    one = STLINK.replace(', "elf": "build/fw.elf"', "")
+    mkelf(t, P + "/build/a.elf", "A", "x")
+    mkelf(t, P + "/build/b.elf", "B", "x")
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "a", "program": "build/a.elf", "board": {%s}}, {"name": "b", "program": "build/b.elf", "board": {%s}}]}\n' % (one, one))
+    got = flash(t, "probe-rs", "runconfchoose:a;%s;%s;runconfchoose:b;%s;%s;runconfchoose:a;%s;%s" % (F, END, F, END, F, END))
+    t.check(
+        "two configurations on one probe: A, B, then A again is flashed",
+        grep(got, "^button", "^probe-rs"),
+        "\n".join(FLASHED.replace("fw", n) for n in "aba") + "\n" + "\n".join(PROBE_RS.replace("fw.elf", n + ".elf") for n in "aba"),
+    )
+    board(t, "{%s}" % STLINK)
+    got = flash(t, "probe-rs", F + ";" + END + ";command:Board actions…;text:Erase the chip;key:Return;key:Down;key:Return;buildwait;" + F + ";" + END)
+    t.check("erased through Board actions: flashed again", grep(got, "^button: ▶ fw · Flashed", "^probe-rs"), FLASHED + "\n" + FLASHED + "\n" + PROBE_RS + "\nprobe-rs erase --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734\n" + PROBE_RS)
+    got = flash(t, "probe-rs", F + ";" + END + ";lua:os.remove('%s');%s;%s" % (t.path("log.chip"), F, END))
+    t.check(
+        "erased where blit did not see it: read back, flashed whole, and said",
+        grep(got, "^button", "^probe-rs"),
+        FLASHED + "\n" + "button: ▶ fw · Flashed 1 KB | row: done · Flashed 1 KB in N s, verified · all of it written: the chip no longer held what blit flashed last" + "\n" + PROBE_RS + "\n" + PROBE_RS,
+    )
+
+
 def h7elf(file, a, b, c):
     """An STM32H743's ELF with three loaded segments: 256 bytes of a at
     0x08000000 (sector 0), of b at 0x08020000 (sector 1), of c at
@@ -975,7 +1012,7 @@ def test_only_the_sectors_that_changed(t):
     elf = P + "/build/fw.elf"
     swap = "lua:os.rename('%s.next', '%s')" % (elf, elf)  # (the build that changed it, between two flashes)
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --binary-format bin --base-address 0x08020000 --verify --reset .blit/flash/sectors-08020000.bin"),
         ("pyocd", "pyocd", "pyocd load -W -t stm32h743xihx -u 6068FF286068FF286068FF28 --format bin .blit/flash/sectors-08020000.bin@0x08020000"),
         ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD sn=6068FF286068FF286068FF28 -w .blit/flash/sectors-08020000.bin 0x08020000 -v -rst"),
@@ -999,18 +1036,18 @@ def test_only_the_sectors_that_changed(t):
     t.check(
         "two sectors apart: a program for each, the last resetting",
         re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got),
-        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
+        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
     )
     # Flash anyway: the whole image; and flash.sectors false: always whole.
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;command:Flash anyway;flashwait;go:a;go:b;buildwait;progressdump" % (F, swap))
-    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
     board(t, '{%s, "flash": {"tool": "openocd", "sectors": false}}' % V2.replace(', "flash": "openocd"', ""))
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
-    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
 
 
 def test_failed_or_stopped_not_remembered(t):
@@ -1108,13 +1145,13 @@ def test_the_boards_view(t):
         "Enter on the Basys 3: the board's flash openFPGALoader with -b basys3, its probe the cable",
         flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3"),
         """blit: proj's board: Basys 3 (xc7a35t) 210183A8F2C1, /dev/ttyUSB1
-proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream """,
+proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit""",
     )
     with open(P + "/.blit/run.json") as f:
         t.check(
             "(the file)",
             f.read().replace("\n", "|"),
-            '{|  "configurations": [|    {|      "name": "proj",|      "program": "build/proj",|      "board": {|        "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},|        "serial": {"port": "/dev/ttyUSB1"},|        "flash": {"tool": "openfpgaloader", "board": "basys3"}|      }|    }|  ]|}|',
+            '{|  "configurations": [|    {|      "name": "proj",|      "program": "build/top.bit",|      "board": {|        "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},|        "serial": {"port": "/dev/ttyUSB1"},|        "flash": {"tool": "openfpgaloader", "board": "basys3"},|        "bitstream": "build/top.bit"|      }|    }|  ]|}|',
         )
     t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj", "board": {"flash": {"tool": "probe-rs", "address": "0x0", "cable": "ft2232"}}}]}\n')
     t.check(
@@ -1134,6 +1171,21 @@ proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | devic
         last(flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3")),
         "proj: tool vivado | board basys3 | cable  | interface  | target  | device  | address  | bitstream ",
     )
+    # The project's part (its Tcl script's): the board with it first, the others said not to have it.
+    t.write("proj/build.tcl", "synth_design -top top -part xc7a35ticsg324-1L\n")
+    t.check(
+        "an Arty's part: the Arty first",
+        flash(t, "probe-rs", "command:Choose the probe;probedump", scan="basys3", detect="basys3"),
+        "fpga ftdi 0403:6010: Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1 | fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | "
+        "fpga ftdi 0403:6010: Basys 3 (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  (xc7a35tcpg236, not the project's xc7a35tcsg324) | "
+        "fpga ftdi 0403:6010: Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  (xc7a35tcpg236, not the project's xc7a35tcsg324) | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0",
+    )
+    shutil.rmtree(P + "/.blit")
+    os.makedirs(P + "/.blit")
+    flash(t, "probe-rs", "command:Choose the probe;probewait;text:Arty;key:Return;probewait", scan="basys3", detect="basys3")
+    with open(P + "/.blit/run.json") as f:
+        got = f.read()
+    t.check("a new configuration for it: its bitstream and part", '"program": "build/top.bit"' in got and '"bitstream": "build/top.bit"' in got and '"chip": "xc7a35ticsg324-1L"' in got, True)
 
 
 def test_openfpgaloader_seeing_nothing(t):
@@ -1251,7 +1303,7 @@ def test_connecting_under_reset(t):
     got = flash(t, "openocd-connect-fail", F + ";buildwait")
     t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions…")
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --connect-under-reset --verify --reset build/fw.elf"),
         ("pyocd", "pyocd", "pyocd load -W --connect under-reset -t stm32h743xihx -u 6068FF286068FF286068FF28 build/fw.elf"),
         ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD mode=UR sn=6068FF286068FF286068FF28 -w build/fw.elf -v -rst"),
@@ -1262,6 +1314,6 @@ def test_connecting_under_reset(t):
     # (Once: the next flash is as ever.)
     board(t, "{%s}" % V2)
     got = flash(t, "openocd", "command:Flash the board, connecting under reset;flashwait;go:a;go:b;buildwait;command:Flash anyway;flashwait;" + END)
-    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
     board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": {"tool": "openocd", "under_reset": true}'))
     t.check("flash.under_reset: every flash", last(flash(t, "openocd", F + ";" + END)), cases[0][2])

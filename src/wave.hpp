@@ -7,10 +7,11 @@
 // Like timeline.cpp, this knows no window and nothing of the app, so that
 // the agent can carry it.
 //
-// A dump is read in one pass, eagerly, every variable's changes into its
-// lane as the file goes by; fed in pieces split anywhere, so that a file
-// can come from another machine a part at a time, or be followed as it
-// grows; under a memory budget (the setting timeline.max_mb), at which it
+// A VCD is read in one pass, eagerly, every variable's changes into its
+// lane as the file goes by (a large FST, whose blocks keep each signal's
+// changes apart, a lane at a time, those on show first: WaveLoad); fed in
+// pieces split anywhere, so that a file can come from another machine a
+// part at a time, or be followed as it grows; under a memory budget (the setting timeline.max_mb), at which it
 // stops and says so; on a thread of its own (WaveLoad), with progress and
 // a way to stop it. A dump still being written is read as far as it goes
 // and then followed: what is added to it is read as it comes.
@@ -71,6 +72,10 @@ struct WaveVar {
     u32 width = 1;         // as declared
     bool ranged = false;   // declared with a range or a bit: [7:0] (msb 7, lsb 0), [3] (both 3)
     i32 msb = 0, lsb = 0;
+    // What an FST says of it: names for its values (its enum table:
+    // Wave::names[names - 1]; 0 none), and where its source declares it
+    // (its source stem: Wave::sources[src - 1], at line; 0 none).
+    u32 names = 0, src = 0, line = 0;
 };
 
 struct Wave {
@@ -91,6 +96,11 @@ struct Wave {
     std::vector<u64> triggers, windows;
     // The stretches between a $dumpoff and its $dumpon (~0: none came).
     std::vector<std::pair<u64, u64>> off;
+    // An FST's enum tables (each value's name: Verilator's --trace-fst,
+    // nvc's and GHDL's write them) and its source files, as its variables
+    // name them (WaveVar::names, WaveVar::src).
+    std::vector<std::vector<std::pair<u64, std::string>>> names;
+    std::vector<std::string> sources;
     std::string date, version;
     // How far it is read. Once `header` is set the scopes and variables are
     // all there and stay as they are; while it reads, the lanes have every
@@ -221,7 +231,7 @@ private:
     bool timed_ = false;    // a #time has been read
     bool stopped_ = false;
     u32 notes_dropped_ = 0;
-    std::vector<u64> val_, xz_;  // a vector value being put together
+    std::vector<u64> val_, xz_, ext_;  // a vector value being put together (ext_: VHDL's other values, two bits a bit)
 };
 
 // An ILA capture's CSV form, as Vivado's write_hw_ila_data -csv_file
@@ -352,7 +362,11 @@ public:
     // settles, followed).
     WaveLoad(std::shared_ptr<Wave> into, ReadAt read_at, u64 size, u64 max_bytes, std::function<void()> notify = {}, Follow follow = Follow::kNo);
     // An FST file, by its path (read_fst), told about in the same way;
-    // read() is an estimate, from where libfst has got to.
+    // read() is an estimate, from where libfst has got to. A large one (64
+    // MB or more) is read a lane at a time: its hierarchy, then the lanes
+    // want() names, then the rest in order while they take less than
+    // max_bytes; those not read are absent (as another machine's are), and
+    // are read once they are wanted.
     WaveLoad(std::shared_ptr<Wave> into, std::string fst_path, u64 max_bytes, std::function<void()> notify = {});
     // A dump had first by `fetch`, on the load's thread (another machine's:
     // its bytes, or false and why, which becomes the wave's error), then read
@@ -396,8 +410,9 @@ public:
     // on past an end it waited at (the file grew while it was followed),
     // and whether the file turned out to be written again.
     void more();
-    // The lanes on show (any thread; only a WaveSource's load takes note):
-    // those not here yet are had before any other.
+    // The lanes on show (any thread; only a WaveSource's load, and a large
+    // FST's, read a lane at a time, take note): those not here yet are had
+    // before any other.
     void want(std::vector<u32> lanes);
     bool waiting() const;  // (not once more() has been called: until the load has looked)
     u64 grown() const { return grown_.load(std::memory_order_relaxed); }

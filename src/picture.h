@@ -1,6 +1,7 @@
 /* Image files read into pixels: PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC, SVG
  * and the rest the system can read. On Apple's systems, ImageIO's (and
- * AppKit's for SVG: picture_mac.m); elsewhere there is no reader yet. C,
+ * AppKit's for SVG: picture_mac.m); on Linux, libpng, libjpeg, giflib and
+ * libwebp linked in and librsvg loaded when wanted (picture_linux.cpp). C,
  * like gpu.h, since the Apple side is Objective-C. */
 #ifndef BLIT_PICTURE_H
 #define BLIT_PICTURE_H

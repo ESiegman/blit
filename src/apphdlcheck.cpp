@@ -6,8 +6,13 @@
 //   - the design's instances against their modules' ports as they are
 //     now (a port the module has that the instance leaves out, one the
 //     module has not got), under "Instances' ports";
-//   - Verilator's lint (--lint-only, the project's file list given it), or
-//     verible-verilog-lint's, run on a worker, under "Lint";
+//   - a lint, run on a worker, under "Lint": Verilator's (--lint-only, the
+//     project's file list given it), else verible-verilog-lint's (the file
+//     alone, with the project's rules file: a heading of each file's own),
+//     or as hdl.lint names one, slang's or svlint's; for VHDL, GHDL's
+//     (ghdl -s) or nvc's (nvc -a). A file on another machine is checked
+//     the same, from its tab's text and the design read there, its lint
+//     run there;
 //   - "Insert an instance of a module…": the module chosen from the
 //     design's, written at the cursor with its parameters and its ports by
 //     name; "Connect the instance's ports to same-named signals" and "Add
@@ -33,13 +38,16 @@ namespace blit {
 struct App::HdlCheckUi {
     std::map<std::string, u64> checks;  // blit's checks' heading, by file
     u64 ports = 0;                      // the instances' ports' heading
-    u64 lint = 0;                       // the last lint run's heading
+    u64 lint = 0;                       // the last lint run's heading (of a lint of the whole design)
+    std::map<std::string, u64> lint_files;  // a lint of one file at a time (verible's): each file's heading, by file
     // The lint run on a worker: what it found (or why it could not run),
     // taken once it has ended; a file saved meanwhile is linted after it.
     std::mutex mu;
     bool busy = false, ended = false;
     std::string tool, why;
     std::vector<BuildProblem> found;
+    std::string file;       // (the file it ran for, and whether what it found is of that file alone)
+    bool one_file = false;
     std::string again;  // (a file saved while one ran)
     std::jthread worker;
 };
@@ -49,6 +57,56 @@ namespace {
 std::string base_name(const std::string& p) {
     const size_t slash = p.rfind('/');
     return slash == std::string::npos ? p : p.substr(slash + 1);
+}
+
+// slang's, GHDL's, nvc's (--messages=compact) and svlint's (--oneline)
+// lines: file:line:col: error: message [-Wcode], file:line:col:warning:
+// message, "Fail: file:line:col rule hint: ...". Where the file is not
+// absolute it is in `dir`.
+std::vector<BuildProblem> lint_gcc_lines(const std::string& out, const std::string& dir) {
+    std::vector<BuildProblem> found;
+    size_t at = 0;
+    while (at < out.size()) {
+        const size_t nl = std::min(out.find('\n', at), out.size());
+        std::string_view l(out.data() + at, nl - at);
+        at = nl + 1;
+        BuildProblem b;
+        b.severity = 2;
+        if (l.starts_with("Fail: ")) l.remove_prefix(6), b.severity = 2;  // (svlint's)
+        // (a file of an HDL's, then :line:col)
+        size_t c1 = std::string_view::npos;
+        for (const std::string_view ext : {".sv:", ".svh:", ".v:", ".vh:", ".vhd:", ".vhdl:"})
+            if (const size_t e = l.find(ext); e != std::string_view::npos && (c1 == std::string_view::npos || e + ext.size() - 1 < c1)) c1 = e + ext.size() - 1;
+        if (c1 == std::string_view::npos) continue;
+        size_t start = c1;
+        while (start > 0 && l[start - 1] != ' ' && l[start - 1] != '\t') --start;
+        size_t k = c1 + 1;
+        u32 line = 0, col = 0;
+        while (k < l.size() && l[k] >= '0' && l[k] <= '9') line = line * 10 + static_cast<u32>(l[k++] - '0');
+        if (!line) continue;
+        if (k < l.size() && l[k] == ':') {
+            ++k;
+            while (k < l.size() && l[k] >= '0' && l[k] <= '9') col = col * 10 + static_cast<u32>(l[k++] - '0');
+        }
+        std::string_view m = l.substr(std::min(k, l.size()));
+        while (!m.empty() && (m.front() == ':' || m.front() == ' ')) m.remove_prefix(1);
+        for (const auto& [word, sev] : {std::pair<std::string_view, u8>{"fatal error:", 1}, {"fatal:", 1}, {"error:", 1}, {"warning:", 2}, {"note:", 3}})
+            if (m.starts_with(word)) {
+                b.severity = sev;
+                m.remove_prefix(word.size());
+                break;
+            }
+        if (b.severity == 3) continue;  // (a note about the line before)
+        while (!m.empty() && m.front() == ' ') m.remove_prefix(1);
+        if (m.ends_with("]"))  // (slang's [-Wcode])
+            if (const size_t open = m.rfind(" [-W"); open != std::string_view::npos) b.code = std::string(m.substr(open + 4, m.size() - open - 5)), m = m.substr(0, open);
+        std::string path(l.substr(start, c1 - start));
+        b.path = path.starts_with('/') ? path : dir + "/" + path;
+        b.line = line, b.col = col;
+        b.message = std::string(m);
+        if (!b.message.empty()) found.push_back(std::move(b));
+    }
+    return found;
 }
 
 // Verilator's lines: %Warning-CODE: file:line:col: message, %Error: ...;
@@ -105,29 +163,37 @@ std::vector<BuildProblem> lint_lines(const std::string& out, const std::string& 
 
 void App::hdl_source_check(const std::string& path) {
     const std::string full = full_path(path);
-    if (full.empty() || is_remote(full)) return;
+    if (full.empty()) return;
+    const bool remote = is_remote(full);
+    const bool vhdl = full.ends_with(".vhd") || full.ends_with(".vhdl");
+    // (Another machine's file: once its design has been read there, said while it is.)
+    if (remote && !vhdl && hdl_wait_far([this, full] { hdl_source_check(full); })) return;
     if (!hdlcheck_) hdlcheck_ = std::make_shared<HdlCheckUi>();
     HdlCheckUi& u = *hdlcheck_;
+    // (Its text: as it is in its tab, else from the disk, or as another machine's design was read there.)
     std::string text;
     bool have = false;
     for (Doc* d : open_docs())
-        if (d->ed.path == full && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size()), have = true;
-    if (!have && !fs_read(full, &text, 16u << 20)) return;
-    // blit's own checks of the file's always blocks.
-    u64& id = u.checks[full];
-    if (!id) id = next_doc_id_++;
-    build_forget(id);
-    if (cfg_.hdl_checks) {
-        std::vector<BuildProblem> found;
-        for (const HdlCheck& c : hdl_checks(text)) {
-            BuildProblem b;
-            b.path = full, b.line = c.line, b.col = c.col, b.severity = 2, b.message = c.message, b.code = "blit";
-            found.push_back(std::move(b));
+        if ((d->ed.path == full || full_path(d->ed.path) == full) && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size()), have = true;
+    if (!have) have = remote ? hdl_text(full, &text) : fs_read(full, &text, 16u << 20);
+    const std::shared_ptr<const HdlIndex> ix = vhdl ? nullptr : hdl_index_now();
+    // blit's own checks of the file's always blocks (Verilog's).
+    if (!vhdl && have) {
+        u64& id = u.checks[full];
+        if (!id) id = next_doc_id_++;
+        build_forget(id);
+        if (cfg_.hdl_checks) {
+            std::vector<BuildProblem> found;
+            for (const HdlCheck& c : hdl_checks(text, ix.get())) {
+                BuildProblem b;
+                b.path = full, b.line = c.line, b.col = c.col, b.severity = 2, b.message = c.message, b.code = "blit";
+                found.push_back(std::move(b));
+            }
+            if (!found.empty()) build_crashes(id, "Checks " + base_name(full), std::move(found));
         }
-        if (!found.empty()) build_crashes(id, "Checks " + base_name(full), std::move(found));
     }
     // The design's instances against their modules' ports as they are now.
-    if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now()) {
+    if (ix) {
         std::vector<BuildProblem> found;
         for (const auto& [mname, m] : ix->modules)
             for (const HdlInstance& in : m.instances) {
@@ -165,7 +231,7 @@ void App::hdl_source_check(const std::string& path) {
         build_forget(u.ports);
         if (!found.empty()) build_crashes(u.ports, "Instances' ports", std::move(found));
     }
-    // The lint, on a worker.
+    // The lint, on a worker (another machine's run there).
     std::string tool = cfg_.hdl_lint;
     if (tool == "none") return;
     {
@@ -177,29 +243,56 @@ void App::hdl_source_check(const std::string& path) {
         u.busy = true, u.ended = false;
     }
     std::string list;
-    hdl_project_list(&list);
+    if (!vhdl) hdl_project_list(&list);
+    if (!list.empty() && is_remote(list) != remote) list.clear();
+    std::string host, there = full, list_there = list;
+    if (remote) {
+        split_remote(full, &host, &there);
+        if (std::string list_host; !list.empty()) split_remote(list, &list_host, &list_there);
+    }
+    const std::string prefix = remote ? remote_prefix(host) : std::string();
     const bool explicit_tool = tool != "auto";
-    u.worker = std::jthread([&u, full, list, tool, explicit_tool](std::stop_token stop) {
+    u.worker = std::jthread([&u, full, there, list_there, host, prefix, tool, explicit_tool, vhdl](std::stop_token stop) {
+        const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
-            const std::string dir = list.empty() ? full.substr(0, full.rfind('/')) : list.substr(0, list.rfind('/'));
             std::string line = "cd " + sh_word(dir) + " && ";
             if (prog == "verilator") {
-                // (The project's waivers, its .vlt files near it, given with the sources.)
-                line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); exec verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $vlt ";
-                line += list.empty() ? sh_word(full) + " -y " + sh_word(dir) : "-f " + sh_word(list);
-            } else {
-                line += "exec verible-verilog-lint " + sh_word(full);
+                // (The project's waivers, its .vlt files near it, given with the
+                // sources; --no-timing for Verilator 5, which otherwise wants a
+                // choice made for a testbench's delays.)
+                line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); "
+                        "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--no-timing\"}'); "
+                        "exec verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt ";
+                line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
+            } else if (prog == "verible") {
+                // (The file alone, with the rules file the project has: .rules.verible_lint, found from the file up.)
+                line += "exec verible-verilog-lint --rules_config_search " + sh_word(there);
+            } else if (prog == "slang") {
+                line += "exec slang --lint-only --color-diagnostics=false -Wextra ";
+                line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
+            } else if (prog == "svlint") {  // (its rules: the project's .svlint.toml, which svlint finds itself)
+                line += "exec svlint --oneline ";
+                line += list_there.empty() ? sh_word(there) : "-f " + sh_word(list_there);
+            } else if (prog == "ghdl") {  // (the VHDL beside the file analysed first, for what it uses; the file last)
+                const std::string fdir = there.substr(0, there.rfind('/'));
+                line += "cd " + sh_word(fdir) + " && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
+                        "); exec ghdl -s --std=08 -frelaxed $others " + sh_word(there);
+            } else {  // nvc
+                const std::string fdir = there.substr(0, there.rfind('/'));
+                line += "cd " + sh_word(fdir) + " && mkdir -p ${TMPDIR:-/tmp}/blit-nvc && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
+                        "); exec nvc --std=2008 --work=${TMPDIR:-/tmp}/blit-nvc/work -a --messages=compact $others " + sh_word(there);
             }
             std::string err;
             int code = 0;
-            const bool ran = engine_capture("", {"/bin/sh", "-c", line}, "", 120'000, stop, out, &err, &code, why);
+            const bool ran = engine_capture(host, {"/bin/sh", "-c", line}, "", 120'000, stop, out, &err, &code, why);
             *out += err;
             return ran && code != 127;
         };
         std::string out, why, used;
         std::vector<BuildProblem> found;
-        for (const std::string prog : {"verilator", "verible"}) {
-            if (tool != "auto" && tool != prog) continue;
+        const std::vector<std::string> tools = vhdl ? std::vector<std::string>{"ghdl", "nvc"} : explicit_tool ? std::vector<std::string>{"verilator", "verible", "slang", "svlint"} : std::vector<std::string>{"verilator", "verible"};
+        for (const std::string& prog : tools) {
+            if (explicit_tool && tool != prog) continue;
             out.clear();
             if (run(prog, &out, &why)) {
                 used = prog;
@@ -207,15 +300,19 @@ void App::hdl_source_check(const std::string& path) {
             }
             if (why.empty()) why = not_installed(prog == "verible" ? "verible-verilog-lint" : prog, "");
         }
+        // (A VHDL file with a Verilog lint named: GHDL's or nvc's, whichever is here, said by nobody if neither.)
+        if (vhdl && explicit_tool && used.empty() && tool != "ghdl" && tool != "nvc") why.clear();
         if (!used.empty()) {
-            const std::string dir = list.empty() ? full.substr(0, full.rfind('/')) : list.substr(0, list.rfind('/'));
-            found = lint_lines(out, dir, used == "verilator");
+            found = used == "verilator" || used == "verible" ? lint_lines(out, dir, used == "verilator") : lint_gcc_lines(out, used == "ghdl" || used == "nvc" ? there.substr(0, there.rfind('/')) : dir);
+            for (BuildProblem& b : found) b.path = prefix + b.path;
             why.clear();
         } else if (!explicit_tool) {
-            why.clear();  // (neither installed, and none asked for by name: blit's own checks alone, said by nobody)
+            why.clear();  // (none installed, and none asked for by name: blit's own checks alone, said by nobody)
         }
         std::lock_guard l(u.mu);
         u.tool = used, u.why = why, u.found = std::move(found);
+        u.file = full;
+        u.one_file = used == "verible" || used == "ghdl" || used == "nvc";
         u.ended = true;
         post_wake(Wake::kHdlLint);
     });
@@ -224,20 +321,25 @@ void App::hdl_source_check(const std::string& path) {
 void App::hdl_lint_done() {
     if (!hdlcheck_) return;
     HdlCheckUi& u = *hdlcheck_;
-    std::string tool, why, again;
+    std::string tool, why, again, file;
+    bool one_file = false;
     std::vector<BuildProblem> found;
     {
         std::lock_guard l(u.mu);
         if (!u.ended) return;
         u.ended = false, u.busy = false;
         tool = u.tool, why = u.why, found = std::move(u.found);
+        file = u.file, one_file = u.one_file;
         again = std::exchange(u.again, {});
     }
     if (u.worker.joinable()) u.worker.join();
-    if (!u.lint) u.lint = next_doc_id_++;
-    build_forget(u.lint);
+    // (A lint of one file at a time: that file's heading, the others' kept;
+    // of the whole design: one heading, put in the last one's place.)
+    u64& id = one_file ? u.lint_files[file] : u.lint;
+    if (!id) id = next_doc_id_++;
+    build_forget(id);
     if (!why.empty()) notify(why, 1);
-    if (!found.empty()) build_crashes(u.lint, "Lint (" + tool + ")", std::move(found));
+    if (!found.empty()) build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
     if (!again.empty()) hdl_source_check(again);
     dirty_ = true;
 }

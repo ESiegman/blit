@@ -259,6 +259,21 @@ bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text)
     return any;
 }
 
+bool fsm_names_from_values(Fsm* f, const std::vector<std::pair<u64, std::string>>& names) {
+    bool any = false;
+    for (FsmState& st : f->states) {
+        if (st.name != "S" + st.code) continue;  // (named already)
+        u64 v = 0;
+        for (const char c : st.code) v = v * 2 + (c == '1');
+        for (const auto& [value, name] : names)
+            if (value == v) {
+                st.name = name, any = true;
+                break;
+            }
+    }
+    return any;
+}
+
 std::string fsm_mermaid(const Fsm& f, int lit, const std::string& lit_fill, const std::string& lit_stroke) {
     std::string s = "stateDiagram-v2\n";
     if (!f.states.empty()) s += "    [*] --> " + f.states[static_cast<size_t>(std::clamp(f.reset, 0, static_cast<int>(f.states.size()) - 1))].name + (f.reset_input.empty() ? "" : " : " + f.reset_input) + "\n";

@@ -60,4 +60,22 @@ private:
     u32 fn(const std::string& title);
 };
 
+// Whether the stack is big enough: main's worst path, with the deepest
+// interrupt handler on top of it and the core's exception frame (32 B;
+// 104 B with the FPU's registers), against the stack the linker gave
+// (`size`, 0 not known). Handlers are the entries named so (..._Handler,
+// ..._IRQHandler, ..._isr). Priorities are set as the program runs, so
+// nesting is given as its bound: every handler on top of the others.
+struct StackBudget {
+    std::string main, isr;  // ("" none)
+    u64 main_depth = 0, isr_depth = 0, frame = 32, size = 0;
+    u64 nested = 0;         // (main, every handler and a frame for each: the worst nesting can reach)
+    u32 handlers = 0;
+};
+StackBudget stack_budget(const StackGraph& g, u64 size, bool fpu);
+// "main 40 B + interrupts 152 B (the deepest handler, SysTick_Handler, and a
+// 32 B frame; 400 B if all 3 nest) of 8 KB" (and whether that is enough):
+// "" when there is no main.
+std::string stack_budget_words(const StackBudget& b);
+
 }  // namespace blit

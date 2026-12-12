@@ -6,6 +6,7 @@
 // against the text as it is now (in a tab beside it), and one chosen is
 // put back, as one edit (one undo takes it back).
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <condition_variable>
 #include <ctime>
@@ -14,12 +15,14 @@
 #include <thread>
 
 #include "app.hpp"
+#include "secretscan.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
 #include "history.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -43,6 +46,7 @@ struct HistoryWork {
     std::condition_variable cv;
     std::deque<Job> jobs;
     bool quit = false, writing = false;
+    std::atomic<u64> written{0};  // versions written (the History tool lists them again when this changes)
     std::jthread thread;  // (last: it ends before what it reads goes)
 
     HistoryWork() {
@@ -58,6 +62,8 @@ struct HistoryWork {
                     writing = true;
                 }
                 history_keep(j.dir, j.path, j.text, j.saved, j.when, kMost, nullptr);
+                written.fetch_add(1, std::memory_order_release);
+                post_wake(Wake::kHistory);
                 std::lock_guard lock(mu);
                 writing = false;
             }
@@ -105,8 +111,11 @@ std::string App::history_folder(const Doc& d) const {
 bool App::history_wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!win_ && !(own && *own)) return false;
-    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest;
+    // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
+    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
+
+u64 App::history_written() const { return history_work_ ? history_work_->written.load(std::memory_order_acquire) : 0; }
 
 // A version of a document's text kept (on the history's thread).
 void App::history_keep_doc(Doc& d, bool saved, std::string text) {
@@ -376,6 +385,40 @@ void App::save_ask(u64 doc, bool wait) {
         }
     }, off);
     find_ask_footer(name + " changed on disk since it was read here");
+}
+
+// Saving a file made read-only (no write permission for its owner, or for
+// anyone): asked in the box first. "Save anyway" writes it, keeping its
+// mode; anything else leaves it unsaved (and calls off the close or quit
+// that saved it). Saving all files, or with another box open, it is left
+// unsaved and said.
+void App::save_ask_read_only(u64 doc) {
+    const Doc* d = find_doc(doc);
+    if (!d) return;
+    const std::string name = base_name(d->ed.path);
+    if (saving_all_ || find_is_open()) return notify(name + " is read-only: not saved (:w!, or saving it by itself and choosing Save anyway, writes it)", 1);
+    auto off = [this, doc] {
+        if (close_after_ask_ == doc) close_after_ask_ = 0;
+        quit_after_ask_ = false;
+    };
+    find_preview_item("Save " + name, {"Save anyway", "Leave it unsaved"}, 0, nullptr, [this, doc, off](int i) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* const now = find_doc(doc, &where, &at);
+        if (!now || i != 0) return off();
+        focus_pane(where);
+        tab_show(at);
+        now->save_read_only = true;
+        const bool saved = save();
+        const bool closing = close_after_ask_ == doc;
+        if (closing) close_after_ask_ = 0;
+        if (saved && closing && find_doc(doc, &where, &at)) {
+            focus_pane(where);
+            tab_close(at);
+        }
+        if (!saved) quit_after_ask_ = false;
+    }, off);
+    find_ask_footer(name + " is read-only");
 }
 
 // Whether a file is still waiting to be asked about.

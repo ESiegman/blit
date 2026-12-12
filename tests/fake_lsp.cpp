@@ -11,6 +11,12 @@
 // --late MS     wait that long before answering with edits (a rename, code
 //               actions, an action resolved), reading nothing meanwhile
 // --die-after N exit without a word after N messages
+// --crash-once FILE  the first time (FILE not there yet: it is made), crash
+//               (abort) after the document opens; started again, a server
+//               as any other
+// --say         say an error to the user (twice), a note, and ask a question
+//               with an action (window/showMessage, showMessageRequest),
+//               then say what was chosen
 // --items N     pad completion lists to N items
 // --quiet       send diagnostics when a document opens, but not on changes
 // --pull        send no diagnostics: they are asked for (textDocument/diagnostic)
@@ -65,7 +71,9 @@
 //               (1 made, 2 changed, 3 taken away) and its path under the folder
 //
 // It keeps every document it is sent. What it does with one:
-//   diagnostics  one for every ERROR, WARN, INFO and HINT in the text, plus a
+//   diagnostics  (NOTNEEDED: a hint tagged Unnecessary, with its rule's page;
+//                OLDCALL: a warning tagged Deprecated)
+//                one for every ERROR, WARN, INFO and HINT in the text, plus a
 //                hint at the very start whose message is "text:" and a hash
 //                of the server's copy of the document, so a test can tell
 //                whether the copy is right; a WARN says it has a fix; a
@@ -73,6 +81,7 @@
 //                candidate (the first DECL) a related place, where the
 //                client takes those
 //   completion   a fixed vocabulary, replacing the word before the cursor
+//                (and a closing quote after it, put back after the word)
 //                (delta's documentation given only by completionItem/resolve)
 //   code lenses  on each line with LENS in it: "Comment above" (fake.comment,
 //                its own command), "Show uses" (filled in by codeLens/resolve:
@@ -93,7 +102,7 @@
 //   hover        a description of the word under the cursor (thirty rows of
 //                it for "tall")
 //   signature    one signature, for the call the cursor is in
-//   definition   the first place the word appears
+//   definition   the first place the word appears ("twice": every place, a list)
 //   references   every place the word appears, in the open documents and in
 //                the files of the project's folder that are not open
 //   implementation  every place after the first, as LocationLinks
@@ -112,8 +121,11 @@
 //                include/ too (null when the file is neither)
 //   rename       those places, renamed (not ERROR, which cannot be)
 //   formatting   blanks at the ends of lines go, and runs of blanks in them
-//                become one
-//   code actions WARN to NOTE (a fix, with an edit), the word in capitals
+//                become one; a line with FMTOPTS in it says the options sent
+//                (tabSize, spaces or tabs)
+//   code actions (only source.organizeImports asked for: IMPORTS to SORTEDn,
+//                n the triggerKind)
+//                WARN to NOTE (a fix, with an edit), the word in capitals
 //                (resolved on asking), and a comment above the line (a
 //                command, whose edit the server asks for with applyEdit)
 //   inlay hints  "first:", "second:", "third:" before call's arguments, and
@@ -155,8 +167,11 @@ int sync_kind = 2;
 int slow_ms = 0, late_ms = 0, close_input_ms = 0, index_ms = -1;
 long long index_end = -1;  // when the indexing under way ends (ms of the steady clock; -1: none under way)
 long die_after = -1;
+std::string crash_once;  // --crash-once
+bool say = false;        // --say
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
+bool inline_ghosts = false;  // --inline: inlineCompletionProvider, two suggestions at any place (a plain one, a snippet)
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
 std::string commands_log;
@@ -374,6 +389,18 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
         json::quote(m, source);
         m += R"(,"code":"reportUnusedExpression","message":"Expression value is unused"})";
     }
+    // (Code not needed, and a deprecated name, tagged so: a hint with its
+    // rule's page, as Ruff says an unused import; a warning, as clangd.)
+    for (size_t at = t.find("NOTNEEDED"); at != std::string::npos; at = t.find("NOTNEEDED", at + 9)) {
+        m += ",{\"range\":";
+        range_json(m, at, at + 9, t);
+        m += R"(,"severity":4,"source":"Ruff","code":"F401","codeDescription":{"href":"https://docs.astral.sh/ruff/rules/unused-import"},"tags":[1],"message":"imported but unused"})";
+    }
+    for (size_t at = t.find("OLDCALL"); at != std::string::npos; at = t.find("OLDCALL", at + 7)) {
+        m += ",{\"range\":";
+        range_json(m, at, at + 7, t);
+        m += R"(,"severity":2,"source":"clang","tags":[2],"message":"'OLDCALL' is deprecated"})";
+    }
     m += "]";
     return m;
 }
@@ -481,7 +508,10 @@ void completion(Value id, Value params) {
                  {"r\xC3\xA9sum\xC3\xA9", 6, "text"}};
     std::string r = "{\"isIncomplete\":false,\"items\":[";
     std::string range;  // the same for every item: the word before the cursor
-    range_json(range, start, off);
+    // (Before a closing quote, as an #include's: the quote too, put back
+    // after the name, as clangd's include completion does.)
+    const bool quoted = off < text.size() && text[off] == '"';
+    range_json(range, start, quoted ? off + 1 : off);
     bool first = true;
     auto item = [&](const std::string& label, int kind, const std::string& detail, int order) {
         if (!first) r += ',';
@@ -500,7 +530,7 @@ void completion(Value id, Value params) {
             r += R"(,"insertTextFormat":2,"insertText":"for (${1:i} = 0; ${1:i} < ${2:n}; ++${1:i}) {$0}")";
         } else {
             r += ",\"textEdit\":{\"range\":" + range + ",\"newText\":";
-            json::quote(r, label);
+            json::quote(r, quoted ? label + "\"" : label);
             r += "}";
         }
         if (label == "vector")
@@ -544,11 +574,33 @@ void hover(Value id, Value params) {
 
 void signature(Value id, Value params) {
     const size_t off = offset_of(params["position"]);
+    // The call the cursor is in: the "(" not closed before it, inner calls
+    // passed over, over lines (not past a statement's end).
     size_t open = off;
-    while (open > 0 && text[open - 1] != '(' && text[open - 1] != '\n' && text[open - 1] != ')') --open;
-    if (open == 0 || text[open - 1] != '(') return reply(id, "null");
+    int depth = 0;
+    for (; open > 0; --open) {
+        const char ch = text[open - 1];
+        if (ch == ')') ++depth;
+        else if (ch == '(' && depth-- == 0) break;
+        else if (ch == ';' || ch == '{' || ch == '}') return reply(id, "null");
+    }
+    if (open == 0) return reply(id, "null");
     long commas = 0;
-    for (size_t i = open; i < off; ++i) commas += text[i] == ',';
+    depth = 0;
+    for (size_t i = open; i < off; ++i) {
+        depth += text[i] == '(' ? 1 : text[i] == ')' ? -1 : 0;
+        commas += depth == 0 && text[i] == ',';
+    }
+    // (over(...) has two overloads, the second named back as active when
+    // the client says which it shows: activeSignatureHelp.)
+    size_t name = open - 1;
+    while (name > 0 && word_char(text[name - 1])) --name;
+    if (text.compare(name, open - 1 - name, "over") == 0) {
+        const long shown = params["context"]["activeSignatureHelp"]["activeSignature"].integer(0);
+        return reply(id, R"x({"signatures":[{"label":"void over(int a)","parameters":[{"label":"int a"}]},)x"
+                         R"x({"label":"void over(int a, int b)","parameters":[{"label":"int a"},{"label":"int b"}]}],"activeSignature":)x" +
+                             std::to_string(shown) + R"x(,"activeParameter":)x" + std::to_string(commas) + "}");
+    }
     // The first two parameters are given by position, the third by its text.
     reply(id, R"x({"signatures":[{"label":"void call(int first, const char* second, double third)",)x"
               R"x("documentation":"Calls it.",)x"
@@ -581,6 +633,18 @@ void definition(Value id, Value params) {
     }
     const std::vector<size_t> at = places_of(text, word_at(off));
     if (at.empty()) return reply(id, "null");
+    if (word_at(off) == "twice") {  // (an overloaded name: every place it is)
+        std::string r = "[";
+        for (const size_t a : at) {
+            if (r.size() > 1) r += ',';
+            r += "{\"uri\":";
+            json::quote(r, uri);
+            r += ",\"range\":";
+            range_json(r, a, a + 5);
+            r += "}";
+        }
+        return reply(id, r + "]");
+    }
     std::string r = "[{\"uri\":";
     json::quote(r, uri);
     r += ",\"range\":";
@@ -886,6 +950,9 @@ void formatting(Value id, Value params, bool range) {
             }
             while (now.size() > lead && now.back() == ' ') now.pop_back();
             if (lead == was.size()) now.clear();  // (a line of blanks alone: they are all at its end)
+            if (was.find("FMTOPTS") != std::string::npos)  // (the options it was sent, said in the line)
+                now = was.substr(0, lead) + "FMTOPTS tabSize " + std::to_string(params["options"]["tabSize"].integer()) +
+                      (params["options"]["insertSpaces"].boolean(true) ? " spaces" : " tabs");
             if (now != was && signed_answers) now += " // " + source;
             if (now != was) {
                 if (!first) r += ',';
@@ -912,6 +979,29 @@ std::string titled(const char* t) {
 }
 
 void code_actions(Value id, Value params) {
+    // Asked for one kind (Organize imports): an edit that says so on each
+    // line with IMPORTS in it, and the triggerKind it was asked with.
+    if (params["context"]["only"].size() > 0) {
+        const std::string kind(params["context"]["only"].at(0).str());
+        std::string r = "[";
+        if (kind == "source.organizeImports") {
+            r += "{" + titled("Organize imports") + R"(,"kind":"source.organizeImports","edit":{"changes":{)";
+            json::quote(r, uri);
+            r += ":[";
+            bool any = false;
+            for (const size_t at : places_of(text, "IMPORTS")) {
+                if (any) r += ',';
+                any = true;
+                r += R"({"range":)";
+                range_json(r, at, at + 7);
+                r += ",\"newText\":";
+                json::quote(r, "SORTED" + std::to_string(params["context"]["triggerKind"].integer(1)));
+                r += "}";
+            }
+            r += "]}}}";
+        }
+        return reply(id, r + "]");
+    }
     const size_t a = offset_of(params["range"]["start"]);
     size_t start = 0;
     const std::string w = word_at(a, &start);
@@ -1465,6 +1555,8 @@ int main(int argc, char** argv) {
         else if (a == "--slow" && i + 1 < argc) slow_ms = std::atoi(argv[++i]);
         else if (a == "--late" && i + 1 < argc) late_ms = std::atoi(argv[++i]);
         else if (a == "--die-after" && i + 1 < argc) die_after = std::atol(argv[++i]);
+        else if (a == "--crash-once" && i + 1 < argc) crash_once = argv[++i];
+        else if (a == "--say") say = true;
         else if (a == "--items" && i + 1 < argc) pad_items = std::atol(argv[++i]);
         else if (a == "--quiet") quiet = true;
         else if (a == "--pull") pull = true;
@@ -1475,6 +1567,7 @@ int main(int argc, char** argv) {
         else if (a == "--default-rename") default_rename = true;
         else if (a == "--close-input" && i + 1 < argc) close_input_ms = std::atoi(argv[++i]);
         else if (a == "--hints-once") hints_once = true;
+        else if (a == "--inline") inline_ghosts = true;
         else if (a == "--index" && i + 1 < argc) index_ms = std::atoi(argv[++i]);
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
@@ -1502,6 +1595,10 @@ int main(int argc, char** argv) {
         const std::string_view method = v["method"].str();
         const Value id = v["id"], params = v["params"];
         if (params["textDocument"]["uri"].is_string() && method != "textDocument/didOpen") select(std::string(params["textDocument"]["uri"].str()));
+        if (!crash_once.empty() && method != "initialize" && method != "initialized" && method != "textDocument/didOpen" && access(crash_once.c_str(), F_OK) != 0) {
+            if (FILE* f = std::fopen(crash_once.c_str(), "w")) std::fclose(f);
+            std::abort();
+        }
         if (method == "initialize" && !started_log.empty())
             if (FILE* f = std::fopen(started_log.c_str(), "w")) {
                 for (const std::string& w : rest_args) std::fprintf(f, "%s\n", w.c_str());
@@ -1543,9 +1640,21 @@ int main(int argc, char** argv) {
                     const std::string on = std::string("\"") + what + "Provider\":true";
                     if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), std::string("\"") + what + "Provider\":false");
                 }
+            if (inline_ghosts) caps += R"(,"inlineCompletionProvider":{})";
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);
+        } else if (method == "initialized" && say) {  // (an error said twice, a note, and a question with an action)
+            for (const char* m : {R"({"type":1,"message":"fake: cannot load the workspace"})", R"({"type":1,"message":"fake: cannot load the workspace"})",
+                                  R"({"type":3,"message":"fake: a note for the log"})"})
+                send(std::string(R"({"jsonrpc":"2.0","method":"window/showMessage","params":)") + m + "}");
+            send(R"({"jsonrpc":"2.0","id":9300,"method":"window/showMessageRequest","params":{"type":2,"message":"fake: use the other settings?","actions":[{"title":"Use them"}]}})");
+            continue;
+        } else if (method.empty() && id.integer() == 9300) {  // (its answer, said back)
+            std::string m = R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":)";
+            json::quote(m, "fake: chose " + std::string(v["result"].is_object() ? v["result"]["title"].str() : "nothing"));
+            send(m + "}}");
+            continue;
         } else if (method == "initialized" && !watch_log.empty()) {
             std::string base;
             json::quote(base, "file://" + root_path);
@@ -1693,6 +1802,17 @@ int main(int argc, char** argv) {
             code_lenses(id);
         } else if (method == "codeLens/resolve") {
             resolve_lens(id, params);
+        } else if (method == "textDocument/inlineCompletion" && inline_ghosts) {
+            // (Its range, where it has one, the word typed before the place: it is part of what it puts in.)
+            const size_t off = offset_of(params["position"]);
+            size_t from = off;
+            while (from > 0 && (std::isalnum(static_cast<unsigned char>(text[from - 1])) || text[from - 1] == '_')) --from;
+            const std::string typed = text.substr(from, off - from);
+            const Value pos = params["position"];
+            const std::string line = std::to_string(pos["line"].integer()), at = std::to_string(pos["character"].integer());
+            const std::string start = std::to_string(pos["character"].integer() - static_cast<i64>(typed.size()));
+            reply(id, R"({"items":[{"insertText":")" + typed + R"(_ghost(1, 2);","range":{"start":{"line":)" + line + R"(,"character":)" + start +
+                          R"(},"end":{"line":)" + line + R"(,"character":)" + at + R"(}}},{"insertText":{"kind":"snippet","value":"other(${1:x}) { $0}"}}]})");
         } else if (method == "textDocument/inlayHint") {
             if (hints_once && hints_answered++) reply_error(id, "no hints now");
             else inlay_hints(id, params);

@@ -5,6 +5,7 @@
 // tokens, a password or key assigned a long string of high entropy), and
 // gitleaks' JSON report read where gitleaks is installed. What was found
 // is shown cut short, never whole.
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,8 +22,16 @@ struct SecretHit {
 };
 // The lines a unified diff (git diff -U0) adds, looked at.
 std::vector<SecretHit> secret_scan_diff(std::string_view diff);
+// One line looked at (path and line left empty). Each rule is scanned
+// for by hand, in time linear in the line's length: a line of any length
+// is safe to give it.
+std::optional<SecretHit> secret_in_line(std::string_view text);
 // gitleaks' JSON report (an array of findings: File, StartLine, RuleID, Secret).
 std::vector<SecretHit> secret_gitleaks(std::string_view json);
+// A file whose name says it holds secrets (.env and .env.local, a private
+// key's .pem or .key, id_rsa, .netrc, credentials.json ...): blit keeps no
+// copy of it of its own (local history).
+bool secret_file(std::string_view path);
 // "AKIAIOSFODNN7EXAMPLE": "AKIA…" (four characters, then an ellipsis).
 std::string secret_cut(std::string_view s);
 

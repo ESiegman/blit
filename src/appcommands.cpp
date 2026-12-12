@@ -18,12 +18,14 @@
 #include "app.hpp"
 #include "applua.hpp"
 #include "flash.hpp"
+#include "imagetabs.hpp"
 #include "look.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
 #include "regex.hpp"
 #include "remote.hpp"
+#include "tabletabs.hpp"
 #include "wavetabs.hpp"
 #include "wake.hpp"
 
@@ -85,7 +87,262 @@ std::string word_at(const Buffer& buf, u64 off) {
 // preview, a picture, a PDF or waves).
 bool has_text(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
 
+// What a command needs to be offered (App::CommandNeed), by its name: the
+// one place that says it, for the command search, the command menu and the
+// menu bar. A name here that is no command is a test's failure
+// (command_needs_check), so renaming one cannot quietly drop it.
+struct NeedOf {
+    const char* title;
+    u32 needs;
+};
+constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = App::kNeedMcu, kNeedEsp = App::kNeedEsp, kNeedStm = App::kNeedStm, kNeedGpu = App::kNeedGpu,
+              kNeedReady = App::kNeedReady, kNeedMatlab = App::kNeedMatlab, kNeedHls = App::kNeedHls, kNeedProject = App::kNeedProject, kNeedWaves = App::kNeedWaves, kNeedTerm = App::kNeedTerm,
+              kNeedCells = App::kNeedCells, kNeedPdf = App::kNeedPdf, kNeedHex = App::kNeedHex, kNeedJson = App::kNeedJson, kNeedDb = App::kNeedDb, kNeedCsv = App::kNeedCsv,
+              kNeedPicture = App::kNeedPicture, kNeedSerial = App::kNeedSerial, kNeedStream = App::kNeedStream, kNeedText = App::kNeedText;
+// Names commands had before, and theirs now: a script's blit.run, a
+// plugin's menu key or a mapping that names one the old way still finds it.
+constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
+    {"Toggle soft wrap", "Soft wrap (on or off)"},
+    {"Toggle distraction-free mode", "Distraction-free mode (on or off)"},
+    {"Toggle presentation mode", "Presentation mode (on or off)"},
+    {"Replace: keep each match's case, or not", "Replace: keep each match's case (on or off)"},
+    {"Search in files: leave vendored code out, or not", "Search in files: leave vendored code out (on or off)"},
+    {"Give the split the whole window, or not", "Give the split the whole window (on or off)"},
+    {"Git: Narrow the tree to this branch's working set (or not)", "Git: Narrow the tree to this branch's working set (on or off)"},
+    {"Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6"},
+    {"Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6"},
+    {"Show the CI runs", "CI: Show the runs"},
+    {"Cancel the CI run", "CI: Cancel the run"},
+    {"Submit the file as a Slurm job", "Slurm: Submit the file as a job"},
+    {"Broadcast typing to this terminal (or stop)", "Broadcast typing to this terminal (on or off)"},
+};
+
+constexpr NeedOf kNeeds[] = {
+        {"Show the schematic", kNeedFpga},
+        {"Show the state machines", kNeedFpga},
+        {"Show the name at the cursor in the schematic", kNeedFpga},
+        {"Copy as WaveDrom", kNeedHdl},
+        {"Show the design hierarchy", kNeedFpga},
+        {"Show the block diagram (instances and the bundles between them)", kNeedFpga},
+        {"Show the clock domains and their crossings", kNeedFpga},
+        {"Show the block design\xE2\x80\xA6", kNeedFpga},
+        {"Add the signal at the cursor to the waves", kNeedHdl},
+        {"Show the drivers and loads of the signal at the cursor", kNeedHdl},
+        {"Choose the simulation configuration\xE2\x80\xA6", kNeedHdl},
+        {"Edit the simulation configurations", kNeedHdl},
+        {"Run the simulation\xE2\x80\xA6", kNeedHdl},
+        {"Profile the simulation (Verilator)", kNeedHdl},
+        {"Make a simulation configuration from a core\xE2\x80\xA6", kNeedHdl},
+        {"Run a regression\xE2\x80\xA6", kNeedHdl},
+        {"Stop the regression", kNeedHdl},
+        {"Show a kept regression run\xE2\x80\xA6", kNeedHdl},
+        {"Open a simulation log\xE2\x80\xA6", kNeedHdl},
+        {"Show the assertions", kNeedHdl},
+        {"Load functional coverage\xE2\x80\xA6", kNeedHdl},
+        {"Show the UVM class hierarchy", kNeedHdl},
+        {"Show the UVM factory overrides", kNeedHdl},
+        {"Trace uvm_config_db's sets and gets", kNeedHdl},
+        {"Show the UVM TLM connections", kNeedHdl},
+        {"Show the constraints of the class at the cursor", kNeedHdl},
+        {"Open a register map\xE2\x80\xA6", kNeedHdl},
+        {"Write the register map as a UVM package", kNeedHdl},
+        {"Write the register map as a C header", kNeedHdl},
+        {"Trace the X at the waves' cursor back", kNeedHdl},
+        {"Why does the signal have this value at the waves' cursor?", kNeedHdl},
+        {"Show the valid/ready throughput of the handshakes in the waves", kNeedHdl},
+        {"Show the pipeline diagram from the waves", kNeedHdl},
+        {"Explain the failed assertion in the waves", kNeedHdl},
+        {"Insert an instance of a module\xE2\x80\xA6", kNeedHdl},
+        {"Connect the instance's ports to same-named signals", kNeedHdl},
+        {"Add the instance's missing ports", kNeedHdl},
+        {"Go to the port's declaration in the RTL", kNeedHdl},
+        {"Import a Vivado project (.xpr)\xE2\x80\xA6", kNeedFpga},
+        {"Make a clock (MMCM)\xE2\x80\xA6", kNeedFpga},
+        {"Regenerate the IP (.xci)", kNeedFpga},
+        {"Mark the signal for debug", kNeedFpga},
+        {"Set up an ILA for the signals marked for debug\xE2\x80\xA6", kNeedFpga},
+        {"Run this testbench", kNeedHdl},
+        {"Rerun the simulation on each save (on or off)", kNeedHdl},
+        {"Write a testbench for a module\xE2\x80\xA6", kNeedHdl},
+        {"Go to page\xE2\x80\xA6", kNeedPdf},
+        {"Query this database in a buffer", kNeedDb},
+        {"Show as a tree", kNeedJson},
+        {"Go to an offset in the hex view\xE2\x80\xA6", kNeedHex},
+        {"Lay a C struct over the bytes\xE2\x80\xA6", kNeedHex},
+        {"Take the struct off the bytes", kNeedHex},
+        {"Show the CSV or TSV file as a table, or as text", kNeedCsv},
+        {"Show a program's GPU code (ISA)\xE2\x80\xA6", kNeedGpu | kNeedReady},
+        {"Show the GPU architectures' figures", kNeedGpu},
+        {"Choose the GPU architectures to build for\xE2\x80\xA6", kNeedGpu},
+        {"Choose the GPUs the runs see\xE2\x80\xA6", kNeedGpu},
+        {"Switch clangd between the host's and the GPU's view of HIP files", kNeedGpu},
+        {"Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", kNeedGpu},
+        {"Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", kNeedGpu},
+        {"Sweep a GPU kernel over parameters\xE2\x80\xA6", kNeedGpu},
+        {"Open the board's serial monitor", kNeedMcu | kNeedReady},
+        {"Change the port's speed and framing\xE2\x80\xA6", kNeedSerial},
+        {"Change what Return sends to the port\xE2\x80\xA6", kNeedStream},
+        {"Show or hide the serial port's times", kNeedStream},
+        {"Show the serial port's bytes as hex, or as text", kNeedStream},
+        {"Log the serial port to a file\xE2\x80\xA6", kNeedStream},
+        {"Stop logging the serial port", kNeedStream},
+        {"Plot the numbers in the tab's lines", kNeedStream},
+        {"Record the board's current with a PPK2\xE2\x80\xA6", kNeedMcu},
+        {"Stop recording the PPK2", kNeedMcu},
+        {"Show the energy per region (the PPK2's logic inputs)", kNeedMcu},
+        {"Show which interrupts and tasks share which globals", kNeedMcu},
+        {"Configure the project (Kconfig)", kNeedEsp},
+        {"Show the CubeMX project's pins and clocks", kNeedStm},
+        {"Show the stack depth", kNeedMcu},
+        {"Show the RTOS's tasks and queues", kNeedMcu},
+        {"Board actions\xE2\x80\xA6", kNeedMcu},
+        {"Flash the board, connecting under reset", kNeedMcu | kNeedReady},
+        {"Decode the port's frames\xE2\x80\xA6", kNeedSerial},
+        {"Show the port's frames", kNeedSerial},
+        {"Send a macro to the port\xE2\x80\xA6", kNeedSerial},
+        {"Count cycles between stops (DWT), or stop counting", kNeedMcu},
+        {"Measure cycles over the selected lines (DWT)", kNeedMcu},
+        {"Measure cycles from this line (DWT)", kNeedMcu},
+        {"Measure cycles to this line (DWT)", kNeedMcu},
+        {"Check the DMA buffers, caches and MPU (STM32H7)", kNeedStm},
+        {"Show the clock tree", kNeedMcu},
+        {"Show the GPIO pins", kNeedMcu},
+        {"Show the PIO state machines", kNeedMcu},
+        {"Check the probe and serial port permissions", kNeedMcu},
+        {"Preview CubeMX's generation", kNeedStm},
+        {"Stop plotting the tab's numbers", kNeedStream},
+        {"Save the plot's numbers as CSV\xE2\x80\xA6", kNeedStream},
+        {"Send a file to the serial port\xE2\x80\xA6", kNeedSerial},
+        {"Turn the port's DTR on or off", kNeedSerial},
+        {"Turn the port's RTS on or off", kNeedSerial},
+        {"Reset the board through DTR/RTS (ESP32)", kNeedSerial},
+        {"Reset the board through DTR (Arduino)", kNeedSerial},
+        {"Send a break to the serial port", kNeedSerial},
+        {"Open the board's RTT", kNeedMcu | kNeedReady},
+        {"Show the RTOS timeline (SystemView)", kNeedMcu},
+        {"Show the SWO trace's exceptions and PC samples", kNeedStm},
+        {"Stop the board's RTT server", kNeedMcu},
+        {"Compare the picture with another\xE2\x80\xA6", kNeedPicture},
+        {"Show the report's tables", kNeedHdl},
+        {"Show the run's results", kNeedFpga},
+        {"Show the timing paths", kNeedFpga},
+        {"Show the pins", kNeedFpga},
+        {"Show the ILA", kNeedFpga},
+        {"Show the VIO probes", kNeedFpga},
+        {"Run the HLS C simulation", kNeedHls},
+        {"Run HLS synthesis", kNeedHls},
+        {"Run the HLS C/RTL co-simulation", kNeedHls},
+        {"Show the HLS report", kNeedHls},
+        {"Point clangd at Vitis HLS's headers", kNeedHls},
+        {"Read the part's pins from Vivado", kNeedFpga},
+        {"Show the placed design", kNeedFpga},
+        {"Show the routed design", kNeedFpga},
+        {"Open the MATLAB command window", kNeedMatlab},
+        {"Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", kNeedMatlab},
+        {"Install a MATLAB toolbox\xE2\x80\xA6", kNeedMatlab},
+        {"Debug the MEX file in MATLAB", kNeedMatlab},
+        {"Run the lines in MATLAB", kNeedMatlab},
+        {"Run the MATLAB section", kNeedMatlab},
+        {"Run all the MATLAB sections", kNeedMatlab},
+        {"Interrupt MATLAB", kNeedMatlab},
+        {"Restart MATLAB", kNeedMatlab},
+        {"Show MATLAB's workspace", kNeedMatlab},
+        {"Show MATLAB's path", kNeedMatlab},
+        {"Add a folder to MATLAB's path\xE2\x80\xA6", kNeedMatlab},
+        {"Save MATLAB's path in the project's startup.m", kNeedMatlab},
+        {"Find the project's functions that shadow MATLAB's", kNeedMatlab},
+        {"MATLAB: stop on errors (on or off)", kNeedMatlab},
+        {"MATLAB: stop on warnings (on or off)", kNeedMatlab},
+        {"MATLAB: stop on NaN or Inf (on or off)", kNeedMatlab},
+        {"Choose the project's MATLAB\xE2\x80\xA6", kNeedMatlab},
+        {"Export the figure\xE2\x80\xA6", kNeedMatlab},
+        {"Publish the MATLAB script as HTML", kNeedMatlab},
+        {"Publish the MATLAB script as PDF", kNeedMatlab},
+        {"Import the live script as a .m", kNeedMatlab},
+        {"Save the live script as plain text (.m)\xE2\x80\xA6", kNeedMatlab},
+        {"Package the MATLAB toolbox (.mltbx)", kNeedMatlab},
+        {"Show what the MATLAB function needs (files and toolboxes)", kNeedMatlab},
+        {"Show the Simulink model", kNeedMatlab},
+        {"Run the Simulink model (sim)", kNeedMatlab},
+        {"Plot a system's step, Bode and pole-zero\xE2\x80\xA6", kNeedMatlab},
+        {"Plot a filter's response or a signal's spectrum\xE2\x80\xA6", kNeedMatlab},
+        {"Open the Tcl console\xE2\x80\xA6", kNeedFpga},
+        {"Send the lines to the Tcl console", kNeedFpga},
+        {"End the Tcl session", kNeedFpga},
+        {"Explain the Vivado message", kNeedFpga},
+        {"Show Vivado's messages explained", kNeedFpga},
+        {"Hide the picked Vivado message in the project", kNeedFpga},
+        {"Write the hidden messages for Vivado (set_msg_config)", kNeedFpga},
+        {"Choose the probe\xE2\x80\xA6", kNeedMcu | kNeedReady},
+        {"Flash the board", kNeedMcu | kNeedReady},
+        {"Flash anyway", kNeedMcu | kNeedReady},
+        {"Program the FPGA (SRAM)", kNeedFpga | kNeedReady},
+        {"Program the FPGA's flash", kNeedFpga | kNeedReady},
+        {"Open the last run's waves", kNeedHdl},
+        {"Attach to the running board", kNeedMcu | kNeedReady},
+        {"Show the GPU's waves", kNeedGpu},
+        {"Show the GPU's vector registers", kNeedGpu},
+        {"Show a value in each GPU lane\xE2\x80\xA6", kNeedGpu},
+        {"Show the GPU's dispatches", kNeedGpu},
+        {"Open a GPU dump\xE2\x80\xA6", kNeedGpu},
+        {"Dump the GPU's waves", kNeedGpu},
+        {"Dump a batch job's GPU waves", kNeedGpu},
+        {"Show the GPU machine's report", kNeedGpu},
+        {"Show the trace's GPU memory", kNeedGpu},
+        {"Show a Triton kernel's GPU code\xE2\x80\xA6", kNeedGpu},
+        {"Show the partition table (ESP-IDF)", kNeedEsp},
+        {"Read the NVS from the board (ESP-IDF)", kNeedEsp},
+        {"Show an NVS image\xE2\x80\xA6", kNeedEsp},
+        {"Show the heap trace (ESP-IDF)", kNeedEsp},
+        {"Show the ULP programs (ESP-IDF)", kNeedEsp},
+        {"Simulate the board in Wokwi", kNeedMcu},
+        {"Run a Wokwi scenario\xE2\x80\xA6", kNeedMcu},
+        {"Watch the ULP's variables live (ESP-IDF)", kNeedEsp},
+        {"Check secure boot and flash encryption (ESP-IDF)", kNeedEsp},
+        {"Make a secure boot signing key (espsecure)", kNeedEsp},
+        {"Build the filesystem image\xE2\x80\xA6", kNeedMcu},
+        {"Flash the filesystem image", kNeedMcu | kNeedReady},
+        {"Show a filesystem image\xE2\x80\xA6", kNeedMcu},
+        {"Read the filesystem from the board (ESP-IDF)", kNeedEsp},
+        {"Sign the image (MCUboot)\xE2\x80\xA6", kNeedMcu},
+        {"Show an MCUboot image\xE2\x80\xA6", kNeedMcu},
+        {"Read the MCUboot slots from the board\xE2\x80\xA6", kNeedMcu},
+        {"Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", kNeedMcu},
+        {"Stop when a HIP call fails (on or off)", kNeedGpu},
+        {"Show the fault report", kNeedMcu},
+        {"Show the peripherals", kNeedMcu},
+        {"Probe this (its value beside the code while the board runs)", kNeedMcu},
+        {"Remove the probes", kNeedMcu},
+        {"Show where the bytes are", kNeedMcu},
+        {"Read the flash back and compare", kNeedMcu | kNeedReady},
+        {"Show the test's waves", kNeedHdl},
+};
+
 }  // namespace
+
+// The words of the names a command had (kRenamed) that its name now has
+// not, after a space each: the command search finds it by them too
+// ("toggle soft wrap"), and only by them, the longer ones (not by every
+// letter of the old name over again, which fuzzy matching finds too much in).
+std::string command_former_names(std::string_view title) {
+    auto words = [](std::string_view s) {
+        std::vector<std::string> out;
+        std::string w;
+        for (const char ch : s) {
+            if (std::isalnum(static_cast<unsigned char>(ch))) w += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            else if (!w.empty()) out.push_back(std::move(w)), w.clear();
+        }
+        if (!w.empty()) out.push_back(std::move(w));
+        return out;
+    };
+    const std::vector<std::string> has = words(title);
+    std::string out;
+    for (const auto& [was, now] : kRenamed)
+        if (now == title)
+            for (const std::string& w : words(was))
+                if (w.size() > 3 && std::ranges::find(has, w) == has.end() && out.find(" " + w) == std::string::npos) out += " " + w;  // (not "or not": short words find too much)
+    return out;
+}
 
 // A chord in words, as the docs (docs/commands.md) write them: "Cmd+Shift+P", "Ctrl+`".
 std::string App::chord_text(SDL_Keycode key, SDL_Keymod mod) {
@@ -114,8 +371,13 @@ struct App::Commands {
         bool waves = false;             // the wave tab's: listed only while one is in front
         bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
         bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
+        u32 needs = 0;                  // what it needs to be offered (App::CommandNeed: kNeeds below, and the three above)
+        std::function<int()> state{};    // one that turns something on or off: whether it is on (the command search says)
+        std::vector<Chord> builtin{};    // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
+        bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
     };
     std::vector<Command> all;
+    bool rebound = false;  // init.lua's blit.keys changed some
     std::unordered_map<std::string_view, u32> by_title;  // (each title's place in `all`, made once the list is)
     // The side panel's tabs a command shows (the panel's own numbers are one
     // more: its first tab, Files, has a command of its own).
@@ -186,7 +448,7 @@ void App::commands_create() {
     // key), and the keys of a Mac's Cmd+G go to F3.
     const bool mac = kPrimaryMod == SDL_KMOD_GUI;
     const u8 ctl = mac ? kC : kP;
-    auto key = [mac](SDL_Keycode k, u8 m = 0) { return Chord{k, mac || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; };
+    auto key = [](SDL_Keycode k, u8 m = 0) { return Chord{k, mac || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; };
     // Where Vim's modes may have a command's Ctrl key (kCtrlShared, and
     // docs/commands.md's "Keys without Cmd"), the keys it has there too.
     auto also = [&](std::vector<Chord> keys, std::initializer_list<Chord> more) {
@@ -251,7 +513,7 @@ void App::commands_create() {
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
     own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
     own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
-    own("Submit the file as a Slurm job", {}, [this] { job_submit(); });
+    own("Slurm: Submit the file as a job", {}, [this] { job_submit(); });
     own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
     own("Save with sudo", {}, [this] { save_sudo(); });
@@ -265,6 +527,15 @@ void App::commands_create() {
     own("Command search", {key(SDLK_P, kP | kS)}, [this] { palette_open(); });
     c.push_back({"Command search: find by keys", {key(SDLK_K, kA)}, false, [this] { palette_keys(); }});  // (its key is the box's own)
     sent("Go to file", {key(SDLK_P, kP)});
+    // A line of the file in front: Go to file with ":" typed (Ctrl+G, as
+    // VS Code has it; blit's Vim has no use for Ctrl+G, and :120 and 120G
+    // do it there too).
+    own("Go to line\xE2\x80\xA6", {key(SDLK_G, kC)}, [this] {
+        if (panel_has_keyboard()) panel_focus(false);
+        find_open(kFindNames, ":");
+    });
+    // Comments, without Vim's gc: the lines the selection is on, or the cursor's.
+    own("Comment or uncomment the lines", {key(SDLK_SLASH, kP)}, [this] { comment_lines(); });
     sent("Search in files", {key(SDLK_F, kP | kS)});
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
@@ -279,8 +550,8 @@ void App::commands_create() {
     c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(kToggleCase); }});
     c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { find_toggle(kToggleWord); }});
     // (These keys only in the box: Option and the letter types a character elsewhere.)
-    own("Replace: keep each match's case, or not", {}, [this] { find_toggle(kToggleKeepCase); });
-    own("Search in files: leave vendored code out, or not", {}, [this] { find_toggle(kToggleVendor); });
+    own("Replace: keep each match's case (on or off)", {}, [this] { find_toggle(kToggleKeepCase); });
+    own("Search in files: leave vendored code out (on or off)", {}, [this] { find_toggle(kToggleVendor); });
     own("Search in files: only some files (globs)", {}, [this] { find_globs(); });
     own("Search in files: in the changed files", {}, [this] { find_scope(kScopeChanged); });
     own("Search in files: in the open files", {}, [this] { find_scope(kScopeOpen); });
@@ -339,6 +610,19 @@ void App::commands_create() {
     sent("Make the text bigger", {key(SDLK_EQUALS, kP)});
     sent("Make the text smaller", {key(SDLK_MINUS, kP)});
     sent("Reset text size", {key(SDLK_0, kP)});
+    // The interface's size (the bars, panels, menus and messages), the text
+    // as it is: look.ui_scale, kept for this run (init.lua keeps it).
+    auto ui_size = [this](float to) {
+        to = std::clamp(std::round(to * 20) / 20, 0.75f, 2.5f);
+        char num[16];
+        std::snprintf(num, sizeof num, "%g", static_cast<double>(to));
+        if (const std::string wrong = script_set("look.ui_scale", num, "command"); !wrong.empty()) return notify(wrong, kError);
+        notify("The interface at " + std::to_string(static_cast<int>(std::lround(to * 100))) + "% (blit.opt.look.ui_scale = " + num + " in init.lua keeps it)");
+        dirty_ = true;
+    };
+    own("Make the interface bigger", {}, [this, ui_size] { ui_size(cfg_.ui_scale + 0.1f); });
+    own("Make the interface smaller", {}, [this, ui_size] { ui_size(cfg_.ui_scale - 0.1f); });
+    own("Reset the interface size", {}, [ui_size] { ui_size(1); });
     // (One split's own text size, the window's keys with Option or Alt: appzoom.cpp.)
     own("Make this split's text bigger", {key(SDLK_EQUALS, kP | kA)}, [this] { pane_zoom_step(1); });
     own("Make this split's text smaller", {key(SDLK_MINUS, kP | kA)}, [this] { pane_zoom_step(-1); });
@@ -355,10 +639,14 @@ void App::commands_create() {
     sent("Split to the right", {key(SDLK_BACKSLASH, kP)});
     sent("Split below", {key(SDLK_BACKSLASH, kP | kS)});
     sent("Close the split", {key(SDLK_W, kP | kS)});
-    sent("Go to the split on the left", {key(SDLK_LEFT, kP | kA)});
-    sent("Go to the split on the right", {key(SDLK_RIGHT, kP | kA)});
-    sent("Go to the split above", {key(SDLK_UP, kP | kA)});
-    sent("Go to the split below", {key(SDLK_DOWN, kP | kA)});
+    // (Off a Mac the desktop often has Ctrl+Alt+arrows for its workspaces,
+    // GNOME's, Xfce's, Cinnamon's: Alt+Shift with Vim's h j k l goes there too;
+    // plain Alt+K is the command search's find by keys.)
+    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA | kS)}; };
+    own("Go to the split on the left", go(SDLK_LEFT, SDLK_H), [this] { focus_towards(kEdgeLeft); });
+    own("Go to the split on the right", go(SDLK_RIGHT, SDLK_L), [this] { focus_towards(kEdgeRight); });
+    own("Go to the split above", go(SDLK_UP, SDLK_K), [this] { focus_towards(kEdgeTop); });
+    own("Go to the split below", go(SDLK_DOWN, SDLK_J), [this] { focus_towards(kEdgeBottom); });
     own("Move the tab to the split on the left", {key(SDLK_LEFT, kP | kA | kS)}, [this] { tab_to_split(kEdgeLeft); });
     own("Move the tab to the split on the right", {key(SDLK_RIGHT, kP | kA | kS)}, [this] { tab_to_split(kEdgeRight); });
     own("Move the tab to the split above", {key(SDLK_UP, kP | kA | kS)}, [this] { tab_to_split(kEdgeTop); });
@@ -373,7 +661,7 @@ void App::commands_create() {
     own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
     own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
     own("Make the splits the same size", {}, [this] { splits_equal(); });
-    own("Give the split the whole window, or not", {}, [this] { split_fill(); });
+    own("Give the split the whole window (on or off)", {}, [this] { split_fill(); });
     own("Close the other splits", {}, [this] { split_only(); });
     // Windows (appwindows.cpp).
     own("Move the tab to a new window", {}, [this] { window_new(); });
@@ -420,7 +708,10 @@ void App::commands_create() {
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
+    own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });
@@ -490,10 +781,11 @@ void App::commands_create() {
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
-    own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("CI: Show the runs", {}, [this] { ci_runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_tree_open(); });
     own("Show the system log", {}, [this] { log_open(); });
+    own("Read the file as a log", {}, [this] { log_file_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
@@ -522,10 +814,22 @@ void App::commands_create() {
     own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { pr_pending_add(); });
     own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
-    own("Cancel the CI run", {}, [this] { ci_rerun(true); });
+    own("CI: Cancel the run", {}, [this] { ci_rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
     own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
+    // blit's own help: its manual, its keys as they are now, what it is.
+    own("Open the manual", {key(SDLK_F1)}, [this] { manual_open({}); });
+    own("Show the keys", {}, [this] { keys_show(); });
+    own("About blit", {}, [this] { about_show(); });
+    // The messages' boxes from the keyboard: shut them (Esc does too, in
+    // Normal mode), or press the newest one's button (Install, Trust ...).
+    own("Dismiss the messages", {}, [this] {
+        if (!toasts_dismiss()) notify("No messages on show");
+    });
+    own("Press the message's button", {key(SDLK_RETURN, kP | kS)}, [this] {
+        if (!toast_act_newest()) notify("No message offers anything");
+    });
     own("Show the key conflicts", {}, [this] { keys_conflicts(); });
     own("Trust this folder", {}, [this] { trust_here(); });
     own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
@@ -555,11 +859,12 @@ void App::commands_create() {
     // Markdown.
     // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
     own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_open(); });
-    own("Toggle distraction-free mode", {}, [this] { focus_toggle(kFocusPlain); });
-    own("Toggle presentation mode", {}, [this] { focus_toggle(kFocusShow); });
-    own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
+    own("Distraction-free mode (on or off)", {}, [this] { focus_toggle(kFocusPlain); });
+    own("Presentation mode (on or off)", {}, [this] { focus_toggle(kFocusShow); });
+    own("Soft wrap (on or off)", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
     own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
@@ -643,6 +948,7 @@ void App::commands_create() {
     own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
     own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
+    own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)
     auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
@@ -654,7 +960,7 @@ void App::commands_create() {
     in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
     in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
     own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
-    own("Broadcast typing to this terminal (or stop)", {}, [this] { term_broadcast(0); });
+    own("Broadcast typing to this terminal (on or off)", {}, [this] { term_broadcast(0); });
     own("Broadcast typing to every terminal", {}, [this] { term_broadcast(1); });
     own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
@@ -675,10 +981,10 @@ void App::commands_create() {
     own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff_pick(); });
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
-    own("Git: Narrow the tree to this branch's working set (or not)", {}, [this] { workset_narrow(); });
+    own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset_narrow(); });
     own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
     own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { review_calls_pick(); });
-    own("Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6", {}, [this] { review_calls_mark(); });
+    own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { review_calls_mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
@@ -686,6 +992,7 @@ void App::commands_create() {
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
     own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
@@ -712,6 +1019,15 @@ void App::commands_create() {
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
     own("Show the ports", {}, [this] { ports_open(); });
+    // Claude Code's IDE integration (appide.cpp) and ghost text (applsp.cpp).
+    own("Accept the change Claude Code proposed", {}, [this] { ide_decide(true); });
+    own("Reject the change Claude Code proposed", {}, [this] { ide_decide(false); });
+    own("Send the selection to Claude Code", {}, [this] { ide_mention(); });
+    own("Show Claude Code's connection", {}, [this] { ide_show(); });
+    own("Suggest a completion as ghost text", {}, [this] { ghost_ask(true); });
+    own("Accept the ghost text", {}, [this] { if (!ghost_accept()) notify("No ghost text to accept"); });
+    own("Show the next ghost text", {}, [this] { ghost_cycle(1); });
+    own("Show the previous ghost text", {}, [this] { ghost_cycle(-1); });
     // Two blits editing the same files (appshare.cpp).
     own("Share this session\xE2\x80\xA6", {}, [this] { share_pick(); });
     own("Join a shared session\xE2\x80\xA6", {}, [this] { share_join_pick(); });
@@ -794,6 +1110,7 @@ void App::commands_create() {
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
+    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Explain the Vivado message", {}, [this] { fpga_explain(false); });
@@ -838,6 +1155,10 @@ void App::commands_create() {
     own("Add or remove a breakpoint", {key(SDLK_F9)}, [this] { debug_toggle_break(); });
     own("Set a breakpoint's condition and hit count\xE2\x80\xA6", {key(SDLK_F9, kS)}, [this] { debug_edit_break(); });
     own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
+    own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(1); });
+    own("Add a logpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(2); });
+    own("Remove every breakpoint", {}, [this] { debug_breaks_every(true); });
+    own("Disable every breakpoint (or enable them)", {}, [this] { debug_breaks_every(false); });
     own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
     // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,
@@ -1018,7 +1339,7 @@ void App::commands_create() {
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
     own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_open(); }); });  // (the folder's tasks read first: its board's ELF)
-    own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
+    own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
@@ -1037,10 +1358,10 @@ void App::commands_create() {
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });
-    own("Show Targets", {}, [this] { panel_show_tab(7); });
-    own("Show or hide the Inspector", {}, [this] { lab_toggle_inspector(); });
+    own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
+    own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); });
     own("Look for targets again", {}, [this] { lab_rescan(); });
-    own("Show Tests", {}, [this] {
+    own("Show Tests", {key(SDLK_J, kP | kS)}, [this] {
         if (!panel_px()) panel_toggle();
         panel_show_tests();
     });
@@ -1171,10 +1492,7 @@ void App::commands_create() {
         git_command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
-        if (!Commands::git_ready(*this)) return;
-        find_choose(kFindInput, "Rebase onto", git_upstream(), [this](const std::string& base) {
-            if (!base.empty()) git_rebase_open(base);
-        });
+        if (Commands::git_ready(*this)) git_rebase_onto_pick();
     });
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
@@ -1217,10 +1535,165 @@ void App::commands_create() {
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
         if (Commands::git_ready(*this)) ci_failed_logs();
     });
+    // (The Git tab's actions on a row, as commands, to find and to bind:
+    // on the file or branch in front, or asked for.)
+    own("Git: Abort the merge, rebase or cherry-pick", {}, [this] {
+        if (Commands::git_ready(*this)) git_abort();
+    });
+    own("Git: Delete a branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_delete_pick();
+    });
+    own("Git: Discard the file's changes", {}, [this] {
+        if (Commands::git_ready(*this)) git_discard_front();
+    });
+    git("Git: Unstage all", "unstageall");
+    git("Git: Stash including new files", "stashall");
+    git("Git: Stash, keeping what is staged", "stashkeep");
+    git("Git: Force push (with lease)", "forcepush");
+    for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
+                                      std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
+        own(title, {}, [this, v = std::string(verb)] {
+            if (Commands::git_ready(*this)) git_stash_pick(v);
+        });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
     own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
     for (u32 i = 0; i < c.size(); ++i) commands_->by_title.emplace(c[i].title, i);  // (the first of a title, as the search finds it)
+    // What each needs to be offered, by its name (kNeeds), and the wave
+    // tab's, the terminals' and the cells' as their helpers made them.
+    for (const NeedOf& n : kNeeds)
+        if (const auto it = commands_->by_title.find(n.title); it != commands_->by_title.end()) c[it->second].needs |= n.needs;
+    for (Commands::Command& cmd : c) cmd.needs |= (cmd.waves ? kNeedWaves : 0u) | (cmd.term ? kNeedTerm : 0u) | (cmd.cells ? kNeedCells : 0u);
+    // Whether what a command turns on or off is on, for the command search.
+    auto state = [&](std::string_view title, std::function<int()> on) {
+        if (const auto it = commands_->by_title.find(title); it != commands_->by_title.end()) c[it->second].state = std::move(on);
+    };
+    state("Soft wrap (on or off)", [this] { return wrap_on() ? 1 : 0; });
+    state("Distraction-free mode (on or off)", [this] { return focus_mode_ == kFocusPlain ? 1 : 0; });
+    state("Presentation mode (on or off)", [this] { return focus_mode_ == kFocusShow ? 1 : 0; });
+    state("Give the split the whole window (on or off)", [this] { return split_filled_.empty() ? 0 : 1; });
+    state("Show or hide the side panel", [this] { return panel_px() > 0 ? 1 : 0; });
+    state("Show or hide the Inspector", [this] { return lab_inspector_on() ? 1 : 0; });
+    state("Show or hide the terminal", [this] { return dock_pane() ? 1 : 0; });
+    state("Show or hide who changed each line (git blame)", [this] { return pane_->doc->blame_on ? 1 : 0; });
+    for (Commands::Command& cmd : c) cmd.builtin = cmd.keys;
+    for (const auto& [was, now] : kRenamed)  // (a name it had finds it too)
+        if (const auto it = commands_->by_title.find(now); it != commands_->by_title.end()) commands_->by_title.emplace(was, it->second);
 }
+
+// A chord in Vim's notation, as init.lua's blit.keys writes it: "<C-S-y>",
+// "<D-k>" (Cmd on a Mac; Ctrl, the editor's own key, elsewhere), "<A-z>",
+// "<F5>". False, saying why in *err, if it is not one key with its mods.
+static bool chord_of(std::string_view notation, Chord* out, std::string* err) {
+    std::vector<MapKey> keys;
+    if (!parse_keys(notation, "\\", &keys, err)) return false;
+    if (keys.size() != 1) return *err = "\"" + std::string(notation) + "\" is not one key (a run of keys is a mapping's: blit.map)", false;
+    const MapKey& k = keys[0];
+    int mod = 0;
+    if (k.mods & MapKey::kCmd) mod |= kPrimaryMod;
+    if (k.mods & MapKey::kCtrl) mod |= SDL_KMOD_CTRL;
+    if (k.mods & MapKey::kAlt) mod |= SDL_KMOD_ALT;
+    if (k.mods & MapKey::kShift) mod |= SDL_KMOD_SHIFT;
+    SDL_Keycode key = 0;
+    switch (k.kind) {
+        case MapKey::kEsc: key = SDLK_ESCAPE; break;
+        case MapKey::kEnter: key = SDLK_RETURN; break;
+        case MapKey::kBackspace: key = SDLK_BACKSPACE; break;
+        case MapKey::kTab: key = SDLK_TAB; break;
+        case MapKey::kLeft: key = SDLK_LEFT; break;
+        case MapKey::kRight: key = SDLK_RIGHT; break;
+        case MapKey::kUp: key = SDLK_UP; break;
+        case MapKey::kDown: key = SDLK_DOWN; break;
+        case MapKey::kHome: key = SDLK_HOME; break;
+        case MapKey::kEnd: key = SDLK_END; break;
+        case MapKey::kPageUp: key = SDLK_PAGEUP; break;
+        case MapKey::kPageDown: key = SDLK_PAGEDOWN; break;
+        case MapKey::kDelete: key = SDLK_DELETE; break;
+        case MapKey::kFn: key = k.ch >= 1 && k.ch <= 12 ? static_cast<SDL_Keycode>(SDLK_F1 + k.ch - 1) : 0; break;
+        default:
+            if (k.ch >= 'A' && k.ch <= 'Z') key = static_cast<SDL_Keycode>(k.ch - 'A' + 'a'), mod |= SDL_KMOD_SHIFT;  // (a capital: Shift and its letter)
+            else if (k.ch > ' ' && k.ch < 0x7F) key = static_cast<SDL_Keycode>(k.ch);
+            else if (k.ch == ' ') key = SDLK_SPACE;
+    }
+    if (!key) return *err = "\"" + std::string(notation) + "\" is not a key a command can have", false;
+    if (!(mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && k.kind != MapKey::kFn)
+        return *err = "\"" + std::string(notation) + "\" has no Ctrl, Alt or Cmd: it is the text's (give it one, or map it with blit.map)", false;
+    out->key = key;
+    out->mods = mods_of(static_cast<SDL_Keymod>(mod));
+    return true;
+}
+
+// init.lua's blit.keys["Show Build"] = "<C-S-y>" (or a list of them, or
+// false for none): the command's keys, wherever they are shown, and the
+// keys that run it; another command that had one of them no longer does.
+// "" if done, else what was wrong.
+std::string App::command_keys_set(std::string_view title, const std::vector<std::string>* chords) {
+    if (!commands_) return "the commands are not made yet";
+    const u32 id = command_id(title);
+    if (id == ~0u) return "blit.keys: no command is called \"" + std::string(title) + "\" (the command search's names)";
+    std::vector<Chord> keys;
+    for (const std::string& n : chords ? *chords : std::vector<std::string>()) {
+        Chord ch;
+        std::string err;
+        if (!chord_of(n, &ch, &err)) return "blit.keys[\"" + std::string(title) + "\"]: " + err;
+        keys.push_back(ch);
+    }
+    auto same = [](const Chord& a, const Chord& b) { return a.key == b.key && a.mods == b.mods; };
+    for (Commands::Command& c : commands_->all) {  // (one key, one command)
+        const size_t had = c.keys.size();
+        std::erase_if(c.keys, [&](const Chord& o) { return std::ranges::any_of(keys, [&](const Chord& k) { return same(k, o); }); });
+        if (c.keys.size() != had) c.user = true;
+    }
+    Commands::Command& c = commands_->all[id];
+    c.keys = std::move(keys);
+    c.user = commands_->rebound = true;
+    menu_keys_sync();
+    dirty_ = true;
+    return {};
+}
+
+// init.lua read again: every command's keys blit's own once more.
+void App::command_keys_reset() {
+    if (!commands_ || !commands_->rebound) return;
+    for (Commands::Command& c : commands_->all) c.keys = c.builtin, c.user = false;
+    commands_->rebound = false;
+    menu_keys_sync();
+}
+
+u32 App::command_needs(std::string_view title) const {
+    const u32 id = command_id(title);
+    return id == ~0u ? 0 : commands_->all[id].needs;
+}
+
+std::string App::command_needs_check() const {
+    std::string out;
+    for (const NeedOf& n : kNeeds)
+        if (command_id(n.title) == ~0u) out += "needs: no command \"" + std::string(n.title) + "\"\n";
+    return out;
+}
+
+// What is in front (and open) that commands need: CommandNeed's bits.
+u32 App::front_have() const {
+    const Doc& front = *pane_->doc;
+    u32 have = 0;
+    if (front.wave) have |= kNeedWaves;
+    if (front.term) have |= kNeedTerm;
+    const std::string lang = front.term ? std::string() : file_language();
+    if (front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab") have |= kNeedCells;
+    if (front.pdf) have |= kNeedPdf;
+    if (front.hex) have |= kNeedHex;
+    const std::string& path = front.ed.path;
+    if (front.jtree || (has_text(front) && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
+    if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
+    if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
+    if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
+    App& self = const_cast<App&>(*this);  // (asking changes nothing)
+    if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
+    else if (self.stream_here(nullptr, false)) have |= kNeedStream;
+    if (has_text(front)) have |= kNeedText;
+    return have;
+}
+
+bool App::command_offered(std::string_view title) const { return lab_allows(title) && command_here(title); }
 
 u32 App::command_id(std::string_view title) const {
     if (!commands_) return ~0u;
@@ -1235,15 +1708,8 @@ const std::string& App::command_title(size_t id) const { return commands_->all[i
 bool App::command_here(std::string_view title) const {
     const u32 id = command_id(title);
     if (id == ~0u) return true;  // (a plugin's: wherever it is)
-    const Commands::Command& c = commands_->all[id];
-    const Doc& front = *pane_->doc;
-    if (c.waves && !front.wave) return false;
-    if (c.term && !front.term) return false;
-    if (c.cells) {
-        const std::string lang = front.term ? std::string() : file_language();
-        if (!(front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab")) return false;
-    }
-    return true;
+    const u32 front = commands_->all[id].needs & ~(kNeedProject | kNeedReady);
+    return !front || (front & ~front_have()) == 0;
 }
 
 // Cmd+F: a search in the file in front, starting from the selection (its
@@ -1251,6 +1717,31 @@ bool App::command_here(std::string_view title) const {
 // so that typing replaces it. With modes it is Vim's / with that typed (as
 // a pattern that finds it as it stands); without, and for Cmd+Option+F in
 // either case, the box that finds (and replaces) in the file.
+void App::comment_lines() {
+    Doc& d = *pane_->doc;
+    if (!has_text(d) || d.settings) return;
+    if (panel_has_keyboard()) panel_focus(false);
+    vim_attach();
+    vim_language();  // (the file's comment syntax)
+    if (vim_.comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
+    Editor& ed = d.ed;
+    if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
+        const bool visual = vim_.mode() == Vim::kVisual || vim_.mode() == Vim::kVisualLine || vim_.mode() == Vim::kVisualBlock;
+        vim_.keys(ed, visual ? "gc" : "gcc");
+        vim_after(Vim::kHandled);
+        dirty_ = true;
+        return;
+    }
+    const u64 lo = ed.sel_min(), hi = ed.sel_max();
+    const u64 l0 = ed.buf.line_of(lo);
+    u64 l1 = ed.buf.line_of(hi);
+    if (hi > lo && l1 > l0 && hi == ed.buf.line_start(l1)) --l1;  // (a selection that ends where a line starts leaves that line be)
+    vim_.toggle_comment(ed, l0, l1);
+    if (!vim_.message().empty()) notify(vim_.message());
+    vim_after(Vim::kHandled);
+    dirty_ = true;
+}
+
 void App::find_in_file(bool replace) {
     Doc& d = *pane_->doc;
     if (d.term) {  // a terminal: the box, over the lines it keeps (never Vim's /: its keys are the program's)
@@ -1286,6 +1777,25 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
     if (git_view_key(k)) return true;  // a diff tab's own keys, and those of what a change's mark offers (appgit.cpp)
     const u8 m = mods_of(k.mod);
     const SDL_Keycode key = key_of(k);
+    // init.lua's keys (blit.keys) first, whoever had them before; and a key
+    // blit gives a command that init.lua took away (or gave to another)
+    // does nothing (Vim, a terminal and a mapping that want it have had it).
+    if (commands_->rebound && !command_sending_) {
+        for (u32 i = 0; i < commands_->all.size(); ++i) {
+            const Commands::Command& c = commands_->all[i];
+            if (!c.user) continue;
+            for (const Chord& ch : c.keys)
+                if (ch.key == key && ch.mods == m) {
+                    palette_run(i);
+                    return true;
+                }
+        }
+        for (const Commands::Command& c : commands_->all) {
+            if (!c.user) continue;
+            for (const Chord& ch : c.builtin)
+                if (ch.key == key && ch.mods == m && std::ranges::none_of(c.keys, [&](const Chord& o) { return o.key == key && o.mods == m; })) return true;
+        }
+    }
     // (The panel's own keys for another of its tabs: which tab a command
     // showed last no longer says which has the keyboard.)
     for (const Commands::Command& c : commands_->all) {
@@ -1357,6 +1867,11 @@ bool App::command_run_named(std::string_view title) {
                 dirty_ = true;
                 return true;
             }
+    // (One not offered here, by its whole name or a name it had: run all the same, to say why it cannot.)
+    if (command_by_title(title)) {
+        dirty_ = true;
+        return true;
+    }
     return false;
 }
 
@@ -1394,6 +1909,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
         return e;
     };
     *out = event(found->keys[0]);
+    if (!pane_ || !pane_->doc) return true;  // (asked while a split is being made: nothing in it for Vim yet)
     for (const Chord& ch : found->keys)
         if (const SDL_KeyboardEvent e = event(ch); !vim_owns_key(e)) {
             *out = e;
@@ -1407,8 +1923,7 @@ bool App::command_exists(std::string_view title) const {
     if (script_)  // (a plugin's command, by its title)
         for (const ScriptUi::Command& c : script_->commands)
             if (!c.title.empty() && c.title == title) return true;
-    if (!commands_) return false;
-    return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
+    return command_id(title) != ~0u;  // (a name it had too)
 }
 
 bool App::command_builtin(std::string_view title) const {
@@ -1423,12 +1938,10 @@ bool App::command_by_title(std::string_view title) {
                 palette_run(0x80000000u | i);
                 return true;
             }
-    if (!commands_) return false;
-    for (u32 i = 0; i < commands_->all.size(); ++i)
-        if (commands_->all[i].title == title) {
-            palette_run(i);
-            return true;
-        }
+    if (const u32 id = command_id(title); id != ~0u) {  // (by a name it had too)
+        palette_run(id);
+        return true;
+    }
     return false;
 }
 
@@ -1442,19 +1955,24 @@ std::string App::command_keys(std::string_view title, size_t which) {
     return {};
 }
 
-std::vector<App::PaletteItem> App::palette_items() {
+// A command's key that works where the keyboard is now (not one Vim's
+// modes have here), as the hints write it; "" if it has none.
+std::string App::command_keys_now(std::string_view title) {
+    SDL_KeyboardEvent e{};
+    if (!font_ || !command_key_now(title, &e)) return {};
+    return key_symbols(chord_text(e.key, e.mod), *font_);
+}
+
+std::vector<App::PaletteItem> App::palette_items(bool all) {
     std::vector<PaletteItem> out;
     if (!commands_) return out;
-    // (A "# %%" cell's commands: for a notebook, or a language that has them.)
-    const Doc& front = *pane_->doc;
-    const std::string lang = front.term ? std::string() : file_language();
-    const bool cells_here = front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab";
+    // (Those for what is in front: the waves', a terminal's, a cell's, a
+    // PDF's ... only with it there. The project's kinds: Find leaves out.)
+    const u32 have = front_have();
     for (u32 i = 0; i < commands_->all.size(); ++i) {
         const Commands::Command& c = commands_->all[i];
-        if (c.waves && !pane_->doc->wave) continue;
-        if (c.term && !pane_->doc->term) continue;
-        if (c.cells && !cells_here) continue;
-        PaletteItem it{c.title, {}, i};
+        if (const u32 front = c.needs & ~(kNeedProject | kNeedReady); !all && (front & ~have)) continue;
+        PaletteItem it{c.title, {}, i, c.state ? c.state() : -1};
         // (The keys that work in the tab in front first: Ctrl+W is Vim's in
         // Normal mode, so Close the tab shows Ctrl+F4 first there.)
         std::vector<Chord> keys = c.keys;
@@ -1518,11 +2036,11 @@ void App::palette_run(u32 id) {
     const Commands::Command& c = commands_->all[id];
     if (c.run) {
         c.run();
-    } else if (!c.keys.empty()) {  // the very key, through the handlers that own it
+    } else if (!c.builtin.empty()) {  // the very key blit gives it, through the handlers that own it
         SDL_KeyboardEvent ev{};
         ev.type = SDL_EVENT_KEY_DOWN;
-        ev.key = c.keys[0].key;
-        ev.mod = keymod_of(c.keys[0].mods);
+        ev.key = c.builtin[0].key;
+        ev.mod = keymod_of(c.builtin[0].mods);
         ev.down = true;
         command_sending_ = true;  // (the editor's, even where Vim has the key)
         on_key(ev);
@@ -1754,8 +2272,8 @@ void App::menu_create() {
         {"Edit", "E", {"Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all", "-", "Find in this file", "Replace in this file"}},
         {"View", "u >x >w >W",
          {"Open the command menu", "Command search", "-", "Show or hide the side panel", "Show Files", "Show Problems", "Show Git", "Show Build", "Show Tests", "Show Targets",
-          "Show or hide the Inspector", "Show Debug", "Show Profile", "Show or hide the terminal", "-", "Make the text bigger", "Make the text smaller", "Reset text size",
-          "Make this split's text bigger", "Make this split's text smaller", "Reset this split's text size", "Toggle soft wrap", "Toggle distraction-free mode",
+          "Show or hide the Inspector", "Show Debug", "Show Profile", "Show or hide the terminal", "-", "Make the text bigger", "Make the text smaller", "Reset text size", "Make the interface bigger", "Make the interface smaller", "Reset the interface size",
+          "Make this split's text bigger", "Make this split's text smaller", "Reset this split's text size", "Soft wrap (on or off)", "Distraction-free mode (on or off)",
           "Choose a theme\xE2\x80\xA6"}},
         {"Search", "s", {"Search in files", "Replace in files", "Search everywhere"}},
         {"Go", "^ b",
@@ -1780,7 +2298,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"ho", "RTOS"}, {"hP", "PPK2"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     // The File menu's rarer commands in submenus of their own, by what they
     // are for (the menu alone: their keys in the command menu stay as they
@@ -1800,7 +2318,7 @@ void App::menu_create() {
         {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},
         {"Compare two folders\xE2\x80\xA6", "Compare"},
         {"Compare the picture with another\xE2\x80\xA6", "Compare"},
-        {"Compare with another image\xE2\x80\xA6", "Compare"},
+        {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
@@ -1899,8 +2417,8 @@ void App::menu_create() {
             rule(name);
         }
     }
-    for (const char* t : {"Open the command menu", "Command search", "Command search: find by keys", "Search the documentation\xE2\x80\xA6", "Open a man page\xE2\x80\xA6", "Show the messages", "-",
-                          "Check for updates"}) {
+    for (const char* t : {"Open the manual", "Show the keys", "-", "Open the command menu", "Command search", "Command search: find by keys", "-", "Search the documentation\xE2\x80\xA6",
+                          "Open a man page\xE2\x80\xA6", "Show the messages", "-", "Check for updates", "About blit"}) {
         if (std::strcmp(t, "-") == 0) rule("Help");
         else add("Help", t, true);
     }
@@ -1921,7 +2439,7 @@ void App::menu_filter() {
     std::string stamp = lab_scanned() ? (lab_busy() ? "b" : "s") : "-";
     for (int k = 0; k < 16; ++k) stamp += lab_has(k) ? '1' : '0';
     const Doc& front = *pane_->doc;
-    stamp += std::to_string(reinterpret_cast<uintptr_t>(&front)) + (front.wave ? "w" : "") + (front.term ? "t" : "") + (front.nb ? "n" : "") + front.ed.path;
+    stamp += std::to_string(reinterpret_cast<uintptr_t>(&front)) + "/" + std::to_string(front_have()) + "/" + std::to_string(lab_have(false)) + "/" + std::to_string(lab_have(true)) + front.ed.path;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) stamp += "|" + std::to_string(reinterpret_cast<uintptr_t>(d.get()));
     if (stamp == menu_stamp()) return;
@@ -1929,7 +2447,7 @@ void App::menu_filter() {
     std::string now(commands_->all.size(), '0');
     for (const int id : menu_ids()) {
         const std::string& t = commands_->all[static_cast<size_t>(id)].title;
-        now[static_cast<size_t>(id)] = lab_allows(t) && command_here(t) ? '1' : '0';
+        now[static_cast<size_t>(id)] = command_offered(t) ? '1' : '0';
     }
     std::string& was = menu_shown();
     if (now == was) return;
@@ -1944,10 +2462,22 @@ void App::menu_take() {
     dirty_ = true;
 }
 
+// The menu bar's keys as the commands have them now (init.lua's blit.keys).
+void App::menu_keys_sync() {
+    if (!commands_) return;
+    for (const int id : menu_ids()) {
+        const auto& keys = commands_->all[static_cast<size_t>(id)].keys;
+        unsigned key = 0, mods = 0;
+        if (!keys.empty()) key = menu_key(keys.front(), &mods);
+        blit_mac_menu_key(id, key, key ? mods : 0);
+    }
+}
+
 }  // namespace blit
 #else
 namespace blit {
 void App::menu_create() {}
+void App::menu_keys_sync() {}
 void App::menu_take() {}
 void App::menu_filter() {}
 }  // namespace blit

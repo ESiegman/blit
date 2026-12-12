@@ -224,6 +224,15 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             n.invert = so.invert;
             n.label = so.sym == SchNode::kFlop ? flop_label(c.type) : so.label;
             if (so.sym == SchNode::kBox) n.label = c.type.substr(1);
+            // (A flop yosys named itself, $procdff$12: named by the register
+            // it is, the net its Q drives, \count, its bit left out.)
+            if (so.sym == SchNode::kFlop && n.name.empty())
+                for (const NlConn& q : c.conns)
+                    if (q.port == "Q" && !q.bits.empty())
+                        if (const NlNet* net = m.net_of(q.bits[0]); net && !net->hidden) {
+                            n.name = net->name.starts_with('\\') ? net->name.substr(1) : net->name;
+                            if (const size_t b = n.name.find('['); b != std::string::npos && b > 0) n.name.resize(b);
+                        }
         }
         // Its pins: data first, then enables and resets, the clock last; outputs in order.
         std::vector<size_t> order(c.conns.size());
@@ -1150,6 +1159,8 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
             }
             case SchNode::kFlop: {
                 d.text(n.label, x + w / 2, y + sz * 1.05f, small, muted, font, 1, true);
+                // (The register it is, under it: its name, or its Q net's, as a box's instance is.)
+                if (!n.name.empty()) d.text(n.name, x + w / 2, y + h + sz * 0.95f, small, muted, font, 1);
                 const float lbl = font.ascent(small) * 0.35f;
                 for (const SchPin& pin : n.ins) {
                     if (clockish(pin.name)) {  // (the clock's wedge)

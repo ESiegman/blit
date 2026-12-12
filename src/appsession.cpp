@@ -117,12 +117,30 @@ std::string read_file(const std::string& path) {
     return out;
 }
 
-void write_file(const std::string& path, const std::string& text) {
+// A file written whole: beside itself, then put in its place, so that a
+// crash or a full disk as it is written leaves the one before, never half
+// of one (App::state_file_write).
+bool write_whole(const std::string& path, std::string_view text) {
     if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());  // (and the folders above it)
     const std::string tmp = path + ".tmp" + std::to_string(::getpid());  // (two blits on one folder each write whole files)
     FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return;
+    if (!f) return false;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+    std::remove(tmp.c_str());
+    return false;
+}
+
+void write_file(const std::string& path, const std::string& text) { write_whole(path, text); }
+
+// The same, of a document's pieces (buf.snapshot), written as they are.
+void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
+    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());
+    const std::string tmp = path + ".tmp" + std::to_string(::getpid());
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    bool ok = true;
+    for (const Piece& p : pieces) ok = ok && std::fwrite(p.p, 1, p.len, f) == p.len;
     if (std::fclose(f) == 0 && ok) std::rename(tmp.c_str(), path.c_str());
     else std::remove(tmp.c_str());
 }
@@ -329,9 +347,18 @@ struct App::SessionUi {
     struct Kept {
         std::string name;
         u64 rev = 0;
+        u64 at_ns = 0;  // (when its text was last taken: one over 64 MB is taken once a minute at most)
     };
     std::map<u64, Kept> snaps;
     std::set<std::string> snap_files;
+    // Another machine's files' snapshots, waiting for their files to come
+    // (snap_remote_opened): each one's text, and where it was.
+    struct Waiting {
+        std::string name, path, text;
+        u64 line = 0, col = 0;
+        i64 stamp = 0;
+    };
+    std::vector<Waiting> waiting;
     u64 snap_seq = 0;
     // Files from another machine still on their way: the view to give each when it is here.
     std::map<u64, std::pair<double, double>> views;
@@ -423,6 +450,24 @@ struct App::SessionUi {
         cv.notify_one();
     }
 };
+
+// A state file of blit's (a session, an undo history, the working sets)
+// written whole (write_whole).
+bool App::state_file_write(const std::string& path, std::string_view text) { return write_whole(path, text); }
+
+// Something done in turn on the session's writer thread (quitting waits
+// for it), not on the main thread; here and now before there is one.
+void App::state_run(std::function<void()> f) {
+    if (session_) session_->run(std::move(f));
+    else f();
+}
+
+// A state file written on the writer (state_file_write), only the newest
+// text for a file still waiting its turn written.
+void App::state_write(std::string file, std::string text) {
+    if (session_) session_->write(std::move(file), std::move(text));
+    else state_file_write(file, text);
+}
 
 void App::session_create() {
     session_ = std::make_shared<SessionUi>();
@@ -647,29 +692,59 @@ void App::session_save(SaveWhy why) {
     }
     if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
     // The unsaved snapshots: each tab with changes not saved (a new file's
-    // too, one here or nowhere yet, not too big to keep), its text written
-    // again only when it has changed since. When the folder changes, its
-    // tabs go with the window to the next one, and none is kept here.
-    std::map<std::string, std::string> texts;  // (the snapshots to write: their files' texts)
+    // too, one here or nowhere yet, or on another machine: kept here), its
+    // text written again only when it has changed since. Its pieces are
+    // taken here (no copy of the text: typing in a file of tens of MB does
+    // not stop at each), and written out on the writer's thread, the
+    // editor holding on to their bytes until they are. One over 64 MB is
+    // written once a minute at most; one over 1 GB is not kept. When the
+    // folder changes, its tabs go with the window to the next one, and none
+    // is kept here.
+    struct Taken {
+        std::vector<Piece> pieces;
+        std::shared_ptr<void> held;  // (the editor waits for this before it lets the bytes go)
+    };
+    std::map<std::string, std::shared_ptr<Taken>> texts;  // (the snapshots to write: their files' texts)
     std::set<std::string> keep;
     std::string lines;
     std::map<u64, SessionUi::Kept> snaps;
+    const u64 now = now_ns();
+    bool later = false;  // (a large one's text not taken this time: the timer set again for it)
     if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
         for (Doc* d : open_docs()) {
             if (!d->ed.modified() || d->term || d->prof || d->image || d->pdf || d->table || d->wave || d->nb || d->md || d->loading || !d->title.empty()) continue;
             if (scratch_kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
-            if (is_remote(d->ed.path) || d->ed.buf.size() > (64u << 20) || d->ed.path.find('\n') != std::string::npos) continue;
+            if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
             SessionUi::Kept k;
             if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;
             else k.name = std::to_string(::getpid()) + "-" + std::to_string(++u.snap_seq), k.rev = ~0ull;
-            if (k.rev != d->ed.revision()) texts[k.name] = d->ed.buf.text(0, d->ed.buf.size()), k.rev = d->ed.revision();
+            if (k.rev != d->ed.revision()) {
+                if (why == kSaveTimer && d->ed.buf.size() > (64u << 20) && k.at_ns && now - k.at_ns < 60'000'000'000ull) {
+                    later = true;
+                } else {
+                    auto t = std::make_shared<Taken>();
+                    d->ed.buf.snapshot(&t->pieces);
+                    t->held = d->ed.piece_readers.hold();
+                    texts[k.name] = std::move(t);
+                    k.rev = d->ed.revision(), k.at_ns = now;
+                }
+            }
             keep.insert(k.name);
             const u64 cur = std::min(d->ed.cursor(), d->ed.buf.size()), line = d->ed.buf.line_of(cur);
             const std::string path = d->ed.path.empty() ? std::string() : full_path(d->ed.path);
-            lines += "snap\t" + k.name + "\t" + std::to_string(line) + "\t" + std::to_string(cur - d->ed.buf.line_start(line)) + "\t" +
-                     std::to_string(path.empty() ? 0 : path_stamp(path)) + "\t" + path + "\n";
+            // (Its file's time of change as it was: another machine's as
+            // its agent last said it, asked again when it is opened.)
+            const i64 stamp = path.empty() ? 0 : is_remote(path) ? d->disk_stamp : path_stamp(path);
+            lines += "snap\t" + k.name + "\t" + std::to_string(line) + "\t" + std::to_string(cur - d->ed.buf.line_start(line)) + "\t" + std::to_string(stamp) + "\t" +
+                     path + "\n";
             snaps[d->id] = std::move(k);
         }
+    if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
+        for (const SessionUi::Waiting& w : u.waiting) {  // (another machine's, not come yet: kept as they were)
+            keep.insert(w.name);
+            lines += "snap\t" + w.name + "\t" + std::to_string(w.line) + "\t" + std::to_string(w.col) + "\t" + std::to_string(w.stamp) + "\t" + w.path + "\n";
+        }
+    if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
     std::string text = session_text(lines);
     std::string vim = cfg_.modal ? vim_state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
     const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && texts.empty() && keep == u.snap_files &&
@@ -679,7 +754,10 @@ void App::session_save(SaveWhy why) {
     // The snapshots first, the session that names them after (on the writer, in turn).
     if (!texts.empty() || keep != u.snap_files)
         u.run([folder = snap_dir(u.dir, u.folder), texts = std::move(texts), keep] {
-            for (const auto& [name, t] : texts) write_file(folder + "/" + name, t);
+            for (const auto& [name, t] : texts) {
+                write_pieces(folder + "/" + name, t->pieces);
+                t->held.reset();  // (done with the editor's bytes)
+            }
             if (DIR* dir = ::opendir(folder.c_str())) {  // (those no tab has now, and any a write left half done)
                 std::vector<std::string> gone;
                 while (const dirent* e = ::readdir(dir))
@@ -748,6 +826,16 @@ void App::snap_restore(const Session& st) {
         const std::string text = read_file(file);
         Doc* d = nullptr;
         bool kept = false;
+        if (is_remote(s.path) && s.stamp != 0) {
+            // (Its file comes from its machine on a thread: the text put
+            // back once it has, if it has not changed there since.)
+            u.waiting.push_back({s.name, s.path, text, s.line, s.col, s.stamp});
+            Pane* where = nullptr;
+            size_t index = 0;
+            if (!find_open(s.path, &where, &index)) open_path(s.path.c_str());
+            else if (Doc* there = where->docs[index].get(); !there->loading) snap_remote_opened(*there);
+            continue;
+        }
         if (!s.path.empty() && path_stamp(s.path) == s.stamp && s.stamp != 0) {
             Pane* where = nullptr;
             size_t index = 0;
@@ -782,6 +870,36 @@ void App::snap_restore(const Session& st) {
     u.snap_files.clear();  // (those on disk now: the next snapshot keeps those it still wants, and the rest go)
     for (const Session::Snap& s : st.snaps) u.snap_files.insert(s.name);
     scroll_to_cursor(true);
+    dirty_ = true;
+}
+
+// A file from another machine in its tab: the snapshot of its unsaved
+// changes put back, if one waits for it and the file there is as it was;
+// else in a new tab, and said.
+void App::snap_remote_opened(Doc& d) {
+    if (!session_ || session_->waiting.empty()) return;
+    SessionUi& u = *session_;
+    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.path == full_path(d.ed.path); });
+    if (it == u.waiting.end()) return;
+    const SessionUi::Waiting w = std::move(*it);
+    u.waiting.erase(it);
+    Doc* into = &d;
+    if (d.disk_stamp == w.stamp && !d.read_only) {
+        d.ed.begin_group();
+        d.ed.replace(0, d.ed.buf.size(), w.text);
+        d.ed.end_group();
+        u.snaps[d.id] = {w.name, d.ed.revision()};
+    } else {
+        tab_new();
+        into = pane_->doc;
+        into->ed.insert(w.text);
+        const size_t slash = w.path.find_last_of('/');
+        notify(w.path.substr(slash == std::string::npos ? 0 : slash + 1) + " changed on its machine after blit kept its unsaved changes: they are in a new tab", 1);
+    }
+    Editor& ed = into->ed;
+    const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.line, last), start = ed.buf.line_start(line);
+    ed.move_to(std::min(start + w.col, ed.line_end(line)), false);
+    snap_note();  // (written again as this window's)
     dirty_ = true;
 }
 

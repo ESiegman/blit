@@ -1220,7 +1220,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     // Python's that Python reads: cProfile's and line_profiler's, by the
     // helper, run with the Python where the file is (there, for another
     // machine's).
-    const std::string_view ext = path.substr(std::min(path.size(), path.find_last_of('.') + 1));
+    const std::string_view ext = std::string_view(path).substr(std::min(path.size(), path.find_last_of('.') + 1));
     if (ext == "prof" || ext == "pstats" || ext == "cprof" || ext == "lprof") {
         std::string host, there, folder, name;
         const bool remote = split_remote(path, &host, &there);

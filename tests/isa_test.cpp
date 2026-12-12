@@ -106,9 +106,9 @@ int main(int argc, char** argv) {
         for (const std::string& l : k.lines) std::printf("%s\n", l.c_str());
     } else if (what == "gpufail") {
         std::printf("%s\n", gpu_failure_seen(slurp(argv[2])) ? "yes" : "no");
-    } else if (what == "waves") {  // (waves INFO_THREADS [FILTER])
+    } else if (what == "waves") {  // (waves INFO_THREADS [FILTER [ROOT]])
         std::vector<i64> threads;
-        const std::string text = gpu_waves_text(read_gpu_waves(slurp(argv[2])), argc > 3 ? argv[3] : "", &threads);
+        const std::string text = gpu_waves_text(read_gpu_waves(slurp(argv[2])), argc > 3 ? argv[3] : "", &threads, argc > 4 ? argv[4] : "");
         size_t at = 0, k = 0;
         for (; at <= text.size(); ++k) {
             size_t nl = text.find('\n', at);

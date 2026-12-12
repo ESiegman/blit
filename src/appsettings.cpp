@@ -607,12 +607,18 @@ void App::settings_lay(Doc& d) {
         else off.push_back(at), style.push_back(st);
     };
     sv.line_item.clear();
+    // (Its keys, first.)
+    mark(4);
+    text += "Enter changes the setting under the cursor \xC2\xB7 d puts it back to its default \xC2\xB7 o opens its line in init.lua \xC2\xB7 / finds one\n";
+    sv.line_item.push_back(~0u);
     for (u32 i = 0; i < sv.items.size(); ++i) {
         const SettingsView::Item& it = sv.items[i];
         if (it.key.empty()) {
             if (!text.empty()) text += '\n', sv.line_item.push_back(~0u);
             mark(3);
-            text += it.title + '\n';
+            std::string title = it.title;  // (init.example.lua's "the font": a heading's capital)
+            if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A');
+            text += title + '\n';
             sv.line_item.push_back(i);
             continue;
         }
@@ -711,14 +717,18 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     }
     const std::string key = settings_key_here();
     switch (k.key) {
+        // (Space and Backspace are Vim's motions, and the leader's: a stray
+        // one never changes init.lua. d and Delete ask first.)
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-        case SDLK_SPACE:
             if (!key.empty()) settings_change(key);
             break;
+        case SDLK_D:
         case SDLK_DELETE:
-        case SDLK_BACKSPACE:
-            if (!key.empty()) settings_write(key, nullptr);
+            if (k.mod & SDL_KMOD_SHIFT) return false;
+            if (key.empty()) break;
+            if (confirm("Put " + key + " back to its default (" + config_lua(config_get(defaults(), key)) + ")? Its line in init.lua goes.", "Reset to the default"))
+                settings_write(key, nullptr);
             break;
         case SDLK_O:
             if (k.mod & SDL_KMOD_SHIFT) return false;
@@ -727,7 +737,7 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
             break;
         default: return false;
     }
-    if (k.key == SDLK_SPACE || k.key == SDLK_O) term_drop_text_ = true;  // (only these make text, which would be typed; another's flag would eat the next key's)
+    if (k.key == SDLK_D || k.key == SDLK_O) term_drop_text_ = true;  // (only these make text, which would be typed; another's flag would eat the next key's)
     dirty_ = true;
     return true;
 }
@@ -760,6 +770,19 @@ void App::settings_change(const std::string& key) {
             ConfigValue v;
             v.kind = ConfigValue::kText;
             v.text = names[static_cast<size_t>(i)];
+            settings_write(key, &v);
+        });
+        return;
+    }
+    // (One of a few words: picked from them, never typed blind.)
+    if (const std::span<const char* const> words = config_choices(key); !words.empty()) {
+        std::vector<std::string> shown;
+        for (const char* w : words) shown.push_back(std::string(w) + (now.kind == ConfigValue::kText && now.text == w ? "  (now)" : ""));
+        find_choose_item(key, shown, [this, key, words](int i) {
+            if (i < 0) return;
+            ConfigValue v;
+            v.kind = ConfigValue::kText;
+            v.text = words[static_cast<size_t>(i)];
             settings_write(key, &v);
         });
         return;
@@ -799,9 +822,6 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
     // (What it should be now; if init.lua, or a plugin, makes it otherwise
     // where its lines do not show it, that is said.)
     const std::string want = config_lua(v ? *v : config_get(defaults(), key));
-    auto unlike = [this, key, want] {
-        if (config_lua(config_get(cfg_, key)) != want) notify(key + " is set in init.lua where the screen cannot change it, or by a plugin");
-    };
     // init.lua open in a tab: the line put there (and saved, if it had no
     // changes of its own).
     Doc* open = nullptr;
@@ -831,12 +851,41 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
         const std::string now = init_with(was, key, line);
         const size_t slash = init_path_.find_last_of('/');
         if (now != was && slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (now != was && !SDL_SaveFile(init_path_.c_str(), now.data(), now.size())) return tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
+        // (Beside it and then in its place, through a link to it (a dotfile
+        // manager's) to the file it names: a crash never leaves half of it.)
+        if (std::string err; now != was && !fs_write(init_path_, now, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + init_path_ + " (" + err + ")").c_str());
     }
-    // (Run again even when init.lua already said so: what :set changed since
-    // goes, and it is what init.lua says.)
-    script_restart();  // (which makes the settings tabs again)
-    unlike();
+    // In effect at once (the screen shows it); init.lua and the plugins are
+    // run again once the switches have been left alone for a moment, not for
+    // each one flipped. (Run again even when init.lua already said so: what
+    // :set changed since goes, and it is what init.lua says.)
+    if (v) {
+        Config next = cfg_;
+        if (config_set(next, {key, literal(*v), "Settings"}).empty()) apply_config(std::move(next));
+    }
+    settings_relay();
+    settings_unlike_.emplace_back(key, want);
+    settings_restart_due_ns_ = now_ns() + 700'000'000ull;
+    dirty_ = true;
+}
+
+// The switches left alone (or now: a script's steps take no time, where a
+// person's pause would let it come): init.lua run again (which makes the
+// settings tabs again), and what it makes otherwise than the screen asked
+// said.
+void App::settings_tick(bool now) {
+    if (!settings_restart_due_ns_ || (!now && now_ns() < settings_restart_due_ns_)) return;
+    settings_restart_due_ns_ = 0;
+    script_restart();
+    for (const auto& [key, want] : std::exchange(settings_unlike_, {}))
+        if (config_lua(config_get(cfg_, key)) != want) notify(key + " is set in init.lua where the screen cannot change it, or by a plugin");
+    dirty_ = true;
+}
+
+int App::settings_wait_ms() const {
+    if (!settings_restart_due_ns_) return -1;
+    const u64 now = now_ns();
+    return settings_restart_due_ns_ <= now ? 0 : static_cast<int>((settings_restart_due_ns_ - now) / 1'000'000 + 1);
 }
 
 // For the tests: the setting under the cursor and its value as shown.

@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -90,13 +91,34 @@ Found list_for(const std::string& root, bool fpga) {
     return f;
 }
 
+// The boards with the project's part first (one chip on two boards, a
+// Basys 3's and an Arty's: the one with its package); one with another
+// package said so.
+void rank_by_part(Found& f, const std::string& part) {
+    if (part.empty()) return;
+    // (The part without its speed grade, nor the "i" of an industrial one's
+    // temperature: xc7a35ticsg324-1L's board is an xc7a35tcsg324's.)
+    auto plain = [](const std::string& p) {
+        std::string t = p.substr(0, p.find('-'));
+        if (const size_t i = t.find("ti"); i != std::string::npos && i + 2 < t.size() && std::isalpha(static_cast<unsigned char>(t[i + 2]))) t.erase(i + 1, 1);
+        return t;
+    };
+    const std::string want = plain(part);
+    auto mine = [&](const ProbeRow& r) { return !r.part.empty() && plain(r.part) == want; };
+    if (std::ranges::none_of(f.rows, mine)) return;
+    std::ranges::stable_partition(f.rows, mine);
+    for (ProbeRow& r : f.rows)
+        if (!r.part.empty() && !mine(r)) r.text += "  (" + plain(r.part) + ", not the project's " + want + ")";
+}
+
 // The row written into the board of the configuration named `config` (else
 // the file's first; else one made for the folder, as "Edit the run
 // configurations" makes it, its program the one the build made, `program`,
 // where there is one: relative to the folder). A worker's call.
-Wrote write_board(const std::string& root, std::string config, const ProbeRow& row, std::string program) {
+Wrote write_board(const std::string& root, std::string config, const ProbeRow& row, std::string program, const std::string& part) {
     const std::string path = root + "/" + kRunConfigs;
-    std::string text, why;
+    std::string text, why, bitstream;
+    const bool fpga = !row.fpga_board.empty() || !row.fpga_cable.empty() || row.kind == "ftdi";
     if (fs_kind(path) == 1) {
         if (!fs_read(path, &text)) return {"Cannot read " + path};
         if (config.empty()) {
@@ -109,15 +131,34 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         config = root.substr(root.find_last_of('/') + 1);
         // (None for this machine: firmware, the newest .elf a build folder
         // has; an FPGA's board is not given one.)
-        if (program.empty() && !is_remote(root) && row.fpga_board.empty() && row.fpga_cable.empty() && row.kind != "ftdi") {
+        if (program.empty() && !is_remote(root) && !fpga) {
             i64 newest = 0;
             for (const FsEntry& e : fs_list(root))
                 if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out"))
                     for (const std::string& elf : files_under(root + "/" + e.name, {".elf"}, 3, 200))
                         if (struct stat st {}; ::stat(elf.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest) newest = st.st_mtime, program = elf;
         }
+        if (fpga && !program.ends_with(".bit")) program.clear();  // (the build's program: a testbench's, not what the board is given)
+        // (An FPGA's: its bitstream, the newest a build made, else the one
+        // its Tcl script writes, else the project template's.)
+        if (fpga && program.empty() && !is_remote(root)) {
+            i64 newest = 0;
+            for (const std::string& bit : files_under(root, {".bit"}, 4, 200))
+                if (struct stat st {}; ::stat(bit.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest) newest = st.st_mtime, program = bit;
+            for (const std::string& tcl : files_under(root, {".tcl"}, 2, 32)) {
+                std::string t;
+                if (!program.empty() || !fs_read(tcl, &t, 1u << 20)) continue;
+                if (const size_t at = t.find("write_bitstream"); at != std::string::npos) {
+                    const std::string line = t.substr(at, t.find('\n', at) - at);
+                    const size_t sp = line.find_last_of(" \t");
+                    if (sp != std::string::npos && line.ends_with(".bit")) program = line.substr(sp + 1);
+                }
+            }
+            if (program.empty()) program = "build/top.bit";
+        }
         if (program.starts_with(root + "/")) program = program.substr(root.size() + 1);
         if (program.empty()) program = "build/" + config;
+        bitstream = fpga && program.ends_with(".bit") ? program : std::string();
         std::string name, prog;
         json::quote(name, config);
         json::quote(prog, program);
@@ -125,6 +166,9 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         if (!fs_mkdirs(root + "/.blit", &why)) return {"Cannot write " + path + ": " + why};
     }
     if (!board_set_probe(text, config, row, &why)) return {"Cannot give " + config + " the board: " + std::string(kRunConfigs) + ": " + why};
+    // (A new configuration for an FPGA: its bitstream and the part, as the project template writes them.)
+    if (!bitstream.empty() && !board_set_text(text, config, "bitstream", bitstream, &why)) return {"Cannot give " + config + " the board: " + why};
+    if (!bitstream.empty() && !part.empty() && !board_set_text(text, config, "chip", part, &why)) return {"Cannot give " + config + " the board: " + why};
     if (!fs_write(path, text, &why)) return {"Cannot write " + path + ": " + why};
     return {config + "'s board: " + row.name + (row.serial.empty() ? "" : " " + row.serial) + (row.port.empty() ? "" : ", " + row.port), true};
 }
@@ -150,6 +194,7 @@ void App::probe_choose(std::function<void()> after) {
                      (!b->chip.empty() || (!b->probe_kind.empty() && b->probe_kind != "ftdi") || !b->flash.empty());
     u.worker = std::jthread([&u, root, fpga = !mcu] {
         Found f = list_for(root, fpga);
+        if (fpga) rank_by_part(f, fpga_project_part(root));
         {
             std::lock_guard lock(u.mu);
             u.found = std::move(f);
@@ -205,7 +250,7 @@ void App::probe_take(const std::string& root, const ProbeRow& row) {
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
     u.worker = std::jthread([&u, root, config, row, program] {
-        Wrote w = write_board(root, config, row, program);
+        Wrote w = write_board(root, config, row, program, fpga_project_part(root));
         {
             std::lock_guard lock(u.mu);
             u.wrote = std::move(w);

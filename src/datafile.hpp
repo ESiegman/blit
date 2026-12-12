@@ -107,9 +107,11 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
 bool engine_member(DataKind kind, const std::string& host, const std::string& there, const std::string& python, const std::string& member, u64 page, u64 most, std::stop_token stop,
                    EngineRead* out, u64* pages, std::string* why);
 // An HDF5 dataset written as a .npy at `out_there` on its machine (to be
-// shown as a picture): its slice `page` of the axes before its last two or three.
+// shown as a picture): its slice `page` of the axes before its last two or
+// three. `out_there` "@tmp/NAME": NAME in a new folder of its own that the
+// machine's Python makes. *made, if given: where it was written.
 bool engine_member_npy(const std::string& host, const std::string& there, const std::string& python, const std::string& member, const std::string& out_there, std::stop_token stop,
-                       std::string* why);
+                       std::string* why, std::string* made = nullptr);
 
 // A program run to its end on `host`, its output and errors kept (the
 // workers' way of asking an engine); false with *why if it could not start

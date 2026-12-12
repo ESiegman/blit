@@ -313,6 +313,7 @@ void App::matlab_take() {
         m.shared->out.clear();
     }
     if (out.empty()) return;
+    if (!m.ready) m.looked_ns = 0;  // (it said something while starting: its ready looked for now, not at the next look)
     std::vector<MatlabSaid> said;
     m.stream.feed(out, &said);
     for (MatlabSaid& e : said) {
@@ -564,7 +565,7 @@ void App::matlab_tick() {
         return;
     }
     if (m.job) {
-        if (!m.ready && now - m.looked_ns >= 200'000'000) {  // (written once it is ready)
+        if (!m.ready && now - m.looked_ns >= 1'000'000'000) {  // (written once it is ready; looked at at once when it says something)
             m.looked_ns = now;
             std::string pid;
             m.ready = fs_read(m.dir + "/ready", &pid) && !pid.empty();
@@ -649,8 +650,11 @@ void App::matlab_tick() {
 int App::matlab_wait_ms() const {
     if (!matlabui_ || !matlabui_->job) return -1;
     const MatlabUi& m = *matlabui_;
-    if (!m.ready) return 200;  // (looking for its ready)
-    if (!m.waiting.empty() && !m.holding) return 100;  // (a run in it: looked at again for when it has ended)
+    // (Its ready is looked for as soon as it says anything, which wakes blit,
+    // and a run that holds it, blit's own, wakes blit as it ends: these are
+    // only in case, not a poll that keeps an idle blit awake.)
+    if (!m.ready) return 1000;  // (looking for its ready)
+    if (!m.waiting.empty() && !m.holding) return 1000;  // (a run in it: looked at again for when it has ended)
     if (m.interrupted_ns) return 500;
     if (m.unwanted_ns) {
         const u64 at = m.unwanted_ns + stop_after_ns(), now = now_ns();

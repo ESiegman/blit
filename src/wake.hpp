@@ -74,8 +74,10 @@ enum class Wake : Sint32 {
     kMenu = 143,        // an item of the menu bar has been clicked (appcommands.cpp)
     kLab = 144,         // the targets in the project's folder found, or the USB devices listed (apptargets.cpp)
     kUpdate = 145,      // an hour has passed: time to look for a newer release again, if a day has (appupdate.cpp)
+    kHistory = 149,     // a version of a file has been written to its local history (apphistory.cpp: the History tool reads it again)
     kDesktop = 232,     // a file has been saved as root (or not), a system dialog answered (appdesktop.cpp)
     kShare = 241,       // a shared session: a guest has come, a message, a connection gone (appshare.cpp)
+    kIde = 242,         // Claude Code has connected, asked something, or gone (appide.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 

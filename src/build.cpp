@@ -299,7 +299,10 @@ void make(Look& c) {
     });
     // Each target's recipe (its tab-led lines): one that runs a simulator
     // is a simulation (its dumps open as they are written), as a task's is.
-    std::map<std::string, std::string, std::less<>> recipes;
+    // (And each one's prerequisites, for the plain make's: the first
+    // target's, or .DEFAULT_GOAL's.)
+    std::map<std::string, std::string, std::less<>> recipes, needs;
+    std::string goal;
     {
         std::vector<std::string> heads;
         each_line(c.read(file), [&](std::string_view line) {
@@ -309,15 +312,36 @@ void make(Look& c) {
             }
             if (line.empty() || line[0] == '#') return;
             heads.clear();
+            if (line.starts_with(".DEFAULT_GOAL")) {
+                if (const size_t eq = line.find('='); eq != std::string_view::npos) goal = std::string(trim(line.substr(eq + 1)));
+                return;
+            }
             const size_t colon = line.find(':');
             if (colon == std::string_view::npos || (colon + 1 < line.size() && line[colon + 1] == '=')) return;
             for (const std::string& t : targets)
                 if (line.substr(0, colon).find(t) != std::string_view::npos) heads.push_back(t);
+            for (const std::string& h : heads) needs[h] += " " + std::string(line.substr(colon + 1)) + " ";
         });
     }
+    auto simulates = [&](const std::string& t) {
+        const auto r = recipes.find(t);
+        return r != recipes.end() && !sim_tool(r->second).empty();
+    };
     for (const std::string& t : targets) {
         c.add("make " + t, "make " + t);
-        if (const auto r = recipes.find(t); r != recipes.end() && !sim_tool(r->second).empty() && !c.out.empty() && c.out.back().name == "make " + t) c.out.back().kind = "simulation";
+        if (simulates(t) && !c.out.empty() && c.out.back().name == "make " + t) c.out.back().kind = "simulation";
+    }
+    // The plain make: a simulation when its goal runs a simulator, or a
+    // target it needs does (all: sim). Running it to build before a Record
+    // or a Debug would run the whole traced simulation (builds.cpp).
+    if (goal.empty() && !targets.empty()) goal = targets[0];
+    if (!goal.empty()) {
+        bool sim = simulates(goal);
+        if (const auto n = needs.find(goal); !sim && n != needs.end())
+            for (const std::string& t : targets) sim = sim || (n->second.find(" " + t + " ") != std::string::npos && simulates(t));
+        if (sim)
+            for (BuildTask& t : c.out)
+                if (t.name == "make" && t.cmd == "make") t.kind = "simulation";
     }
     // A compilation database for clangd, which a Makefile does not write:
     // compiledb from make's dry run (nothing is built), else Bear watching a

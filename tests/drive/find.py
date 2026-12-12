@@ -4,6 +4,7 @@ dialogs are no longer what opens, saves and chooses a folder.
 """
 
 import os
+import re
 import shutil
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -179,6 +180,13 @@ def test_replacing_in_files(t):
         run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;text:j;text:u;text:j;vimdump" % w),
         "NORMAL |  | 2:1 | the needle is here",
     )
+    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;command:Undo the last change to files (Replace in files, a rename);vimdump" % w)
+    got += " | %s | %s | %s" % (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
+    t.check(
+        "Undo the last change to files: the files not open put back, and the open one (saved again)",
+        got,
+        "NORMAL | Replaced 3 hits in 3 files | 1:1 | alpha line | the needle is here | // another Needle, with a capital |     indented needle line",
+    )
 
 
 def test_find_and_replace_in_the_file(t):
@@ -214,6 +222,11 @@ def test_on_another_machine(t):
         got += " | " + f.read().rstrip("\n")
     got += " | " + line(there + "/work/b.txt", 2)
     t.check("a folder on another machine: its files read and written there", got, "NORMAL | Replaced 3 hits in 2 files | 1:1 |  | the pin | pin two pin")
+    # The preview of a line found there: read there by its agent.
+    t.write("there/work/src/a.txt", "the needle\n")
+    got = last(t.once("remotewait;find:text;text:needle;findwait;findpreview", "ssh://box%s/work" % there, size="1400x800",
+                      env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there}))
+    t.check("its preview: the file around the line, read there", got, "under src/a.txt:1 plain: >1 the needle")
 
 
 def test_a_line_put_there_is_selected(t):
@@ -271,7 +284,7 @@ def test_choosing_the_folder(t):
     t.check(
         "going into a folder and taking it makes it the working directory",
         run(t, "find:folder;text:sr;key:Return;key:Return;key:cmd+P;text:.;finddump"),
-        "names [.] 3 of 3 : >deep/inner.txt helper.hpp main.cpp",
+        "names [.] 4 of 4 : >deep/inner.txt helper.hpp main.cpp ../README.md",  # (README.md, open from the folder before, outside this one: last)
     )
 
 
@@ -320,10 +333,10 @@ def test_search_everywhere(t):
     # finds them: findwait.)
     t.init(INIT + "blit.opt.editor.modal = false\n")
     t.check("Cmd+K with nothing typed: the files open and opened lately", run(t, "key:cmd+K;finddump"), "everywhere [] 1 : Open: >README.md")
-    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 2 : Files: >src/helper.hpp Commands: Document the function (Doxygen, docstring or help block)")
+    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 3 : Files: >src/helper.hpp Commands: Open the manual Document the function (Doxygen, docstring or help block)")  # (the manual by its other words, and the documentation command)
     t.check(
         "each kind under its heading",
-        run(t, "key:cmd+K;text:wid;findwait;frame;finddump"),
+        run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;finddump"),  # (the folder looked through first: no ESP-IDF commands without ESP-IDF)
         "everywhere [wid] 7 : Commands: >Make the split wider Compare with disk Show what this process is doing\u2026 Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     # ("line_num": "line num" also finds "Plot the numbers in the tab's lines" by its words' starts.)
@@ -340,7 +353,7 @@ def test_search_everywhere(t):
     t.check("an open file outside the folder", run(t, "open:%s;key:cmd+K;text:plugin_xq;findwait;frame;finddump" % elsewhere), "everywhere [plugin_xq] 1 : Files: >" + elsewhere)
     t.check(
         "Tab goes to the next kind",
-        run(t, "key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
+        run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
         "everywhere [wid] 7 : Commands: Make the split wider Compare with disk Show what this process is doing\u2026 Settings: >editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     t.check("Enter opens a file (the files waited for)", run(t, "key:cmd+K;text:help;key:Return;dump"), ">[README.md helper.hpp*]")

@@ -110,6 +110,7 @@ struct Options {
     int frames = 0;                // benchmark length override
     bool select_all = false;
     bool info = false;             // print the resolved settings and font, then exit
+    bool clean = false;            // --clean: no init.lua, no plugins, no project scripts (a safe start, to get out of a script that breaks blit)
     bool doctor = false;           // and how blit finds the desktop (--doctor: appdesktop.cpp)
     bool list_grammars = false;    // print the grammars blit can install, then exit
     std::vector<std::string> install;  // grammars to install, then exit
@@ -316,6 +317,7 @@ struct Doc {
     bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
     bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
     bool save_over = false;                // (and the answer was to save over it)
+    bool save_read_only = false;           // its file is read-only, and the answer was to write it anyway (:w!, Save anyway)
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
@@ -335,10 +337,12 @@ struct Doc {
     // was generated): why ("third_party/", "generated"), and whether the
     // person has said it may be changed (Allow editing this vendored file). Until
     // then typing in it is refused, with a word on why.
-    std::string vendored;
+    std::string vendored;  // (or "binary": a file with NUL bytes, kept from typing in the same way)
     bool vendor_allowed = false;
+    bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
+    bool report = false;      // a report blit wrote (a text tab, a .txt in its cache): read, not edited; no numbers, mode or Ln, Col
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
     bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)
     u64 goto_line = ~0ull;  // and where the cursor goes when it is (a line from 0, and a byte in it)
@@ -364,7 +368,7 @@ struct Doc {
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
-    signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
+    signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
@@ -499,6 +503,16 @@ struct AppWindow {
     int px_w = 0, px_h = 0;      // its size in pixels, as last drawn
     float density = 1;           // pixels per window coordinate
     std::string title;           // as last set (its file in front)
+    // Its display's text scale, where it is not the first window's (a
+    // Retina laptop's beside a monitor of 1x): its text drawn in a font of
+    // its own at that scale, a page of the glyph atlas (App::window_font),
+    // in place of the first window's while it is laid out or handled.
+    float scale = 0;
+    std::unique_ptr<Font> font;
+    // Drawn again: something in it, or something it shows, has changed
+    // since (windows_draw; not on every frame of the first window).
+    bool dirty = true;
+    u64 key = 0;  // (what it showed when last drawn: its splits' files, their text, cursors and places)
 };
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
@@ -542,6 +556,11 @@ private:
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool capture_busy() const;
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
+    void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
+    // A board session holds the probe that a flash or a Board action needs:
+    // asked first, "Stop debugging, WHAT" (and debug again, `again`); then
+    // `go` once the probe is let go of. False: no session holds it, go now.
+    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
     bool md_busy() const;
     bool py_busy() const;
@@ -557,6 +576,25 @@ private:
     Renderer::Result frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
     void choose_images();  // how many images of the window may be under way, for what is drawn now
+    // The GPU's device lost (a reset, a driver after suspend, a compositor
+    // restarted) or frames failing one after another: the unsaved text kept
+    // first, then the device made again (the CPU's driver if the GPU's will
+    // not start), the pictures made again on it, and that said. If none can
+    // be made, said in a box of the system's, and tried again every few
+    // seconds (device_wait_ms, device_tick).
+    void device_recover();
+    int device_wait_ms() const;
+    void device_tick();
+    u64 device_retry_ns_ = 0;  // (no device: when it is tried again; 0: there is one)
+    bool device_box_said_ = false;  // (the system's box said so, once)
+    int frames_failed_ = 0;  // frames in a row the GPU did not draw (not lost: failed)
+    bool window_lost_ = false;  // (another window's frame found the device lost)
+    u64 redraw_ns_ = 0;  // (the window's next image not had in time: a frame tried again then)
+    Renderer::Result no_image_ = Renderer::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
+    // The first window can be seen: not minimized, hidden, nor covered whole
+    // (as its window system says). A frame is not drawn while it cannot be;
+    // one is drawn as it can be again.
+    bool on_screen() const;
     void layout(int w, int h, FrameDesc& fd);
     bool step_scroll(double dt);
     void scroll_to_cursor(bool jump = false);
@@ -570,6 +608,7 @@ private:
     std::vector<GridDeco> snippet_decos_;
     bool snippet_live();
     void snippet_end();
+    void snippet_pop();  // the snippet in front done: the one it was put in (if any) goes on
     void snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected);
     void snippet_go(size_t k);
     bool snippet_key(const SDL_KeyboardEvent& k);
@@ -625,6 +664,15 @@ private:
     std::string install_plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
     std::string toast_dump();                                       // (tests) the messages on show, a button's word in brackets
     void toast_click_newest();                                      // (tests) the newest message with a button: its button
+    void toast_drop(size_t i, bool taken);                          // a message out of the boxes (an offer not taken: kept with it)
+    void toast_room();                                              // at most three on show: the least of the others goes
+    void toast_hover(int px, int py);                               // the pointer over the messages: their time stands still
+    bool toasts_dismiss();                                          // Esc: every box shut (false: none was on show)
+    bool toast_act_newest();                                        // the newest offer, done (false: none)
+    std::string toast_offer(const std::string& text) const;         // the word of the offer kept with a message, or ""
+    bool toast_offer_take(const std::string& text);                 // that offer done
+    std::string toast_boxes_dump();                                 // (tests) each message's box, button and close button, in points
+    std::string contrast_dump() const;                              // (tests) the worst contrast of the frame's quieter colours on its surfaces
     // "Compare with a workload…" in a Compute tab (b): another workload in
     // its database, or a workload folder beside it compared by
     // rocprof-compute's analyze -p BASE -p THIS on that machine, whose
@@ -656,7 +704,7 @@ private:
     std::vector<std::string> hdl_hier_texts();
     bool hdl_hier_side(int index, bool right);
     void hdl_hier_tops();
-    void hdl_go_path(const std::string& path);
+    void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
     void hdl_server_args(LspServer* s);
     void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
@@ -796,7 +844,8 @@ private:
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
     std::string schematic_dump();                  // (tests) the tab in front's schematic
-    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_paint(u64 doc, SchView& v, bool relayout);
+    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)  // (its module laid out again or not, painted on a thread)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
     void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
@@ -814,6 +863,7 @@ private:
     void fwimage_done();
     bool fwimage_busy() const;
     bool fwimage_key(const SDL_KeyboardEvent& k);
+    void fwimage_disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len);  // (d on a function: its instructions, by the toolchain's objdump, in a tab)
     std::string fwimage_board_image();
     void fwimage_compare_ask();
     void fwimage_readback();
@@ -854,6 +904,7 @@ private:
     void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
     void rtos_read();
     void rtos_round();
+    void rtos_where();  // (each task not running: where it is, unwound from its saved registers)
     void rtos_fill(i64 at);
     bool rtos_key(const SDL_KeyboardEvent& k);
     bool rtos_busy() const;
@@ -869,6 +920,7 @@ private:
     std::shared_ptr<EmbUi> embui_;
     EmbUi& emb();
     void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
+    void debug_under_reset();       // "Debug the board, connecting under reset": flashed (if it is) and debugged so (appflash.cpp)
     void serial_frames_pick();      // "Decode the port's frames..."
     void serial_frames_show();      // "Show the port's frames" (a table)
     void serial_macro_pick();       // "Send a macro..."
@@ -892,6 +944,8 @@ private:
     void pio_show();                // "Show the PIO state machines"
     void pio_stopped(bool stopped); // (a board's stop: the PIO tab read again)
     void pio_read();
+    void pio_programs_find(const std::string& root);  // (on a worker; kept until pio_programs_forget)
+    void pio_programs_forget();                       // (a build has ended: its .pio.h headers may be new)
     void pio_fill(i64 at);
     bool pio_key(const SDL_KeyboardEvent& k);
     std::string pio_dump();
@@ -1063,6 +1117,7 @@ private:
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
     void save_ask(u64 doc, bool wait = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free)
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
+    void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
@@ -1118,7 +1173,7 @@ private:
     void sync_lsp();
     void lsp_close(u32 what);
     void hover_quiet();
-    void request_completion(char trigger);
+    void request_completion(char trigger, bool again = false);
     bool filter_completions();
     void accept_completion();
     bool completion_is_typed();
@@ -1151,8 +1206,20 @@ private:
     bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
+    // Ghost text (LSP 3.18's textDocument/inlineCompletion: applsp.cpp):
+    // asked for as typing pauses, drawn dim after the cursor; Tab takes it,
+    // Alt+] and Alt+[ go through the others, Esc lets it go.
+    void ghost_ask(bool invoked);
+    bool ghost_key(const SDL_KeyboardEvent& k);
+    bool ghost_accept();
+    bool ghost_shown();
+    void ghost_cycle(int by);
+    void ghost_clear();
+    void ghost_layout(FrameDesc& fd);
+    std::string ghost_dump();  // (the tests: the suggestion on show, or "none")
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
+    bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
     bool lsp_click(float x, float y, bool cmd);
     // gx and Cmd+click: the server's document link at offset, else (gx) the
     // address or file name written there, (a click) the definition.
@@ -1215,6 +1282,8 @@ private:
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
+    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
+    std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -1275,6 +1344,18 @@ private:
     std::string find_dump();
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
+    void find_a11y(std::string* heading, std::string* typed, std::string* chosen) const;  // (a screen reader's: the box's purpose, what is typed, the row chosen)
+    // Screen readers (a11y.hpp; AT-SPI on Linux): told what has the keyboard
+    // each turn of the loop, and the messages as they come (appdesktop.cpp).
+    std::shared_ptr<class A11y> a11y_;
+    bool a11y_tried_ = false;
+    u64 a11y_id_ = 0;
+    std::string a11y_key_, a11y_chosen_;
+    void a11y_sync();
+    std::string a11y_dump() const;  // (tests) what a reader is told has the keyboard
+public:
+    void a11y_say(const std::string& text, bool urgent);  // a message, read out
+private:
     std::string find_scroll() const;   // (the tests: the box's first row on show, the chosen one, of how many)
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
     std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
@@ -1313,6 +1394,10 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
+    // The list just opened: several rows may be marked with Tab (a mark at
+    // the right of each), and Enter with any marked gives those, in their
+    // order, to `marked` (with none, the row chosen goes as before).
+    void find_on_mark(std::function<void(std::vector<int>)> marked);
     // A list of blit's own: which of its items are headings (not chosen,
     // left out once something is typed); Option and a key, for the list
     // (true: it was its); and what of the typed its rows are matched with
@@ -1332,9 +1417,11 @@ private:
     // (docs_markdown, a free function: Markdown made easy to read as text.)
     Doc* docs_tab(bool make);
     void docs_show(Doc& d);
+    void docs_replace(const std::string& title, std::string markdown);  // (an open page made again, unfocused)
     void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
     bool docs_key(const SDL_KeyboardEvent& k);
     void docs_from_hover(const std::string& word);
+    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
     bool docs_k();
     bool hover_to_docs();
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
@@ -1466,6 +1553,7 @@ private:
     struct LogUi;
     std::shared_ptr<LogUi> log_ui_;
     void log_open();
+    void log_file_open();  // "Read the file as a log" (applog.cpp)
     void log_done();
     void log_fill(Doc& d);
     bool log_key(const SDL_KeyboardEvent& k);
@@ -1687,6 +1775,14 @@ private:
     void container_open(bool anew);
     // Updates (appupdate.cpp).
     static std::string version();
+public:
+    static std::string build_line();  // "blit 1.2.3 · Linux x86_64 · GCC 16.1": --version, --info, About blit
+private:
+    static std::string manual_dir();  // blit's own manual (docs/*.md) beside the program, or the sources'; "" none
+    void manual_open(const std::string& page);  // a page of it ("" the first, "commands" ...) in the Markdown preview (appupdate.cpp)
+    void manual_help(const std::string& topic);  // :help TOPIC
+    void keys_show();   // every command's keys as they are now, in a tab
+    void about_show();  // what this blit is (with a button that copies it)
     void update_check(bool asked);
     // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
     // off as the setting is; at the start, a crash since the last offered.
@@ -1703,6 +1799,10 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
+    void settings_tick(bool now = false);  // (the switches left alone a moment, or now: init.lua run again)
+    int settings_wait_ms() const;
+    u64 settings_restart_due_ns_ = 0;  // when init.lua is to be run again for the settings screen's changes (0: not)
+    std::vector<std::pair<std::string, std::string>> settings_unlike_;  // (each key changed since, and the value it is to have then)
     void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
@@ -1712,6 +1812,7 @@ private:
     static std::string init_with(std::string text, const std::string& key, const std::string& line);
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
+    void watch_files();  // every open file here watched by itself, wherever it is
     void watch_take();
     void watch_tick();
     // The files that say what the project is (its build files, run and task
@@ -1737,6 +1838,11 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    bool watch_files_ = false;  // (what is due is the files' look: open files read again, git's status; not only a project file's, see watch_take)
+    // What the watcher heard asks of git when it is due: 0 nothing (only
+    // what .gitignore leaves out changed: a build's output), 1 a status (git's
+    // own folder changed), 2 a status and what is ignored listed again.
+    u8 watch_git_ = 0;
     u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
     void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -1775,11 +1881,13 @@ private:
     void minimap_forget(const Doc& d);
     std::string minimap_dump();
     u32 minimap_box_ = 0, minimap_bg_ = 0, minimap_bg_key_ = ~0u;
+    u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
     // Local history (apphistory.cpp).
     std::string history_folder(const Doc& d) const;
     bool history_wanted(const Doc& d) const;
+    u64 history_written() const;  // versions written to the local history so far, this session
     void history_keep_doc(Doc& d, bool saved, std::string text);
     void history_before_save(Doc& d);
     void history_saved(Doc& d);
@@ -1812,7 +1920,7 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     void encoding_detect(Doc& d);
-    bool encoding_write(Doc& d, std::string* err);
+    bool encoding_write(Doc& d, std::string* err, unsigned flags = 0);
     void encoding_pick();
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path);
@@ -1923,6 +2031,30 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
+    // Changes made to many files at once (Replace in files, a rename's
+    // workspace edit): the text each file not open had before and has after,
+    // and the undo states of each open one, so that "Undo the last change to
+    // files" puts all of them back (appfind.cpp).
+    struct FilesUndo {
+        std::string what;  // ("the replace in files", "the rename")
+        struct File {
+            std::string path, before, after;
+        };
+        std::vector<File> files;
+        struct Open {
+            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
+            bool saved = false;                  // (and saved after, as it had no changes of its own)
+        };
+        std::vector<Open> open;
+    };
+    FilesUndo files_undo_;
+    // Those files not open written (as safewrite.hpp says). all: each looked
+    // at first, and none written if one cannot be, and those written put
+    // back if one then fails (half a rename is worse than none); else each
+    // that fails is passed over. *failed: those not written, and why.
+    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed);
+    void files_undo();
+    static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
     // The box that finds in the file in front (kFindFile), with "Replace
     // with" under it if asked; Search in files with that field (Cmd+Shift+H);
@@ -1951,6 +2083,7 @@ private:
     std::string vendor_reason(const std::string& full, std::string_view head) const;
     void vendor_note(Doc& d);
     bool vendor_refuse(Doc& d);
+    void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
     // Files used lately in the project folder, for Go to file's ranking
@@ -2113,6 +2246,13 @@ private:
     int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
+    void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
+    static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
+    void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
+    void state_write(std::string file, std::string text);  // (a state file written there)
+    u64 undo_trimmed_ns_ = 0;  // (when the undo folder was last kept under its cap: once a minute at most)
+    std::vector<u64> undo_later_;  // (a session's tabs whose undo histories are read once the window is up)
+    void undo_later_take();
     u64 snap_due_ns_ = 0;
     bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
     int session_tabs(const std::string& dir, bool wait = false);  // how many tabs its session brings back; -1: none
@@ -2207,13 +2347,24 @@ private:
     std::mutex copy_mu_;
     std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
     std::atomic<int> copies_{0};                          // copies on their way
-    std::vector<std::jthread> copy_threads_;              // (stopped and joined as blit goes)
+    // A thread of the copies' kind (a copy, a folder tab read or changed, a
+    // machine's room looked at), kept until it ends: those that have are
+    // let go as the next starts, and all are stopped and joined as blit
+    // goes (copy_threads_end, from ~App), before what they hand their news
+    // to is gone.
+    void copy_thread(std::function<void(std::stop_token)> work);
+    void copy_threads_end();
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     std::mutex later_mu_;
     std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
     std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
+    struct CopyThread {
+        std::shared_ptr<std::atomic<bool>> ended;
+        std::jthread thread;
+    };
+    std::vector<CopyThread> copy_threads_;  // (after later_ and copy_said_, which they write to: joined before those go)
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
@@ -2282,6 +2433,7 @@ private:
     void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
     void tracy_capture(int seconds);
     void crash_pick();  // "Open a crash…" (appcpp.cpp)
+    void crash_cores(bool listed, const std::string& out);  // (Linux: coredumpctl's list, read on a worker, to choose from)
     void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
     void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
     void vcpkg_chain(const std::string& root, const std::string& preset);
@@ -2465,6 +2617,8 @@ private:
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_stop();
+    bool sweep_running() const;
+    void sweep_end();  // (as blit goes: stopped, and its thread joined)
     void sweep_fill();
     void sweep_done();
     std::string sweep_pareto_dump();
@@ -2630,6 +2784,7 @@ private:
     struct Waves;
     void wave_names_again();
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
+    void waves_keep();  // the wave views changed by hand kept now (blit closing)
     void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
     // of tab `at` there (another machine's .csv found to be an ILA capture).
@@ -2677,7 +2832,8 @@ private:
     struct WorkSetUi;
     std::shared_ptr<WorkSetUi> workset_;
     void workset_note();                     // (each frame) the file and place in front, a visit
-    void workset_status();                   // (git's status read) another branch: its set brought back
+    void workset_status();                   // (git's status read) another branch: its set brought back (offered, when the switch was not blit's)
+    void workset_bring(const std::string& was);  // its files opened, the latest in front at its place
     void workset_goto();                     // Go to a file of the branch's working set…
     void workset_narrow();                   // the tree narrowed to it, or not
     void workset_forget();                   // this branch's set forgotten
@@ -2899,6 +3055,32 @@ private:
     void forward_rows();          // the picker's rows for what is typed
     bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
     std::string forward_dump();  // (the tests: each port reached, and its connections now)
+    // Claude Code's IDE integration (appide.cpp, ideserver.hpp): a
+    // WebSocket server on 127.0.0.1 and its lock file, which `claude` in a
+    // terminal of blit's connects to (on another machine through blit's
+    // agent there, the port reached back here); its tools answered from the
+    // editor (the files open, the selection, the problems, a proposed
+    // change shown as a diff that a accepts and r rejects).
+    struct IdeUi;
+    std::shared_ptr<IdeUi> ide_;
+    void ide_start();
+    void ide_stop();
+    void ide_take();
+    void ide_tick();
+    bool ide_key(const SDL_KeyboardEvent& k);
+    void ide_decide(bool accept);  // the proposed change in front (or the latest) accepted or rejected
+    void ide_mention();            // the selection, or the cursor's line, sent to Claude Code as an @-mention
+    void ide_show();               // where it listens and who is connected, said
+    void ide_term_env(const std::string& dir, std::vector<std::string>* env);  // CLAUDE_CODE_SSE_PORT and ENABLE_IDE_INTEGRATION for a shell there
+    std::string problems_json(const std::string& host, const std::string& only);  // every file's problems as getDiagnostics gives them
+    std::string ide_dump();  // (the tests: the port, the clients, the diffs open)
+    void ide_close_doc(u64 id);         // a tab closed by its id, wherever it is
+    bool pane_alive(const Pane* p) const;  // a split still there
+    // What an agent may read of blit's state (blit --remote-query, blit
+    // --mcp): the debugger's ("debug", "fault", "peripherals", "live":
+    // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
+    std::string debug_agent_json(std::string_view what);
+    std::string wave_state_json(std::string_view at);
     // Two blits editing the same files (appshare.cpp, share.hpp): "Share
     // this session…" listens (only then, and only until sharing stops)
     // behind a one-time token, "Join a shared session…" connects with the
@@ -3071,7 +3253,7 @@ private:
     void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
     void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void matlab_test_diff_show(const std::string& name, const std::string& message);
-    bool nb_save(Doc& d, std::string* err);
+    bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
@@ -3096,7 +3278,7 @@ private:
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
     void review_calls_pick();                       // "Git: Review the changes in call order…" (appcallorder.cpp)
     void review_calls_show(const std::string& rev);
-    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (or not)…"
+    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (on or off)…"
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
@@ -3224,6 +3406,7 @@ private:
     bool term_lines(const Doc& d, TermLines* out);
     void term_view_line(const Doc& d, u64 line);
     void term_lines_tab();
+    void term_report_problems(u64 doc = 0);  // what a terminal printed read as a build's output: a sanitizer's report, as problems (appterm.cpp)
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
     // Its shell's commands (OSC 133): the prompt before or after the one
@@ -3258,18 +3441,20 @@ private:
     struct PaletteItem {
         std::string title, keys;
         u32 id = 0;
+        int state = -1;  // a command that turns something on or off: whether it is on now (-1: not one)
     };
     static constexpr u32 kMappingItem = 0x40000000u;  // (a PaletteItem's id: a script's mapping of one chord, by its place)
     void commands_create();
     bool command_key(const SDL_KeyboardEvent& k);
     bool command_has_key(const SDL_KeyboardEvent& k) const;
-    std::vector<PaletteItem> palette_items();
+    std::vector<PaletteItem> palette_items(bool all = false);  // (all: those for a kind of tab not in front too)
     // The key that does a command now (its title whole, else the first that
     // starts so): the first of its keys that Vim would not take (the tests'
     // keyof:). False if there is no such command or it has no keys.
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
+    std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
     std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
     // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
     std::string keys_conflict_text();
@@ -3283,9 +3468,12 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A cloned folder's own files wait for trust (trust.hpp): offered once
-    // a run, without stopping anything; trusted, they are read again.
-    void trust_offer(const std::string& dir);
+    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // without stopping anything, in a message whose button opens a box with
+    // Trust and Not now; trusted, they are read again.
+    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
+    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
+    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -3347,6 +3535,7 @@ private:
     void palette_run(u32 id);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
+    void menu_keys_sync();  // its keys as the commands have them now (init.lua's blit.keys)
     void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
@@ -3361,7 +3550,8 @@ private:
     u64 debug_stops() const;  // (one stop told from the next)
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
-    void debug_edit_break();
+    void debug_edit_break(int part = 0);  // (0: its condition, hit count and log message in turn; 1: its condition alone; 2: its log message alone)
+    void debug_breaks_every(bool remove);  // every breakpoint removed, or disabled (all disabled: enabled)
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
@@ -3388,6 +3578,7 @@ private:
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board_under_reset();         // (the same, its probe connecting under reset)
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
@@ -3431,6 +3622,7 @@ private:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
+    std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
     void debug_attach_pick();
     void debug_attach(i64 pid);
     void debug_ranks();
@@ -3637,11 +3829,14 @@ private:
     void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
     void py_build_dist();
     void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
+    static bool py_wheel_list(const std::string& dir, const std::string& path, std::string* out);  // (on a worker)
+    void py_wheel_show(const std::string& path, bool ok, const std::string& listed);
     void py_fixture_goto();
     void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
     void valgrind_run();
     void valgrind_take(const std::string& xml, const std::string& dir);
     void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
+    void git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root);  // (there is a hook: what it said, in a tab)
     void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
     // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
@@ -3795,6 +3990,8 @@ private:
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
+    const std::vector<GitBranch>* git_branches_known() const;  // its branches
+    const std::vector<GitStash>* git_stashes_known() const;    // and its stashes
     void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
     std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
@@ -3810,6 +4007,21 @@ private:
     void git_autosquash();
     void git_patches_out();
     void git_patches_in();
+    // The Git tab's actions as commands, on what is in front or asked
+    // for: abort what is under way, delete a branch, discard the file's
+    // changes, a stash applied, popped, dropped or shown; and the
+    // interactive rebase's base, from the branches or the last commits.
+    void git_abort();
+    void git_branch_delete_pick();
+    void git_discard_front();
+    void git_stash_pick(const std::string& verb);
+    void git_rebase_onto_pick();
+    // (appgit.cpp) A change of branch asked for here lately (not in a
+    // terminal), taken; the kind of server origin is on (git.forge and
+    // git.forges, else as its URL says: forge_of).
+    void git_switch_mark();
+    bool git_switched_here();
+    std::string git_forge() const;
     void ci_failed_logs();
     std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
@@ -3833,7 +4045,8 @@ private:
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
-    bool confirm(const std::string& what, const char* yes);
+    bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (Return is `no`'s where enter_yes is false, as for trusting a folder, or yes loses something: confirm_destructive)
+    static bool confirm_destructive(std::string_view yes);  // (its Return is Cancel's: a habit's Enter never does it)
     void git_rows();
     void git_panel_draw(struct TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);
@@ -3928,6 +4141,8 @@ private:
     void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
     void git_colours_take();
     bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
+    bool gitui_scanning() const;        // (a commit waits for its changes to be looked at for secrets, or a git job on a worker is not done)
+    u32 git_jobs_ = 0;                  // (git's work on cpp_job's workers not yet heard: a hook looked for, files staged again)
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);
@@ -3955,6 +4170,7 @@ private:
         u32 was_on = 0;
         int px_w = 0, px_h = 0;
         float density = 1;
+        bool swapped = false;  // (the window's own font and scale in place of the first window's)
         std::vector<std::pair<size_t, std::unique_ptr<Pane>>> aside;
         WindowScope(App& app, int win);  // win: -1 none (every split)
         ~WindowScope() { end(); }
@@ -3972,6 +4188,8 @@ private:
     void window_close(u32 id);  // its tabs to the first window, and it goes
     void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
     void windows_draw();
+    Font* window_font(AppWindow& w);  // its own font, where its scale is not the first window's (null: the first window's)
+    void windows_touch();             // every window drawn again at the next frame (news that any may show)
     void windows_tick();        // (windows left with no splits closed; asked-for moves done)
     std::string window_dump();
     std::vector<std::unique_ptr<AppWindow>> windows_;
@@ -4242,6 +4460,9 @@ public:  // (the leader's menu and the card painters ask these from outside the 
 
 private:
     std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)
+public:
+    std::string command_keys_now(std::string_view title);  // the first of its chords that works where the keyboard is now (not Vim's here), as the hints write it
+private:
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
@@ -4267,6 +4488,43 @@ public:
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).
     bool command_here(std::string_view title) const;
+    void comment_lines();  // Cmd+/: the selection's lines (or the cursor's) commented, or no longer
+    // What each command needs to be offered (one "when" for each, set in
+    // appcommands.cpp's table and used by the command search, the command
+    // menu and the menu bar alike): a kind of target or code the project
+    // has (lab_allows), and a kind of tab in front or open (command_here).
+    // A command offered nowhere still runs from its keys and by its name.
+    enum CommandNeed : u32 {
+        kNeedFpga = 1u << 0,    // an FPGA project (constraints, Vivado), or an .xdc or HDL file open
+        kNeedHdl = 1u << 1,     // HDL sources, an FPGA project, or waves open
+        kNeedMcu = 1u << 2,     // a microcontroller's sources: STM32, ESP32, RP2040, nRF or another Cortex-M
+        kNeedEsp = 1u << 3,     // an ESP-IDF project
+        kNeedStm = 1u << 4,     // an STM32 project (its device header, a CubeMX .ioc)
+        kNeedGpu = 1u << 5,     // GPU kernels (HIP, CUDA)
+        kNeedReady = 1u << 6,   // (with those: the target's tools here, to act on it: flash, program)
+        kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
+        kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedMatlab | kNeedHls,
+        kNeedWaves = 1u << 8,    // waves in front
+        kNeedTerm = 1u << 9,     // a terminal in front
+        kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front
+        kNeedPdf = 1u << 11,     // a PDF in front
+        kNeedHex = 1u << 12,     // a hex view in front
+        kNeedJson = 1u << 13,    // a JSON file in front
+        kNeedDb = 1u << 14,      // a database's tables in front
+        kNeedCsv = 1u << 15,     // a CSV or TSV file in front (as a table or as text)
+        kNeedPicture = 1u << 16, // a picture in front
+        kNeedSerial = 1u << 17,  // a serial port's tab open
+        kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
+        kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
+    };
+    u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
+    std::string command_keys_set(std::string_view title, const std::vector<std::string>* chords);  // init.lua's blit.keys (nullptr: none); "" or what was wrong
+    void command_keys_reset();  // every command's keys blit's own again (init.lua read again)
+    u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
+    u32 front_have() const;                           // the front's needs met now
+    bool command_offered(std::string_view title) const;  // lab_allows and command_here: what the menus list
+    std::string command_needs_check() const;             // (tests) the table's titles that are no command
     u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
     size_t command_count() const;
     const std::string& command_title(size_t id) const;
@@ -4321,7 +4579,15 @@ private:
     void script_shutdown();
     void script_restart();
     void script_stop();    // at the end: VimLeavePre, then everything goes
-    bool script_call(int nargs, int nres, const char* what);
+    // (budget_ms: a shorter time than script.timeout_ms for this call, one
+    // on the way of typing: script.input_timeout_ms. 0: the usual.)
+    bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    // A handler's, a timer's or a source's call counted (`fails`: its
+    // failures in a row): true when it has failed often enough to be
+    // turned off now (said); a plugin whose functions keep failing is
+    // unloaded.
+    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
+    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's (appplugin.cpp)
     bool script_file(const std::string& path);
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
@@ -4435,6 +4701,8 @@ private:
     void script_mask();
     std::string doc_language(const Doc& d) const;
     void script_event(u32 event, u64 doc, std::string file = {}, std::string match = {});
+    void script_git_status(const std::string& root, const std::string& branch);  // git's status read again: the GitStatus handlers
+    void script_lsp_answers();  // blit.lsp.request's answers come: each to its function
     void script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data = 0);
     bool script_write(bool after, u64 doc);  // false: the document went meanwhile
     void script_opened(u64 doc, bool fresh);
@@ -4460,6 +4728,9 @@ private:
     bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
+    // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
+    // ...): until then the plugins' programs wait to start, Jobs::hold.)
+    bool env_settled_ = false;
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when
     // the working folder becomes its project's; its settings, over
@@ -4559,7 +4830,8 @@ private:
     void flash_board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
     bool flash_busy() const;  // an image being found, or a flash running
     void flash_sync();
-    void flash_ended(u64 doc, bool well);  // a run has ended (well: it exited 0, was not stopped, and said no failure)
+    void flash_ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
+    void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
     bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
     std::string flash_dump();              // (the tests: the board's flash object as read)
     // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:
@@ -4600,6 +4872,7 @@ private:
     std::shared_ptr<TclUi> tclui_;
     void tcl_open();
     void tcl_start(size_t which);
+    void tcl_open_checkpoint();
     void tcl_tab();
     void tcl_fill(bool to_input);
     void tcl_line();
@@ -4607,6 +4880,8 @@ private:
     void tcl_enter();
     void tcl_command(const std::string& cmd);
     void tcl_sync();
+    std::map<std::string, i64> tcl_reports(const std::string& dir);
+    void tcl_reports_taken(const std::string& cmd, const std::string& output);
     void tcl_object_go(const std::string& name, const std::string& kind);
     void tcl_complete();
     bool tcl_doc(const Doc& d) const;
@@ -4615,6 +4890,7 @@ private:
     void tcl_send_lines();
     void tcl_end();
     bool tcl_busy() const;
+    int tcl_wait_ms() const;  // (till the running command's time on show is a second on)
     std::string tcl_dump() const;
     bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
     void tcl_warm_take();
@@ -4636,7 +4912,7 @@ private:
     bool pins_ball_here(u32* row, u32* col);
     void pins_info();
     bool pins_doc(const Doc& d) const;
-    void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
+    void pins_assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
     bool pins_key(const SDL_KeyboardEvent& k);
     bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
     const PinCell* pins_cell_at(u64 off);
@@ -4699,6 +4975,7 @@ private:
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
     bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
+    std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     std::shared_ptr<RemoteUi> remote_;
@@ -4734,6 +5011,7 @@ private:
     std::jthread motion_probe_;
     void desktop_probe();
     void doctor();                 // blit --doctor's report, after --info's
+    void wayland_frames_check();   // (before SDL starts: XWayland where Wayland would give the window no frame, GNOME without libdecor)
     std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
     bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
@@ -4746,9 +5024,25 @@ private:
     std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
+    void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
     void lsp_restart();  // every server stopped and started again for the open files
+    std::pair<u32, bool> format_indent();
+    void lsp_tags(FrameDesc& fd);  // code not needed faded, deprecated code struck through (applsp.cpp)
+    void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
+    void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
+    void lsp_restart_one();  // the front file's server (or the one it went without) started again
+    void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
+    void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
     void lsp_log();      // the front file's server's log, opened
-    bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    void lsp_log_of(const std::string& name);  // a server's log, by name, opened
+    bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
+    bool format_program_spec(const Doc& d, struct EngineSpec* spec);
+    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
+    bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
+    bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
+    void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)
+    std::map<u64, bool> formatting_;  // (the documents format_soon is formatting: saved once it has, or not)
+    bool format_saving_ = false;     // (a save of a document format_soon has formatted: not formatted again)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put
     // in only where it touches those (false: the file has no committed
@@ -4818,6 +5112,7 @@ private:
     bool dragging_thumb_ = false;
     bool text_press_ = false;  // the text area took the left-button press that is held
     u32 guide_inks_ = 0;  // how many colours the theme has for indent lines
+    float text_gamma_ = 1;  // the code's glyph edges' weight (Font::set_gamma), as pick_theme works it out
     u64 theme_gen_ = 0;   // counts up each time pick_theme() sets the colours (for what is drawn from them and kept)
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved

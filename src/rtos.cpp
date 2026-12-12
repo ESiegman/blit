@@ -612,6 +612,100 @@ void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
     std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio < b.prio; });
 }
 
+bool cortex_m_saved(std::string_view b, u64 top, std::vector<std::pair<std::string, u64>>* regs) {
+    auto word = [&](size_t i) {
+        u32 v = 0;
+        for (size_t k = 4; k-- > 0;) v = v << 8 | static_cast<u8>(b[i * 4 + k]);
+        return static_cast<u64>(v);
+    };
+    const size_t words = b.size() / 4;
+    // (EXC_RETURN, as PendSV saved it on the ports that save it: 0xFFFFFFxx
+    // to thread mode on the process stack. ARM_CM4F/CM7: after r4-r11
+    // (word 8); ARMv8-M: PSPLIM then it (word 1), after the secure context
+    // with TrustZone (word 2).)
+    auto exc = [&](size_t i) { return i < words && (word(i) & 0xFFFFFF00u) == 0xFFFFFF00u && (word(i) & 0xC) == 0xC; };
+    size_t r4 = 0, hw = 0;
+    u64 ret = 0;
+    if (exc(8)) {
+        ret = word(8), r4 = 0, hw = 9;
+    } else if (exc(1)) {
+        ret = word(1), r4 = 2, hw = 10;
+    } else if (exc(2)) {
+        ret = word(2), r4 = 3, hw = 11;
+    } else {
+        r4 = 0, hw = 8;  // (ARM_CM3, CM0: r4-r11, then the core's frame)
+    }
+    const bool fpu = ret && !(ret & 0x10);  // (the FPU's s16-s31 saved too, and the core's frame the long one)
+    if (fpu) hw += 16;
+    if (hw + 8 > words) return false;
+    const u64 pc = word(hw + 6), xpsr = word(hw + 7);
+    if (!(xpsr & (1u << 24)) || pc & 1) return false;  // (Thumb's bit, set in every Cortex-M's xPSR; a pc is even)
+    regs->clear();
+    for (size_t i = 0; i < 8; ++i) regs->emplace_back("r" + std::to_string(4 + i), word(r4 + i));
+    static constexpr const char* kFrame[] = {"r0", "r1", "r2", "r3", "r12", "lr", "pc"};
+    for (size_t i = 0; i < 7; ++i) regs->emplace_back(kFrame[i], word(hw + i));
+    // (The stack before the switch: past the frame, and the word the core
+    // skipped to align it, xPSR's bit 9.)
+    const u64 sp = top + (hw + 8) * 4 + (fpu ? 72 : 0) + ((xpsr >> 9) & 1 ? 4 : 0);
+    regs->emplace_back("sp", sp);
+    return true;
+}
+
+std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks) {
+    std::string list;
+    for (const auto& [tcb, regs] : tasks) {
+        list += "(" + std::to_string(tcb) + ",[";
+        for (const auto& [n, v] : regs) list += "('" + n + "'," + std::to_string(v) + "),";
+        list += "]),";
+    }
+    const std::string script =
+        "import gdb\n"
+        "if gdb.selected_frame().architecture().name().startswith('arm'):\n"
+        "  for tcb, rs in [" + list + "]:\n"
+        "    old = [(n, int(gdb.parse_and_eval('$' + n))) for n, v in rs]\n"
+        "    try:\n"
+        "      for n, v in rs: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+        "      f = gdb.newest_frame()\n"
+        "      d = 0\n"
+        "      while f is not None and d < 8 and f.function() is not None:\n"
+        "        s = f.find_sal()\n"
+        "        print('W %d %d %s %s:%d' % (tcb, d, f.function().name, s.symtab.filename if s.symtab else '??', s.line))\n"
+        "        f = f.older()\n"
+        "        d += 1\n"
+        "    except Exception:\n"
+        "      pass\n"
+        "    finally:\n"
+        "      for n, v in old: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+        "      gdb.execute('maintenance flush register-cache', to_string=True)\n";
+    std::string s = "python exec(\"";
+    for (const char c : script) {
+        if (c == '\n') s += "\\n";
+        else if (c == '"' || c == '\\') s += '\\', s += c;
+        else s += c;
+    }
+    return s + "\")";
+}
+
+std::map<u64, std::string> rtos_where_read(std::string_view out) {
+    std::map<u64, std::string> at;
+    for (size_t i = 0; i < out.size();) {
+        const size_t nl = std::min(out.find('\n', i), out.size());
+        const std::vector<std::string_view> w = words(out.substr(i, nl - i));
+        i = nl + 1;
+        u64 tcb = 0, depth = 0;
+        if (w.size() != 5 || w[0] != "W" || !number(w[1], &tcb) || !number(w[2], &depth)) continue;
+        std::string_view file = w[4];
+        const size_t colon = file.rfind(':');
+        std::string_view base = file.substr(0, colon);
+        if (const size_t slash = base.rfind('/'); slash != std::string_view::npos) base = base.substr(slash + 1);
+        std::string frame(w[3]);
+        if (base != "??" && colon != std::string_view::npos && file.substr(colon + 1) != "0") frame += " (" + std::string(base) + ":" + std::string(file.substr(colon + 1)) + ")";
+        std::string& line = at[tcb];
+        if (depth < 4) line += (line.empty() ? "" : " \xE2\x86\x90 ") + frame;  // (its first frames: where, and what called it)
+    }
+    return at;
+}
+
 std::string rtos_task_words(const RtosTask& t) {
     std::string s = t.state;
     if (t.core >= 0) s += " (core " + std::to_string(t.core) + ")";
@@ -628,6 +722,7 @@ std::string rtos_task_words(const RtosTask& t) {
         s += " \xC2\xB7 stack least " + std::to_string(t.least_free) + " B free";
         if (t.size > 0) s += " of " + std::to_string(t.size) + " B";
     }
+    if (!t.at.empty()) s += " \xC2\xB7 in " + t.at;
     return s;
 }
 

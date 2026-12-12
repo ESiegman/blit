@@ -16,8 +16,12 @@ inline constexpr Encoding kEncodings[] = {Encoding::kUtf8, Encoding::kUtf8Bom, E
 const char* encoding_name(Encoding e);
 // From the start of a file's bytes (no more than this is looked at): a BOM
 // says; text with NULs at every other byte is UTF-16 without one; bytes
-// that are not UTF-8 are Latin-1; else UTF-8.
+// that are not UTF-8, with no UTF-8 past ASCII among them, are Latin-1;
+// else UTF-8 (a file mostly UTF-8 with a stray byte or two too: the
+// stray bytes are kept as they are, and written back so).
 Encoding encoding_guess(std::string_view head, bool whole);
+// How many bytes of them are not UTF-8 (each a byte of its own).
+size_t utf8_stray_bytes(std::string_view s, bool whole);
 // The bytes as UTF-8 (a BOM left out). False if they are not that
 // encoding's (an odd number of bytes in UTF-16, a lone surrogate).
 bool encoding_decode(std::string_view bytes, Encoding e, std::string* utf8);

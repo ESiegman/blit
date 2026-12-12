@@ -6,6 +6,7 @@
 // the set (its HTML through the reader, htmldoc.hpp), its links to the
 // set's other pages (devdocs://SLUG/PATH) followed in it.
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -44,9 +45,20 @@ namespace {
 
 std::string devdocs_dir() { return cache_dir() + "/docs/devdocs"; }
 
-// Where DevDocs is (docs.devdocs: another, a mirror or a test's stand-in, else DevDocs' own).
-std::string list_url(const std::string& base) { return base.empty() ? std::string("https://devdocs.io/docs.json") : base + "/docs.json"; }
-std::string set_url(const std::string& base, const std::string& slug, const char* file) {
+// Where DevDocs is (docs.devdocs: another, a mirror or a test's stand-in;
+// else BLIT_DEVDOCS_URL, which the tests set so that a command run from
+// them never reaches the network; else DevDocs' own).
+std::string devdocs_base(const std::string& base) {
+    if (!base.empty()) return base;
+    const char* e = std::getenv("BLIT_DEVDOCS_URL");
+    return e && *e ? std::string(e) : std::string();
+}
+std::string list_url(const std::string& setting) {
+    const std::string base = devdocs_base(setting);
+    return base.empty() ? std::string("https://devdocs.io/docs.json") : base + "/docs.json";
+}
+std::string set_url(const std::string& setting, const std::string& slug, const char* file) {
+    const std::string base = devdocs_base(setting);
     return (base.empty() ? std::string("https://documents.devdocs.io") : base) + "/" + slug + "/" + file;
 }
 

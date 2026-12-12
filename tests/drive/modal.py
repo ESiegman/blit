@@ -6,6 +6,7 @@ does when Vim asks it to save, close, split.)
 """
 
 import os
+import re
 import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.grammars.systemverilog = { extensions = { \"sv\" } }\n"
@@ -174,8 +175,15 @@ def test_motions_views_and_comments(t):
     t.check("the leader's keys are all commands the search has", run(t, "frame;leadercheck"), "leader ok")
     # (With the side panel open, a wide one: the card in the room beside it, not off the window's right edge.)
     box = run(t, "frame;lua:blit.opt.panel.width = 55;command:Show or hide the side panel;frame;text:\\;frame;leader:box")
-    nums = [int(n) for n in box.replace("card ", "").replace(" | room ", "-").replace(" | window ", "-").split("-")] if box.startswith("card ") else [0, 1, 1, 0, 0]
+    nums = [int(n) for n in box.split(" | height")[0].replace("card ", "").replace(" | room ", "-").replace(" | window ", "-").split("-")] if box.startswith("card ") else [0, 1, 1, 0, 0]
     t.check("the menu beside a wide side panel: in the room beside it (%s)" % box, nums[0] >= nums[2] and nums[1] <= nums[3] <= nums[4], True)
+    # (A group of more keys than a short window has room for: a page at a time, the card inside the window.)
+    short = lambda script: (fresh(t), (t.once(script, t.path("a.txt"), size="1000x500") or [""])[-1])[1]
+    box = short("frame;lua:blit.opt.panel.width = 55;command:Show or hide the side panel;frame;text:\\;text:g;frame;leader:box")
+    m = re.search(r"height (-?[0-9]+)-([0-9]+) of ([0-9]+) \| page 1 of ([0-9]+)", box)
+    t.check("a long group in a short window: inside it, in pages (%s)" % box, bool(m) and int(m.group(1)) >= 0 and int(m.group(2)) <= int(m.group(3)) and int(m.group(4)) > 1, True)
+    box = short("frame;lua:blit.opt.panel.width = 55;command:Show or hide the side panel;frame;text:\\;text:g;frame;key:Tab;frame;leader:box")
+    t.check("Tab: its next page", " | page 2 of " in box, True)
     t.check("gcc in a file with no comment markers says so", run(t, "frame;text:g;text:c;text:c;vimdump"), "NORMAL | Option 'commentstring' is empty. | 1:1 | hello world")
     t.check("gcc in a C file", run(t, "frame;open:%s/c.c;text:g;text:c;text:c;vimdump" % d), "NORMAL |  | 1:1 | // int x;")
     t.check("gc with a motion: the markers line up", run(t, "frame;open:%s/c.c;text:g;text:c;text:j;text:j;vimdump" % d), "NORMAL |  | 2:1 | //     int y;")

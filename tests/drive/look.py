@@ -207,9 +207,9 @@ def test_the_minimap(t):
     # a click puts the view over the line clicked on.
     got = mmbox(t, "fold.cpp", "command:Fold every block;frame;vim:G")
     t.check("the minimap's box at the end of a file with a fold", "ok" if re.fullmatch(r"29[89][0-9]-300[0-9]", got) else got, "ok")
-    got = mmbox(t, "wrap.cpp", "command:Toggle soft wrap;frame;vim:G")
+    got = mmbox(t, "wrap.cpp", "command:Soft wrap (on or off);frame;vim:G")
     t.check("the minimap's box at the end of a wrapped file", "ok" if re.fullmatch(r"29[89][0-9]-300[0-9]", got) else got, "ok")
-    got = mmbox(t, "wrap.cpp", "command:Toggle soft wrap;frame;vim:500G")
+    got = mmbox(t, "wrap.cpp", "command:Soft wrap (on or off);frame;vim:500G")
     t.check("the minimap's box over line 500 of a wrapped file", "ok" if re.fullmatch(r"49[0-9]-5[01][0-9]", got) else got, "ok")
 
 
@@ -253,7 +253,7 @@ def test_the_minimap_drawn_again(t):
         return lines_of(b)[0] - lines_of(a)[0]
 
     want = apart("long.cpp", "frame")
-    got = apart("wrap.cpp", "command:Toggle soft wrap;frame;vim:500G;frame")
+    got = apart("wrap.cpp", "command:Soft wrap (on or off);frame;vim:500G;frame")
     t.check("clicks on the minimap of a wrapped file land %d lines apart, not %d" % (got, want), want - 1 <= got <= want + 1, True)
 
 
@@ -276,7 +276,7 @@ def test_distraction_free_and_presentation(t):
     setup(t)
     minimap_files(t)
     out = t.once(
-        "workdir:%s;frame;focusdump;command:Toggle distraction-free mode;focusdump;command:Toggle presentation mode;focusdump;command:Toggle presentation mode;focusdump" % t.path("work"),
+        "workdir:%s;frame;focusdump;command:Distraction-free mode (on or off);focusdump;command:Presentation mode (on or off);focusdump;command:Presentation mode (on or off);focusdump" % t.path("work"),
         t.path("work/long.cpp"),
         size="1300x700",
         env={"BLIT_INIT": t.path("map.lua")},
@@ -291,7 +291,7 @@ def test_distraction_free_and_presentation(t):
     # The side panel asked for in either (a tab's command, or showing it): the
     # mode left, the panel there (not given the keyboard unseen).
     out = t.once(
-        "workdir:%s;frame;command:Toggle presentation mode;command:Show Problems;focusdump;command:Toggle distraction-free mode;command:Show or hide the side panel;focusdump" % t.path("work"),
+        "workdir:%s;frame;command:Presentation mode (on or off);command:Show Problems;focusdump;command:Distraction-free mode (on or off);command:Show or hide the side panel;focusdump" % t.path("work"),
         t.path("work/long.cpp"),
         size="1300x700",
         env={"BLIT_INIT": t.path("map.lua")},

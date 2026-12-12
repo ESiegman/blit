@@ -32,9 +32,11 @@
 #include "grid.hpp"
 #include "highlight.hpp"
 #include "keymods.hpp"
+#include "lsp.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "tclsession.hpp"
+#include "timingpaths.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -102,12 +104,27 @@ struct App::TclUi {
     struct Asked {
         std::string cmd;
         std::function<void(const TclEvent&)> quiet;  // (blit's own question: its answer to this, not the tab)
+        u64 sent_ns = 0;
+        size_t shown = 0;  // (the lines it printed shown as they came: its answer's output has them first)
     };
+    std::string prompt = std::string(kPrompt);  // (as last shown: "running 0:35  " while a command runs)
+    i64 clock_shown = -1;
+    // When the command the tab waits for was sent (0: none; blit's own quiet questions not counted).
+    u64 running_since() const {
+        u64 since = 0;
+        for (const auto& [id, a] : asked)
+            if (!a.quiet && (!since || a.sent_ns < since)) since = a.sent_ns;
+        return since;
+    }
     std::map<u64, Asked> asked;
     std::string pending;  // (lines sent with no session yet: sent once one has started)
     std::vector<std::string> commands;  // (info commands, once asked)
     bool asked_commands = false;
     u32 reports = 0;
+    // The reports (.rpt) in the session's folder when a command was typed,
+    // by their time: those a command then wrote (report_timing_summary
+    // -file, a sourced build script's) told once it has answered.
+    std::map<std::string, i64> rpts;
     // Builds run in the session for a task (the warm vivado below): each's
     // log, which the task's stand-in prints as it grows, by its command's id.
     struct Warm {
@@ -117,12 +134,53 @@ struct App::TclUi {
     std::map<u64, Warm> warm;
 };
 
+// The tools, each marked where its session is running, or where it is not
+// installed (here: on another machine it is said when it is started).
 void App::tcl_open() {
-    std::vector<std::string> names;
-    for (const TclTool& t : kTclTools) names.emplace_back(t.name);
+    if (!tclui_) tclui_ = std::make_shared<TclUi>();
+    const TclUi& u = *tclui_;
+    const bool running = u.session && !u.session->ended();
+    const std::string root = build_root();
+    std::vector<std::string> names, notes;
+    for (const TclTool& t : kTclTools) {
+        names.emplace_back(t.name);
+        bool here = is_remote(root) || !Lsp::find_program(std::string(t.program)).empty();
+        if (!here && t.program == "vivado")
+            for (const char* dir : {"/tools/Xilinx", "/opt/Xilinx"}) here = here || fs_kind(dir) == 2;
+        notes.push_back(running && u.tool == t.name ? (u.running_since() ? "running a command" : "running") : here ? "" : "not installed");
+    }
     find_choose_item("Open a Tcl console", std::move(names), [this](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < std::size(kTclTools)) tcl_start(static_cast<size_t>(i));
+        if (i < 0 || static_cast<size_t>(i) >= std::size(kTclTools)) return;
+        // (Another tool's session ends this one's: asked first where it is Vivado's, or busy.)
+        const TclUi& v = *tclui_;
+        if (v.session && !v.session->ended() && v.tool != kTclTools[i].name && (v.tool == "Vivado" || v.running_since()) &&
+            !confirm("End the " + v.tool + " session" + (v.running_since() ? ", which is running a command," : "") + " to start " + std::string(kTclTools[i].name) + "'s? What it has open (a design, a checkpoint) is lost.", "End it"))
+            return;
+        tcl_start(static_cast<size_t>(i));
     });
+    find_notes(std::move(notes));
+}
+
+// "Open the routed checkpoint in the Tcl console": the build's routed
+// design (build/post_route.dcp, as blit's build.tcl keeps it, else a
+// project run's *_routed.dcp) opened in Vivado's session, for timing
+// closure at the console.
+void App::tcl_open_checkpoint() {
+    const std::string root = build_root();
+    std::string dcp = root + "/build/post_route.dcp";
+    if (is_remote(root) || fs_kind(dcp) != 1) {
+        dcp.clear();
+        if (!is_remote(root))
+            for (const std::string& f : files_under(root, {"_routed.dcp"}, 4, 16)) dcp = f;
+    }
+    if (dcp.empty()) return notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
+    if (!tclui_) tclui_ = std::make_shared<TclUi>();
+    const TclUi& u = *tclui_;
+    if (u.session && !u.session->ended() && u.tool != "Vivado" && u.running_since() && !confirm("End the " + u.tool + " session, which is running a command, to start Vivado's?", "End it"))
+        return;
+    tcl_start(0);  // (Vivado's: kept where it runs)
+    const std::string rel = dcp.starts_with(root + "/") ? dcp.substr(root.size() + 1) : dcp;
+    tcl_command("open_checkpoint " + tcl_quote(rel));
 }
 
 // A session of the tool started in the project's folder (one already
@@ -208,10 +266,18 @@ void App::tcl_fill(bool to_input) {
         add(s.text, s.style);
         add("\n", 0);
     }
-    add(kPrompt, 3);
+    // (While a command runs: for how long, in the prompt's place.)
+    u.prompt = std::string(kPrompt);
+    u.clock_shown = -1;
+    if (const u64 since = u.running_since()) {
+        const u64 s = (now_ns() - since) / 1'000'000'000ull;
+        u.clock_shown = static_cast<i64>(s);
+        u.prompt = "running " + std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60) + "  ";
+    }
+    add(u.prompt, 3);
     add(u.input, 0);
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, kPrompt.size() + u.at);
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, u.prompt.size() + u.at);
 }
 
 // The line typed on, again, alone.
@@ -222,7 +288,7 @@ void App::tcl_line() {
     if (!d) return;
     Editor& ed = d->ed;
     if (ed.buf.line_count() != u.lines.size() + 1) return tcl_fill(true);
-    const u64 start = ed.buf.line_start(ed.buf.line_count() - 1) + kPrompt.size();
+    const u64 start = ed.buf.line_start(ed.buf.line_count() - 1) + u.prompt.size();
     if (start > ed.buf.size()) return tcl_fill(true);
     ed.replace(start, ed.buf.size(), u.input);
     ed.mark_saved();
@@ -242,7 +308,7 @@ u64 App::tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> q
     if (!tclui_ || !tclui_->session || tclui_->session->ended()) return 0;
     TclUi& u = *tclui_;
     const u64 id = u.session->send(cmd);
-    u.asked[id] = {cmd, std::move(quiet)};
+    u.asked[id] = {cmd, std::move(quiet), now_ns(), 0};
     return id;
 }
 
@@ -266,8 +332,55 @@ void App::tcl_command(const std::string& cmd) {
     if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
     u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
     if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
-    else tcl_send(cmd);
+    else tcl_send(cmd), u.rpts = tcl_reports(u.dir);
     tcl_fill(true);
+}
+
+// The reports in a session's folder (here; to a depth of 4: a project's
+// runs), by their times.
+std::map<std::string, i64> App::tcl_reports(const std::string& dir) {
+    std::map<std::string, i64> out;
+    if (dir.empty() || is_remote(dir)) return out;
+    for (const std::string& f : files_under(dir, {".rpt"}, 4, 400))
+        if (struct stat st {}; ::stat(f.c_str(), &st) == 0) {
+#if defined(__APPLE__)
+            out[f] = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+            out[f] = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+        }
+    return out;
+}
+
+// What a command typed in the console made of timing: report_timing's paths
+// in its output, and the reports it wrote (a timing one's paths in the
+// Timing tab, each named in the console, Enter opening it).
+void App::tcl_reports_taken(const std::string& cmd, const std::string& output) {
+    TclUi& u = *tclui_;
+    bool timed = false;
+    if (std::vector<TimingPath> paths = timing_paths(output); !paths.empty()) {
+        timing_set(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir, false);
+        u.lines.push_back({"(its paths in the Timing tab)", 4, {}, {}});
+        timed = true;
+    }
+    if (u.dir.empty() || is_remote(u.dir)) return;
+    const std::map<std::string, i64> now = tcl_reports(u.dir);
+    std::vector<std::string> made;
+    for (const auto& [f, t] : now)
+        if (const auto was = u.rpts.find(f); was == u.rpts.end() || was->second != t) made.push_back(f);
+    u.rpts = now;
+    for (const std::string& f : made) {
+        const std::string rel = f.starts_with(u.dir + "/") ? f.substr(u.dir.size() + 1) : f;
+        std::string text;
+        if (!timed && f.find("timing") != std::string::npos && fs_read(f, &text, 64u << 20))
+            if (std::vector<TimingPath> paths = timing_paths(text); !paths.empty()) {
+                timing_set(std::move(paths), rel, u.dir, false);
+                timed = true;
+                u.lines.push_back({"wrote " + rel + " (its paths in the Timing tab)", 4, f, "file"});
+                continue;
+            }
+        u.lines.push_back({"wrote " + rel, 4, f, "file"});
+    }
 }
 
 // What the session said: its answers in the tab, as what they are.
@@ -277,11 +390,15 @@ void App::tcl_sync() {
     TclUi& u = *tclui_;
     bool changed = false;
     for (TclEvent& e : u.session->poll()) {
-        if (e.kind == TclEvent::kLine) {  // (a line as it came: a warm build's goes to its log)
+        if (e.kind == TclEvent::kLine) {  // (a line as it came: a warm build's goes to its log; a command typed's in the tab)
             if (const auto w = u.warm.find(e.id); w != u.warm.end()) {
                 std::fputs(e.text.c_str(), w->second.log);
                 std::fputc('\n', w->second.log);
                 std::fflush(w->second.log);
+            } else if (const auto a = u.asked.find(e.id); a != u.asked.end() && !a->second.quiet) {
+                u.lines.push_back({std::move(e.text), 0, {}, {}});
+                ++a->second.shown;
+                changed = true;
             }
             continue;
         }
@@ -323,7 +440,13 @@ void App::tcl_sync() {
                 at = nl + 1;
             }
         };
-        if (!e.output.empty()) put(e.output, 0);
+        // (its output, less the lines shown as they came)
+        std::string_view output = e.output;
+        for (size_t k = 0; k < a.shown && !output.empty(); ++k) {
+            const size_t nl = output.find('\n');
+            output = nl == std::string_view::npos ? std::string_view() : output.substr(nl + 1);
+        }
+        if (!output.empty()) put(output, 0);
         if (!e.ok) {
             put(e.result, 2);
             continue;
@@ -335,6 +458,8 @@ void App::tcl_sync() {
         } else if (!e.result.empty()) {
             put(e.result, 0);
         }
+        // (timing: its paths in the Timing tab; the reports it wrote, named)
+        if (!a.quiet) tcl_reports_taken(a.cmd, e.output);
         // (a report: in the Report view too)
         if (is_report(a.cmd, e.output)) {
             std::string err;
@@ -363,6 +488,10 @@ void App::tcl_sync() {
 // Enter on a design object: its place in the sources.
 void App::tcl_object_go(const std::string& name, const std::string& kind) {
     TclUi& u = *tclui_;
+    if (kind == "file") {  // (a report a command wrote)
+        open_path(name.c_str());
+        return;
+    }
     if (u.tool == "Vivado" && kind == "cells") {
         const std::string cell = "[lindex [get_cells -quiet " + tcl_quote(name) + "] 0]";
         tcl_send("list [get_property -quiet FILE_NAME " + cell + "] [get_property -quiet LINE_NUMBER " + cell + "]", [this, name](const TclEvent& e) {
@@ -750,11 +879,21 @@ bool App::tcl_vivado_running() const { return tclui_ && tclui_->session && !tclu
 
 bool App::tcl_busy() const { return tclui_ && !tclui_->asked.empty(); }
 
+// Till the running command's time on show is a second on (-1: none runs).
+int App::tcl_wait_ms() const {
+    if (!tclui_ || !tclui_->doc) return -1;
+    const u64 since = tclui_->running_since();
+    if (!since) return tclui_->clock_shown >= 0 ? 0 : -1;  // (it has ended: the prompt back)
+    const u64 ran = now_ns() - since;
+    if (static_cast<i64>(ran / 1'000'000'000ull) != tclui_->clock_shown) return 0;
+    return static_cast<int>((1'000'000'000ull - ran % 1'000'000'000ull) / 1'000'000ull) + 1;
+}
+
 std::string App::tcl_dump() const {
     if (!tclui_) return "no session";
     std::string out = tclui_->tool + (tclui_->session && !tclui_->session->ended() ? " running" : " ended");
     for (const TclUi::Said& s : tclui_->lines) out += " | " + std::string(s.style == 2 ? "!" : s.object.empty() ? "" : "@") + s.text;
-    return out + " | > " + tclui_->input;
+    return out + " | " + (tclui_->running_since() ? tclui_->prompt : std::string("> ")) + tclui_->input;  // (while a command runs: for how long)
 }
 
 }  // namespace blit

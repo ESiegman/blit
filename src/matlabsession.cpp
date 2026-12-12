@@ -447,6 +447,43 @@ switch varargin{1}
             fprintf('\001X%s\n%s\n', id, err.message);
         end
         fprintf('\001E%s %d\n', id, status);
+    case 'hit'  % (a breakpoint's hit count, the debug adapter's condition: true from the Nth time it is met on)
+        hits = getappdata(groot, 'blit_hits');
+        if isempty(hits)
+            hits = containers.Map();
+        end
+        n = 1;
+        if isKey(hits, varargin{2})
+            n = hits(varargin{2}) + 1;
+        end
+        hits(varargin{2}) = n;
+        setappdata(groot, 'blit_hits', hits);
+        out = n >= varargin{3};
+    case 'log'  % (a logpoint, the debug adapter's condition: its message said, each {expression} the caller's value; never a stop)
+        msg = varargin{2};
+        text = '';
+        while true
+            [a, b] = regexp(msg, '\{[^{}]*\}', 'once');
+            if isempty(a)
+                break
+            end
+            try
+                v = evalin('caller', msg(a + 1:b - 1));
+                if ischar(v) || isstring(v)
+                    v = char(v);
+                elseif (isnumeric(v) || islogical(v)) && isscalar(v)
+                    v = num2str(v);
+                else
+                    v = strtrim(evalc('disp(v)'));
+                end
+            catch err
+                v = ['<' err.message '>'];
+            end
+            text = [text msg(1:a - 1) v]; %#ok<AGROW>
+            msg = msg(b + 1:end);
+        end
+        fprintf('%s\n', [text msg]);
+        out = false;
 end
 end
 
@@ -526,6 +563,13 @@ switch what
         write_text(answer, jsonencode(struct('frames', {frames}, 'current', max(at, 1))));
     case 'path'
         write_text(answer, jsonencode(struct('path', {strsplit(path, pathsep)}, 'initial', {strsplit(s.path, pathsep)}, 'pwd', pwd)));
+    case 'breaks'  % (the lines MATLAB has breakpoints on in a file: where the debug adapter's dbstop put them)
+        b = dbstatus(args{1});
+        lines = [];
+        for k = 1:numel(b)
+            lines = [lines, reshape(b(k).line, 1, [])]; %#ok<AGROW>
+        end
+        write_text(answer, jsonencode(struct('lines', {num2cell(unique(lines))})));
     case 'shadows'
         root = args{1};
         files = dir(fullfile(root, '**', '*.m'));

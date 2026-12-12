@@ -56,6 +56,16 @@ def test_fpga_needs_constraints(t):
     t.check("and its views", out[-1], "yes")
 
 
+def test_hls_project(t):
+    # A Vitis HLS project: its C++ is an FPGA's, so the HLS commands are
+    # offered with no .xdc or HDL beside it; the rest of an FPGA's are not.
+    d = t.path("hls")
+    t.write("hls/hls_config.cfg", "part=xc7a35tcpg236-1\n[hls]\nsyn.top=fir\n")
+    t.write("hls/fir.cpp", "void fir(int* y, int x) { *y = x; }\n")
+    out = scan(t, d, "allows:Run HLS synthesis;allows:Point clangd at Vitis HLS's headers;allows:Show the pins")
+    t.check("an HLS project: its HLS commands, not a board's pins", out[-3:], ["yes", "yes", "no"])
+
+
 def test_hip_kernels(t):
     d = t.path("gpu")
     t.write("gpu/kernels/saxpy.hip", HIP)
@@ -63,6 +73,17 @@ def test_hip_kernels(t):
     gpu = [l for l in out if l[2:].startswith("HIP kernels")]
     t.check("a .hip file: a GPU target", len(gpu), 1)
     t.check("its kernels found", "saxpy" in gpu[0], True)
+
+
+def test_kinds_forced_on_or_off(t):
+    # init.lua's commands.*: a kind's commands offered always, or never,
+    # whatever the project has (UX-5, FEAT-10).
+    t.init('blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.commands.fpga = "on"\nblit.opt.commands.gpu = "off"\n')
+    d = t.path("forced")
+    t.write("forced/CMakeLists.txt", CMAKE)
+    t.write("forced/kernels/saxpy.hip", HIP)
+    out = scan(t, d, "allows:Show the pins;allows:Show the GPU's waves;allows:Show the peripherals")
+    t.check("an FPGA's on with no FPGA, a GPU's off with kernels, a board's as the project has", out[-3:], ["yes", "no", "no"])
 
 
 def test_fixtures_and_scratch_are_not_targets(t):
@@ -165,6 +186,8 @@ def test_command_families(t):
     t.write("plain2/CMakeLists.txt", CMAKE)
     t.write("plain2/main.cpp", "int main() {}\n")
     ask = "allows:Share this session…;allows:Show the Simulink model;allows:Show the UVM class hierarchy"
-    t.check("auto: as without it", scan(t, d, ask)[-3:], ["yes", "yes", "no"])
+    # (The Simulink model's command is MATLAB code's, as without the setting: none here.)
+    t.check("auto: as without it", scan(t, d, ask)[-3:], ["yes", "no", "no"])
     off = 'lua:blit.opt.commands.share = "off";lua:blit.opt.commands.eda = false;lua:blit.opt.commands.verification = "on";'
     t.check("off hides a family, on offers it anyway", scan(t, d, off + ask)[-3:], ["no", "no", "yes"])
+    t.check("on offers the Simulink model's with no MATLAB code", scan(t, d, 'lua:blit.opt.commands.eda = "on";' + ask)[-3:], ["yes", "yes", "no"])
