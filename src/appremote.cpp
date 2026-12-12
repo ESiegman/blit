@@ -317,6 +317,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
     if (script_) script_opened(d.id, fresh);
     if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
+    snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
 
 // Quitting: programs the agents there keep working (a build, a profiling
@@ -792,13 +793,27 @@ void App::copy_pick(bool here) {
     find_copy_for(from, here);
 }
 
+void App::copy_thread(std::function<void(std::stop_token)> work) {
+    std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
+    auto ended = std::make_shared<std::atomic<bool>>(false);
+    copy_threads_.push_back({ended, std::jthread([ended, work = std::move(work)](std::stop_token stop) {
+                                 work(stop);
+                                 ended->store(true);
+                             })});
+}
+
+void App::copy_threads_end() {
+    for (CopyThread& c : copy_threads_) c.thread.request_stop();
+    copy_threads_.clear();  // (each joined: a copy stops between its parts, a folder's listing as it ends)
+}
+
 void App::copy_file(const std::string& from, const std::string& to) {
     if (from == to) return notify("A copy cannot be saved over its own file", kWarn);
     const bool changed = pane_->doc->ed.path == from && pane_->doc->ed.modified();
     ++copies_;
-    copy_threads_.emplace_back([this, from, to, changed](std::stop_token stop) {
-        std::string bytes, why;
-        const bool ok = fs_read_whole(from, &bytes, &why, 4ull << 30, stop) && fs_write(to, bytes, &why);
+    copy_thread([this, from, to, changed](std::stop_token stop) {
+        std::string why;
+        const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {
             std::lock_guard lock(copy_mu_);
             if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + shown(to) + (changed ? " (as it was last saved)" : ""), kInfo);

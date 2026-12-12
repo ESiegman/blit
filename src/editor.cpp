@@ -4,7 +4,9 @@
 #include "remote.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <set>
+#include <thread>
 
 #include "scan.hpp"
 #include "utf8.hpp"
@@ -65,17 +67,25 @@ u64 point_before(const Buffer& buf, u64 off, u32* cp) {
 
 // ---------------------------------------------------------------- files
 
+// (A snapshot's copy is made at memory speed as soon as the writer takes
+// it: a wait here is short, and rare.)
+void Editor::PieceReaders::wait() const {
+    while (n->load() > 0) std::this_thread::sleep_for(std::chrono::microseconds(200));
+}
+
 bool Editor::open(const char* file, std::string* err) {
     if (is_remote(file)) {  // (another machine's is read on a thread, and given to open_bytes)
         *err = std::string("cannot open here: ") + file;
         return false;
     }
+    piece_readers.wait();  // (the bytes a snapshot being written points at go now)
     if (!buf.load_file(file, err)) return false;
     opened(file);
     return true;
 }
 
 void Editor::open_bytes(const std::string& file, std::string_view bytes) {
+    piece_readers.wait();
     buf.load_bytes(bytes);
     opened(file);
 }

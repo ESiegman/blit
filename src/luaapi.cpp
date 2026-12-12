@@ -16,6 +16,7 @@
 #include <set>
 
 #include "finder.hpp"
+#include "loginpath.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
 #include "secret.hpp"
@@ -1264,6 +1265,7 @@ struct ScriptApi {
             s.jobs->set_notify([] {
                 post_wake(Wake::kScript);
             });
+            if (!a.env_settled_) s.jobs->hold();  // (init.lua's: started once blit's environment is set)
         }
         if (lua_isfunction(L, 3)) {
             lua_pushvalue(L, 3);
@@ -1278,7 +1280,14 @@ struct ScriptApi {
         s.unref(calls.out);
         s.unref(calls.err);
         spec.stream_out = spec.stream_err = false;
-        const u64 id = s.jobs->start(std::move(spec));
+        // (One init.lua waits for, as blit starts: run now even so, with the
+        // login shell's PATH taken first; the main thread, the only one that
+        // sets blit's environment, waits for it meanwhile.)
+        const bool early = !a.env_settled_;
+#if !defined(_WIN32)
+        if (early) adopt_login_path_finish();
+#endif
+        const u64 id = s.jobs->start(std::move(spec), early);
         const u64 limit = now_ns() + static_cast<u64>(timeout_ms > 0 ? timeout_ms : static_cast<i64>(a.cfg_.script_timeout_ms)) * 1'000'000;
         JobEvent done;
         bool finished = false;

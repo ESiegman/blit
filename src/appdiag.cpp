@@ -364,7 +364,7 @@ void App::trust_check(const std::string& dir) {
     if (folder_trust_asked(top)) return;
     if (!is_remote(dir)) return trust_offer(dir, held_files(dir));
     folder_trust_later(top);  // (asked once, whatever the thread finds)
-    copy_threads_.emplace_back([this, dir] {
+    copy_thread([this, dir](std::stop_token) {
         std::vector<std::string> files = folder_held_back(dir) || !folder_scripts_ok(dir) ? held_files(dir) : std::vector<std::string>{};
         std::lock_guard lock(later_mu_);
         later_.push_back([this, dir, files = std::move(files)] {
@@ -666,6 +666,7 @@ std::vector<App::JobItem> App::jobs_list() {
     if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { build_stop(); }});
     if (debugui_ && debug_running()) out.push_back({"A debug session", [this] { debug_command("stop"); }});
     if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
+    if (sweep_running()) out.push_back({"A parameter sweep", [this] { sweep_stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
         out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
                            if (script_ && script_->jobs) script_->jobs->stop_all();

@@ -18,6 +18,7 @@
 #include "app.hpp"
 #include "git.hpp"
 #include "secretscan.hpp"
+#include "datafile.hpp"
 #include "build.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
@@ -181,14 +182,34 @@ struct App::GitUi final : GitPanel::Host {
     }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }
-    std::string secret_in_commit(const std::string& root, bool staged) override {
-        if (!app.cfg_.secret_scan || root.empty()) return {};
-        std::string diff;
-        if (!fs_run(root, git_guard_sh(root) + (staged ? "git diff --cached -U0 --no-color --no-ext-diff --no-textconv" : "git diff HEAD -U0 --no-color --no-ext-diff --no-textconv"), &diff, 10000)) return {};
-        const std::vector<SecretHit> hits = secret_scan_diff(diff);
-        if (hits.empty()) return {};
-        return hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
-               (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
+    // (git diff read straight, not through a login shell, on a worker; on
+    // the machine the repository is on. In a folder not trusted, with what
+    // keeps its own git settings from running anything: git.hpp.)
+    bool secret_in_commit(const std::string& root, bool staged, std::function<void(const std::string&)> then) override {
+        if (!app.cfg_.secret_scan || root.empty()) return false;
+        std::string host, dir = root;
+        if (is_remote(root) && !split_remote(root, &host, &dir)) return false;
+        std::vector<std::string> argv = {"git", "-C", dir, "diff"};
+        if (staged) argv.push_back("--cached");
+        else argv.push_back("HEAD");
+        argv.insert(argv.end(), {"-U0", "--no-color", "--no-ext-diff", "--no-textconv"});
+        std::weak_ptr<GitUi> ui = app.gitui_;
+        app.cpp_job([host, root, argv = std::move(argv), ui, then = std::move(then)](std::stop_token stop) mutable -> std::function<void(App&)> {
+            const std::vector<std::string> guard = git_guard("git", root);
+            argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+            std::string diff, err, why;
+            std::string said;
+            if (engine_capture(host, std::move(argv), "", 10'000, stop, &diff, &err, nullptr, &why)) {
+                const std::vector<SecretHit> hits = secret_scan_diff(diff);
+                if (!hits.empty())
+                    said = hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
+                           (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
+            }
+            return [ui, then = std::move(then), said = std::move(said)](App&) {
+                if (ui.lock()) then(said);
+            };
+        });
+        return true;
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     u64 front_doc(bool* read_only) override {
@@ -1002,6 +1023,8 @@ void App::git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCod
 bool App::gitui_colouring_idle() const {
     return std::ranges::all_of(gitui_->colouring, [](const auto& c) { return c.first->done.load(); });
 }
+
+bool App::gitui_scanning() const { return git_jobs_ > 0 || (gitui_ && gitui_->panel.scanning()); }
 
 // The colours worked out for diff and merge tabs, taken by those whose
 // text is still what they were worked out for.

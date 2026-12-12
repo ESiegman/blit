@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "loginpath.hpp"
 #include "lfs.hpp"
 #include "applua.hpp"
 
@@ -239,6 +240,9 @@ bool App::init(std::string* err) {
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (script_) t_script_ns_ = now_ns() - t_script;
     crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
+#if !defined(_WIN32)
+    adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
+#endif
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
@@ -347,6 +351,13 @@ bool App::init(std::string* err) {
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
+    // blit's own environment is set (setenv: the login shell's, the plots'
+    // and MATLAB's helpers', above, and the Vulkan driver chosen by the
+    // GPU's start): no thread of blit's may read it or spawn with it as that
+    // happens, so the programs init.lua and the plugins started meanwhile
+    // start only now. (blit sets nothing in it after this.)
+    env_settled_ = true;
+    if (script_ && script_->jobs) script_->jobs->release();
     if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
     apply_present_mode();
@@ -955,7 +966,13 @@ bool App::open_path(const char* p, bool must_exist) {
         if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
-        if (!fresh->nb && !fresh->mlx) undo_restore(*fresh);  // (its undo history, kept when it was last closed with this text)
+        // (Its undo history, kept when it was last closed with this text:
+        // a session's tabs' read once the window is up, a few a frame, not
+        // all before the first; each reads its file through to hash it.)
+        if (!fresh->nb && !fresh->mlx) {
+            if (restoring_) undo_later_.push_back(fresh->id);
+            else undo_restore(*fresh);
+        }
     } else {
         SDL_PathInfo info;
         if (SDL_GetPathInfo(p, &info)) {  // it is there, and cannot be read
@@ -2220,6 +2237,7 @@ Renderer::Result App::frame(FrameStats* st) {
         grammars_pending_ = false;
         want_grammars();
     }
+    undo_later_take();  // (and the undo histories a session's tabs came back without)
     git_follow();  // and git, about the file in front
     build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
@@ -2938,7 +2956,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_Y:
                 if (pane_->doc->ed.redo()) scroll_to_cursor();
                 return;
-            case SDLK_S: save(); return;
+            case SDLK_S: save_key(); return;  // (formatted first off the main thread, with format.on_save)
             case SDLK_N:  // a new file (the file tree, with the keyboard, has had Cmd+N first: a new file there)
                 if (shift || (k.mod & SDL_KMOD_ALT)) break;
                 tab_new();
@@ -3334,6 +3352,7 @@ std::vector<std::string> App::busy_now() const {
     add(capture_busy(), "capture");
     add(sudo_busy(), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
+    add(!formatting_.empty(), "formatting");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");

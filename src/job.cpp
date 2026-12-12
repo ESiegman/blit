@@ -1,7 +1,9 @@
 #include "job.hpp"
+#include "fsio.hpp"  // (errno_text)
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 
 #if !defined(_WIN32)
@@ -84,7 +86,7 @@ std::vector<JobEvent> Jobs::take() {
     return out;
 }
 
-u64 Jobs::start(JobSpec spec) {
+u64 Jobs::start(JobSpec spec, bool now) {
     auto job = std::make_unique<Job>();
     job->id = next_++;
     Job* j = job.get();
@@ -96,14 +98,43 @@ u64 Jobs::start(JobSpec spec) {
         }
 #endif
     ++running_;
-    j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token) mutable { run(j, std::move(s)); });
+    if (held_ && !now) j->held = std::move(spec);
+    else j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token) mutable { run(j, std::move(s)); });
     jobs_.push_back(std::move(job));
     return j->id;
+}
+
+void Jobs::hold() { held_ = true; }
+
+void Jobs::release() {
+    held_ = false;
+    for (const std::unique_ptr<Job>& job : jobs_) {
+        if (!job->held) continue;
+        Job* j = job.get();
+        if (j->held_stopped) {  // (asked to end before it began: not run at all, and ended as a program SIGTERM ends)
+            JobEvent e;
+            e.id = j->id;
+            e.code = 128 + SIGTERM;
+            std::function<void(JobEvent&&)> sink = std::move(j->held->sink);
+            j->held.reset();
+            --running_;
+            j->done = true;
+            if (sink) sink(std::move(e));
+            else push(std::move(e));
+            continue;
+        }
+        j->thread = std::jthread([this, j, s = std::move(*j->held)](std::stop_token) mutable { run(j, std::move(s)); });
+        j->held.reset();
+    }
 }
 
 bool Jobs::stop(u64 id) {
     for (const std::unique_ptr<Job>& j : jobs_)
         if (j->id == id && !j->done.load()) {
+            if (j->held) {
+                j->held_stopped = true;
+                return true;
+            }
             j->thread.request_stop();
 #if !defined(_WIN32)
             {
@@ -157,16 +188,16 @@ void Jobs::run(Job* job, JobSpec spec) {
     }
     int in[2], out[2], err[2];
     if (pipe(in) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         return finish();
     }
     if (pipe(out) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         close(in[0]), close(in[1]);
         return finish();
     }
     if (pipe(err) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         close(in[0]), close(in[1]), close(out[0]), close(out[1]);
         return finish();
     }
@@ -239,7 +270,7 @@ void Jobs::run(Job* job, JobSpec spec) {
         else if (rc == ENOENT && spec.argv[0].find('/') == std::string::npos)
             last.err = not_installed(spec.argv[0], {});  // (not on the PATH: what runs through here, blit runs as asked)
         else
-            last.err = "cannot run " + spec.argv[0] + ": " + std::strerror(rc);
+            last.err = "cannot run " + spec.argv[0] + ": " + errno_text(rc);
         return finish();
     }
     job->pid = pid;

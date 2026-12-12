@@ -1144,10 +1144,10 @@ void App::run_script(const char* script) {
                 settle_until(
                     [&] {
                         if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
-                        if (!git_.idle() || git_due_ns_) return quiet = 0, false;
+                        if (!git_.idle() || git_due_ns_ || gitui_scanning()) return quiet = 0, false;
                         frame();
                         sync_git();
-                        quiet = git_.idle() && !git_due_ns_ ? quiet + 1 : 0;
+                        quiet = git_.idle() && !git_due_ns_ && !gitui_scanning() ? quiet + 1 : 0;
                         return quiet >= 2;
                     },
                     20'000);

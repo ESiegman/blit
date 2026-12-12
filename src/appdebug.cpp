@@ -179,6 +179,17 @@ struct App::DebugUi final : Debugger::Host {
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
+    // (On cpp_job's workers; what comes back is run only while the debugger is.)
+    void background(std::function<std::function<void()>(std::stop_token)> job) override {
+        std::weak_ptr<DebugUi> ui = app.debugui_;
+        app.cpp_job([job = std::move(job), ui](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = job(stop);
+            if (!then) return {};
+            return [then = std::move(then), ui](App&) {
+                if (ui.lock()) then();
+            };
+        });
+    }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 

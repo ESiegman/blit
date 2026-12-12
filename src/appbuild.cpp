@@ -392,6 +392,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     test_junit_again();  // (a run that wrote a JUnit report: its results)
     test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
+    pio_programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);

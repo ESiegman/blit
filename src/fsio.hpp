@@ -2,6 +2,7 @@
 // Files and folders, here or on another machine (ssh://host/path, through
 // blit's agent): what the build systems are found from and new projects
 // are written with.
+#include <cstring>
 #include <functional>
 #include <initializer_list>
 #include <stop_token>
@@ -13,6 +14,22 @@
 #include "common.hpp"
 
 namespace blit {
+
+// errno's words, as std::strerror gives them, but safe on any thread
+// (strerror's buffer is shared: strerror_r, in whichever of its two forms
+// the C library has).
+namespace detail {
+inline const char* strerror_words(int r, const char* buf) { return r == 0 ? buf : "unknown error"; }
+inline const char* strerror_words(const char* r, const char*) { return r; }
+}  // namespace detail
+inline std::string errno_text(int e) {
+    char buf[256] = "";
+#if defined(_WIN32)
+    return strerror_s(buf, sizeof buf, e) == 0 ? buf : "unknown error";
+#else
+    return detail::strerror_words(::strerror_r(e, buf, sizeof buf), buf);
+#endif
+}
 
 struct FsEntry {
     std::string name;
@@ -65,6 +82,13 @@ i64 fs_remote_stamp(const std::string& path);
 // place (safewrite.hpp: a read-only file refused unless flags has
 // SafeWrite::kForce); on another, through its agent, which does the same.
 bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags = 0);
+// A file copied, here or to or from another machine, a part of a few MB at
+// a time (a dump or a core of gigabytes is never held here whole), written
+// beside the file named and put in its place once all of it is there. One
+// larger than a few MB is shown on the bottom row as it goes, where a click
+// stops it, as `stop` does. False, and why, if it could not be (the file
+// named is then as it was). A worker's call.
+bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
 bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
