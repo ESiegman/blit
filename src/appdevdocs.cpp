@@ -94,7 +94,7 @@ void DevDocsFeature::fetch(const std::string& what, const std::string& slug, con
     f->what = what;
     f->slug = slug;
     sets().fetches.push_back(f);
-    f->th = std::jthread([this, f, script](std::stop_token) {
+    f->th = std::jthread([f, script](std::stop_token) {
         EngineSpec es;
         es.argv = {"/bin/sh", "-c", script};
         es.timeout_ms = 600'000;

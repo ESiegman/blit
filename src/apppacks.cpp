@@ -7,6 +7,7 @@
 // that are web addresses fetched, into blit's cache, whose packs folder the
 // document library reads. The SVD becomes the board's board.svd. Nothing
 // is fetched but on this command.
+#include <memory>
 #include <sys/stat.h>
 
 #include <cctype>
@@ -15,13 +16,16 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "apppacks.hpp"
+#include "build.hpp"
+#include "config.hpp"
 #include "netlog.hpp"
 #include "doclib.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "packs.hpp"
 #include "probes.hpp"
+#include "remote.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -99,7 +103,7 @@ std::pair<std::string, std::string> meant_board(const BuildTask* run, const std:
 
 }  // namespace
 
-struct App::PackJob {
+struct PacksFeature::PackJob {
     std::mutex mu;
     bool done = false;  // (mu: the rest is the worker's until then)
     std::string what;   // "index" or "pack"
@@ -111,24 +115,24 @@ struct App::PackJob {
 };
 
 // The command: the chip, then the index.
-void App::pack_find() {
-    const std::string chip = meant_board(run_config(), build_root()).second;
-    if (!chip.empty()) return pack_index(chip);
-    find_choose(kFindInput, "Find the pack for the chip", {}, [this](const std::string& typed) {
-        if (!typed.empty()) pack_index(typed);
+void PacksFeature::find() {
+    const std::string chip = meant_board(core_.run_config(), core_.build_root()).second;
+    if (!chip.empty()) return index(chip);
+    core_.ask("Find the pack for the chip", {}, [this](const std::string& typed) {
+        if (!typed.empty()) index(typed);
     });
 }
 
-void App::pack_index(const std::string& chip) {
-    if (pack_job_) return notify("A pack is being fetched already", 1);
+void PacksFeature::index(const std::string& chip) {
+    if (job_) return core_.notify("A pack is being fetched already", 1);
     const std::string index = packs_dir() + "/index.pidx";
-    if (const i64 when = mtime_of(index); when > 0 && static_cast<i64>(std::time(nullptr)) - when < 24 * 3600) return pack_list(chip);
+    if (const i64 when = mtime_of(index); when > 0 && static_cast<i64>(std::time(nullptr)) - when < 24 * 3600) return list(chip);
     auto j = std::make_shared<PackJob>();
     j->what = "index";
     j->chip = chip;
-    const std::string url = cfg_.docs_packs.empty() ? std::string(kIndex) : cfg_.docs_packs;
-    pack_job_ = j;
-    notify("Fetching the index of packs\xE2\x80\xA6");
+    const std::string url = core_.config().docs_packs.empty() ? std::string(kIndex) : core_.config().docs_packs;
+    job_ = j;
+    core_.notify("Fetching the index of packs\xE2\x80\xA6");
     j->th = std::jthread([j, url, index] {
         std::string why;
         fetch(url, index, &why);
@@ -140,30 +144,30 @@ void App::pack_index(const std::string& chip) {
 }
 
 // The index's packs to choose from, those like the chip's name first.
-void App::pack_list(const std::string& chip) {
+void PacksFeature::list(const std::string& chip) {
     std::string xml, why;
     std::vector<PackRef> refs;
-    if (!fs_read(packs_dir() + "/index.pidx", &xml, 64u << 20) || !pack_index_read(xml, &refs, &why)) return notify("The index of packs could not be read" + (why.empty() ? "" : ": " + why), 1);
+    if (!fs_read(packs_dir() + "/index.pidx", &xml, 64u << 20) || !pack_index_read(xml, &refs, &why)) return core_.notify("The index of packs could not be read" + (why.empty() ? "" : ": " + why), 1);
     std::vector<std::string> rows;
     for (const PackRef& r : refs) rows.push_back(r.vendor + "." + r.name + "   " + r.version);
-    const std::string root = build_root(), config = meant_board(run_config(), root).first;
-    find_choose_item(
+    const std::string root = core_.build_root(), config = meant_board(core_.run_config(), root).first;
+    core_.choose(
         "Pack for " + chip, std::move(rows),
         [this, refs, chip, root, config](int i) {
-            if (i >= 0 && static_cast<size_t>(i) < refs.size()) pack_take(refs[static_cast<size_t>(i)], chip, root, config);
+            if (i >= 0 && static_cast<size_t>(i) < refs.size()) take(refs[static_cast<size_t>(i)], chip, root, config);
         },
         guess(chip));
 }
 
 // The pack chosen: its description, the chip's device in it, the pack, its
 // books and SVD; on a worker.
-void App::pack_take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config) {
-    if (pack_job_) return notify("A pack is being fetched already", 1);
+void PacksFeature::take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config) {
+    if (job_) return core_.notify("A pack is being fetched already", 1);
     auto j = std::make_shared<PackJob>();
     j->what = "pack";
     j->pack = ref, j->chip = chip, j->root = root, j->config = config;
-    pack_job_ = j;
-    notify("Fetching " + ref.vendor + "." + ref.name + "\xE2\x80\xA6");
+    job_ = j;
+    core_.notify("Fetching " + ref.vendor + "." + ref.name + "\xE2\x80\xA6");
     j->th = std::jthread([j] {
         const PackRef& r = j->pack;
         const std::string dir = packs_dir() + "/" + r.vendor + "." + r.name;
@@ -223,21 +227,21 @@ void App::pack_take(const PackRef& ref, const std::string& chip, const std::stri
 }
 
 // (Wake::kDocs) the index, or a pack, has come.
-void App::pack_done() {
-    if (!pack_job_) return;
-    const std::shared_ptr<PackJob> j = pack_job_;
+void PacksFeature::done() {
+    if (!job_) return;
+    const std::shared_ptr<PackJob> j = job_;
     {
         std::lock_guard l(j->mu);
         if (!j->done) return;
     }
-    pack_job_.reset();
+    job_.reset();
     if (j->what == "index") {
-        unnotify("Fetching the index of packs\xE2\x80\xA6");
-        if (!j->why.empty()) return notify("The index of packs could not be fetched: " + j->why, 1);
-        return pack_list(j->chip);
+        core_.unnotify("Fetching the index of packs\xE2\x80\xA6");
+        if (!j->why.empty()) return core_.notify("The index of packs could not be fetched: " + j->why, 1);
+        return list(j->chip);
     }
-    unnotify("Fetching " + j->pack.vendor + "." + j->pack.name + "\xE2\x80\xA6");
-    if (!j->why.empty()) return notify(j->why, 1);
+    core_.unnotify("Fetching " + j->pack.vendor + "." + j->pack.name + "\xE2\x80\xA6");
+    if (!j->why.empty()) return core_.notify(j->why, 1);
     std::string said = j->pack.vendor + "." + j->pack.name + ": " + j->device + ", " + std::to_string(j->books.size()) + (j->books.size() == 1 ? " book" : " books") + " in the document library";
     // (Its SVD: the board's, in the run configuration the Run button runs.)
     if (!j->svd.empty() && !j->root.empty() && !j->config.empty() && !is_remote(j->root)) {
@@ -245,17 +249,17 @@ void App::pack_done() {
         std::string text, why;
         if (fs_read(path, &text) && board_set_text(text, j->config, "svd", j->svd, &why) && fs_write(path, text, &why)) {
             said += "; " + j->config + "'s board.svd: " + j->svd.substr(j->svd.rfind('/') + 1);
-            build_changed();
+            core_.build_changed();
         } else {
             said += "; its SVD (" + j->svd + ") could not be given to " + j->config + (why.empty() ? "" : ": " + why);
         }
     } else if (!j->svd.empty()) {
         said += "; its SVD: " + j->svd;
     }
-    library_sync(true);  // (read again: the packs' folder with it)
-    notify(said);
+    core_.library_sync(true);  // (read again: the packs' folder with it)
+    core_.notify(said);
 }
 
-bool App::pack_busy() const { return pack_job_ != nullptr; }
+bool PacksFeature::busy() const { return job_ != nullptr; }
 
 }  // namespace blit

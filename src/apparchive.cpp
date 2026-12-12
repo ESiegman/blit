@@ -8,8 +8,9 @@
 #include <memory>
 #include <string>
 
-#include "app.hpp"
+#include "apparchive.hpp"
 #include "archive.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "tree.hpp"
@@ -44,24 +45,24 @@ std::string archive_stem(std::string name) {
 }  // namespace
 
 // (On the errand worker, or here where there is none: a build without other machines.)
-void App::archive_errand(RemoteErrand work) {
-    ++archive_errands_;
-    RemoteErrand counted = [this, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+void ArchiveFeature::errand(std::function<std::function<void()>(std::stop_token)> work) {
+    ++errands_;
+    std::function<std::function<void()>(std::stop_token)> counted = [this, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
         std::function<void()> then = work(stop);
         return [this, then = std::move(then)] {
-            --archive_errands_;
+            --errands_;
             if (then) then();
-            dirty_ = true;
+            core_.redraw();
         };
     };
-    if (remote_) return remote_errand(std::move(counted));
+    if (core_.remote_errand(counted)) return;
     if (std::function<void()> then = counted({})) then();
 }
 
-void App::archive_open_file(const std::string& path) {
-    archive_errand([this, path](std::stop_token) -> std::function<void()> {
+void ArchiveFeature::open_file(const std::string& path) {
+    errand([this, path](std::stop_token) -> std::function<void()> {
         std::string file, inner, why;
-        if (!archive_split(path, &file, &inner)) return [this, path] { notify("Not in an archive: " + path, 2); };
+        if (!archive_split(path, &file, &inner)) return [this, path] { core_.notify("Not in an archive: " + path, 2); };
         const std::shared_ptr<const Archive> a = archive_open(file, &why);
         const ArchiveEntry* entry = nullptr;
         if (a)
@@ -73,35 +74,35 @@ void App::archive_open_file(const std::string& path) {
         const std::string to = archive_cache(file) + "/" + inner;
         std::string err;
         if (entry && (!fs_mkdirs(parent_of(to), &err) || !fs_write(to, bytes, &err))) why = err, entry = nullptr;
-        if (!entry) return [this, inner, why] { notify("Could not take out " + inner, 2, why); };
+        if (!entry) return [this, inner, why] { core_.notify("Could not take out " + inner, 2, why); };
         return [this, to, path] {
-            if (!open_path(to.c_str(), true)) return;
-            pane_->doc->read_only = true;  // (a copy: what is written to it would not reach the archive)
-            panel_focus(false);
-            notify("Opened from the archive, read only: " + path);
+            if (!core_.open_file(to.c_str(), true)) return;
+            core_.front_doc()->read_only = true;  // (a copy: what is written to it would not reach the archive)
+            core_.panel_focus(false);
+            core_.notify("Opened from the archive, read only: " + path);
         };
     });
 }
 
-void App::archive_extract_to(const std::string& path) {
+void ArchiveFeature::extract_to(const std::string& path) {
     std::string file, inner;
     const bool in = archive_split(path, &file, &inner) && !inner.empty();  // (the archive itself: all of it)
-    if (!in && !is_archive_name(path)) return notify("Not an archive: " + path, 2);
+    if (!in && !is_archive_name(path)) return core_.notify("Not an archive: " + path, 2);
     if (!in) file = path;
     const std::string base = parent_of(file);
     const std::string name = file.substr(file.find_last_of('/') + 1);
     // (All of one: a folder by its name beside it. Part of one: beside the archive.)
     const std::string typed = in ? base + "/" : base + "/" + archive_stem(name);
-    find_choose(kFindFolder, "Extract " + (in ? inner.substr(inner.find_last_of('/') + 1) : name) + " to", typed,
+    core_.ask_folder("Extract " + (in ? inner.substr(inner.find_last_of('/') + 1) : name) + " to", typed,
                 [this, file, inner](const std::string& chose) {
-                    if (!chose.empty()) archive_extract_run(file, inner, chose);
+                    if (!chose.empty()) extract_run(file, inner, chose);
                 });
 }
 
-void App::archive_extract_run(const std::string& file, const std::string& inner, std::string dir) {
+void ArchiveFeature::extract_run(const std::string& file, const std::string& inner, std::string dir) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    notify("Extracting to " + dir + "\xE2\x80\xA6");
-    archive_errand([this, file, inner, dir](std::stop_token stop) -> std::function<void()> {
+    core_.notify("Extracting to " + dir + "\xE2\x80\xA6");
+    errand([this, file, inner, dir](std::stop_token stop) -> std::function<void()> {
         std::string why;
         u32 n = 0;
         bool ok = false;
@@ -127,10 +128,10 @@ void App::archive_extract_run(const std::string& file, const std::string& inner,
             }
         }
         return [this, dir, ok, n, why] {
-            unnotify("Extracting to " + dir + "\xE2\x80\xA6");
-            if (!ok) return notify("Could not extract to " + dir, 2, why);
-            notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir);
-            panel_refresh();
+            core_.unnotify("Extracting to " + dir + "\xE2\x80\xA6");
+            if (!ok) return core_.notify("Could not extract to " + dir, 2, why);
+            core_.notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir);
+            core_.panel_refresh();
         };
     });
 }

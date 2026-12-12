@@ -3,7 +3,10 @@
 // over the setting and the guess from its text (the status bar's choice
 // is still over them); a new, empty file's line ends; and, as it is saved,
 // trailing white space taken off its lines and a last newline put in.
-#include "app.hpp"
+#include <memory>
+
+#include "appeditorconfig.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "editorconfig.hpp"
@@ -11,7 +14,7 @@
 
 namespace blit {
 
-void App::ec_load(Doc& d) {
+void EditorConfigFeature::load(Doc& d) {
     d.ec_read = true;
     if (d.ed.path.empty() || is_remote(d.ed.path) || d.drawn_over()) return;
     auto ec = std::make_shared<EditorConfig>(editorconfig_for(d.ed.path));
@@ -26,21 +29,21 @@ void App::ec_load(Doc& d) {
     d.ec = std::move(ec);
 }
 
-void App::ec_on_save(Doc& d) {
-    if (!d.ec_read) ec_load(d);
+void EditorConfigFeature::on_save(Doc& d) {
+    if (!d.ec_read) load(d);
     if (d.read_only || d.binary) return;  // (a binary file's bytes are written as they are: no newline put on, nothing trimmed)
     static const EditorConfig kNone;
     const EditorConfig& ec = d.ec ? *d.ec : kNone;
     // (A last newline, as Vim's fixendofline puts one, unless .editorconfig's
     // insert_final_newline or editor.final_newline says not to: a tool
     // reading a list of files, iverilog -f, fails on a last line without one.)
-    const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && cfg_.final_newline);
+    const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && core_.config().final_newline);
     // Trailing white space: by .editorconfig's trim_trailing_whitespace, or
     // editor.trim_trailing where it says nothing. Only on the lines changed
     // since the last commit (or, out of git, since the file was last
     // saved), so that a save does not touch lines nobody edited; every line
     // with editor.trim_whole_file.
-    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && cfg_.trim_trailing);
+    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && core_.config().trim_trailing);
     if (!trim && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;
@@ -48,7 +51,7 @@ void App::ec_on_save(Doc& d) {
         if (!began) ed.begin_group(), began = true;
     };
     std::string base;
-    bool whole = cfg_.trim_whole_file;
+    bool whole = core_.config().trim_whole_file;
     if (trim && !whole) {
         if (d.hunks_base) base = *d.hunks_base;
         else if (d.ed.path.empty() || is_remote(d.ed.path) || !fs_read(d.ed.path, &base, 256u << 20)) whole = true;  // (a new file: all of it is changed)
@@ -105,9 +108,9 @@ void App::ec_on_save(Doc& d) {
     if (began) ed.end_group();
 }
 
-std::string App::ec_dump() {
-    Doc& d = *pane_->doc;
-    if (!d.ec_read) ec_load(d);
+std::string EditorConfigFeature::dump() {
+    Doc& d = *core_.front_doc();
+    if (!d.ec_read) load(d);
     if (!d.ec) return "none";
     const EditorConfig& e = *d.ec;
     std::string out = std::string(e.indent_tabs == 1 ? "tabs" : e.indent_tabs == 0 ? "spaces" : "-") + " " + std::to_string(e.indent_size) +

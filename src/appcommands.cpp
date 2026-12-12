@@ -18,6 +18,20 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apparchive.hpp"
+#include "appfwlibs.hpp"
+#include "appbitfields.hpp"
+#include "appnumber.hpp"
+#include "apppacks.hpp"
+#include "appcapture.hpp"
+#include "appvalidusage.hpp"
+#include "appfuzz.hpp"
+#include "appencoding.hpp"
+#include "appfpgamsg.hpp"
+#include "appsysview.hpp"
+#include "appfwimage.hpp"
+#include "appvariant.hpp"
+#include "appdoccomment.hpp"
 #include "apppyimports.hpp"
 #include "appdevdocs.hpp"
 #include "apprtos.hpp"
@@ -548,7 +562,7 @@ void App::commands_create() {
         const char* home = std::getenv("HOME");
         find_open(kFindFolder, std::string(home && *home ? home : "/") + "/");
     });
-    own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
+    own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archives().extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
@@ -824,7 +838,7 @@ void App::commands_create() {
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });
-    own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { hdl_fuzz(); });
+    own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
@@ -839,7 +853,7 @@ void App::commands_create() {
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
-    own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
+    own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
@@ -902,7 +916,7 @@ void App::commands_create() {
     own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp_run_command(); });
     own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
-    own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage_picked(); });
+    own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
     // Markdown.
     // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
     own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_open(); });
@@ -914,13 +928,13 @@ void App::commands_create() {
     own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
-    own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
-    own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_cycle(); });
+    own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
+    own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
     own("Open the file as hex", {}, [this] { hex_open({}); });
     own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); });
     own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); });
     own("Take the struct off the bytes", {}, [this] { hex_unlay(); });
-    own("Change the encoding\xE2\x80\xA6", {}, [this] { encoding_pick(); });
+    own("Change the encoding\xE2\x80\xA6", {}, [this] { encodings().pick(); });
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
     own("Highlight this large file anyway", {}, [this] { syntax_force(); });
@@ -989,7 +1003,7 @@ void App::commands_create() {
     own("Find the project's Python again", {}, [this] { py_again(true); });
     own("Show the Python packages", {}, [this] { py_packages(); });
     own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
-    own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_lib_add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
+    own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     own("Build the Python package", {}, [this] { py_build_dist(); });
     own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
     own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
@@ -1025,7 +1039,7 @@ void App::commands_create() {
     own("Stop recording the PPK2", {}, [this] { ppk2().stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); });
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
-    own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
+    own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff().pick(); });
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
     own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset_narrow(); });
@@ -1087,8 +1101,8 @@ void App::commands_create() {
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
-    own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_show(); });
-    own("Restart the SystemView recording", {}, [this] { sysview_restart(); });
+    own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); });
+    own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
@@ -1102,7 +1116,7 @@ void App::commands_create() {
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
-    own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
+    own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });
     own("Show the run's results", {}, [this] { fpga_show_results(); });
     own("Show the timing paths", {}, [this] { timing_show(); });
@@ -1149,7 +1163,7 @@ void App::commands_create() {
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
     own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
     own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
-    own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
+    own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { fpga_msgs().lint_waive(); });
     own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
     own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_actions().run_job(); });
@@ -1160,18 +1174,18 @@ void App::commands_create() {
     own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
-    own("Explain the Vivado message", {}, [this] { fpga_explain(false); });
-    own("Show Vivado's messages explained", {}, [this] { fpga_explain(true); });
-    own("Hide the picked Vivado message in the project", {}, [this] { fpga_hide_picked(); });
-    own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_rules_tcl(); });
-    own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
+    own("Explain the Vivado message", {}, [this] { fpga_msgs().explain(false); });
+    own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); });
+    own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); });
+    own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); });
+    own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
     own("Run the stale cells", {}, [this] { nb_run_stale(); });
     own("Gather the code for this output", {}, [this] { nb_gather(); });
     own("Show the values beside the function (projection boxes)", {}, [this] { proj_toggle(); });
-    own("Wrap the lines in variants", {}, [this] { variant_wrap_lines(); });
-    own("Switch the variant\xE2\x80\xA6", {}, [this] { variant_switch_pick(); });
-    own("Where did this file come from?", {}, [this] { prov_where(); });
+    own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
+    own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
+    own("Where did this file come from?", {}, [this] { variants().prov_where(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
     in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
     in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
@@ -1261,7 +1275,7 @@ void App::commands_create() {
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });
-    own("Capture a frame", {}, [this] { capture_frame(); });
+    own("Capture a frame", {}, [this] { frame_capture().frame(); });
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
@@ -1300,7 +1314,7 @@ void App::commands_create() {
     own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
-    own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comment_insert(); });
+    own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {
@@ -1337,7 +1351,7 @@ void App::commands_create() {
     own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp().nvs_pick(); });
-    own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
+    own("Show the heap trace (ESP-IDF)", {}, [this] { fwimage().heap_trace_show(); });
     own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); });
     own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
     own("Annotate the Cython file (cython -a)", {}, [this] { cython().annotate(); });
@@ -1356,9 +1370,9 @@ void App::commands_create() {
     own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); });
     own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
     own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
-    own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });
-    own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { mcuboot_pick(); });
-    own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { mcuboot_slots(); });
+    own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_sign(); });
+    own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_pick(); });
+    own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_slots(); });
     own("Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", {}, [this] { trustzone().check_show(); });
     own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_bus().watch(); });
     own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
@@ -1386,8 +1400,8 @@ void App::commands_create() {
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
     own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_open(); }); });  // (the folder's tasks read first: its board's ELF)
-    own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
-    own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
+    own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
+    own("Read the flash back and compare", {}, [this] { fwimage().readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apppacks.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
 #include "svd.hpp"
@@ -486,7 +487,7 @@ void App::debug_periph_open() {
     // (No SVD for the chip: its core's registers alone. The chip's pack has
     // its SVD, a button away, rather than a command to know of.)
     if (const Svd* s = debug_svd_now(); s && s->device.starts_with("Cortex-M core (no SVD"))
-        notify_act("Only the core's registers: there is no SVD for this chip yet. Its CMSIS pack has one", 0, "Find the pack", [this] { pack_find(); });
+        notify_act("Only the core's registers: there is no SVD for this chip yet. Its CMSIS pack has one", 0, "Find the pack", [this] { packs().find(); });
 }
 bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
     if (!debugui_->dbg.debug_periph_key(k)) return false;

@@ -102,7 +102,7 @@ void KconfigFeature::open() {
         return core_.notify("Cannot start idf.py confserver: " + why, 1);
     }
     KcUi* raw = &ui;
-    ui.reader = std::jthread([this, raw](std::stop_token stop) {
+    ui.reader = std::jthread([raw](std::stop_token stop) {
         char buf[8192];
         std::string line;
         bool out = true, err = true;

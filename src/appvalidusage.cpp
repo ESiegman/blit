@@ -18,7 +18,9 @@
 #include <thread>
 #include <unordered_map>
 
-#include "app.hpp"
+#include "appvalidusage.hpp"
+#include "buildscan.hpp"
+#include "doc.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
 #include "fsio.hpp"
@@ -386,7 +388,7 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
 
 // The thread's state: kept by it as well (a fetch takes as long as it
 // takes; quitting does not wait for it).
-struct App::ValidUsage {
+struct ValidUsageFeature::ValidUsage {
     std::mutex mu;
     std::shared_ptr<Index> index;     // (mu) the file indexed
     std::optional<Statement> done;    // (mu) what the thread found
@@ -394,14 +396,14 @@ struct App::ValidUsage {
     u64 tab = 0;                      // the tab statements show in
 };
 
-void App::valid_usage_show(const std::string& vuid) {
+void ValidUsageFeature::show(const std::string& vuid) {
     if (!validusage_) validusage_ = std::make_shared<ValidUsage>();
     std::shared_ptr<ValidUsage> vu = validusage_;
     {
         std::lock_guard lock(vu->mu);
-        if (vu->busy) return notify("Still reading validusage.json");
+        if (vu->busy) return core_.notify("Still reading validusage.json");
         vu->busy = true;
-        if (!vu->index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
+        if (!vu->index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) core_.notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
     }
     const bool fetch = env("BLIT_VALIDUSAGE").empty();
     std::thread([vu, vuid, fetch] {
@@ -417,7 +419,7 @@ void App::valid_usage_show(const std::string& vuid) {
 
 // What the thread read, in the tab (made beside the one in front, or the
 // one there is): the VUID, its command, the statement, and where it is from.
-void App::valid_usage_sync() {
+void ValidUsageFeature::sync() {
     if (!validusage_) return;
     ValidUsage& vu = *validusage_;
     std::optional<Statement> got;
@@ -427,7 +429,7 @@ void App::valid_usage_sync() {
     }
     if (!got) return;
     const Statement& st = *got;
-    if (!st.why.empty()) return notify(st.why, 1);
+    if (!st.why.empty()) return core_.notify(st.why, 1);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -440,38 +442,38 @@ void App::valid_usage_sync() {
     add("\n" + st.command + (st.context.empty() || st.context == "core" ? "" : " " + st.context) + "\n\n", 0);
     add(wrapped(st.text, kWidth) + "\n\n", 0);
     add(std::string(st.version.empty() ? "" : "Vulkan " + st.version + ", ") + st.path, 4);
-    Doc* d = debug_tab(vu.tab, st.vuid.c_str());
+    Doc* d = core_.view_open(&vu.tab, st.vuid.c_str());
     d->title = st.vuid;
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
+    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 // Enter on the build's problem i: its statement, for one a VUID names and
 // no line of a file (one with a place, as a shader's, goes there).
-bool App::valid_usage_row(size_t i) {
-    const std::vector<BuildProblem>& bp = build_problems();
+bool ValidUsageFeature::row(size_t i) {
+    const std::vector<BuildProblem>& bp = core_.build_problems();
     if (i >= bp.size() || !bp[i].path.empty() || !bp[i].code.starts_with("VUID-")) return false;
-    panel_problem_seen(i);
-    valid_usage_show(bp[i].code);
+    core_.panel_problem_seen(i);
+    show(bp[i].code);
     return true;
 }
 
-void App::valid_usage_picked() {
-    const std::vector<BuildProblem>& bp = build_problems();
-    const size_t i = panel_problem();
-    if (i >= bp.size() || !bp[i].code.starts_with("VUID-")) return notify("The problem picked names no VUID");
-    valid_usage_show(bp[i].code);
+void ValidUsageFeature::picked() {
+    const std::vector<BuildProblem>& bp = core_.build_problems();
+    const size_t i = core_.panel_problem();
+    if (i >= bp.size() || !bp[i].code.starts_with("VUID-")) return core_.notify("The problem picked names no VUID");
+    show(bp[i].code);
 }
 
 // (Tests.) The thread done (30 s at most), and what it read shown.
-void App::valid_usage_wait() {
-    settle_until(
+void ValidUsageFeature::wait() {
+    core_.settle_until(
         [&] {
             if (!validusage_) return true;
             std::lock_guard lock(validusage_->mu);
             return !validusage_->busy;
         },
         30'000);
-    valid_usage_sync();
+    sync();
 }
 
 }  // namespace blit

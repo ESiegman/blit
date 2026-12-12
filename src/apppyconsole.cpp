@@ -61,7 +61,7 @@ void PyConsoleFeature::ask(const std::string& code, const std::string& here, std
     if (!fs_write(tmp_here + helper, std::string(kPyVarsWriter) + kPyTableWriter, &err)) return core_.notify("Cannot write blit's helper for the console: " + err, 1);
     std::remove(here.c_str());
     core_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read()); " + code);
-    core_.job([this, here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
+    core_.job([here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
         std::string text;
         for (int i = 0; i < 200 && !stop.stop_requested(); ++i) {
             if (fs_kind(here) == 1 && fs_read(here, &text, 256u << 20)) break;
@@ -84,7 +84,7 @@ void PyConsoleFeature::vars() {
         size_t n = 0;
         for (const char c : csv) n += c == '\n';
         const std::string title = "Variables: Python console (" + std::to_string(n ? n - 1 : 0) + ")";
-        auto make = [this, csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+        auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
         };
         core_.open_table(title, std::move(make), [this](const std::string& var) { value(var); });

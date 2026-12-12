@@ -9,6 +9,9 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appfuzz.hpp"
+#include "appfpgamsg.hpp"
+#include "appvariant.hpp"
 #include "appcrash.hpp"
 #include "apppio.hpp"
 #include "appcoz.hpp"
@@ -110,10 +113,10 @@ struct App::BuildUi final : Builds::Host {
         app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
     }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
-    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
+    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.variants().bench_task_ended(doc, dir, cmd, name, started_at); }
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
-        app.prov_ended(dir, cmd, name, status, started_at);
-        app.fuzz_ended(dir, name, status);
+        app.variants().prov_ended(dir, cmd, name, status, started_at);
+        app.fuzz().ended(dir, name, status);
         app.coz().ended(dir, name, status);
         app.omniprobe().ended(dir, name, status);
     }
@@ -415,7 +418,7 @@ void App::build_first_take() { buildui_->builds.build_first_take(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) {
-    const u32 hidden = fpga_hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
+    const u32 hidden = fpga_msgs().hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
     buildui_->builds.build_found(doc, std::move(found));
     buildui_->builds.build_hidden(doc, hidden);
 }

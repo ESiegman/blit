@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appencoding.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -807,7 +808,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGoLine) find_open(kFindNames, ":");  // (Go to file's ":120")
                 else if (s.action == kIndent) status_pick(0);
                 else if (s.action == kLineEnds) status_pick(1);
-                else if (s.action == kEncoding) encoding_pick();
+                else if (s.action == kEncoding) encodings().pick();
                 else if (s.action == kLanguage) status_pick(2);
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) py_choose();

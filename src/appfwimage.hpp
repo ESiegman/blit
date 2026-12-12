@@ -1,0 +1,41 @@
+#pragma once
+// Firmware images: opened, compared, read back from the board,
+// disassembled; MCUboot's slots and signing; a heap trace's call sites not
+// freed (appfwimage.cpp, appmcuboot.cpp, appheaptrace.cpp): a feature of
+// its own, through AppCore.
+#include <SDL3/SDL_events.h>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+class FwImageFeature {
+public:
+    explicit FwImageFeature(AppCore& core) : core_(core) {}
+    bool path(const std::string& path);
+    bool open(const std::string& path);
+    void done();
+    bool busy() const;
+    bool key(const SDL_KeyboardEvent& k);
+    void compare_ask();
+    void readback();
+    std::string dump();
+    void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front
+    void mcuboot_sign();
+    void mcuboot_pick();
+    void mcuboot_slots();
+
+private:
+    struct FwUi;
+    void fill(u64 id, i64 at);
+    void disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len);  // (d on a function: its instructions, by the toolchain's objdump, in a tab)
+    std::string board_image();
+    std::string mcuboot_key();
+    void mcuboot_show_file(const std::string& path);
+    void mcuboot_slots_read(u64 a, u64 b, u64 size);
+    AppCore& core_;
+    std::shared_ptr<FwUi> fwui_;
+    std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
+};
+
+}  // namespace blit

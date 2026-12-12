@@ -47,6 +47,22 @@
 #include "appblitcrash.hpp"
 #include "appdevdocs.hpp"
 #include "apppyimports.hpp"
+#include "appeditorconfig.hpp"
+#include "appdoccomment.hpp"
+#include "appscratch.hpp"
+#include "appvariant.hpp"
+#include "appfwimage.hpp"
+#include "appsysview.hpp"
+#include "appfpgamsg.hpp"
+#include "appencoding.hpp"
+#include "appfuzz.hpp"
+#include "appvalidusage.hpp"
+#include "appcapture.hpp"
+#include "apppacks.hpp"
+#include "appnumber.hpp"
+#include "appbitfields.hpp"
+#include "appfwlibs.hpp"
+#include "apparchive.hpp"
 #include "buildscan.hpp"
 #include "vim.hpp"
 
@@ -103,6 +119,26 @@ struct App::Lent final : AppCore {
     void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.debug_repl(line, std::move(then)); }
     const Svd* svd() override { return app.debug_svd_now(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.test_coverage_file(path); }
+    Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
+    Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
+    std::vector<Doc*> open_docs() override { return app.open_docs(); }
+    std::string doc_language(const Doc& d) override { return app.doc_language(d); }
+    Doc* new_doc() override { return app.add_doc(app.pane_->tab + 1); }
+    void show_doc(u64 id) override {
+        Pane* p = nullptr;
+        size_t i = 0;
+        if (!id || !app.find_doc(id, &p, &i)) return;
+        if (p != app.pane_) app.focus_pane(p);
+        app.tab_show(i);
+    }
+    void cursor_shown() override { app.scroll_to_cursor(); }
+    Doc* new_tab() override {
+        app.tab_new();
+        return app.pane_->doc;
+    }
+    std::string front_language() override { return app.file_language(); }
+    bool inserting() override { return !app.cfg_.modal || app.vim_->mode() == Vim::kInsert; }
+    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippet_expand(body, from, to, selected); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
@@ -225,7 +261,7 @@ struct App::Lent final : AppCore {
     void open_trace(const std::string& path) override { app.trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
-    void view_open(u64* id, const char* title) override { app.debug_tab(*id, title); }
+    Doc* view_open(u64* id, const char* title) override { return app.debug_tab(*id, title); }
     bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
         Doc* d = id ? app.find_doc(id) : nullptr;
         if (!d) return false;
@@ -274,8 +310,8 @@ struct App::Lent final : AppCore {
         app.dirty_ = true;
     }
     void open_picture(const std::string& path) override { app.image_open(path); }
-    void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) override {
-        app.find_choose_item(prompt, std::move(items), std::move(chosen));
+    void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed) override {
+        app.find_choose_item(prompt, std::move(items), std::move(chosen), typed);
     }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) override {
@@ -300,6 +336,56 @@ struct App::Lent final : AppCore {
         app.build_given(name, kind, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.debug_live_add_many(exprs); }
+    bool term_lines(const Doc& d, TermLines* out) override { return app.term_lines(d, out); }
+    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.table_cell_inks(doc, inks); }
+    bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
+    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.term_links(); }
+    const std::vector<BuildProblem>& build_problems() override { return app.build_problems(); }
+    size_t panel_problem() override { return app.panel_problem(); }
+    void reload_changed() override { app.reload_changed(); }
+    bool tcl_vivado_running() override { return app.tcl_vivado_running(); }
+    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl_send(cmd, quiet); }
+    bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
+    bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
+    void build_changed() override { app.build_changed(); }
+    bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
+    const RunEnvironment* run_environment() override { return app.run_environment(); }
+    i64 run_config_pid() override { return app.run_config_pid(); }
+    std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl_index_now(); }
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path) override { return app.hdl_project_list(std::move(path)); }
+    void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
+    void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
+    void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
+    void library_sync(bool again) override { app.library_sync(again); }
+    bool reread_text(u64 id, const std::string& text) override {
+        Pane* where = nullptr;
+        Doc* d = id ? app.find_doc(id, &where) : nullptr;
+        if (!d || !where) return false;
+        app.reread(*where, *d, &text);
+        if (app.cfg_.modal && app.pane_->doc == d) app.vim_attach();
+        return true;
+    }
+    void vim_attach() override { app.vim_attach(); }
+    void paste(const std::string& text) override {
+        Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        if (!d) return;
+        if (app.cfg_.modal) {
+            app.vim_attach();
+            app.vim_->set_register('"', text, false);
+            app.vim_->keys(d->ed, app.vim_->mode() == Vim::kInsert || app.vim_->mode() == Vim::kReplace ? "<C-r>\"" : "p");
+            app.vim_after(Vim::kHandled);
+        } else {
+            d->ed.insert(text);
+            app.scroll_to_cursor();
+        }
+    }
+    bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override {
+        if (!app.remote_) return false;
+        app.remote_errand(std::move(work));
+        return true;
+    }
+    void panel_focus(bool on) override { app.panel_focus(on); }
+    void panel_refresh() override { app.panel_refresh(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -318,6 +404,22 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    ArchiveFeature archives{core};
+    FwLibsFeature fw_libs{core};
+    BitFieldsFeature bit_fields{core};
+    NumberFeature number_tools{core};
+    PacksFeature packs{core};
+    CaptureFeature frame_capture{core};
+    ValidUsageFeature valid_usage{core};
+    FuzzFeature fuzz{core};
+    EncodingFeature encodings{core};
+    FpgaMsgFeature fpga_msgs{core};
+    SysviewFeature sysview_rec{core};
+    FwImageFeature fwimage{core};
+    VariantFeature variants{core};
+    ScratchFeature scratch{core};
+    DocCommentFeature doc_comments{core};
+    EditorConfigFeature editorconfig{core};
     PyImportsFeature py_imports{core};
     DevDocsFeature dev_docs{core};
     OwnCrashFeature own_crashes{core};
@@ -372,6 +474,22 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+ArchiveFeature& App::archives() { return features().archives; }
+FwLibsFeature& App::fw_libs() { return features().fw_libs; }
+BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
+NumberFeature& App::number_tools() { return features().number_tools; }
+PacksFeature& App::packs() { return features().packs; }
+CaptureFeature& App::frame_capture() { return features().frame_capture; }
+ValidUsageFeature& App::valid_usage() { return features().valid_usage; }
+FuzzFeature& App::fuzz() { return features().fuzz; }
+EncodingFeature& App::encodings() { return features().encodings; }
+FpgaMsgFeature& App::fpga_msgs() { return features().fpga_msgs; }
+SysviewFeature& App::sysview_rec() { return features().sysview_rec; }
+FwImageFeature& App::fwimage() { return features().fwimage; }
+VariantFeature& App::variants() { return features().variants; }
+ScratchFeature& App::scratch() { return features().scratch; }
+DocCommentFeature& App::doc_comments() { return features().doc_comments; }
+EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }
 OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
@@ -418,6 +536,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
     if (which == "ble") return features_->ble.busy();
+    if (which == "capture") return features_->frame_capture.busy();
+    if (which == "fwimage") return features_->fwimage.busy();
     return false;
 }
 

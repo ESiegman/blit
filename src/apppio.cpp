@@ -388,7 +388,7 @@ void PioFeature::source_check(const std::string& path) {
     }
     if (u.worker.joinable()) u.worker.join();
     const std::string root = core_.build_root().empty() ? parent_of(full) : core_.build_root();
-    u.worker = std::jthread([this, &u, full, root](std::stop_token stop) {
+    u.worker = std::jthread([&u, full, root](std::stop_token stop) {
         const std::string pioasm = pioasm_find(root);
         std::vector<BuildProblem> found;
         std::string why;

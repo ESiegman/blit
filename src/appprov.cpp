@@ -14,10 +14,13 @@
 #include <regex>
 #include <set>
 
-#include "app.hpp"
+#include "appvariant.hpp"
+#include "doc.hpp"
+#include "config.hpp"
 #include "git.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -144,9 +147,9 @@ std::vector<std::string> words_of(const std::string& cmd) {
 }  // namespace
 
 // A run has ended (Builds' run_ended): kept, on a thread, if it wrote any of the project's files.
-void App::prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started) {
-    if (!cfg_.provenance || dir.empty() || is_remote(dir) || started <= 0) return;
-    const std::string* top = panel_root();
+void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started) {
+    if (!core_.config().provenance || dir.empty() || is_remote(dir) || started <= 0) return;
+    const std::string* top = core_.open_folder();
     const std::string root = top && (dir == *top || dir.starts_with(*top + "/")) ? *top : dir;
     // (The scripts it ran, and the files it names: what it read.)
     std::vector<std::string> named;
@@ -160,7 +163,7 @@ void App::prov_ended(const std::string& dir, const std::string& cmd, const std::
         if (const std::string v = variants_active(named.back()); !v.empty()) variants += (variants.empty() ? "" : "; ") + v;
     }
     const i64 ended = static_cast<i64>(std::time(nullptr));
-    cpp_job([root, dir, cmd, name, status, started, ended, named, variants](std::stop_token) -> std::function<void(App&)> {
+    core_.job([root, dir, cmd, name, status, started, ended, named, variants](std::stop_token) -> std::function<void()> {
         ProvRun r;
         r.name = name, r.cmd = cmd, r.dir = dir, r.status = status, r.started = started, r.ended = ended, r.variants = variants;
         const std::vector<std::string> written = changed_since(root, started, ended + 1);
@@ -219,12 +222,12 @@ void App::prov_ended(const std::string& dir, const std::string& cmd, const std::
 
 // "Where did this file come from?": the run that last wrote the file in
 // front, what it read then and now, and against the run before that wrote it.
-void App::prov_where() {
-    const Doc& d = *pane_->doc;
-    if (d.ed.path.empty()) return notify("Where it came from: a file's tab");
+void VariantFeature::prov_where() {
+    const Doc& d = *core_.front_doc();
+    if (d.ed.path.empty()) return core_.notify("Where it came from: a file's tab");
     const std::string path = full_path(d.ed.path);
-    if (is_remote(path)) return notify("Runs are kept on this machine only");
-    const std::string* top = panel_root();
+    if (is_remote(path)) return core_.notify("Runs are kept on this machine only");
+    const std::string* top = core_.open_folder();
     const std::string root = top && path.starts_with(*top + "/") ? *top : path.substr(0, path.rfind('/'));
     std::string text;
     fs_read(project_state(root, "runs") + "/runs.jsonl", &text, 64u << 20);
@@ -233,7 +236,7 @@ void App::prov_where() {
     for (const ProvRun& r : runs)
         if (std::ranges::any_of(r.written, [&](const ProvFile& f) { return f.path == path; })) wrote.push_back(&r);
     const std::string leaf = path.substr(path.rfind('/') + 1);
-    if (wrote.empty()) return notify("No run kept wrote " + leaf + " (runs of tasks and scripts from blit are kept as they end)");
+    if (wrote.empty()) return core_.notify("No run kept wrote " + leaf + " (runs of tasks and scripts from blit are kept as they end)");
     const ProvRun& r = *wrote.back();
     auto rel = [&](const std::string& p) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
     auto now_of = [](const ProvFile& f) {
@@ -280,11 +283,8 @@ void App::prov_where() {
     const std::string dir = project_state(root, "runs");
     std::string err;
     const std::string out = dir + "/where-" + leaf + ".md";
-    if (!fs_write(out, md, &err)) return notify("Could not write " + out + ": " + err, 1);
-    reload_changed();
-    if (!open_path(out.c_str())) return;
-    if (pane_->doc) pane_->doc->read_only = true;
-    md_open();
+    if (!fs_write(out, md, &err)) return core_.notify("Could not write " + out + ": " + err, 1);
+    if (!core_.open_report(out, nullptr)) return;
 }
 
 }  // namespace blit

@@ -5,23 +5,26 @@
 
 #include <memory>
 
-#include "app.hpp"
+#include "appfpgamsg.hpp"
+#include "buildscan.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "lintwaive.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
-void App::lint_waive() {
-    const BuildProblem* p = fpga_problem_here();
-    if (!p || p->code.empty() || p->path.empty()) return notify("No Verilator warning here: pick one in Problems, or put the cursor on its line", 1);
+void FpgaMsgFeature::lint_waive() {
+    const BuildProblem* p = problem_here();
+    if (!p || p->code.empty() || p->path.empty()) return core_.notify("No Verilator warning here: pick one in Problems, or put the cursor on its line", 1);
     const std::string path = p->path, code = p->code;
     const u32 line = p->line;
-    if (is_remote(path)) return notify("Waivers are written in this machine's files", 1);
-    find_choose_item("Waive " + code + " at " + path.substr(path.rfind('/') + 1) + ":" + std::to_string(line),
+    if (is_remote(path)) return core_.notify("Waivers are written in this machine's files", 1);
+    core_.choose("Waive " + code + " at " + path.substr(path.rfind('/') + 1) + ":" + std::to_string(line),
                      {"In the source: lint_off and lint_on around the line", "In the waiver file (.vlt)"}, [this, path, code, line](int i) {
         if (i == 0) {
-            if (!open_path(path.c_str()) || !pane_->doc) return;
-            Editor& ed = pane_->doc->ed;
+            if (!core_.open_file(path.c_str()) || !core_.front_doc()) return;
+            Editor& ed = core_.front_doc()->ed;
             if (line == 0 || line > ed.buf.line_count()) return;
             const std::string text = ed.buf.text(0, ed.buf.size());
             const LintAround a = lint_waive_around(text, line, code);
@@ -30,10 +33,10 @@ void App::lint_waive() {
             // (After first, so that the line's start stays where it is.)
             ed.replace(next, next, (next == ed.buf.size() && (next == 0 || text.back() != '\n') ? "\n" : "") + a.after);
             ed.replace(start, start, a.before);
-            return notify(code + " waived around line " + std::to_string(line) + " (save the file)");
+            return core_.notify(code + " waived around line " + std::to_string(line) + " (save the file)");
         }
         if (i != 1) return;
-        const std::string root = build_root().empty() ? parent_of(path) : build_root();
+        const std::string root = core_.build_root().empty() ? parent_of(path) : core_.build_root();
         std::string vlt;
         for (const std::string& f : files_under(root, {".vlt"}, 3, 20))
             if (vlt.empty()) vlt = f;
@@ -42,10 +45,10 @@ void App::lint_waive() {
         fs_read(vlt, &had, 4u << 20);
         const std::string rel = path.starts_with(root + "/") ? path.substr(root.size() + 1) : path.substr(path.rfind('/') + 1);
         const std::string now = lint_waive_vlt(had, code, rel, line);
-        if (now == had) return notify(vlt.substr(vlt.rfind('/') + 1) + " waives it already");
-        if (!fs_write(vlt, now, &err)) return notify("Could not write " + vlt + ": " + err, 1);
-        reload_changed();
-        notify(code + " at " + rel + ":" + std::to_string(line) + " waived in " + vlt.substr(root.size() + 1) + (had.empty() ? " (new: give it to Verilator with the sources)" : ""));
+        if (now == had) return core_.notify(vlt.substr(vlt.rfind('/') + 1) + " waives it already");
+        if (!fs_write(vlt, now, &err)) return core_.notify("Could not write " + vlt + ": " + err, 1);
+        core_.reload_changed();
+        core_.notify(code + " at " + rel + ":" + std::to_string(line) + " waived in " + vlt.substr(root.size() + 1) + (had.empty() ? " (new: give it to Verilator with the sources)" : ""));
     });
 }
 

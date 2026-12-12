@@ -2,6 +2,14 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apppacks.hpp"
+#include "appcapture.hpp"
+#include "appvalidusage.hpp"
+#include "appencoding.hpp"
+#include "appfwimage.hpp"
+#include "appscratch.hpp"
+#include "appdoccomment.hpp"
+#include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
 #include "apprtos.hpp"
@@ -493,7 +501,7 @@ bool App::init(std::string* err) {
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
-        encoding_detect(*pane_->doc);  // (not UTF-8: read as what it is)
+        encodings().detect(*pane_->doc);  // (not UTF-8: read as what it is)
         if (pane_->doc->encoding != was) {  // (its colours again, for the text as read)
             stop_syntax();
             start_syntax(0);
@@ -509,7 +517,7 @@ bool App::init(std::string* err) {
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
-    scratch_restore();  // (the scratch tabs kept at the last quit)
+    scratch().restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
@@ -1026,7 +1034,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
-    if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
@@ -1043,7 +1051,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
         if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
-        if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
+        if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
         // (Its undo history, kept when it was last closed with this text:
@@ -1260,7 +1268,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb || nb_script(*pane_->doc)) ec_on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!pane_->doc->nb || nb_script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -1276,7 +1284,7 @@ bool App::save() {
     }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
-                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err, force)  // (in the encoding it was read in)
+                       : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
         if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
@@ -1396,7 +1404,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch().kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1813,7 +1821,7 @@ void App::take_measured() {
 // key: typing along a line seldom changes the answer.)
 u32 App::indent_step() {
     Doc& d = *pane_->doc;
-    if (!d.ec_read) ec_load(d);  // (its .editorconfig's, over the setting and the guess)
+    if (!d.ec_read) editorconfig().load(d);  // (its .editorconfig's, over the setting and the guess)
     if (d.indent_chosen) return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);  // (this file's, from the status bar, over the setting)
     if (cfg_.indent_width) return cfg_.indent_width;
     const u64 lines = d.ed.buf.line_count();
@@ -2642,7 +2650,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
-                pack_done();
+                packs().done();
                 man_done();
                 break;
             }
@@ -2656,7 +2664,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
-                fwimage_done();
+                fwimage().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
@@ -2763,7 +2771,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
-                valid_usage_sync();
+                valid_usage().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kMenu)) {  // an item of the menu bar has been clicked
@@ -2855,7 +2863,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
-                capture_sync();
+                frame_capture().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
@@ -3019,11 +3027,11 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
-        if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
+        if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
-    if (!find_open_ && !panel_has_keyboard() && doc_comment_key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
+    if (!find_open_ && !panel_has_keyboard() && doc_comments().key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
     if (vim_owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
@@ -3555,12 +3563,12 @@ std::vector<std::string> App::busy_now() const {
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
-    add(capture_busy(), "capture");
+    add(feature_busy("capture"), "capture");
     add(sudo_busy(), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
     add(size_busy(), "sizes");
-    add(fwimage_busy(), "images");
+    add(feature_busy("fwimage"), "images");
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");

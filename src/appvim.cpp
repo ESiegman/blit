@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnumber.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -1152,7 +1153,7 @@ bool App::vim_list(const VimRequest& q) {
         return false;
     };
     // blit's own, for Vim's command line: :Calc EXPR, :Undotree, :Hex, :Scratch, :Clipboard.
-    if (is({"Calc"})) return calc_open(q.arg), true;
+    if (is({"Calc"})) return number_tools().calc_open(q.arg), true;
     if (is({"Undotree"})) return undo_tree_show(), true;
     if (is({"Hex"})) return hex_open(q.arg), true;
     if (is({"Scratch"})) return tab_new(), true;

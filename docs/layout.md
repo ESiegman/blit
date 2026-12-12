@@ -128,19 +128,19 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
 - `appactions.cpp`: "Board actions…" (milestone 18)
 - `apparch.cpp`: The project's shape (archmodel.hpp reads it)
-- `apparchive.cpp`: Archives as folders, the App's side (tree.cpp lists them; archive.cpp reads them).
+- `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp`: A file's assembly in a tab beside it ("Show the assembly")
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
-- `appbitfields.cpp`: "Show the bit fields of the number at the cursor" (bitfields.hpp)
+- `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through AppCore.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
-- `appcapture.cpp`: "Capture a frame": under a Metal capture preset (run.json's environments, build.hpp), a frame of the program the Run button runs, taken by Apple's gpucapture...
+- `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
 - `appci.cpp`: CI runs, through GitHub's own command, gh (as pull requests are, apppr.cpp)
 - `appclang.cpp`: C and C++ at the cursor and in the build's problems, with the file's own compile command (from the compile_commands.json clangd reads, the active CMake confi...
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
@@ -162,14 +162,14 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp`: What blit says about itself
 - `appdired.cpp`: "Edit the folder as text"
-- `appdoccomment.cpp`: Documentation comments from a function's signature (docstub.hpp)
+- `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp`: The Docs tab: documentation read in blit, as Markdown in a tab of its own to the right (one for the window)
 - `appdocsets.cpp`: Dash and Zeal docsets in the Docs tab (milestone 24)
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
-- `appeditorconfig.cpp`: .editorconfig in a file's tab (editorconfig.hpp)
+- `appeditorconfig.cpp, appeditorconfig.hpp`: What .editorconfig files say of a file, read and kept to as it is saved (appeditorconfig.cpp)
 - `appemb.cpp`: Embedded tools around a board (embcheck.hpp does their reading)
-- `appencoding.cpp`: A file's encoding (encoding.hpp).
+- `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appfind.cpp`: Finding things, in a box over the window
 - `appfirmware.cpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (buildsdk.cpp's finders give them: BuildTask::action)
@@ -177,12 +177,12 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp`: Ports on another machine reached as ports here (forward.hpp)
 - `appfpgagen.cpp`: What blit writes into an FPGA design's sources for you
-- `appfpgamsg.cpp`: Vivado's messages in the app (vivadomsgs.hpp)
+- `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
 - `appfpgaresults.cpp`: What an FPGA build came to (native-fpga.md 6.2).
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
-- `appfuzz.cpp`: "Fuzz the design with coverage (Verilator)…" (rtlfuzz.hpp)
-- `appfwimage.cpp`: Firmware images opened as what they are (milestone 18, the embedded design's E12; fwimage.hpp reads them)
-- `appfwlibs.cpp`: "Add a library to the project…" for firmware (fwlibs.hpp)
+- `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
+- `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled
+- `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
@@ -234,9 +234,9 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnotebook.cpp`: Jupyter notebooks: an .ipynb opened as the script of its cells (each after a "# %%" line, notebook.hpp), saved back as the notebook, its saved outputs shown...
-- `appnumber.cpp`: Numbers in code (calc.hpp)
+- `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
-- `apppacks.cpp`: "Find the pack for this chip…" (milestone 12, packs.hpp)
+- `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
 - `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
 - `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
@@ -267,7 +267,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apprtt.cpp`: A board's RTT channels and semihosting output as tabs (the embedded design's E6; rtt.hpp says what each tool offers, linktab.hpp what a tab is).
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
-- `appscratch.cpp`: Scratch tabs: an untitled tab (Cmd+N, "New scratch tab", Vim's :Scratch) with text in it is kept when blit quits, without being asked about, and is back, uns...
+- `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp`: Serial monitors: "Open a serial port…" lists the ports of the USB devices plugged in here (named as the probe picker names them, probes.cpp; on Linux each wi...
@@ -290,7 +290,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appstudio.cpp`: The Pro Studio frame
 - `appsv.cpp`: SystemVerilog verification in the app.
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
-- `appsysview.cpp`: The RTOS timeline: SEGGER SystemView's packets (a target's "SysView" RTT channel, kept by its tab as they come; or a .SVDat file) read as a trace (sysview.hp...
+- `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
 - `apptable.cpp`: The table tabs in the app (tabletabs.hpp has what they show and are asked)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
@@ -306,8 +306,8 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
 - `appupdate.cpp`: Updates: the latest release on GitHub looked for (at the start and then hourly, once a day at most, with updates.check; or with "Check for updates"), and, if...
 - `appusbdesc.cpp, appusbdesc.hpp`: "Show a USB device's descriptors…" (appusbdesc.cpp)
-- `appvalidusage.cpp`: The Vulkan spec's own statement of a valid usage rule, for a VUID a validation layer's message named (buildvalidation.cpp), in a read-only tab.
-- `appvariant.cpp`: Code variants in a Python or MATLAB script (variants.hpp)
+- `appvalidusage.cpp, appvalidusage.hpp`: "Show the Vulkan spec's statement of the picked problem's VUID" (appvalidusage.cpp)
+- `appvariant.cpp, appvariant.hpp`: "Wrap the lines in variants", "Switch the variant", where a build came from and benchmark results kept and compared (appvariant.cpp, appprov.cpp, appbenchres...
 - `appvim.cpp`: Modal editing in the application
 - `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
@@ -533,6 +533,7 @@ not compiled on this system (another platform's), the agent's own, or headers al
 - `common.hpp`: What every file of blit uses
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
+- `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `emoji_mac.h, emoji_mac.m`: Colour emoji on a Mac (emoji_mac.m)
 - `frame.hpp`: What a frame shows, as the painters fill it in
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)

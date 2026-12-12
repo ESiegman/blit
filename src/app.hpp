@@ -26,6 +26,7 @@
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
+#include "doc.hpp"
 #include "editor.hpp"
 #include "folds.hpp"
 #include "frame.hpp"
@@ -59,6 +60,22 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class ArchiveFeature;
+class FwLibsFeature;
+class BitFieldsFeature;
+class NumberFeature;
+class PacksFeature;
+class CaptureFeature;
+class ValidUsageFeature;
+class FuzzFeature;
+class EncodingFeature;
+class FpgaMsgFeature;
+class SysviewFeature;
+class FwImageFeature;
+class VariantFeature;
+class ScratchFeature;
+class DocCommentFeature;
+class EditorConfigFeature;
 class PyImportsFeature;
 class DevDocsFeature;
 class OwnCrashFeature;
@@ -294,201 +311,6 @@ std::string lua_meta_text();  // blit's Lua API as lua-language-server's library
 u64 resident_bytes();       // this process's resident memory now, and the most it has been (appdiag.cpp; 0: not known here)
 u64 peak_resident_bytes();
 u64 own_memory_bytes();     // resident, without files' pages mapped (a Mac's footprint)
-struct Doc;
-
-// Moves the places the other splits keep in a document two or more of them
-// show (Pane::places) along with its edits.
-struct OtherViews final : EditWatch {
-    explicit OtherViews(Doc* d) : doc(d) {}
-    App* app = nullptr;
-    Doc* doc = nullptr;
-    void edited(u64 start, u64 old_end, u64 new_end) override;
-};
-
-// What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
-enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave };
-
-struct Doc {
-    Editor ed;
-    Syntax syntax;  // after ed: it must let go of the buffer first
-    Folds folds;    // what is folded away (listening to ed while there is any)
-    Folds made;     // the folds one made (zf, Vim's manual ones): kept while open too, for zc to close again
-    u64 id = 0;     // stays the same however the tabs are reordered
-    double scroll_x = 0, scroll_y = 0;  // the view, kept while another tab is in front
-    // Shown in more than one split, the editor holds one split's cursor at a
-    // time: this one's (a pane's id; 0: none in particular), the others'
-    // being kept in their Pane::places.
-    u64 placed = 0;
-    OtherViews others{this};
-    // The widest line, in columns, and the revision of the text it was
-    // measured at (see App::widest_line()).
-    u64 widest_rev = ~0ull;
-    u32 widest_tab = 0;
-    u64 widest_cols = 0;
-    // Columns per level of indentation, guessed from the text; 0: not yet.
-    u64 indent_rev = ~0ull, indent_lines = 0;
-    u32 indent_step = 0;
-    bool indent_tabs = true;
-    bool indent_chosen = false;  // chosen from the status bar: no longer guessed (indent_step 0: the tab width)
-    // What its .editorconfig files say of it (editorconfig.hpp), read once it is shown; null: none, or not read yet.
-    std::shared_ptr<const struct EditorConfig> ec;
-    bool ec_read = false;
-    std::string lang;            // its language as chosen from the status bar ("-": plain text); empty: by its name
-    // A big file's widest line is found on a thread of its own, which
-    // leaves the answer here. Declared last: the thread is stopped and
-    // waited for before the text it reads goes.
-    u64 measuring_rev = 0, measured_cols = 0;
-    u32 measuring_tab = 0;
-    std::atomic<bool> measured{false};
-    std::jthread measurer;
-    // Cell bits for each of its syntax style ids (see App::pick_theme()).
-    u32 style_bits[256] = {};
-    size_t styles_known = 0;
-
-    // Git's view of it (appgit.cpp): the lines that differ from the
-    // committed text and who last changed each line, each with the
-    // revision of the text it was worked out for and the one last asked
-    // about, and whether blame shows (it does only when it is turned on:
-    // Cmd+Option+B, or the Git tab's Blame).
-    Git* git = nullptr;  // set once something has been asked about this document
-    std::vector<GitHunk> hunks;
-    std::shared_ptr<const std::string> hunks_base;  // the committed text they were worked out against (what a revert puts back)
-    u64 hunks_rev = ~0ull, hunks_asked = ~0ull, hunks_gen = 0;
-    std::shared_ptr<GitBlame> blame;
-    u64 blame_rev = ~0ull, blame_asked = ~0ull, blame_gen = 0;
-    bool blame_on = false;
-    // A blame tab's: the commit whose version of a file it shows, and the
-    // file's name there (its blame is of that version); whether that text
-    // has come. And a line whose commit is to be shown (blame_then_do 1),
-    // or blamed past (2), once the blame being worked out comes.
-    std::string blame_at, blame_rel;
-    bool blame_loaded = false;
-    u64 blame_then = ~0ull;
-    u8 blame_then_do = 0;
-    std::shared_ptr<struct GitView> gitview;  // a diff tab's: what it shows, how it was asked for, its hunks
-    // A diff or a merge tab's code coloured as its language is (appgit.cpp):
-    // the syntax styles its marks have from 5 on, by name; and in one column,
-    // each line's bar in the gutter (1 added, 2 taken away).
-    std::vector<std::string> code_styles;
-    std::vector<u8> line_signs;
-    std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
-    std::shared_ptr<struct DirEdit> dired;  // a folder's tab, its entries as text to edit (appdired.cpp)
-    bool pins_list = false;  // "Edit the pinned files": saved, its lines are the pins (appfind.cpp)
-    std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
-    u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
-    u64 hist_rev = ~0ull, hist_ns = 0;     // the text last kept in its local history, and when (apphistory.cpp; 0: not yet this session)
-    bool hist_disk = false;                // the text it had on disk kept, at its first save this session (apphistory.cpp)
-    i64 disk_stamp = 0;                    // the file's change time when it was last read or written
-    std::optional<std::string> renamed_from;  // (Save as: the name it had, back again if the save fails)
-    bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
-    bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
-    bool save_over = false;                // (and the answer was to save over it)
-    bool save_read_only = false;           // its file is read-only, and the answer was to write it anyway (:w!, Save anyway)
-    // A tab that shows something made and not a file (a diff, a commit):
-    // what it is called, that it is not to be typed in, and its colours.
-    std::string title;
-    // The command-line window's (q: q/ q?, appvim.cpp): which history it
-    // shows (':' or '/'; 0: it is not one), and the split it was opened from.
-    char cmdwin = 0;
-    u64 cmdwin_from = 0;
-    // The encoding its file is in (encoding.hpp's Encoding: 0 UTF-8), kept
-    // as it is saved; and a hex view's (apphex.cpp): its file's bytes as rows to edit.
-    u8 encoding = 0;
-    std::shared_ptr<struct HexEdit> hex;
-    // A file too large to highlight: said once (big_noted), and highlighted
-    // anyway once asked (syntax_forced).
-    bool big_noted = false, syntax_forced = false;
-    bool read_only = false;
-    // Vendored or generated code (search.vendor, or its first lines say it
-    // was generated): why ("third_party/", "generated"), and whether the
-    // person has said it may be changed (Allow editing this vendored file). Until
-    // then typing in it is refused, with a word on why.
-    std::string vendored;  // (or "binary": a file with NUL bytes, kept from typing in the same way)
-    bool vendor_allowed = false;
-    bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
-    bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
-    bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
-    bool report = false;      // a report blit wrote (a text tab, a .txt in its cache): read, not edited; no numbers, mode or Ln, Col
-    bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
-    bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)
-    u64 goto_line = ~0ull;  // and where the cursor goes when it is (a line from 0, and a byte in it)
-    u32 goto_col = 0;
-    bool goto_utf16 = false;  // (goto_col is a language server's that counts UTF-16 units, not bytes)
-    std::shared_ptr<ProfView> prof;  // a profile's tab: drawn over the text area (appprofile.cpp)
-    std::shared_ptr<TermView> term;  // a terminal's tab: drawn over it too (appterm.cpp)
-    std::shared_ptr<MdView> md;      // a Markdown preview's tab: drawn over it too (appmarkdown.cpp)
-    std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
-    std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
-    std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
-    std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
-    std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
-    std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
-    std::shared_ptr<struct SvTab> sv;            // a SystemVerilog view's tab: a regression, a simulation's log, assertions, coverage, UVM's structure, registers (appsv.cpp)
-    std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
-    std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)
-    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)
-    i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
-    std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
-    std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
-    bool mlx = false;  // a MATLAB live script's: its script, read-only (mlx.hpp)
-    std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
-    std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
-    u64 hl_gen = 0;  // counts up as its syntax colours change
-    signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
-    std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
-    std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
-    std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
-    std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
-    bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
-    std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
-    std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
-    // What the tab is: its text (a file's, or the lines of a tab of blit's
-    // own: Git's, results, settings...), or a view of its own drawn over the
-    // text area, one of those above. Asked through these, not by a list of
-    // the views at each place, so that a new view is added once: here.
-    DocKind kind() const {
-        if (term) return DocKind::kTerminal;
-        if (prof) return DocKind::kProfile;
-        if (trace) return DocKind::kTrace;
-        if (md) return DocKind::kMarkdown;
-        if (image) return DocKind::kImage;  // (a schematic's too: its picture is image's)
-        if (pdf) return DocKind::kPdf;
-        if (table) return DocKind::kTable;
-        if (wave) return DocKind::kWave;
-        return DocKind::kText;
-    }
-    // A view drawn over the text area: the text under it is not what is
-    // seen, and is not edited, completed, parsed, saved or brought back.
-    bool drawn_over() const { return kind() != DocKind::kText; }
-    bool has_own_text() const { return kind() == DocKind::kText; }
-    // Its text parsed for syntax; its tab brought back with the session (one
-    // with no file and no text: nothing to come back to).
-    bool syntax_wanted() const { return has_own_text(); }
-    bool restorable() const { return has_own_text() && !(ed.path.empty() && ed.buf.size() == 0); }
-    bool term_closed = false;        // (its program has ended, and that has been seen to)
-    std::unique_ptr<Highlights> marks;
-    bool ui_face = false;  // a page of blit's own (Settings): its text drawn in the UI face (App::ui_view_layout)
-    // The closers that Enter between a pair put on a line of their own
-    // (appedit.cpp): where each is, moved with every edit, forgotten when
-    // an edit takes it. The same closer typed on a blank line above with
-    // only blanks between is that one (no second closer is left).
-    struct PendingClosers final : EditListener {
-        std::vector<u64> at;
-        bool on = false;
-        void on_edit(const TextEdit& e) override {
-            std::erase_if(at, [&](u64& p) {
-                if (p >= e.old_end) {
-                    p = p - e.old_end + e.new_end;
-                    return false;
-                }
-                return p >= e.start;
-            });
-        }
-    } closers;
-
-    // (Git's worker may be reading the text: it lets go first. app.cpp)
-    ~Doc();
-};
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
@@ -631,7 +453,6 @@ private:
     bool firmware_busy() const;
     bool serial_ports_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
-    bool capture_busy() const;
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
     void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
     // A board session holds the probe that a flash or a Board action needs:
@@ -859,9 +680,6 @@ private:
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
     void hdl_run_vhdl_testbench(const std::string& which);
-    void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
-    void hdl_fuzz_run(const std::string& top, double seconds);
-    void fuzz_ended(const std::string& dir, const std::string& name, int status);
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
@@ -923,19 +741,6 @@ private:
     std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs (apphdlnet.cpp)
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
-    struct FwUi;
-    std::shared_ptr<FwUi> fwui_;
-    bool fwimage_path(const std::string& path);
-    bool fwimage_open(const std::string& path);
-    void fwimage_fill(u64 id, i64 at);
-    void fwimage_done();
-    bool fwimage_busy() const;
-    bool fwimage_key(const SDL_KeyboardEvent& k);
-    void fwimage_disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len);  // (d on a function: its instructions, by the toolchain's objdump, in a tab)
-    std::string fwimage_board_image();
-    void fwimage_compare_ask();
-    void fwimage_readback();
-    std::string fwimage_dump();
     bool debug_board_stopped();
     std::string debug_fault_title();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
@@ -1083,11 +888,9 @@ private:
     // is typed between them.
     bool pair_text(const char* text);
     bool pair_key(const SDL_KeyboardEvent& k);
-    bool doc_comment_key(const SDL_KeyboardEvent& k);  // Enter after /**, """ or %: a documentation comment from the function's signature (appdoccomment.cpp)
     bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (applsp.cpp)
     void complete_path();
     bool ctrl_x_ = false;
-    void doc_comment_insert();
     void pairs_follow(u64 cursor_before, u64 size_before, u64 rev_before);
     // Without Vim, by the language's indentation rules (appedit.cpp): Enter
     // at a caret, and a closer typed at the start of a line.
@@ -1189,9 +992,6 @@ private:
     void take_measured();
     double max_scroll_x() const;
     u32 indent_step();
-    void ec_load(Doc& d);       // its .editorconfig's properties taken (appeditorconfig.cpp)
-    void ec_on_save(Doc& d);    // trim_trailing_whitespace and insert_final_newline, before it is written
-    std::string ec_dump();      // (the tests: the file in front's properties and where each came from)
 
     // The language server's part of the editor (applsp.cpp).
     struct Assist;
@@ -1923,14 +1723,8 @@ private:
     void clip_handoff();
     void paste_prepare(const Doc& d, std::string* text, u64 at);  // (Cmd+V: prompts off, lines to the cursor's indentation)
     // Numbers (appnumber.cpp): a literal's bases in the hover, its base cycled, a calculator.
-    std::vector<std::string> number_hover(u64 off) const;  // (a literal there: its value each way, for the hover)
-    void number_cycle();
-    void calc_open(const std::string& expr);
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
-    void encoding_detect(Doc& d);
-    bool encoding_write(Doc& d, std::string* err, unsigned flags = 0);
-    void encoding_pick();
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path);
     bool hex_save(Doc& d, std::string* err);
@@ -1940,18 +1734,9 @@ private:
     std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
     std::vector<std::string> lsp_headers_missing();  // (headers on the cursor's line not found, in a firmware project: a library offered for each)
     // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
-    bool fw_lib_system(BuildTask* build, BuildTask* compile_db);
-    void fw_lib_add(const std::string& query = {});
-    void fw_lib_search_run(const std::string& query);
-    void fw_lib_found(const std::string& system, const std::string& query, const std::string& out, bool ok);
-    void fw_lib_install_run(const std::string& system, const struct FwLib& lib);
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).
-    std::string scratch_dir() const;
-    bool scratch_kept(const Doc& d) const;  // (an untitled tab with text: kept at quit, not asked about)
-    void scratch_keep();
-    void scratch_restore();
     // A file too large to highlight, highlighted all the same.
     void syntax_force();
     // Persistent undo and the undo tree's list (appundo.cpp).
@@ -2407,11 +2192,6 @@ private:
     // Archives as folders (apparchive.cpp): a file of one opened (taken out
     // to the cache first), and all of one taken out to a folder asked for,
     // here or on another machine (written there by its agent).
-    void archive_open_file(const std::string& path);
-    void archive_extract_to(const std::string& path);
-    void archive_errand(RemoteErrand work);
-    void archive_extract_run(const std::string& file, const std::string& inner, std::string dir);  // (the folder chosen)
-    u32 archive_errands_ = 0;  // (taking out under way, for the tests)
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
@@ -2733,14 +2513,6 @@ private:
     bool library_busy() const;
     std::string library_dump(const std::string& what);
     // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
-    struct PackJob;
-    std::shared_ptr<PackJob> pack_job_;
-    void pack_find();
-    void pack_index(const std::string& chip);
-    void pack_list(const std::string& chip);
-    void pack_take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
-    void pack_done();
-    bool pack_busy() const;
     void pdf_sync();
     void pdf_recheck();
     void pdf_layout(FrameDesc& fd);
@@ -2818,7 +2590,6 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file
     // narrowed to them; brought back when the branch is.
@@ -2836,18 +2607,9 @@ private:
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
-    void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
-    void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
-    std::string mcuboot_key();
-    void mcuboot_sign();
-    void mcuboot_pick();
-    void mcuboot_show_file(const std::string& path);
-    void mcuboot_slots();
-    void mcuboot_slots_read(u64 a, u64 b, u64 size);
-    std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
     // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
     // through the project's DBC, into a tab and a wave; a frame sent.
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
@@ -2887,8 +2649,6 @@ private:
     u64 term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus);
     std::shared_ptr<LinkTab> term_link(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
-    void sysview_show();     // "Show the RTOS timeline (SystemView)" (appsysview.cpp)
-    void sysview_restart();  // "Restart the SystemView recording"
     std::shared_ptr<StreamTab> term_stream(const Doc& d);
     // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
     // devices' ports (listed on a worker), the board's monitor in one step,
@@ -3170,13 +2930,6 @@ private:
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
-    std::string bench_power();
-    void bench_keep();
-    void bench_keep_text(const std::string& from, const std::string& text, bool lines = false);
-    void bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started);
-    void bench_compare_pick();
-    void bench_compare_files(const std::string& base, const std::string& now);
-    u32 bench_compares_ = 0;
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
     const struct Report* report_here();
     void report_table(const struct ReportTable& t);
@@ -3246,12 +2999,6 @@ private:
     std::vector<GridNote> proj_notes_[kMaxViews];
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
     // from: each run kept with what it read and wrote (appprov.cpp).
-    void variant_wrap_lines();
-    void variant_switch_pick();
-    std::string variants_active(const std::string& path);
-    void prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started);
-    void prov_where();
-    std::string bench_variants_;
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
     void qemu_record();
     void qemu_debug_pick();  // "Debug the firmware under QEMU…": an ELF and a machine chosen, a run configuration written for it, F5
@@ -3444,6 +3191,22 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    ArchiveFeature& archives();
+    FwLibsFeature& fw_libs();
+    BitFieldsFeature& bit_fields();
+    NumberFeature& number_tools();
+    PacksFeature& packs();
+    CaptureFeature& frame_capture();
+    ValidUsageFeature& valid_usage();
+    FuzzFeature& fuzz();
+    EncodingFeature& encodings();
+    FpgaMsgFeature& fpga_msgs();
+    SysviewFeature& sysview_rec();
+    FwImageFeature& fwimage();
+    VariantFeature& variants();
+    ScratchFeature& scratch();
+    DocCommentFeature& doc_comments();
+    EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
     DevDocsFeature& dev_docs();
     OwnCrashFeature& own_crashes();
@@ -3484,7 +3247,7 @@ private:
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
     std::vector<const char*> features_busy() const;
-    bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi or ble at work (false: none made yet)  // (busy_now) those at work, by name
+    bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture or fwimage at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
@@ -3793,12 +3556,7 @@ private:
     void build_option(int row);  // a task of the Build tab's (-1: the Run button's)
     void build_environment_apply();              // the environment chosen, laid over each run configuration's variables
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)
-    void capture_frame();                        // a capture preset's "Capture a frame"
     i64 run_config_pid();                        // (the shell the Run button's configuration runs in, while it runs here)
-    struct CaptureUi;
-    std::shared_ptr<CaptureUi> captureui_;  // (made the first time)
-    void capture_sync();
-    void capture_settle();  // (the tests: the capture waited for)
     bool build_run_named(const std::string& name, bool choose = false);
     void build_stop();
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
@@ -3876,12 +3634,6 @@ private:
     // The Vulkan spec's statement of a VUID a validation message named
     // (appvalidusage.cpp): read from validusage.json on a thread of its
     // own, shown in a read-only tab.
-    struct ValidUsage;
-    bool valid_usage_row(size_t i);  // Enter on the build's problem i: its statement, if a VUID names it and it has no place (else false)
-    void valid_usage_picked();       // the statement of the problem the Problems tab picked
-    void valid_usage_show(const std::string& vuid);
-    void valid_usage_sync();         // what the thread read, shown
-    void valid_usage_wait();         // (tests) the thread done, and that
     // What init.lua adds (applua.cpp).
     std::vector<std::string> script_hidden_builds() const;
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks);
@@ -4718,7 +4470,6 @@ private:
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
     std::shared_ptr<DebugUi> debugui_;
     std::shared_ptr<BuildUi> buildui_;
-    std::shared_ptr<ValidUsage> validusage_;  // (made the first time a statement is asked for)
     std::shared_ptr<TestUi> testui_;
     std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
@@ -4835,12 +4586,6 @@ private:
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
     bool tcl_vivado_running() const;  // (apptcl.cpp) a Vivado session runs here
     // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
-    u32 fpga_hide(std::vector<BuildProblem>* found);
-    const BuildProblem* fpga_problem_here();
-    void fpga_explain(bool all);
-    void fpga_hide_picked();
-    void fpga_rules_tcl();
-    u64 fpga_msg_tab_ = 0;
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     struct IlaUi;

@@ -148,7 +148,10 @@ them are classes of their own: each owns its state and its methods, and
 reaches the rest of blit only through AppCore (src/appcore.hpp), which
 App lends them (App::Lent, src/appcore.cpp): what the user is told, the
 settings, the folders worked in and git's repository, the file in front
-(its path, text, cursor, selection, an edit to it), running a command, a
+(its path, text, cursor, selection, an edit to it), the documents
+themselves (src/doc.hpp's Doc, which App keeps in its splits' tabs and a
+feature includes without app.hpp: the one in front, one by its tab's
+number, every one open, a new tab to fill in and show), running a command, a
 run configuration's or a program on a machine, opening a page, a file, a
 report, a table, the waves or a picture, a feature's own view in a tab
 (read-only coloured text it fills, and the keys pressed in it), asking
