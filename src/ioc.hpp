@@ -55,9 +55,13 @@ public:
     // RCC's other settings as stored (sources, multipliers, dividers): "SYSCLKSource RCC_SYSCLKSOURCE_PLLCLK".
     std::vector<std::pair<std::string, std::string>> clock_settings() const;
 
-    // A pin given a signal ("" frees it: its keys gone, out of Mcu.Pin*),
-    // or a label ("" none). Locked, as CubeMX locks a pin assigned by hand.
-    void assign(const std::string& pin, const std::string& signal);
+    // A pin given a signal ("" frees it: its keys gone, out of Mcu.Pin*,
+    // and a shared signal's SH.* keys with it), or a label ("" none).
+    // Locked, as CubeMX locks a pin assigned by hand. Returns the
+    // peripheral the signal is of when the project does not enable it (not
+    // in Mcu.IP*: "USART1" for USART1_TX), as CubeMX then drops the pin or
+    // generates no code for it until its mode is set there; "" otherwise.
+    std::string assign(const std::string& pin, const std::string& signal);
     void label(const std::string& pin, const std::string& label);
 
 private:

@@ -612,16 +612,22 @@ constexpr UdevDevice kUdev[] = {
 
 }  // namespace
 
-std::string udev_rules_text() {
-    std::string s =
-        "# /etc/udev/rules.d/60-blit-probes.rules: debug probes and USB serial adapters\n"
-        "# for the users who are logged in at the machine (uaccess) and the plugdev group.\n"
-        "# After writing it: sudo udevadm control --reload-rules && sudo udevadm trigger\n";
+std::string udev_rules_text(std::string_view serial_group, bool plugdev) {
+    // (The groups this machine has: Debian's dialout and plugdev, Arch's
+    // uucp and no plugdev, where udevd would skip an unknown group's rule
+    // part with "unknown group". ModemManager kept off the serial ports: it
+    // sends AT commands to each new ttyACM for seconds after it appears,
+    // which holds the port and reaches firmware reading its UART.)
+    std::string s = "# /etc/udev/rules.d/60-blit-probes.rules: debug probes and USB serial adapters\n"
+                    "# for the users who are logged in at the machine (uaccess)" +
+                    std::string(plugdev ? " and the plugdev group" : "") + ", their serial ports\n# for the " + std::string(serial_group) +
+                    " group, and ModemManager kept off them (ID_MM_DEVICE_IGNORE).\n"
+                    "# After writing it: sudo udevadm control --reload-rules && sudo udevadm trigger\n";
     for (const UdevDevice& d : kUdev) {
         s += "\n# " + std::string(d.name) + "\n";
         s += "SUBSYSTEM==\"usb\", ATTR{idVendor}==\"" + std::string(d.vid) + "\"" + (*d.pid ? ", ATTR{idProduct}==\"" + std::string(d.pid) + "\"" : std::string()) +
-             ", MODE=\"0660\", GROUP=\"plugdev\", TAG+=\"uaccess\"\n";
-        s += "SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"" + std::string(d.vid) + "\", MODE=\"0660\", GROUP=\"dialout\", TAG+=\"uaccess\"\n";
+             ", MODE=\"0660\"" + (plugdev ? ", GROUP=\"plugdev\"" : "") + ", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n";
+        s += "SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"" + std::string(d.vid) + "\", MODE=\"0660\", GROUP=\"" + std::string(serial_group) + "\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n";
     }
     return s;
 }

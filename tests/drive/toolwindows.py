@@ -21,6 +21,16 @@ def test_outline(t):
     t.check("its button again: hidden", out[-1], "right: none")
 
 
+def test_history_follows_saves(t):
+    # History lists the file's versions again as blit writes one (a save),
+    # with no timer reading the folder every two seconds.
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    t.write("h.txt", "one\n")
+    script = "frame;right:history;frame;right:?;text:X;frame;frame;save;historydump;settle;frame;right:?;text:Y;frame;save;historydump;settle;frame;right:?"
+    out = [l for l in t.once(script, t.path("h.txt"), size="1400x900", env={"BLIT_HISTORY_DIR": t.path("data")}) if l.startswith("right:")]
+    t.check("none, then the text before the first save and the save, then the next save", out, ["right: history 0", "right: history 2", "right: history 3"])
+
+
 def test_messages(t):
     out = run(t, 'lua:blit.notify("one thing", "warn");lua:blit.notify("another");right:messages;frame;right:?')
     t.check("the messages kept, live", out[-1], "right: messages 2")

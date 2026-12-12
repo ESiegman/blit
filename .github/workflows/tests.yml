@@ -12,10 +12,12 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# (packages: the Linux image, kept in the GitHub Container Registry.)
+# (packages: the Linux image, kept in the GitHub Container Registry;
+# actions: the pass rates workflow's latest test times, read.)
 permissions:
   contents: read
   packages: write
+  actions: read
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -38,12 +40,15 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Libraries
         run: |
           brew update --quiet || true
-          brew install sdl3 freetype gcc ninja ccache
+          brew install sdl3 freetype ninja ccache
+          # (GCC 16 by name: gcc@16 once Homebrew's gcc has moved past it.)
+          brew install gcc@16 2>/dev/null || brew install gcc
+          command -v g++-16 || { echo "::error title=GCC::Homebrew gave no g++-16 (gcc@16, or gcc)"; exit 1; }
           g++-16 --version | head -1
           {
             echo "CCACHE_DIR=$HOME/.ccache"
@@ -52,7 +57,10 @@ jobs:
             echo "CCACHE_COMPILERCHECK=content"
           } >> "$GITHUB_ENV"
 
-      - uses: actions/cache@v4
+      # (ccache's last state restored on every run, but saved only by main's:
+      # a pull request's would each be another 1 GB in the cache's 10 GB,
+      # pushing out main's and the fuzz corpus.)
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
           key: ccache-macos-26-debugopt-${{ github.sha }}
@@ -80,7 +88,13 @@ jobs:
           cmake --build build-debug -j 3
           ccache --show-stats
 
-      - uses: actions/cache@v4
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.ccache
+          key: ccache-macos-26-debugopt-${{ github.sha }}
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.local/share/blit
           key: grammars-macos-26-${{ hashFiles('src/grammars.cpp', 'third_party/tree-sitter/**') }}
@@ -95,7 +109,7 @@ jobs:
       - name: Pack
         run: tar -cf blit-build.tar --exclude '*.o' build-debug -C "$HOME" .local/share/blit
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build
           path: blit-build.tar
@@ -112,17 +126,29 @@ jobs:
         part: [1, 2, 3, 4]
     name: test (${{ matrix.part }} of 4)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Spotlight off before anything is poured or unpacked, so it has
       # nothing to index (gcc alone is thousands of files).
       - name: Spotlight off
         run: sudo mdutil -a -i off >/dev/null || true
 
+      # (Homebrew's downloads kept between runs, a week at a time: the
+      # bottles are poured from the cache rather than fetched by each part.)
+      - name: The week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: brew-macos-26-${{ steps.week.outputs.week }}-${{ hashFiles('.github/workflows/tests.yml') }}
+          restore-keys: brew-macos-26-${{ steps.week.outputs.week }}-
+
       - name: Libraries
         run: |
           brew update --quiet || true
-          brew install sdl3 freetype gcc ninja
+          brew install sdl3 freetype ninja
+          brew install gcc@16 2>/dev/null || brew install gcc
 
       # The tools the board, HDL, debugger and document suites drive: without
       # them those cases skip (and say so in the summary), never tested.
@@ -134,7 +160,18 @@ jobs:
             printf '%-20s %s\n' "$t" "$(command -v "$t" || echo missing)"
           done
 
-      - uses: actions/download-artifact@v4
+      # (The tests' seconds on this kind of machine from the pass rates
+      # workflow's latest run, which part.py splits the parts by; the ones
+      # kept in the sources when there are none.)
+      - name: The latest test times
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D .github/ci && echo "the times of run $id"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build
 
@@ -194,7 +231,7 @@ jobs:
       # (Each test's result, for .github/ci/passrate.py's pass rates.)
       - name: Keep the results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-macos-${{ matrix.part }}
           path: build-debug/ci-results.json
@@ -203,7 +240,7 @@ jobs:
 
       - name: Keep what the tests left
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-output-${{ matrix.part }}
           path: |
@@ -215,7 +252,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Each suite registered
         run: python3 .github/ci/suites.py
 
@@ -227,7 +264,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # (Pulled, or built and pushed when this Dockerfile is new:
       # .github/actions/linux-image. The test parts after pull what this pushed.)
@@ -236,19 +273,25 @@ jobs:
         with:
           push: 'true'
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
           key: ccache-linux-debugopt-${{ github.sha }}
           restore-keys: ccache-linux-debugopt-
 
       - name: Build
-        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build
+        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
+
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-linux-debugopt-${{ github.sha }}
 
       - name: Pack
         run: tar -cf blit-build-linux.tar --exclude '*.o' build-debug .ci-home
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build-linux
           path: blit-build-linux.tar
@@ -265,12 +308,23 @@ jobs:
         part: [1, 2, 3, 4]
     name: linux test (${{ matrix.part }} of 4)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: The image
         uses: ./.github/actions/linux-image
 
-      - uses: actions/download-artifact@v4
+      # (The tests' seconds on this kind of machine from the pass rates
+      # workflow's latest run, which part.py splits the parts by; the ones
+      # kept in the sources when there are none.)
+      - name: The latest test times
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D .github/ci && echo "the times of run $id"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build-linux
 
@@ -294,8 +348,12 @@ jobs:
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
           --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
-          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_CI_EXPECT
           blit-ci .github/ci/linux.sh test ${{ matrix.part }} 4
+        # (The tools the image has for the suites' "real tool" cases: a case
+        # skipped for want of one of them fails, .github/ci/ctest.py.)
+        env:
+          BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr'
 
       - name: Summary
         if: ${{ !cancelled() }}
@@ -303,7 +361,7 @@ jobs:
 
       - name: Keep the results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-linux-${{ matrix.part }}
           path: build-debug/ci-results.json
@@ -312,21 +370,47 @@ jobs:
 
       - name: Keep what the tests left
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-test-output-${{ matrix.part }}
           path: build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
   linux:
-    needs: [linux-build, linux-test]
+    needs: [linux-build, linux-test, clang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Every part passed
         run: |
-          echo "build: ${{ needs.linux-build.result }}, tests: ${{ needs.linux-test.result }}"
-          [ "${{ needs.linux-build.result }}" = success ] && [ "${{ needs.linux-test.result }}" = success ]
+          echo "build: ${{ needs.linux-build.result }}, tests: ${{ needs.linux-test.result }}, clang: ${{ needs.clang.result }}"
+          [ "${{ needs.linux-build.result }}" = success ] && [ "${{ needs.linux-test.result }}" = success ] && [ "${{ needs.clang.result }}" = success ]
+
+  # blit's sources through clang's warnings as well as GCC's
+  # (.github/ci/clang.py: each file of src/ that the Linux build compiled,
+  # compiled again by clang with -fsyntax-only). clang finds dangling views
+  # and references, unused captures and fields that GCC does not; any warning
+  # in src/ is red.
+  clang:
+    needs: linux-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blit-build-linux
+      - name: Unpack
+        run: tar -xf blit-build-linux.tar && rm blit-build-linux.tar
+      - name: clang
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e GITHUB_STEP_SUMMARY=/src/summary.md
+          blit-ci python3 .github/ci/clang.py build-debug -j "$(nproc)"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
   # The installer and uninstaller (packaging/install.sh) against a release
   # of stand-ins made by the test, with each shell that may run it: macOS's
@@ -345,7 +429,7 @@ jobs:
     timeout-minutes: 10
     name: installer (${{ matrix.container || matrix.os }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: ShellCheck
         if: matrix.lint
         run: shellcheck -s sh packaging/install.sh tests/installer/test.sh

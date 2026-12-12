@@ -163,6 +163,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
     cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
+    cmd("EF", "undo change to files", "Undo the last change to files (Replace in files, a rename)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
@@ -540,6 +541,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
+    cmd("dH", "debug under reset", "Debug the board, connecting under reset");
     cmd("dO", "another session", "Start another debugging session");
     cmd("dL", "debugger's log", "Show the debugger's log");
     group("dM", "memory");
@@ -1439,7 +1441,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         else if (u.prefix == "]") list = kHintsBracket, title = "Next";
         else if (u.prefix == "^W") list = kHintsWindow, title = "Window";
         else list = kHintsOperator, title = "Motions and text objects";
-        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+")});
+        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+"), {}});
         for (Row& r : rows)
             if (r.group) r.label.erase(0, 1);
         trail.push_back(u.prefix == "^W" ? "C-w" : u.prefix);

@@ -92,6 +92,22 @@ def test_installing_a_grammar(t):
     )
 
 
+def test_no_colours_offered(t):
+    # The first time a language shows plain for want of its grammar: said
+    # once, with a button that installs it (here, with a curl that fails).
+    # (Not in the tests' driven runs unless asked, BLIT_OFFER_COLOURS.)
+    setup(t)
+    w = t.path("work")
+    offer = {"BLIT_OFFER_COLOURS": "1"}
+    out = t.once("workdir:%s;frame;settle;toastdump" % w, w + "/thing.wob", size="1400x700", env=offer)
+    toasts = [l for l in out if "[Install colours]" in l]
+    t.check("offered, with its button", toasts[0].split(" | ")[0] if toasts else out, "Wobble shows no colours: its grammar is not installed (blit builds it with the C compiler, cc) [Install colours]")
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;frame" % w, w + "/thing.wob", size="1400x700", env=offer)
+    t.check("the button: the grammar fetched", any("could not fetch https://github.com/nobody/tree-sitter-wobble" in l for l in out), True)
+    out = t.once("workdir:%s;frame;settle;toastdump" % w, w + "/thing.wob", size="1400x700")
+    t.check("not in a driven run that does not ask", any("[Install colours]" in l for l in out), False)
+
+
 def test_a_click_on_each_part(t):
     setup(t)
     w = t.path("work")

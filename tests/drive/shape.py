@@ -43,6 +43,7 @@ def match(got):
 
 def test_brackets_by_depth(t):
     # Brackets by depth, and the pair at the cursor.
+    t.grammar("cpp", "python")
     docend = setup(t)
     deep = "brackets 1:6=0 1:12=1 1:14=1 1:15=0 1:17=0 2:8=1 2:10=2 2:12=2 2:13=1 2:15=1 2:18=2 2:20=- 2:23=2 2:26=1 3:12=1 3:14=2 3:16=2 3:17=1 4:1=0"
     t.check("each bracket as deep as the pairs it is inside; one in a string is not the tree's", run(t, "shapedump"), deep + " | inks 3 | match none")
@@ -74,6 +75,7 @@ def test_brackets_by_depth(t):
 
 def test_expand_the_selection(t):
     # Expand the selection to the tree's node around it, then its parent; shrink back.
+    t.grammar("cpp", "python")
     setup(t)
     grow, shrink = "keyof:Expand the selection", "keyof:Shrink the selection"
     # (And by the keys themselves: a Mac's, or Alt+Shift with + and - elsewhere.)
@@ -113,6 +115,7 @@ def test_breadcrumbs_and_outline(t):
     # The breadcrumbs under the tabs: the file's folders from the project's,
     # its name, and the definitions the cursor is in; the outline without a
     # language server, from the tree.
+    t.grammar("cpp", "python")
     setup(t)
     S, P = t.path("proj/src/s.cpp"), t.path("proj")
     down4 = "key:Down;key:Down;key:Down;key:Down"
@@ -151,6 +154,7 @@ def test_breadcrumbs_and_outline(t):
 
 def test_sticky_scroll(t):
     # Sticky scroll: the lines that open the scopes the top of the view is in.
+    t.grammar("cpp", "python")
     setup(t)
     S, P, py = t.path("proj/src/s.cpp"), t.path("proj"), t.path("proj/s.py")
     t.check("at the top: none", run(t, "workdir:%s;frame;stickydump" % P, S), "none")
@@ -176,6 +180,7 @@ def test_sticky_scroll(t):
 def test_folding(t):
     # Folding: the block at the cursor folds under its first line; the rows go
     # past it; moving, searching or jumping into it opens it.
+    t.grammar("cpp", "python")
     setup(t)
     S, P = t.path("proj/src/s.cpp"), t.path("proj")
     fold, unfold = "keyof:Fold the block at the cursor", "keyof:Unfold the block at the cursor"

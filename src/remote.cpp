@@ -11,7 +11,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cerrno>
 #include <climits>
@@ -68,10 +70,15 @@ constexpr unsigned char kLinuxRiscv[] = {
 #embed "agent/bin/blit-agent-linux-riscv64"
 };
 #endif
-#if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)
+#if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
 constexpr unsigned char kHere[] = {
 #embed BLIT_AGENT_HERE
 };
+#endif
+// (Their sums, which CMake writes: a compiler cache that does not know of
+// the files #embed reads sees the change in these.)
+#if __has_include("agent_sums.h")
+#include "agent_sums.h"
 #endif
 
 struct AgentBinary {
@@ -100,6 +107,21 @@ std::vector<AgentBinary> agent_binaries() {
     out.push_back({"Darwin arm64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
 #elif defined(__APPLE__)
     out.push_back({"Darwin x86_64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
+#elif defined(BLIT_AGENT_PREFER_HERE)
+    // (A build of blit's own with its tests' hooks (BLIT_DEV): the agent built
+    // from these very sources, after the one kept with them, so that it is
+    // the one used (the last that matches), and the tests check the sources,
+    // not a binary built from older ones. A release carries the kept ones,
+    // linked statically for any Linux.)
+    const std::string_view here{reinterpret_cast<const char*>(kHere), sizeof kHere};
+#if defined(__x86_64__)
+    out.push_back({"Linux x86_64", here});
+#elif defined(__aarch64__)
+    out.push_back({"Linux aarch64", here});
+    out.push_back({"Linux arm64", here});
+#elif defined(__riscv) && __riscv_xlen == 64
+    out.push_back({"Linux riscv64", here});
+#endif
 #endif
 #endif
     return out;
@@ -123,7 +145,10 @@ std::string agent_name(std::string_view bytes, std::string_view system) {
 // are there and it has not got them (~/.local/bin, which many shells add
 // only in an interactive shell's file, ~/.cargo/bin ...), says what the
 // machine is, takes the agent's name, and runs it,
-// first copying it from blit if it is not there. The agent used is touched,
+// first copying it from blit if it is not there (its size and checksum, as
+// cksum has them, checked before it is put in place: a copy cut short by a
+// dropped link is never kept; and one blit found would not start is taken
+// away first, "again" after its name, to be copied afresh). The agent used is touched,
 // so its time says when it was last used; and, in the background, the other
 // agents in the folder (older blits', a half-copied one) are deleted once
 // none has been used for a day and none is running (no process there runs
@@ -132,11 +157,12 @@ constexpr std::string_view kBootstrap =
     "p=$(\"${SHELL:-/bin/sh}\" -lc \"printf \\\"\\\\nBLIT-PATH=%s\\\\n\\\" \\\"\\$PATH\\\"\" </dev/null 2>/dev/null | sed -n \"s/^BLIT-PATH=//p\" | tail -n 1); "
     "[ -n \"$p\" ] && PATH=\"$p\" && export PATH; "
     "for x in \"$HOME/.local/bin\" \"$HOME/.cargo/bin\" \"$HOME/go/bin\" \"$HOME/.bun/bin\" \"$HOME/.deno/bin\"; do case \":$PATH:\" in *\":$x:\"*) ;; *) [ -d \"$x\" ] && PATH=\"$PATH:$x\";; esac; done; export PATH; "
-    "d=\"$HOME/.cache/blit\"; echo \"BLIT-DIR $d\"; echo \"BLIT $(uname -s) $(uname -m)\"; read f; f=\"$d/$f\"; "
+    "d=\"$HOME/.cache/blit\"; echo \"BLIT-DIR $d\"; echo \"BLIT $(uname -s) $(uname -m)\"; read f r; f=\"$d/$f\"; [ \"$r\" = again ] && rm -f \"$f\"; "
     "( [ -d /proc/self ] && cd \"$d\" 2>/dev/null && for o in blit-agent-*; do [ -f \"$o\" ] && [ \"$d/$o\" != \"$f\" ] || continue; "
     "[ -n \"$(find \"$o\" -mmin +1440 2>/dev/null)\" ] || continue; ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF \"$d/$o\" && continue; rm -f \"$o\"; done ) </dev/null >/dev/null 2>&1 & "
-    "if [ -x \"$f\" ]; then touch \"$f\" 2>/dev/null; echo BLIT-HAVE; else echo BLIT-NEED; read n; "
-    "mkdir -p \"$d\" && head -c \"$n\" > \"$f.tmp.$$\" && chmod +x \"$f.tmp.$$\" && mv \"$f.tmp.$$\" \"$f\" || { rm -f \"$f.tmp.$$\"; echo BLIT-FAILED; exit 1; }; fi; "
+    "if [ -x \"$f\" ]; then touch \"$f\" 2>/dev/null; echo BLIT-HAVE; else echo BLIT-NEED; read n c; "
+    "mkdir -p \"$d\" && head -c \"$n\" > \"$f.tmp.$$\" && set -- $(cksum < \"$f.tmp.$$\" 2>/dev/null || echo \"$c\" $(wc -c < \"$f.tmp.$$\")) && [ \"$1 $2\" = \"$c $n\" ] && "
+    "chmod +x \"$f.tmp.$$\" && mv \"$f.tmp.$$\" \"$f\" || { rm -f \"$f.tmp.$$\"; echo BLIT-FAILED; exit 1; }; fi; "
     "echo BLIT-START; exec \"$f\" --attach";
 
 // The bootstrap with the folder the agent is kept in there: the host
@@ -144,7 +170,9 @@ constexpr std::string_view kBootstrap =
 // shell's there), else ~/.cache/blit.
 std::string bootstrap(const std::string& dir) {
     std::string b(kBootstrap);
-    if (dir.empty()) return b;
+    // (Inside the bootstrap's double quotes, itself in single quotes: no
+    // quote, backslash or backquote of its own, as config.cpp has it for via.)
+    if (dir.empty() || dir.find_first_of("'\"\\`\n") != std::string::npos) return b;
     const std::string d = dir.starts_with("~/") ? "$HOME/" + dir.substr(2) : dir[0] == '/' || dir[0] == '$' ? dir : "$HOME/" + dir;
     const std::string was = "d=\"$HOME/.cache/blit\"";
     b.replace(b.find(was), was.size(), "d=\"" + d + "\"");
@@ -432,6 +460,27 @@ u64 next_fetch = 1;
 
 }  // namespace
 
+// POSIX cksum's checksum of the bytes (CRC-32, polynomial 0x04C11DB7, over
+// the bytes and then their length, complemented): what the bootstrap checks
+// the agent it was sent against (cksum is on every Unix; where it is not,
+// only the size is checked).
+u32 remote_cksum(std::string_view bytes) {
+    static const auto table = [] {
+        std::array<u32, 256> t{};
+        for (u32 i = 0; i < 256; ++i) {
+            u32 c = i << 24;
+            for (int k = 0; k < 8; ++k) c = c & 0x80000000u ? (c << 1) ^ 0x04C11DB7u : c << 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    u32 crc = 0;
+    auto put = [&](u8 b) { crc = (crc << 8) ^ table[(crc >> 24) ^ b]; };
+    for (const char c : bytes) put(static_cast<u8>(c));
+    for (u64 n = bytes.size(); n; n >>= 8) put(static_cast<u8>(n & 0xFF));
+    return ~crc;
+}
+
 #if !defined(BLIT_NO_REMOTE)
 bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://") || path.starts_with("podman://") || path.starts_with("k8s://"); }
 
@@ -473,6 +522,14 @@ std::string remote_prefix(std::string_view host) {
         return std::format("{}://{}", host.substr(0, colon), host.substr(colon + 1));
     }
     return std::format("ssh://{}", host);
+}
+
+bool remote_prompt_keepable(std::string_view prompt) {
+    std::string p(prompt);
+    for (char& c : p) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const std::string_view once : {"code", "token", "otp", "verif", "passcode", "duo", "response", "one-time", "one time", "challenge", "yubi", "2fa", "mfa"})
+        if (p.find(once) != std::string::npos) return false;
+    return p.find("password") != std::string::npos || p.find("passphrase") != std::string::npos;
 }
 
 std::string container_program_word(std::string_view host) {
@@ -580,6 +637,14 @@ constexpr int kTriesMost = 4;
 constexpr u64 kTriesNs = 30'000'000'000ull;
 constexpr u64 kBackoffMs[] = {500, 2000, 5000, 10'000, 20'000, 30'000, 60'000};
 constexpr int kPingEveryS = 3;  // (a connection's latency looked at that often)
+// A ping unanswered this long, with nothing else heard from the agent since
+// it went, is a link that has gone (a laptop that slept, a change of Wi-Fi
+// or VPN): ssh is let go of and the connection made again (the agent kept
+// what it runs). Longer on a slow link (four of its round trips); shorter
+// for the ping sent at once after the machine woke or the window came to
+// the front. (Not while something large is being sent: the ping may be
+// behind it. ssh's own keepalive is there for that.)
+constexpr u64 kPingDeadNs = 10'000'000'000ull, kProbeDeadNs = 5'000'000'000ull, kBulkGraceNs = 10'000'000'000ull;
 // A latency as the status bar shows it: a few ms as it is, then rounded more
 // the larger it is (so that it is not drawn again for each ms it wavers by).
 i64 latency_shown(i64 ms) { return ms < 0 ? -1 : ms < 20 ? ms : ms < 200 ? ms / 10 * 10 : ms / 50 * 50; }
@@ -621,6 +686,10 @@ struct Remote::Impl {
     u64 failed_ns = 0;  // when it went
     std::string error, progress, home, system;
     std::string agent_file;  // the agent's name there, in `dir`
+    // The agent there did not start, or broke off at once, once it was there
+    // already (a copy left cut short, or damaged): taken away and copied
+    // afresh on the next try, which is made by itself (once, until it is up).
+    bool recopy = false, recopied = false;
     std::string dir;         // where it is kept there (~/.cache/blit, or the host table's agent_dir), as the bootstrap said it
     std::string ssh_errors;  // the last of what ssh said on its error stream
     pid_t ssh = -1;
@@ -635,7 +704,12 @@ struct Remote::Impl {
     // every few seconds while it is up: the latency the status bar shows.
     u32 ping_id = 0;          // the one on its way (0: none)
     u64 ping_sent_ns = 0;
+    u64 ping_dead_ns = 0;     // when it is taken as never coming
     i64 latency_ms = -1;      // the last one's (-1: none yet)
+    bool probe = false;       // a ping wanted at once, with a short wait (Remote::nudge)
+    std::atomic<u64> heard_ns{0};  // when the agent last sent anything
+    std::atomic<u64> big_ns{0};    // when something large was last being written to it (its frames' writer)
+    std::atomic<bool> writing_big{false};
     // Making it again. The connection's own thread (live) makes it, waits for
     // it to go, and makes it again when it is asked to (get, reconnect,
     // nudge) or by itself, while it is wanted.
@@ -681,9 +755,17 @@ struct Remote::Impl {
         bool keep = false;    // it outlives the connection (kKeep)
         bool working = false; // as the agent counts it (kWorking)
         u64 had[3] = {0, 0, 0};  // how much of each stream has come (what the agent is told in kResume)
+        u32 size[4] = {0, 0, 0, 0};  // its pseudo-terminal's last size asked for (rows, columns, pixels): told again once it is taken back
         bool exited = false, ended = false;
         int status = -1;
+        int wake[2] = {-1, -1};  // (written to when pump_in is to stop: its wait on the input ends)
         std::jthread pump_in, pump_out;
+        ~Proc() {
+            pump_in.request_stop();
+            if (pump_in.joinable()) pump_in.join();
+            for (const int fd : wake)
+                if (fd >= 0) ::close(fd);
+        }
     };
     std::map<u32, std::unique_ptr<Proc>> procs;
     u32 next_proc = 1;
@@ -691,6 +773,7 @@ struct Remote::Impl {
     size_t held_most = 0;
     std::atomic<u64> frame_most{0};  // the largest frame the agent has sent (with its length), since the connection was made
     std::jthread live_thread, reader, err_reader;
+    std::atomic<bool> live_done{false};  // (live_thread's work is over: it can be joined at once)
 
     // The questions programs there asked (kAsk) that `which` picks, of this
     // host's: taken out (their boxes close), and answered `how` (kAnswer's)
@@ -746,6 +829,7 @@ struct Remote::Impl {
 
     // Whether it is to be made again by itself when it goes (mu is held).
     bool again_by_itself() const {
+        if (recopy && !refused_once && !stopped && !closing) return true;
         if (!ever_up || refused_once || stopped || closing) return false;
         for (const auto& [id, p] : procs)
             if (p->keep && !p->exited) return true;
@@ -818,7 +902,10 @@ struct Remote::Impl {
                 o = std::move(q.front());
                 q.pop_front();
             }
+            const bool big = o.head.size() + o.tail.size() > (64u << 10);
+            if (big) writing_big = true;
             if (!broken) broken = !write_all(to, o.head.data(), o.head.size()) || !write_all(to, o.tail.data(), o.tail.size());
+            if (big) big_ns = now_ns(), writing_big = false;
             {
                 std::lock_guard lock(out_mu);
                 size_t& bytes = bulk ? bulk_bytes : out_bytes;
@@ -905,21 +992,43 @@ struct Remote::Impl {
             connect();
             {
                 // While it is up, a ping every few seconds (the first at
-                // once): its round trip is the latency shown.
+                // once): its round trip is the latency shown. One that
+                // goes unanswered, with nothing else heard meanwhile, is a
+                // link that has gone: made again at once, rather than after
+                // ssh's own keepalive gives up. A machine that slept (the
+                // wall clock went on where this one did not), or the window
+                // come to the front, sends one at once, waited for less.
                 std::unique_lock lock(mu);
                 latency_ms = -1;
                 ping_id = 0;
+                u64 wall = wall_ns(), mono = now_ns();
                 while (!gone) {
+                    const u64 w2 = wall_ns(), m2 = now_ns();
+                    const bool woke = static_cast<i64>(w2 - wall) - static_cast<i64>(m2 - mono) > 5'000'000'000ll;
+                    wall = w2, mono = m2;
+                    const bool soon = std::exchange(probe, false) || woke;
+                    if (woke) log_line(self->host_, "this machine woke: the link looked at");
+                    if (soon && ping_id) ping_id = 0;  // (one on its way from before: its answer not waited for)
                     if (state == kReady && up && !ping_id) {
                         Writer w;
-                        w.str("/");
+                        if (agent_level < 13) w.str("/");  // (an older agent: a look at "/", which its loop answers)
                         ping_id = next_id++;
                         ping_sent_ns = now_ns();
-                        enqueue(frame_head(kStat, ping_id, w.b, 0));
+                        ping_dead_ns = ping_sent_ns + std::max<u64>(soon ? kProbeDeadNs : kPingDeadNs, static_cast<u64>(std::max<i64>(latency_ms, 0)) * 4'000'000ull);
+                        enqueue(frame_head(agent_level >= 13 ? kPing : kStat, ping_id, w.b, 0));
+                    }
+                    if (ping_id && up && now_ns() >= ping_dead_ns && heard_ns.load() < ping_sent_ns && !writing_big.load() && now_ns() - big_ns.load() > kBulkGraceNs) {
+                        const u64 waited = (now_ns() - ping_sent_ns) / 1'000'000'000ull;
+                        lock.unlock();
+                        fail(std::format("no answer from {} for {} s: the link has gone", self->host_, waited));
+                        lock.lock();
+                        break;
                     }
                     // (A question a program there asked: its time looked at a few times a second.)
                     const bool asks = asks_waiting();
-                    cv.wait_for(lock, asks ? std::chrono::milliseconds(250) : std::chrono::milliseconds(1000 * (up ? kPingEveryS : 1)), [&] { return gone; });
+                    auto wait = asks ? std::chrono::milliseconds(250) : std::chrono::milliseconds(1000 * (up ? kPingEveryS : 1));
+                    if (ping_id && up) wait = std::min(wait, std::chrono::milliseconds(std::max<i64>(static_cast<i64>(ping_dead_ns - std::min(ping_dead_ns, now_ns())) / 1'000'000, 0) + 10));
+                    cv.wait_for(lock, wait, [&] { return gone || probe; });
                     if (!gone && ping_id && notify_fn) notify_fn();  // (still unanswered: the bar shows how long it has waited)
                     if (asks || asks_waiting()) {
                         lock.unlock();
@@ -1036,7 +1145,12 @@ struct Remote::Impl {
         }
         const std::string boot = bootstrap(hs.agent_dir);
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
-                                          "-o", "ServerAliveCountMax=4", "-o", "ConnectTimeout=20"};
+                                          "-o", "ServerAliveCountMax=2", "-o", "ConnectTimeout=20"};
+        // (No ControlMaster of ~/.ssh/config's, unless the host's settings
+        // say so: after a change of network a persisted master keeps its dead
+        // connection, and each new ssh would wait on it. blit keeps one ssh
+        // and a lasting agent, so a master gains it little.)
+        if (!hs.control_master) words.insert(words.end(), {"-o", "ControlMaster=no", "-o", "ControlPath=none"});
         if (!port.empty()) words.insert(words.end(), {"-p", port});
         // (The ssh agent here forwarded: git's pushes and ssh there use the
         // keys on this computer, which never leave it.)
@@ -1190,16 +1304,22 @@ struct Remote::Impl {
         for (const AgentBinary& a : agents)
             if (a.system == sys) agent = &a;
         if (!agent) return fail(std::format("blit has no agent for {} ({})", host, sys));
-        const std::string name = agent_name(agent->bytes, agent->system) + "\n";
+        const std::string file = agent_name(agent->bytes, agent->system);
+        bool again;
         {
             std::lock_guard lock(mu);
-            agent_file = name.substr(0, name.size() - 1);
+            agent_file = file;
+            again = std::exchange(recopy, false);
+            recopied |= again;
         }
+        if (again) log_line(host, "the agent there taken away, to be copied again");
+        const std::string name = file + (again ? " again\n" : "\n");
         if (!write_all(to, name.data(), name.size()) || !line(&l, 30'000)) return fail(why(std::format("{} stopped answering", host)));
+        const bool had = l == "BLIT-HAVE";
         if (l == "BLIT-NEED") {
             set_progress(std::format("copying blit's agent to {}", host));
             net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
-            const std::string size = std::format("{}\n", agent->bytes.size());
+            const std::string size = std::format("{} {}\n", agent->bytes.size(), remote_cksum(agent->bytes));
             if (!write_all(to, size.data(), size.size()) || !write_all(to, agent->bytes.data(), agent->bytes.size()) || !line(&l, 120'000))
                 return fail(why(std::format("cannot copy blit's agent to {}", host)));
         } else if (l == "BLIT-HAVE" && !line(&l, 30'000)) {
@@ -1219,13 +1339,30 @@ struct Remote::Impl {
         u32 idle = agent_idle_s;
         if (const char* e = std::getenv("BLIT_AGENT_IDLE"); e && *e) idle = static_cast<u32>(std::max(1, std::atoi(e)));  // (the tests')
         w.u32(kVersion).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
+        // One that was there already and broke off at once (it could not
+        // run, or said what is not a frame): copied afresh next time. (A
+        // link that drops is slower to be seen than this.) Looked at with mu
+        // held, whether its end is seen before hello is asked or after.
+        const u64 asked_ns = now_ns();
+        auto broke_off = [&] {
+            if (had && !recopied && !closing && gone && now_ns() - asked_ns < 10'000'000'000ull) {
+                recopy = true;
+                retry_ns = ~0ull;  // (made again by itself: decided once the connection has been let go of)
+                log_line(host, "the agent there did not start: it is copied again");
+            }
+        };
         {
             std::lock_guard lock(mu);
-            if (gone) return;  // (closed meanwhile)
+            if (gone) return broke_off();  // (closed meanwhile, or the agent ended at once)
             state = kReady;  // (for the call: set back below if it fails)
         }
-        const u64 asked_ns = now_ns();
-        if (!call(kHello, w.b, &body, 30'000)) return fail(why(std::format("blit's agent on {} did not answer", host)));
+        if (!call(kHello, w.b, &body, 30'000)) {
+            {
+                std::lock_guard lock(mu);
+                broke_off();
+            }
+            return fail(why(std::format("blit's agent on {} did not answer", host)));
+        }
         const u64 hello_ms = (now_ns() - asked_ns) / 1'000'000;
         Reader r(body.data(), body.size());
         const std::string version = r.str();  // "blit-agent 2"
@@ -1262,6 +1399,7 @@ struct Remote::Impl {
         } else {
             lost = kept;
         }
+        std::vector<std::string> sizes;  // (kResize's, for each taken back: a size asked for while the connection was down never went)
         {
             std::lock_guard lock(mu);
             for (const u32 id : lost)
@@ -1269,6 +1407,14 @@ struct Remote::Impl {
                     it->second->exited = true;
                     it->second->status = -1;
                     it->second->queue.push_back({0, {}});
+                }
+            for (const u32 id : kept)
+                if (auto it = procs.find(id); it != procs.end() && !it->second->exited && it->second->size[0]) {
+                    const u32* z = it->second->size;
+                    Writer rs;
+                    rs.u32(id).u32(z[0]).u32(z[1]);
+                    if (z[2] && z[3]) rs.u32(z[2]).u32(z[3]);
+                    sizes.push_back(std::move(rs.b));
                 }
             agent_level = level;
             lasting = lasts;
@@ -1279,10 +1425,12 @@ struct Remote::Impl {
             ++ups;
             log_line(self->host_, std::format("up: {} ({}), level {}, {}; hello answered in {} ms", version, system_there, level, lasts ? "lasting" : "for this connection", hello_ms));
             ever_up = true;
+            recopied = false;
             dropped = false;
             error.clear();
             backoff = 0;
         }
+        for (const std::string& rs : sizes) send(kResize, rs);
         cv.notify_all();
         if (notify_fn) notify_fn();
     }
@@ -1297,6 +1445,7 @@ struct Remote::Impl {
             if (size + 4ull > frame_most.load(std::memory_order_relaxed)) frame_most.store(size + 4ull, std::memory_order_relaxed);
             body.resize(size);
             if (!read_all(from, body.data(), size)) break;
+            heard_ns = now_ns();
             Reader f(body.data(), size);
             const u8 op = f.u8();
             const u32 id = f.u32();
@@ -1331,7 +1480,12 @@ struct Remote::Impl {
                 const u8 flags = r.u8();
                 std::vector<std::string> dirs(std::min<u32>(r.u32(), 65536));
                 for (std::string& d : dirs) d = r.str();
-                if (r.ok && watch_fn) watch_fn(self->host_, watch, flags, std::move(dirs));
+                if (r.ok && flags == kChangedPolled) {  // (agent 13: folders there it looks at every few seconds, nothing changed in them)
+                    for (const std::string& d : dirs)
+                        log_line(self->host_, std::format("polled: network file system ({} looked at every few seconds there: inotify hears only that machine's changes)", d));
+                } else if (r.ok && watch_fn) {
+                    watch_fn(self->host_, watch, flags, std::move(dirs));
+                }
             } else if (op == kEdit) {  // (EDITOR in a terminal there: files to open, kEdited once they are closed)
                 Reader r(rest.data(), rest.size());
                 const u32 edit = r.u32();
@@ -1426,7 +1580,10 @@ struct Remote::Impl {
     // went). tail: bytes that end the request, as they are (a file's text);
     // bulk: it goes behind what is small (enqueue). (Until the agent has said
     // hello and given back what it kept, only those go.)
-    bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false) {
+    // (unwanted: looked at as it waits; once true, the request is no longer
+    // waited for, and an agent of level 13 is told to stop it: kCancel.)
+    bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
+              const std::function<bool()>& unwanted = {}) {
         Slot slot;
         u32 id;
         {
@@ -1438,8 +1595,25 @@ struct Remote::Impl {
         const size_t more = tail.size();
         const bool sent = enqueue(frame_head(op, id, payload, more), std::move(tail), bulk, bulk);
         std::unique_lock lock(mu);
-        if (sent) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done; });
+        if (sent && !unwanted) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done; });
+        bool given_up = false;
+        if (sent && unwanted)
+            for (const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000; !slot.done && now_ns() < until;) {
+                cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return slot.done; });
+                if (slot.done) break;
+                lock.unlock();
+                given_up = unwanted();
+                lock.lock();
+                if (given_up) break;
+            }
         pending.erase(id);
+        if (given_up && !slot.done && agent_level >= 13) {
+            lock.unlock();
+            Writer c;
+            c.u32(id);
+            send(kCancel, c.b);
+            return false;
+        }
         if (!slot.done || slot.failed) return false;
         *answer = std::move(slot.body);
         return true;
@@ -1527,7 +1701,27 @@ Remote::~Remote() {
         m.out_done = true;
     }
     m.out_cv.notify_all();
-    if (m.live_thread.joinable()) m.live_thread.join();
+    // (ssh ends once the agent has gone, at once on a live link. A dead
+    // one, the Wi-Fi or a VPN dropped, it would notice only after its
+    // keep-alives went unanswered for a minute, with blit's window gone
+    // and its process lingering meanwhile: half a second, then ssh is
+    // ended, and two more, then killed.)
+    if (m.live_thread.joinable()) {
+        auto wait = [&](int ms) {
+            for (int waited = 0; waited < ms && !m.live_done.load(); waited += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return m.live_done.load();
+        };
+        auto end = [&](int sig) {
+            std::lock_guard lock(m.mu);
+            if (m.ssh > 0) ::kill(m.ssh, sig);
+            if (m.carrier && m.carried) m.carrier->kill(m.carried, sig);
+        };
+        if (!wait(500)) {
+            end(SIGTERM);
+            if (!wait(2000)) end(SIGKILL);
+        }
+        m.live_thread.join();
+    }
     for (auto& [id, p] : m.procs) {
         if (p->pump_out.joinable()) p->pump_out.join();
         p->pump_in.request_stop();
@@ -1569,7 +1763,10 @@ std::shared_ptr<Remote> Remote::get(const std::string& host) {
     }
     registry[host] = r;
     Remote* raw = r.get();
-    raw->impl_->live_thread = std::jthread([raw] { raw->impl_->live(); });
+    raw->impl_->live_thread = std::jthread([raw] {
+        raw->impl_->live();
+        raw->impl_->live_done = true;
+    });
     return r;
 }
 
@@ -1696,6 +1893,11 @@ void Remote::nudge() {
         Impl& m = *r->impl_;
         {
             std::lock_guard lock(m.mu);
+            if (m.up && m.state == kReady) {  // (one up: a ping at once, waited for less; a link gone meanwhile is seen in seconds)
+                m.probe = true;
+                m.cv.notify_all();
+                continue;
+            }
             if (m.state != kFailed || !m.retry_ns) continue;  // (only one that is being made again by itself)
             m.again_now();
         }
@@ -1987,6 +2189,36 @@ void Remote::stop_fetch(u64 id) {
         if (f.f.id == id) f.stop = true;
 }
 
+u64 Remote::transfer_shown(const std::string& path, u64 total) {
+    u64 id;
+    {
+        std::lock_guard lock(fetches_mu);
+        id = next_fetch++;
+        fetches_shown.push_back({{id, path, 0, total}});
+    }
+    if (notify_fn) notify_fn();
+    return id;
+}
+
+bool Remote::transfer_done(u64 id, u64 done) {
+    bool stopped = false;
+    {
+        std::lock_guard lock(fetches_mu);
+        for (FetchShown& f : fetches_shown)
+            if (f.f.id == id) f.f.done = done, stopped = f.stop;
+    }
+    if (notify_fn) notify_fn();
+    return !stopped;
+}
+
+void Remote::transfer_end(u64 id) {
+    {
+        std::lock_guard lock(fetches_mu);
+        std::erase_if(fetches_shown, [&](const FetchShown& f) { return f.f.id == id; });
+    }
+    if (notify_fn) notify_fn();
+}
+
 u64 Remote::frame_most() const { return impl_->frame_most.load(); }
 
 bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
@@ -2034,6 +2266,67 @@ bool Remote::write(const std::string& path, std::string data, std::string* err, 
     if (!ok && err) *err = e;
     if (modified_ns) *modified_ns = when;
     return ok;
+}
+
+bool Remote::write_parts(const std::string& path, const std::function<bool(std::string* part, bool* last)>& next, std::string* err) {
+    Impl& m = *impl_;
+    u32 level;
+    {
+        std::lock_guard lock(m.mu);
+        level = m.agent_level;
+    }
+    if (level < 3) {  // (an older agent: the file whole)
+        std::string all, part;
+        for (bool last = false; !last;) {
+            if (!next(&part, &last)) return false;
+            all += part;
+        }
+        return write(path, std::move(all), err);
+    }
+    // Each part goes behind what else is waiting (kWritePart, as a save in
+    // parts does), and waits for room (kBulkMost) before it is read: what
+    // is held here is a part or two. The agent writes them into a file
+    // beside the one named and puts it in its place with the last; a copy
+    // that stops before its last leaves that file (".blit-tmp"), and the
+    // one named as it was.
+    u32 number;
+    {
+        std::lock_guard lock(m.out_mu);
+        number = m.next_write++;
+    }
+    std::string part, a;
+    bool first = true;
+    for (bool last = false; !last;) {
+        if (!next(&part, &last)) return false;
+        // (A part no larger than kSavePart, as the agent's frames are cut.)
+        for (size_t at = 0; at < part.size() || (at == 0 && part.empty());) {
+            const size_t n = std::min(kSavePart, part.size() - at);
+            const bool end = last && at + n == part.size();
+            const u8 flags = (first ? kFirst : 0) | (end ? kLast : 0);
+            first = false;
+            Writer w;
+            w.u32(number).u8(flags).str(path).u32(static_cast<u32>(n));
+            std::string piece = part.substr(at, n);
+            at += n;
+            if (end) {
+                if (!m.call(kWritePart, w.b, &a, 300'000, std::move(piece), true)) {
+                    if (err) *err = std::format("no connection to {}", host_);
+                    return false;
+                }
+                Reader r(a.data(), a.size());
+                const bool ok = r.u8() != 0;
+                const std::string e = r.str();
+                if (!ok && err) *err = e;
+                return ok;
+            }
+            if (!m.enqueue(frame_head(kWritePart, 0, w.b, n), std::move(piece), true, true)) {
+                if (err) *err = std::format("no connection to {}", host_);
+                return false;
+            }
+            if (n == 0) break;
+        }
+    }
+    return false;
 }
 
 bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {
@@ -2156,15 +2449,39 @@ bool Remote::walk(const std::string& root, const FinderOptions& o, FileIndex* ou
     return r.ok;
 }
 
+bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::vector<std::string>& skip,
+                      std::vector<std::pair<std::string, std::vector<Stamped>>>* folders) {
+    if (agent_level() < 13) return false;
+    Writer w;
+    w.str(path).u8(deep).u32(most).u32(static_cast<u32>(skip.size()));
+    for (const std::string& k : skip) w.str(k);
+    std::string a;
+    if (!impl_->call(kSnapshot, w.b, &a, 600'000)) return false;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    folders->clear();
+    for (u32 n = r.u32(); n > 0 && r.ok; --n) {
+        auto& [dir, entries] = folders->emplace_back(r.str(), std::vector<Stamped>{});
+        entries.resize(std::min<u32>(r.u32(), static_cast<u32>(r.n / 21 + 1)));
+        for (Stamped& e : entries) {
+            e.name = r.str();
+            e.dir = r.u8() != 0;
+            e.modified_ns = r.i64();
+            e.size = r.i64();
+        }
+    }
+    return ok && r.ok;
+}
+
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-                  std::vector<u32>* hit_files, bool* capped) {
+                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
     Writer w;
     w.u32(walk_id).u32(only ? static_cast<u32>(only->size()) : 0);
     if (only)
         for (const u32 f : *only) w.u32(f);
     w.str(typed).u64(most_bytes).u32(most_lines);
     std::string a;
-    if (!impl_->call(kGrep, w.b, &a, 600'000)) return false;
+    if (!impl_->call(kGrep, w.b, &a, 600'000, {}, false, stopped)) return false;
     Reader r(a.data(), a.size());
     *capped = r.u8() != 0;
     hits->resize(r.u32());
@@ -2272,13 +2589,25 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     }
     // What is written to its input goes there (a terminal's ahead of what is
     // big, anything else's behind it); what it writes comes back into its pipes.
+    if (::pipe(proc->wake) == 0)
+        for (const int fd : proc->wake) {
+            ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+            ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+        }
     proc->pump_in = std::jthread([&m, proc, id, fd = in[0], bulk = rows == 0](std::stop_token stop) {
+        // (Stopping writes to its wake pipe: a read that waits is not woken by closing its pipe.)
+        std::stop_callback woken(stop, [w = proc->wake[1]] {
+            if (w >= 0) [[maybe_unused]] const ssize_t n = ::write(w, "x", 1);
+        });
         char buf[65536];
-        while (!stop.stop_requested()) {  // (looked at now and then: a read that waits is not woken by closing its pipe)
+        std::string held;  // (read, and not sent yet)
+        bool at_end = false;
+        while (!stop.stop_requested()) {
             {
-                // The program there has not taken what it was sent: nothing more is read until it has
+                // The program there has not taken what it was sent: nothing more goes until it has
                 // (so that whatever writes here waits, as a program writing into a full pipe does).
                 // Nor while one kept running there is without its connection: what is typed goes when it is back.
+                // (Rare, and short: looked at again a few times a second.)
                 std::unique_lock lock(m.mu);
                 if (proc->keep && !m.up && !proc->exited && !m.closing) {
                     m.cv.wait_for(lock, std::chrono::milliseconds(100));
@@ -2289,14 +2618,26 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
                     continue;
                 }
             }
-            pollfd ready{fd, POLLIN, 0};
-            if (::poll(&ready, 1, 100) <= 0) continue;
+            if (!held.empty()) {
+                Writer chunk;
+                chunk.u32(id).str(held);
+                held.clear();
+                m.send(kStdin, chunk.b, true, bulk);  // (a program fed faster than the connection takes it waits)
+                continue;
+            }
+            if (at_end) break;
+            // (Waiting for ever: for input, or to be stopped.)
+            pollfd ready[2] = {{fd, POLLIN, 0}, {proc->wake[0], POLLIN, 0}};
+            if (::poll(ready, proc->wake[0] >= 0 ? 2 : 1, proc->wake[0] >= 0 ? -1 : 100) <= 0) continue;
+            if (ready[1].revents & POLLIN) {
+                char drain[16];
+                while (::read(proc->wake[0], drain, sizeof drain) > 0) {}
+            }
+            if (!(ready[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
             const ssize_t k = ::read(fd, buf, sizeof buf);
             if (k < 0 && errno == EINTR) continue;
-            if (k <= 0) break;
-            Writer chunk;
-            chunk.u32(id).str(buf, static_cast<size_t>(k));
-            m.send(kStdin, chunk.b, true, bulk);  // (a program fed faster than the connection takes it waits)
+            if (k <= 0) at_end = true;
+            else held.assign(buf, static_cast<size_t>(k));  // (sent at the top: once the connection and the program can take it)
         }
         Writer done;
         done.u32(id).str("", 0);  // (its input is closed)
@@ -2359,6 +2700,13 @@ int Remote::wait(u32 id, int ms) {
 }
 
 void Remote::resize(u32 proc, unsigned rows, unsigned cols, unsigned width_px, unsigned height_px) {
+    {
+        std::lock_guard lock(impl_->mu);  // (kept: told again when the connection comes back, should this one not go now)
+        if (auto it = impl_->procs.find(proc); it != impl_->procs.end()) {
+            u32* z = it->second->size;
+            z[0] = rows, z[1] = cols, z[2] = width_px, z[3] = height_px;
+        }
+    }
     Writer w;
     w.u32(proc).u32(rows).u32(cols);
     if (width_px && height_px) w.u32(width_px).u32(height_px);

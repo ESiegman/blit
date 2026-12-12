@@ -24,6 +24,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +68,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 #include "render.hpp"
 #include "livewatch.hpp"
 #include "streamplot.hpp"
@@ -84,6 +86,25 @@ constexpr int kFindInput = 0, kFindOpen = 1, kFindFolder = 2;  // (what a field 
 
 void wake() {
     post_wake(Wake::kDebug);
+}
+
+// n ports one after another on 127.0.0.1 that no one listens on now (a
+// J-Link GDB Server's three, pyOCD's two); 0 if none could be had.
+u16 free_ports(int n) {
+    for (int tries = 0; tries < 20; ++tries) {
+        const u16 p = loopback_free_port();
+        if (!p || p > 65535 - n) continue;
+        bool all = true;
+        for (int k = 1; k < n && all; ++k) {
+            u16 bound = 0;
+            std::string why;
+            const int fd = loopback_listen(static_cast<u16>(p + k), &bound, &why);
+            if (fd < 0) all = false;
+            else ::close(fd);
+        }
+        if (all) return p;
+    }
+    return 0;
 }
 
 std::string quoted(std::string_view s) {
@@ -855,7 +876,13 @@ struct Debugger::State : DebugSession {
     };
     std::optional<Chosen> chosen_before;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
+    bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
     std::shared_ptr<const std::atomic<bool>> board_gone;  // the last board session's debugger (and its gdb server) let go of
+    // What waits for that (a board session started again, a flash, a Board
+    // action): run from debug_sync once it has, or by gone_by at the latest,
+    // never waited for on the main thread.
+    std::vector<std::function<void()>> after_gone;
+    u64 gone_by = 0;
     // Processes attached to that are being let go of (each debugger ending
     // on a thread of its own, the process told to go on after): blit,
     // quitting, gives them a moment first, as one left half let go of
@@ -892,6 +919,13 @@ struct Debugger::State : DebugSession {
     int sanitize = -1;
     int sanitized = -1;  // (whether the program is sanitized, as last looked: -1 not looked)
     std::string sanitized_of;
+    // (The look itself, on a worker: -1 while it reads.)
+    struct SanitizedLook {
+        std::mutex mu;
+        std::condition_variable done;
+        int found = -1;
+    };
+    std::shared_ptr<SanitizedLook> sanitized_look;
     ~State() {
         for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
             std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
@@ -1034,6 +1068,7 @@ struct Debugger::State : DebugSession {
     // registers' values as read since the last stop (by address), and what
     // each line of the tab is (a peripheral's name; else none).
     std::string svd_path, svd_why, board_chip;
+    std::vector<std::string> svd_no_read;  // (the board's registers not read unasked: run.json's svd.no_read)
     std::shared_ptr<const Svd> svd;
     u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
     // (Also those pinned to the top, kept in the folder's session; the
@@ -1682,12 +1717,81 @@ bool Debugger::debug_sanitized() {
     if (!u.python.empty() || u.snapshot() || u.sanitize == 0) return false;
     if (u.sanitize == 1) return true;
     if (u.program.empty()) return false;
-    if (u.sanitized_of != u.program) {
-        std::string out;
-        u.sanitized_of = u.program;
-        u.sanitized = fs_run(host_.default_workdir(), "grep -a -c -m1 -e __asan_init -e __ubsan_handle_ -e __tsan_init " + sh_word(u.there(full_path(u.program))) + " 2>/dev/null", &out, 10000) && std::atoi(out.c_str()) > 0;
+    debug_sanitized_look();
+    if (u.sanitized < 0 && u.sanitized_look) {
+        // (Begun as the session began, so by the time its breakpoints are
+        // sent it is usually done: what is left of it is waited for, as the
+        // program must not run before the hooks' breakpoints are set.)
+        State::SanitizedLook& look = *u.sanitized_look;
+        std::unique_lock lock(look.mu);
+        look.done.wait_for(lock, std::chrono::seconds(10), [&] { return look.found >= 0; });
+        u.sanitized = look.found == 1;
     }
     return u.sanitized == 1;
+}
+
+namespace {
+
+// Whether a program has a sanitizer's runtime in it: ASan's, UBSan's or
+// TSan's entry points named in it (what `grep -a -m1 -e __asan_init -e
+// __ubsan_handle_ -e __tsan_init` finds, ELF or Mach-O alike). Read here
+// in pieces, with no shell; on another machine, grep there.
+bool sanitizer_in(const std::string& dir, const std::string& program) {
+    if (is_remote(dir)) {
+        std::string out;
+        return fs_run(dir, "grep -a -c -m1 -e __asan_init -e __ubsan_handle_ -e __tsan_init " + sh_word(program) + " 2>/dev/null", &out, 10000) && std::atoi(out.c_str()) > 0;
+    }
+    const int fd = ::open(program.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    static constexpr std::string_view kNames[] = {"__asan_init", "__ubsan_handle_", "__tsan_init"};
+    constexpr size_t kKeep = 16;  // (the longest name's length, less one, kept from the piece before: a name across two pieces)
+    std::string buf(kKeep + (4u << 20), '\0');
+    size_t kept = 0;
+    bool found = false;
+    for (;;) {
+        const ssize_t n = ::read(fd, buf.data() + kept, buf.size() - kept);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        const std::string_view piece(buf.data(), kept + static_cast<size_t>(n));
+        if (std::ranges::any_of(kNames, [&](std::string_view name) { return piece.find(name) != std::string_view::npos; })) {
+            found = true;
+            break;
+        }
+        kept = std::min(kKeep, piece.size());
+        std::memmove(buf.data(), piece.data() + piece.size() - kept, kept);
+    }
+    ::close(fd);
+    return found;
+}
+
+}  // namespace
+
+// The program looked at for a sanitizer's runtime, on a thread of its own
+// (once for each program): a large debug or HIP build is read to its end
+// when it has none.
+void Debugger::debug_sanitized_look() {
+    State& u = *s_;
+    if (!u.python.empty() || u.snapshot() || u.program.empty() || u.sanitized_of == u.program) return;
+    u.sanitized_of = u.program;
+    u.sanitized = -1;
+    auto look = std::make_shared<State::SanitizedLook>();
+    u.sanitized_look = look;
+    std::thread([look, dir = host_.default_workdir(), program = u.there(full_path(u.program))] {
+        const bool yes = sanitizer_in(dir, program);
+        {
+            std::lock_guard lock(look->mu);
+            look->found = yes;
+        }
+        look->done.notify_all();
+    }).detach();  // (it holds nothing of the debugger's: only what it found, shared)
+}
+
+void Debugger::debug_shell(const std::string& dir, std::string cmd, int ms, std::function<void(bool, const std::string&)> then) {
+    host_.background([dir, cmd = std::move(cmd), ms, then = std::move(then)](std::stop_token) -> std::function<void()> {
+        std::string out;
+        const bool ok = fs_run(dir, cmd, &out, ms);
+        return [then, ok, out = std::move(out)] { then(ok, out); };
+    });
 }
 
 // "Stop at sanitizer reports": on, off (where the program is sanitized it
@@ -2183,13 +2287,19 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
 }
 
 // Attaching to a process of the user's: the list of them, narrowed by name.
+// (Listed on a worker: ps through a login shell, on the folder's machine.)
 void Debugger::debug_attach_pick() {
-    std::vector<std::pair<std::string, i64>> procs;
-    if (!user_processes(host_.default_workdir(), &procs)) return host_.notify("Cannot list the processes");
-    std::vector<std::string> items;
-    for (const auto& [text, pid] : procs) items.push_back(text);
-    host_.choose_item("Attach to", std::move(items), [this, procs](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_attach(procs[static_cast<size_t>(i)].second);
+    host_.background([this, dir = host_.default_workdir()](std::stop_token) -> std::function<void()> {
+        std::vector<std::pair<std::string, i64>> procs;
+        const bool ok = user_processes(dir, &procs);
+        return [this, ok, procs = std::move(procs)] {
+            if (!ok) return host_.notify("Cannot list the processes");
+            std::vector<std::string> items;
+            for (const auto& [text, pid] : procs) items.push_back(text);
+            host_.choose_item("Attach to", std::move(items), [this, procs](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_attach(procs[static_cast<size_t>(i)].second);
+            });
+        };
     });
 }
 
@@ -2227,8 +2337,11 @@ void Debugger::debug_ranks() {
         "for d in /proc/[0-9]*; do [ -O \"$d\" ] || continue; "
         "r=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^\\(OMPI_COMM_WORLD_RANK\\|PMIX_RANK\\|PMI_RANK\\|SLURM_PROCID\\)=//p' | head -n 1); "
         "[ -n \"$r\" ] || continue; e=$(readlink \"$d/exe\" 2>/dev/null) || continue; echo \"${d#/proc/} $r $e\"; done";
-    std::string out;
-    if (!fs_run(root, kList, &out, 10000)) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
+    debug_shell(root, kList, 10000, [this, root](bool ok, const std::string& out) { debug_ranks_found(root, ok, out); });
+}
+
+void Debugger::debug_ranks_found(const std::string& root, bool ok, const std::string& out) {
+    if (!ok) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
     struct Rank {
         i64 pid = 0, rank = 0;
         std::string exe;
@@ -2298,8 +2411,13 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
 // shown as a stop is: its threads, each one's stack, each frame's locals.
 // Nothing is attached; the process goes on. Dump again for another look.
 void Debugger::debug_pyspy_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    debug_shell(host_.default_workdir(), "ps -x -o pid= -o args=", 5000, [this](bool ok, const std::string& out) {
+        if (!ok) return host_.notify("Cannot list the processes");
+        debug_pyspy_listed(out);
+    });
+}
+
+void Debugger::debug_pyspy_listed(const std::string& out) {
     std::vector<std::pair<std::string, i64>> procs;
     const i64 self = static_cast<i64>(::getpid());
     for (size_t at = 0; at < out.size();) {
@@ -2324,12 +2442,15 @@ void Debugger::debug_pyspy_pick() {
     });
 }
 
+// (py-spy run on a worker: it takes a second or more, up to 30.)
 void Debugger::debug_pyspy(i64 pid) {
-    State& u = *s_;
     const std::string dir = host_.default_workdir();
-    std::string out;
     const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --locals --pid " + std::to_string(pid) + " 2>&1";
-    const bool ran = fs_run(dir, cmd, &out, 30000);
+    debug_shell(dir, cmd, 30000, [this, pid, dir](bool ran, const std::string& out) { debug_pyspy_dumped(pid, dir, ran, out); });
+}
+
+void Debugger::debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, const std::string& out) {
+    State& u = *s_;
     json::Doc doc;
     const size_t open = out.find('[');
     if (!ran || open == std::string::npos || !doc.parse(out.substr(open)) || doc.root().type() != json::Type::Array) {
@@ -2605,8 +2726,13 @@ void Debugger::debug_cmake(const std::string& source, const std::string& build) 
 // debugpy, which puts itself into it (through gdb or lldb, as the machine
 // allows a process to be read).
 void Debugger::debug_py_attach_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    debug_shell(host_.default_workdir(), "ps -x -o pid= -o args=", 5000, [this](bool ok, const std::string& out) {
+        if (!ok) return host_.notify("Cannot list the processes");
+        debug_py_attach_listed(out);
+    });
+}
+
+void Debugger::debug_py_attach_listed(const std::string& out) {
     std::vector<std::pair<std::string, i64>> procs;
     const i64 self = static_cast<i64>(::getpid());
     for (size_t at = 0; at < out.size();) {
@@ -2762,10 +2888,14 @@ bool direct_call(const std::string& caller_line, const std::string& callee) {
     return false;
 }
 
-// A line of a file (from 1), as it is on disk (kept: the stack is drawn often).
+// A line of a file (from 1), as it is on disk (kept: the stack is drawn
+// often). (The kept lines are locked: it is the main thread's now, but
+// nothing would say so to a worker that came to call it.)
 std::string file_line(const std::string& path, u32 line) {
+    static std::mutex mu;
     static std::map<std::string, std::vector<std::string>> kept;
     if (path.empty() || line == 0) return {};
+    std::lock_guard lock(mu);
     auto it = kept.find(path);
     if (it == kept.end()) {
         if (kept.size() > 64) kept.clear();
@@ -3119,12 +3249,19 @@ void Debugger::debug_rr_replay(const std::string& given) {
     (void)given;
     return host_.notify("rr replays on Linux alone");
 #else
-    State& u = *s_;
     std::string trace = full_path(given);
     while (trace.size() > 1 && trace.back() == '/') trace.pop_back();
-    // The program it ran: rr ps's first process's command line.
-    std::string ps;
-    if (!fs_run(parent_of(trace), "rr ps " + sh_word(trace), &ps, 20000)) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+    // The program it ran: rr ps's first process's command line (read on a worker).
+    debug_shell(parent_of(trace), "rr ps " + sh_word(trace), 20000, [this, trace](bool ok, const std::string& ps) {
+        if (!ok) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+        debug_rr_listed(trace, ps);
+    });
+#endif
+}
+
+#if !defined(__APPLE__)
+void Debugger::debug_rr_listed(const std::string& trace, const std::string& ps) {
+    State& u = *s_;
     // ("PID\tPPID\tEXIT\tCMD", then a row a process: the first's command's
     // first word, unless it is a runner's (CTest's, a shell's), whose first
     // child's is the test's, replayed from its exec, rr replay -p PID.)
@@ -3162,8 +3299,8 @@ void Debugger::debug_rr_replay(const std::string& given) {
     u.name = base_name(program) + " (rr)";
     u.again = [this, trace] { debug_rr_replay(trace); };
     debug_begin("attach", "{\"program\":" + quoted(program) + ",\"target\":" + quoted("127.0.0.1:" + std::to_string(port)) + "}");
-#endif
 }
+#endif
 
 void Debugger::debug_reverse(const std::string& how) {
     State& u = *s_;
@@ -3903,6 +4040,15 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     if (!found) return false;
     *c = *found;
     probe_locate(&c->board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+    if (std::exchange(s_->under_reset_next, false)) c->board.debug_under_reset = true;
+    // (The gdb server blit starts here, on a port of its own unless the
+    // board names one: probe-rs's 1337, J-Link's 2331 or pyOCD's 3333 may
+    // be held by a server a crashed session left, or another window's
+    // board, which gdb would then reach. Its RTT and semihosting ports
+    // follow it: rtt.cpp.)
+    if (const std::string preset = board_preset(c->board);
+        c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || ((preset == "renode" || preset == "wokwi") && !attach)))
+        if (const u16 p = free_ports(preset == "jlink" ? 3 : preset == "pyocd" ? 2 : 1)) c->board.debug_port = std::to_string(p);
     const Board& b = c->board;
     *elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     std::string host, there;
@@ -3969,6 +4115,10 @@ std::string Debugger::debug_board_dump(bool attach) {
 void Debugger::debug_board(bool attach) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
+    // (The last board session's gdb server still letting go of the probe:
+    // Restart, or F5 just after Shift+F5. Its flash and session wait for
+    // that, on a wake.)
+    if (debug_board_ending()) return debug_board_free([this, attach] { debug_board(attach); });
     BuildTask c;
     std::string elf;
     BoardDebug plan;
@@ -4000,6 +4150,12 @@ void Debugger::debug_board(bool attach) {
     host_.redraw();
 }
 
+void Debugger::debug_board_under_reset() {
+    s_->under_reset_next = true;
+    debug_board(false);
+    s_->under_reset_next = false;  // (taken by the plan, or nothing started)
+}
+
 // The board's session: its preset's debugger started and attached, with
 // the configuration's own arguments laid over the preset's and its own
 // commands after the preset's.
@@ -4008,15 +4164,15 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     // streams made ready first, on a worker: apprtt.cpp.)
     if (!host_.rtt_session_ready(c, elf, planned.preset, [this, c, planned, elf, attach] { debug_board_begin(c, planned, elf, attach); })) return;
     State& u = *s_;
+    // The last board session's gdb server gone first (it may hold the probe,
+    // or the port): its debugger is let go of within a few seconds
+    // (debug_end's grace, then a signal); this waits for it on a wake.
+    if (debug_board_ending()) return debug_board_free([this, c, planned, elf, attach] { debug_board_begin(c, planned, elf, attach); });
     // (Its RTT and semihosting tabs, before the debugger starts: apprtt.cpp.)
     BoardDebug plan = planned;
     host_.rtt_session(c, elf, attach, &plan);
     debug_live_start(plan.streams);
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
-    // The last board session's gdb server gone first (it may hold the probe,
-    // or the port): its debugger is let go of within a second (debug_end's
-    // grace, then a signal), so Restart waits that long at most.
-    for (const u64 until = now_ns() + 2'000'000'000ull; u.board_gone && !*u.board_gone && now_ns() < until;) SDL_Delay(5);
     u.board_gone.reset();
     const std::string root = host_.build_root();
     if (!debug_open(elf, c.cwd.empty() ? root : root + "/" + c.cwd, false, plan.adapter)) return;
@@ -4024,6 +4180,7 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     u.board = true;
     u.svd_path = c.board.svd.empty() || c.board.svd[0] == '/' ? c.board.svd : root + "/" + c.board.svd;  // (its peripherals' description)
     u.board_chip = c.board.chip;
+    u.svd_no_read = c.board.svd_no_read;
     u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.simulator = plan.simulator;
     u.run_to = plan.run_to;
@@ -4032,6 +4189,9 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     u.over = c.debug.arguments;
     u.after = plan.after;
     u.after.insert(u.after.end(), c.debug.after.begin(), c.debug.after.end());
+    // (gdb's load writes the chip, not "Flash the board": what that
+    // flashed last is no longer known to be there.)
+    if (std::ranges::any_of(u.after, [](const std::string& a) { return a == "load" || a.starts_with("load "); })) host_.flash_forget();
     debug_begin("attach", plan.arguments);
 }
 
@@ -5189,6 +5349,7 @@ void Debugger::debug_ask_source(const std::string& printed) {
 
 void Debugger::debug_begin(const std::string& request, const std::string& args_in) {
     State& u = *s_;
+    if (u.sanitize < 0) debug_sanitized_look();  // (read meanwhile: wanted as the breakpoints are sent)
     // (lldb-dap: a value whose type has no summary of its own gets one made
     // from its members, "{first:"a", second:1}" for "std::pair<...> @ 0x..."
     // in a map. The other debuggers pass over what they do not know.)
@@ -5297,10 +5458,19 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // The project's own commands for its debugger (its folder's
                        // .lldbinit, .gdbinit): lldb-dap's before it makes the target,
                        // gdb's before the program runs. (Here; not a board's session.)
+                       // Only in a trusted folder (trust.hpp): their `shell`,
+                       // `python` and `script` run any program, which is why gdb
+                       // and lldb themselves never read a project's on their own.
                        if (v.python.empty() && !v.board && args.ends_with('}')) {
                            const std::string root = host_.folder();
+                           const char* init = v.gdb ? ".gdbinit" : ".lldbinit";
                            std::string text;
-                           if (!root.empty() && !is_remote(root) && fs_read(root + (v.gdb ? "/.gdbinit" : "/.lldbinit"), &text, 1u << 20)) {
+                           const bool has = !root.empty() && !is_remote(root) && fs_read(root + "/" + init, &text, 1u << 20);
+                           if (has && folder_held_back(root)) {
+                               host_.notify(std::string("The folder's ") + init + " was left out: the folder is not trusted (\"Trust this folder\" lets it run)", 1);
+                               text.clear();
+                           }
+                           if (has && !text.empty()) {
                                std::vector<std::string> lines;
                                for (size_t at = 0; at < text.size();) {
                                    size_t nl = text.find('\n', at);
@@ -5327,7 +5497,14 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
                                if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
                                    s_->error += ptrace_hint(s_->remote);
-                               if (s_->board) s_->error += server_said(s_->dap->errors());
+                               if (s_->board) {
+                                   const std::string said = s_->dap->errors();
+                                   s_->error += server_said(said);
+                                   // (The probe could not reach the core: firmware that sleeps,
+                                   // takes the debug pins or faults at once is reached under reset.)
+                                   if (flash_connect_failed(said) || flash_connect_failed(r.message))
+                                       s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
+                               }
                                s_->end_soon = true;
                            } else if (s_->how == "attach") {
                                // (Attached, and connected to the target an attach names, a gdb
@@ -5361,6 +5538,10 @@ void Debugger::debug_end() {
         u.dap->request("disconnect", let_go ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
         std::function<void()> after;
         if (let_go && u.pid > 0 && u.remote.empty()) after = [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); };
+        if (u.board) after = [after = std::move(after)] {  // (what waits for the probe to be let go: told, debug_board_freed)
+            if (after) after();
+            post_wake(Wake::kDebug);
+        };
         const auto gone = u.dap->stop(let_go ? 10'000 : 300, u.board ? 3000 : 500, std::move(after));  // (a board's: its gdb server is waited for as it ends)
         if (let_go) {
             std::erase_if(u.letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
@@ -5902,6 +6083,7 @@ void Debugger::debug_watch_open(u32 w, i32 k) {
 // (the one there is kept aside in its place); one that has ended goes.
 void Debugger::debug_sync() {
     State& u = *s_;
+    debug_board_freed();  // (what waited for the last board session's probe to be let go)
     debug_live_take();
     bool stopped = false;
     debug_sync_session(&stopped);
@@ -6326,9 +6508,9 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         const i64 ref = b["variablesReference"].integer(), named = b["namedVariables"].integer();
         if (ref <= 0) return done(w->root, {});
         auto start = [w, ref, named] {
-            const ValueNode& r = *w->root;
-            if (r.points) w->seen.insert(r.points);
-            else if (r.addr) w->seen.insert(r.addr);
+            const ValueNode& top = *w->root;
+            if (top.points) w->seen.insert(top.points);
+            else if (top.addr) w->seen.insert(top.addr);
             ++w->left;  // (held while the first is asked for)
             w->open(w->root, ref, named, 0, false);
             if (--w->left == 0 && w->done) std::exchange(w->done, nullptr)(w->root, {});
@@ -7098,7 +7280,8 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (u.state == State::kStarting && !u.remote.empty()) status = "Starting on " + u.remote.substr(u.remote.find("://") + 3) + "\xE2\x80\xA6";  // (ssh://host, docker://name)
     if (u.state == State::kStopped && !u.reason.empty()) status += " (" + u.reason + ")";
     if (u.state == State::kIdle && u.exit_code >= 0) status += ": exited with code " + std::to_string(u.exit_code);
-    if (u.state == State::kIdle && u.board_waiting && host_.flash_busy()) status = "Flashing the board\xE2\x80\xA6";  // (F5 on a board: the session follows)
+    if (u.state == State::kIdle && !u.after_gone.empty()) status = "Waiting for the last session to let go of the probe\xE2\x80\xA6";
+    else if (u.state == State::kIdle && u.board_waiting && host_.flash_busy()) status = "Flashing the board\xE2\x80\xA6";  // (F5 on a board: the session follows)
     else if (u.state == State::kIdle && u.board_waiting && host_.build_first_busy()) status = "Building\xE2\x80\xA6";
     put(box, font, 1, 0, fit_text(status, cols), u.state == State::kStopped ? ink::kStrong : ink::kMuted);
     auto shown = [](const std::string& p) {
@@ -7191,7 +7374,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const std::string probe = board_probe_text(b);
         add(State::kBoard, 0, "Board", ink::kHeading);
         const std::string preset = board_preset(b);  // (a simulator's board is the simulator's machine)
-        const std::string sim = preset == "qemu" ? "QEMU " + (!b.debug_machine.empty() ? b.debug_machine : b.chip) : preset == "renode" ? "Renode " + (!b.debug_script.empty() ? b.debug_script : b.debug_machine) : std::string();
+        const std::string sim = preset == "qemu" ? "QEMU " + [&b] { std::string w; const std::string m = qemu_machine(b, &w); return m.empty() ? b.chip : m; }() : preset == "renode" ? "Renode " + (!b.debug_script.empty() ? b.debug_script : b.debug_machine) : std::string();
         // (Each on a row of its own, so that none is cut: the probe, its
         // serial number, its port.)
         Board named = b;
@@ -8332,6 +8515,13 @@ void Debugger::debug_console_send() {
     // halt") goes to it as it is: gdb takes "monitor" as typed; lldb-dap as
     // its command for it, after the prefix that makes a line a command.
     std::string expr = line;
+    // (A board's flash written from the console, gdb's load or the
+    // server's flash commands: what "Flash the board" flashed last is no
+    // longer known to be there.)
+    if (const std::string t = trimmed(line); u.board && (t == "load" || t.starts_with("load ") || ((t.starts_with("monitor ") || t.starts_with("mon ")) &&
+                                                         (t.find(" flash") != std::string::npos || t.find(" program") != std::string::npos || t.find(" erase") != std::string::npos ||
+                                                          t.find(" unlock") != std::string::npos))))
+        host_.flash_forget();
     if (const std::string t = trimmed(line); !u.gdb && u.python.empty() && (t == "monitor" || t.starts_with("monitor "))) expr = "`process plugin packet monitor" + t.substr(7);
     const std::string frame = u.state == State::kStopped && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
@@ -8565,6 +8755,22 @@ void Debugger::debug_set(const std::string& what, const std::string& value) {
 
 bool Debugger::debug_board_ending() const { return s_->board_gone && !*s_->board_gone; }
 
+void Debugger::debug_board_free(std::function<void()> then) {
+    State& u = *s_;
+    if (!debug_board_ending()) return then();
+    u.after_gone.push_back(std::move(then));
+    u.gone_by = now_ns() + 6'000'000'000ull;  // (debug_end's grace and the server's end, with room)
+    ++gen_;
+    host_.redraw();
+}
+
+void Debugger::debug_board_freed() {
+    State& u = *s_;
+    if (u.after_gone.empty() || (debug_board_ending() && now_ns() < u.gone_by)) return;
+    u.board_gone.reset();
+    for (std::function<void()>& f : std::exchange(u.after_gone, {})) f();
+}
+
 std::string Debugger::debug_dump() {
     State& u = *s_;
     static const char* const kState[] = {"idle", "starting", "running", "stopped"};
@@ -8765,6 +8971,7 @@ const Svd* Debugger::debug_svd() {
         std::string text, why;
         if (!fs_read_whole(path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = path + ": " + why, nullptr;
         if (!svd_read(text, svd.get(), &why)) return u.svd_why = path + ": " + why, nullptr;
+        if (!u.svd_no_read.empty()) svd_mark_reads_change(svd.get(), u.svd_no_read);  // (the board's own: run.json's svd.no_read)
     }
     // (The core's peripherals where it is a Cortex-M: as the SVD's <cpu> says, else as its registers did at a stop.)
     const bool cm = !svd->cpu.empty() ? svd->cpu.starts_with("CM") || svd->cpu.starts_with("cm") || svd->cpu.starts_with("ARMV8M") || svd->cpu.starts_with("SC")

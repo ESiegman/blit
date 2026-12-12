@@ -42,6 +42,12 @@ struct SecReport {
     std::vector<SecFinding> findings;
 };
 SecReport secboot_check(const SecInputs& in);
+// What flashing this build does to the chip at its first boot that should
+// be asked about first, in words ("" nothing): secure boot burnt on, flash
+// encryption's key burnt (each unless the eFuses read say it already is).
+// for_good: it cannot be undone (secure boot; release-mode encryption), so
+// it is refused unless the board allows what cannot be undone.
+std::string secboot_flash_effect(const SecReport& r, const SecInputs& in, bool* for_good);
 std::string secboot_markdown(const SecReport& r, const SecInputs& in);
 
 // An eFuse's value read as on or off ("True", "Enable", 1, an odd count of

@@ -28,8 +28,6 @@ using namespace gitui;
 
 namespace {
 
-constexpr u64 kBlameAfterNs = 400'000'000;  // a blame is asked for this long after the text last changed
-constexpr u64 kGitMaxBytes = 16u << 20;     // files larger than this are not compared or blamed
 constexpr size_t kMessageMost = 10000;      // bytes a commit message may have
 constexpr u32 kFieldMost = 8;               // rows the message field grows to (then it scrolls)
 
@@ -399,6 +397,8 @@ std::string GitPanel::take_action(Git::Result& r) {
     return {};
 }
 
+bool GitPanel::scanning() const { return s_->scanning; }
+
 bool GitPanel::take_busy(const std::string& busy) {
     if (busy == s_->busy) return false;
     s_->busy = busy;
@@ -480,17 +480,41 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 g.note_bad = false;
                 break;
             }
-            // A key or token in what it takes: asked first (git.secret_scan).
-            if (const std::string secret = host_.secret_in_commit(g.status.root, any_staged);
-                !secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
-                g.note = "Not committed: " + secret + " (unstage it, or move it out of the code)";
-                g.note_bad = true;
+            if (g.scanning) {
+                g.note = "Still looking for secrets in the last commit's changes";
+                g.note_bad = false;
                 break;
             }
             // With nothing staged, a commit takes every change to a file git already knows.
             // (The keyboard stays where it was: in the field, for the next message.)
-            run(any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"}, "Commit",
-                text + "\n");
+            std::vector<std::string> args = any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"};
+            // A key or token in what it takes: asked first (git.secret_scan).
+            // The changes are read and looked at on a worker (a lockfile or
+            // a minified bundle is megabytes of them), and the commit made,
+            // or asked about, when they have been.
+            const std::string root = g.status.root;
+            if (host_.secret_in_commit(root, any_staged, [this, root, args = std::move(args), text](const std::string& secret) mutable {
+                    State& h = *s_;
+                    h.scanning = false;
+                    if (h.note.starts_with("Looking for secrets")) h.note.clear();
+                    host_.redraw();
+                    if (h.status.root != root) return;  // (another repository since: this commit is not its)
+                    if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
+                        h.note = "Not committed: " + secret + " (unstage it, or move it out of the code)";
+                        h.note_bad = true;
+                        return;
+                    }
+                    h.busy = "Commit";
+                    h.note.clear();
+                    git_.run(std::move(args), "Commit", text + "\n");
+                })) {
+                g.scanning = true;
+                g.note = "Looking for secrets in the changes\xE2\x80\xA6";
+                g.note_bad = false;
+                host_.redraw();
+                break;
+            }
+            run(std::move(args), "Commit", text + "\n");
             break;
         }
         case kActAmend: {

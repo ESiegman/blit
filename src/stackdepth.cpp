@@ -217,4 +217,48 @@ std::string StackGraph::flag_words(u8 flags) const {
     return out;
 }
 
+StackBudget stack_budget(const StackGraph& g, u64 size, bool fpu) {
+    StackBudget b;
+    b.size = size;
+    b.frame = fpu ? 104 : 32;
+    auto handler = [](std::string_view n) { return n.ends_with("Handler") || n.ends_with("_isr") || n.starts_with("isr_") || n.ends_with("_IRQHandler"); };
+    u64 all = 0;
+    for (const u32 e : g.entries()) {  // (worst first)
+        const StackFn& f = g.fns()[e];
+        if (handler(f.name)) {
+            ++b.handlers;
+            all += f.depth + b.frame;
+            if (b.isr.empty()) b.isr = f.name, b.isr_depth = f.depth;
+        } else if (f.name == "main" || (b.main.empty() && f.name.ends_with("main"))) {
+            b.main = f.name, b.main_depth = f.depth;
+        }
+    }
+    b.nested = b.main_depth + all;
+    return b;
+}
+
+std::string stack_budget_words(const StackBudget& b) {
+    if (b.main.empty()) return {};
+    auto bytes = [](u64 n) {
+        if (n >= 1024 && n % 1024 == 0) return std::to_string(n / 1024) + " KB";
+        if (n >= 10240) return std::to_string((n + 512) / 1024) + " KB";
+        return std::to_string(n) + " B";
+    };
+    std::string s = b.main + " " + bytes(b.main_depth);
+    if (!b.isr.empty()) {
+        s += " + interrupts " + bytes(b.isr_depth + b.frame) + " (the deepest handler, " + b.isr + ", and a " + std::to_string(b.frame) + " B frame";
+        if (b.handlers > 1) s += "; " + bytes(b.nested - b.main_depth) + (b.handlers == 2 ? std::string(" if both nest") : " if all " + std::to_string(b.handlers) + " nest");
+        s += ")";
+    }
+    if (b.size) {
+        const u64 need = b.main_depth + (b.isr.empty() ? 0 : b.isr_depth + b.frame);
+        s += " of " + bytes(b.size);
+        if (need > b.size) s += ": too small by " + bytes(need - b.size);
+        else if (b.nested > b.size && b.handlers > 1) s += ": enough unless interrupts nest";
+    } else {
+        s += ", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)";
+    }
+    return s;
+}
+
 }  // namespace blit

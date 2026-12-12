@@ -120,7 +120,8 @@ std::string stm32_rdp_check(const Board& b, int want) {
     if (o.regs.empty()) return {};
     const std::string read = option_registers_read(o, probe_rs_options(b), stm32_openocd(b));
     const std::string reg = o.regs[o.rdp_reg].name;
-    std::string level = o.rdp_bits ? "l=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 1 ))"
+    // (RDPRT: 0 level 0, 1 level 1, 3 (on an F0 or F3) level 2.)
+    std::string level = o.rdp_bits ? "x=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & " + std::to_string(o.rdp_mask) + " )); if [ $x -ge 2 ]; then l=2; else l=$x; fi"
                                    : "r=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 255 )); if [ $r -eq 170 ]; then l=0; elif [ $r -eq 204 ]; then l=2; else l=1; fi";
     return "; out=$( { " + read + "; } 2>&1 ); v=$(printf '%s\n' \"$out\" | sed -n 's/^BLIT-OPT " + reg + " //p' | head -n 1); "
            "if [ -z \"$v\" ]; then echo \"blit: could not read the option bytes back to check the protection: $out\" >&2; exit 1; fi; " + level + "; "
@@ -205,14 +206,17 @@ std::vector<BoardAction> actions_for(const Board& b) {
         const std::string iface = openocd_interface(b), target = openocd_target(b);
         if (!iface.empty() && !target.empty()) {
             const std::string base = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
-            add("erase", "Erase the chip (OpenOCD, flash erase_sector)", "openocd", base + " -c 'reset halt' -c 'flash erase_sector 0 0 last' -c exit");
+            // (Every bank the target declares: an STM32H7 with two has its
+            // second at 0x08100000, which erasing bank 0 alone leaves.)
+            const std::string erase = target.ends_with("_dual_bank.cfg") ? " -c 'flash erase_sector 0 0 last' -c 'flash erase_sector 1 0 last'" : " -c 'flash erase_sector 0 0 last'";
+            add("erase", "Erase the chip (OpenOCD, flash erase_sector)", "openocd", base + " -c 'reset halt'" + erase + " -c exit");
             add("reset", "Reset the board (OpenOCD)", "openocd", base + " -c 'reset run' -c exit");
             add("halt", "Halt the core (OpenOCD)", "openocd", base + " -c halt -c exit");
             add("resume", "Resume the core (OpenOCD)", "openocd", base + " -c resume -c exit");
             const std::string ur = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " +
                                    sh_word(target) + " -c 'reset_config srst_only srst_nogate connect_assert_srst' -c init";
             add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (OpenOCD connect_assert_srst: everything in its flash goes)", "openocd",
-                ur + " -c 'reset halt' -c 'flash erase_sector 0 0 last' -c exit");
+                ur + " -c 'reset halt'" + erase + " -c exit");
         }
     } else if (tool == "pyocd") {
         const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
@@ -275,14 +279,26 @@ void App::board_actions() {
 }
 
 void App::board_action(const BuildTask& config, const BoardAction& a) {
+    // (A board session's gdb server holds the probe: ended first, asked.)
+    if (debug_board_holding(a.title.empty() ? std::string("then do it") : "then " + std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(a.title[0])))) + a.title.substr(1), false,
+                            [this, config, a] { board_action(config, a); }))
+        return;
     const std::string root = build_root();
+    // (What writes the chip, an erase, read-out protection: what blit
+    // flashed last is no longer known to be there, and the next flash
+    // writes the whole image. Asked first, and forgotten once it runs.)
+    const bool writes = a.id != "reset" && a.id != "reset-ur" && a.id != "halt" && a.id != "resume" && a.id != "option-bytes" && a.id != "efuses";
+    auto run = [this, root, writes](const BoardAction& act) {
+        if (writes) flash_forget();
+        build_command(root, act.command, act.title);
+    };
     if (a.irreversible) {
         if (!config.board.irreversible)
             return notify(a.title + " is refused: " + a.effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + config.name + "'s board in .blit/run.json", 1);
         if (a.id == "burn-efuse") return board_table(config, "efuses");
         // (Asked once, the effect in words; the safe answer first, the command under.)
-        find_choose_item(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
-            if (i == 1) build_command(root, a.command, a.title);
+        find_choose_item(a.title, {"Don't", a.effect + ". Do it."}, [a, run](int i) {
+            if (i == 1) run(a);
         });
         if (!a.shown.empty()) find_ask_footer("Runs: " + a.shown, true);
         return;
@@ -297,14 +313,14 @@ void App::board_action(const BuildTask& config, const BoardAction& a) {
     if (a.erases) {  // (the flash's program and data go: asked, the safe answer first, the command under)
         const bool mass = a.id == "mass-erase";
         find_choose_item(mass ? "Mass erase: the whole flash goes, the program and any data or keys kept in it, and cannot be had back" : a.title,
-                         {"Don't", mass ? "Erase all of it" : "Erase it"}, [this, a, root](int i) {
-            if (i == 1) build_command(root, a.command, a.title);
+                         {"Don't", mass ? "Erase all of it" : "Erase it"}, [a, run](int i) {
+            if (i == 1) run(a);
         });
         find_ask_footer("Runs: " + a.shown, true);
         return;
     }
     if (a.id == "option-bytes" || a.id == "efuses") return board_table(config, a.id);
-    build_command(root, a.command, a.title);
+    run(a);
 }
 
 // The option bytes or eFuses read on a worker into a tab.
@@ -326,6 +342,7 @@ void App::board_table_read(const std::string& write) {
     ui.busy = true;
     ui.done = false;
     ui.after = write.empty() ? std::string() : write;
+    if (!write.empty()) flash_forget();  // (an option byte or an eFuse written: read-out protection's change erases the flash)
     board_table_fill(-1);
     std::shared_ptr<ActionUi> keep = actionui_;
     const std::string root = build_root();
@@ -433,7 +450,7 @@ bool App::board_table_key(const SDL_KeyboardEvent& k) {
             std::string word = typed;
             while (!word.empty() && word.back() == ' ') word.pop_back();
             if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return notify("A value is one word: " + typed, 1);
-            std::string effect, cmd;
+            std::string effect, cmd, shown;
             const std::string pre = prelude(bb);
             if (u.kind == "efuses") {
                 effect = "Burning " + r.name + " to " + word + " cannot be undone: an eFuse's bits, once set, stay set for the life of the chip";
@@ -461,13 +478,18 @@ bool App::board_table_key(const SDL_KeyboardEvent& k) {
                 }
             } else {
                 effect = option_byte_effect(bb.chip, r.name, word);
-                cmd = pre + run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
+                shown = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
+                cmd = pre + shown;
+                shown = shown_command(shown);
             }
-            // (Level 1 can be undone, but only by erasing the flash: asked first.)
-            if (const std::string warn = u.kind == "efuses" ? std::string() : option_byte_warning(bb.chip, r.name, word); effect.empty() && !warn.empty()) {
-                find_choose_item(r.name + " = " + word, {"Don't", warn + ". Do it."}, [this, cmd](int i) {
+            // (Any option byte: where the chip starts, what is protected, RDP
+            // level 1 whose way back erases the flash. Asked first, what it
+            // does in words, the command under.)
+            if (effect.empty() && u.kind != "efuses") {
+                find_choose_item(r.name + " = " + word, {"Don't", option_byte_question(bb.chip, r.name, word) + ". Write it."}, [this, cmd](int i) {
                     if (i == 1 && actionui_) board_table_read(cmd);
                 });
+                if (!shown.empty()) find_ask_footer("Runs: " + shown, true);
                 return;
             }
             if (effect.empty()) return board_table_read(cmd);

@@ -274,7 +274,9 @@ bool clangd_modules(const std::string& program, const std::string& root) {
     auto it = majors.find(program);
     if (it == majors.end()) {
         std::string said;
-        if (FILE* p = popen(("'" + program + "' --version 2>&1").c_str(), "r")) {
+        std::string quoted = "'";  // (a quote in the path closed, given as \', and opened again)
+        for (const char c : program) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        if (FILE* p = popen((quoted + "' --version 2>&1").c_str(), "r")) {
             char buf[512];
             size_t n;
             while ((n = std::fread(buf, 1, sizeof buf, p)) > 0) said.append(buf, n);
@@ -956,14 +958,19 @@ struct Lsp::Inbox {
     std::atomic<bool> any{false};
     std::function<void()> notify;
 
+    // (The main thread is woken once for what has come since it last took
+    // the inbox, not for each message: a server's thousands of progress
+    // reports and diagnostics while it indexes are one event in SDL's
+    // queue at a time, not thousands, as a terminal's output is.)
     void push(In&& m) {
+        bool was;
         {
             std::lock_guard lock(mu);
             in.push_back(std::move(m));
-            any.store(true, std::memory_order_release);
+            was = any.exchange(true, std::memory_order_acq_rel);
         }
         arrived.notify_all();
-        if (notify) notify();
+        if (notify && !was) notify();
     }
 };
 
@@ -1243,8 +1250,38 @@ struct Lsp::Conn::Worker {
         if (std::FILE* f = std::fopen(path.c_str(), big ? "w" : "a")) {
             const std::time_t now = std::time(nullptr);
             char when[32];
-            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+            std::tm local{};
+            ::localtime_r(&now, &local);  // (this is a server's thread: std::localtime's buffer is shared)
+            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
             std::fprintf(f, "--- %s (%s) started in %s at %s\n", c.server.name.c_str(), c.program.c_str(), c.root.c_str(), when);
+            std::fclose(f);
+        }
+    }
+    // The log kept from growing while the server runs (its own stderr is
+    // appended to it as it goes: clangd's line a request, for a week): looked
+    // at every few seconds as messages come, and past 8 MB begun again from
+    // its last MB. (The server's writes, O_APPEND's, go on at its new end.)
+    u64 log_looked_ns = 0;
+    void log_trim() {
+        if (log_file.empty() || log_file == "/dev/null") return;
+        const u64 now = now_ns();
+        if (now - log_looked_ns < 5'000'000'000ull) return;
+        log_looked_ns = now;
+        struct stat st;
+        if (::stat(log_file.c_str(), &st) != 0 || st.st_size <= (8 << 20)) return;
+        std::string tail;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "rb")) {
+            constexpr long kKeep = 1 << 20;
+            std::fseek(f, -kKeep, SEEK_END);
+            tail.resize(kKeep);
+            tail.resize(std::fread(tail.data(), 1, tail.size(), f));
+            std::fclose(f);
+        }
+        if (const size_t nl = tail.find('\n'); nl != std::string::npos) tail.erase(0, nl + 1);  // (from a whole line)
+        if (::truncate(log_file.c_str(), 0) != 0) return;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "a")) {
+            std::fprintf(f, "--- (the log grew past 8 MB: its last MB kept)\n");
+            std::fwrite(tail.data(), 1, tail.size(), f);
             std::fclose(f);
         }
     }
@@ -1267,7 +1304,7 @@ struct Lsp::Conn::Worker {
     }
 
     // Runs a program on the other machine and gives what it printed (false if it could not be run).
-    bool run_there(const std::vector<std::string>& argv, std::string* out, int* status) {
+    bool run_there(const std::vector<std::string>& argv, std::string* printed, int* status) {
         RemoteProc p;
         p.errors = false;  // (not read: not sent)
         std::string err;
@@ -1276,7 +1313,7 @@ struct Lsp::Conn::Worker {
         close(p.err);
         char buf[4096];
         for (ssize_t n; (n = read(p.out, buf, sizeof buf)) != 0;) {
-            if (n > 0) out->append(buf, static_cast<size_t>(n));
+            if (n > 0) printed->append(buf, static_cast<size_t>(n));
             else if (errno != EINTR) break;
         }
         close(p.out);
@@ -1319,9 +1356,9 @@ struct Lsp::Conn::Worker {
                                          "case $d in /|'') exit 1;; esac; d=${d%/*}; [ -n \"$d\" ] || d=/; done",
                                          "sh", dir};
         argv.insert(argv.end(), c.server.roots.begin(), c.server.roots.end());
-        std::string out;
+        std::string found;
         int status = 0;
-        if (!c.server.roots.empty() && run_there(argv, &out, &status) && status == 0 && out.starts_with('/')) dir = out;
+        if (!c.server.roots.empty() && run_there(argv, &found, &status) && status == 0 && found.starts_with('/')) dir = found;
         c.root = c.remote + dir;
         return true;
     }
@@ -1409,8 +1446,8 @@ struct Lsp::Conn::Worker {
         for (std::string& e : env_store) envp.push_back(e.data());
         envp.push_back(nullptr);
 
-        pid_t pid = 0;
-        const int rc = posix_spawn(&pid, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
+        pid_t child = 0;
+        const int rc = posix_spawn(&child, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
         posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&fa);
         close(in_pipe[0]);
@@ -1424,7 +1461,7 @@ struct Lsp::Conn::Worker {
                    (rc == ENOENT && runnable(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
             return false;
         }
-        c.pid = pid;
+        c.pid = child;
         to_fd = in_pipe[1];
         from_fd = out_pipe[0];
         fcntl(to_fd, F_SETFL, fcntl(to_fd, F_GETFL) | O_NONBLOCK);
@@ -1443,9 +1480,16 @@ struct Lsp::Conn::Worker {
         w.key("workspaceFolders").begin_array().begin_object().member("uri", root_uri).member("name", c.root.substr(c.root.rfind('/') + 1)).end_object().end_array();
         json::Doc options;
         if (!c.server.init_options.empty() && options.parse(c.server.init_options)) w.key("initializationOptions").raw(c.server.init_options);
-        // (codeActionsInline is clangd's: its problems say when it has a fix.)
-        w.key("capabilities")
-            .raw(R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
+        // (codeActionsInline is clangd's: its problems say when it has a fix.
+        // Files watched for a server on another machine only where its agent
+        // can look at them there, kSnapshot: else it watches for itself.)
+        bool watching = true;
+        if (std::string host, path; !c.remote.empty() && split_remote(c.remote + "/", &host, &path)) {
+            const std::shared_ptr<Remote> r = Remote::get(host);
+            watching = r && r->agent_level() >= 13;
+        }
+        std::string caps =
+            (R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
                  R"("offsetEncoding":["utf-8","utf-16"],)"
                  R"("textDocument":{)"
                  R"("synchronization":{"didSave":true},)"
@@ -1477,6 +1521,11 @@ struct Lsp::Conn::Worker {
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
                  R"("window":{"workDoneProgress":true,"showDocument":{"support":true},"showMessage":{"messageActionItem":{"additionalPropertiesSupport":false}}}})");
+        if (!watching) {
+            const std::string_view on = R"("didChangeWatchedFiles":{"dynamicRegistration":true,)";
+            if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), R"("didChangeWatchedFiles":{"dynamicRegistration":false,)");
+        }
+        w.key("capabilities").raw(caps);
         w.end_object().end_object();
         frame(w.out);
     }
@@ -1931,8 +1980,8 @@ struct Lsp::Conn::Worker {
         m.kind = kind;
         m.id = id;
         for (const Value e : result) {
-            const bool in = e["from"].exists(), out = e["to"].exists();
-            const Value item = in ? e["from"] : out ? e["to"] : e;
+            const bool in = e["from"].exists(), outgoing = e["to"].exists();
+            const Value item = in ? e["from"] : outgoing ? e["to"] : e;
             LspHierItem h;
             h.name = std::string(item["name"].str());
             h.detail = std::string(item["detail"].str());
@@ -2019,33 +2068,33 @@ struct Lsp::Conn::Worker {
     }
 
     std::vector<LspTextEdit> text_edits(Value list) {
-        std::vector<LspTextEdit> out;
+        std::vector<LspTextEdit> edits;
         for (Value e : list) {
             LspTextEdit t;
             const RawRange r = range_of(e["range"]);
             t.l0 = r.l0, t.c0 = r.c0, t.l1 = r.l1, t.c1 = r.c1;
             t.text = e["newText"].str();
             if (e["insertTextFormat"].integer(1) == 2) t.text = strip_snippet(t.text);  // (a SnippetTextEdit's)
-            out.push_back(std::move(t));
+            edits.push_back(std::move(t));
         }
-        return out;
+        return edits;
     }
 
     LspWorkspaceEdit workspace_edit(Value e) {
-        LspWorkspaceEdit out;
-        out.utf16 = utf16;
+        LspWorkspaceEdit edit;
+        edit.utf16 = utf16;
         auto file = [&](const std::string& path) -> LspFileEdit& {
-            for (LspFileEdit& f : out.files)
+            for (LspFileEdit& f : edit.files)
                 if (f.path == path) return f;
-            out.files.push_back({path, {}});
-            return out.files.back();
+            edit.files.push_back({path, {}});
+            return edit.files.back();
         };
         const Value changes = e["documentChanges"];
         if (changes.is_array()) {
             for (Value ch : changes) {
                 const std::string_view kind = ch["kind"].str();
                 if (!kind.empty()) {  // create, rename or delete a file
-                    out.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
+                    edit.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
                     continue;
                 }
                 const std::string path = from_uri(ch["textDocument"]["uri"].str());
@@ -2063,26 +2112,26 @@ struct Lsp::Conn::Worker {
                 f.edits.insert(f.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
             }
         }
-        std::erase_if(out.files, [](const LspFileEdit& f) { return f.edits.empty(); });
-        return out;
+        std::erase_if(edit.files, [](const LspFileEdit& f) { return f.edits.empty(); });
+        return edit;
     }
 
     LspAction action(Value a) {
-        LspAction out;
-        out.title = a["title"].str();
+        LspAction act;
+        act.title = a["title"].str();
         if (a["command"].is_string()) {  // a bare Command
             json::Writer w;
             w.begin_object().member("command", a["command"].str()).key("arguments");
             std::string args;
             json::dump(args, a["arguments"].exists() ? a["arguments"] : Value());
             w.raw(a["arguments"].exists() ? args : "[]").end_object();
-            out.command = std::move(w.out);
-            return out;
+            act.command = std::move(w.out);
+            return act;
         }
-        out.kind = a["kind"].str();
-        out.preferred = a["isPreferred"].boolean(false);
-        out.disabled = a["disabled"]["reason"].str();
-        if (a["edit"].is_object()) out.edit = workspace_edit(a["edit"]);
+        act.kind = a["kind"].str();
+        act.preferred = a["isPreferred"].boolean(false);
+        act.disabled = a["disabled"]["reason"].str();
+        if (a["edit"].is_object()) act.edit = workspace_edit(a["edit"]);
         const Value cmd = a["command"];
         if (cmd.is_object()) {
             json::Writer w;
@@ -2090,10 +2139,10 @@ struct Lsp::Conn::Worker {
             std::string args;
             if (cmd["arguments"].exists()) json::dump(args, cmd["arguments"]);
             w.raw(args.empty() ? "[]" : args).end_object();
-            out.command = std::move(w.out);
+            act.command = std::move(w.out);
         }
-        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(out.resolve, a);
-        return out;
+        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(act.resolve, a);
+        return act;
     }
 
     // The uses of a symbol in one document: their ranges.
@@ -2327,6 +2376,7 @@ struct Lsp::Conn::Worker {
     }
 
     void handle(std::string body) {
+        log_trim();
         json::Doc doc;
         if (!doc.parse(std::move(body))) return;
         const Value v = doc.root();
@@ -2569,17 +2619,17 @@ struct Lsp::Conn::Worker {
     void take_outgoing() {
         // (text_mu first, then mu: the order the main thread takes them in too.)
         std::lock_guard text_lock(c.text_mu);
-        std::vector<Out> out;
+        std::vector<Out> queued;
         {
             std::lock_guard lock(c.mu);
-            out.swap(c.out);
+            queued.swap(c.out);
         }
         // Of several whole-document changes with nothing between that
         // needs the older one, only the newest is worth sending.
         bool later_whole = false;
         const void* later_doc = nullptr;
-        for (size_t i = out.size(); i-- > 0;) {
-            Out& o = out[i];
+        for (size_t i = queued.size(); i-- > 0;) {
+            Out& o = queued[i];
             if (o.whole) {
                 if (later_whole && later_doc == o.doc) o.dead = true;
                 later_whole = true;
@@ -2589,7 +2639,7 @@ struct Lsp::Conn::Worker {
             }
         }
         std::string body, text;
-        for (Out& o : out) {
+        for (Out& o : queued) {
             if (o.dead) continue;
             if (o.forget) {
                 tokens.erase(o.about);
@@ -2714,23 +2764,23 @@ struct Lsp::Conn::Worker {
             return;
         }
         // The server gets a moment to leave by itself, then is made to.
-        const pid_t pid = c.pid.load();
+        const pid_t server_pid = c.pid.load();
         int ended = -1;  // (how it ended, as waitpid says: -1 not known)
         auto gone = [&](int ms) {
             const u64 until = steady_ms() + static_cast<u64>(ms);
             for (;;) {
                 int status;
-                const pid_t r = waitpid(pid, &status, WNOHANG);
-                if (r == pid) ended = status;
-                if (r == pid || (r < 0 && errno != EINTR)) return true;
+                const pid_t r = waitpid(server_pid, &status, WNOHANG);
+                if (r == server_pid) ended = status;
+                if (r == server_pid || (r < 0 && errno != EINTR)) return true;
                 if (steady_ms() >= until) return false;
                 usleep(5000);
             }
         };
         if (!gone(250)) {
-            kill(pid, SIGTERM);
+            kill(server_pid, SIGTERM);
             if (!gone(400)) {
-                kill(pid, SIGKILL);
+                kill(server_pid, SIGKILL);
                 gone(2000);
             }
         }
@@ -4427,29 +4477,33 @@ bool watch_matches(const RawWatch& w, const std::string& path) {
 
 }  // namespace
 
+// (A server on another machine too: its files are looked at there, through
+// blit's agent, filewatch.hpp; one whose agent cannot was not told blit
+// watches for it, send_initialize, and watches for itself.)
 bool Lsp::watches_files() const {
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty()) return true;
+        if (!s->watches.empty()) return true;
     return false;
 }
 
 std::vector<std::string> Lsp::watched_roots() const {
     std::vector<std::string> out;
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
+        if (!s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
     return out;
 }
 
 void Lsp::files_changed(const std::vector<FileChange>& changes) {
     for (const std::unique_ptr<Server>& s : servers_) {
-        if (!s->remote.empty() || s->watches.empty() || !s->conn || !s->ready) continue;
+        if (s->watches.empty() || !s->conn || !s->ready) continue;
         std::string m;
         for (const FileChange& f : changes) {
             const u8 bit = f.type == FileChange::kCreated ? 1 : f.type == FileChange::kChanged ? 2 : 4;
             if (std::ranges::none_of(s->watches, [&](const RawWatch& w) { return (w.kind & bit) && watch_matches(w, f.path); })) continue;
+            if (!s->remote.empty() && !f.path.starts_with(s->remote + "/")) continue;  // (another machine's, or this one's: not its)
             m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
             m += R"({"uri":)";
-            json::quote(m, path_to_uri(f.path));
+            json::quote(m, path_to_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
             m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
         }
         if (m.empty()) continue;

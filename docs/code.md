@@ -768,7 +768,8 @@ what the project's folder adds to a login shell there, asked once a folder (by y
 the machine the folder is on) and kept; a PATH it puts folders before or
 after is those around blit's own. What it adds comes from
 `.blit/env`, a shell snippet blit
-sources there (`module load rocm`, `export CUDA_HOME=...`), direnv's
+sources there (`module load rocm`, `export CUDA_HOME=...`) once you trust
+the folder, and as it was then (see Trusting a folder in plugins.md), direnv's
 `.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
 tools and variables as mise trusts its file. The project's folder is the
 nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or

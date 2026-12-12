@@ -11,6 +11,7 @@
 
 #include "app.hpp"
 #include "build.hpp"
+#include "elf.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
@@ -23,6 +24,10 @@ struct App::StackUi {
     bool done = false;  // (mu: the worker's result is in)
     std::shared_ptr<StackGraph> got;
     std::string why;
+    // (The stack the linker gave, from the ELF's symbols (0 not found), and
+    // whether exceptions stack the FPU's registers too: a hard-float ELF.)
+    u64 stack_size = 0;
+    bool fpu = false;
     size_t files_ci = 0, files_su = 0;
     std::jthread th;
     // The view.
@@ -43,6 +48,29 @@ struct App::StackUi {
 namespace {
 
 constexpr u32 kNoFn = ~0u;
+
+// The stack the linker gave the program: CubeMX's _Min_Stack_Size (an
+// absolute symbol), a stack size another script names, else the stack
+// section's ends (CMSIS's __StackTop and __StackLimit, _estack and
+// _sstack); 0 when none says. fpu: an Arm ELF of the hard-float ABI
+// (e_flags' EF_ARM_ABI_FLOAT_HARD, 0x400), whose exceptions stack the
+// FPU's registers too.
+u64 elf_stack_size(const Elf& e, bool* fpu) {
+    const std::string_view b = e.bytes();
+    *fpu = e.machine() == 40 && !e.wide() && e.little() && b.size() >= 0x28 && (static_cast<u8>(b[0x25]) & 0x04);
+    auto find = [&](std::string_view name, u64* v) {
+        for (const auto* list : {&e.absolutes(), &e.symbols()})
+            for (const ElfSymbol& y : *list)
+                if (y.name == name) return *v = y.value, true;
+        return false;
+    };
+    u64 v = 0, lo = 0;
+    for (const char* n : {"_Min_Stack_Size", "__stack_size__", "__STACK_SIZE", "_stack_size", "__stack_size", "_Stack_Size"})
+        if (find(n, &v) && v) return v;
+    if (find("__StackTop", &v) && find("__StackLimit", &lo) && v > lo) return v - lo;
+    if (find("_estack", &v) && find("_sstack", &lo) && v > lo) return v - lo;
+    return 0;
+}
 
 std::string bytes_words(u64 n) { return std::to_string(n) + " B"; }
 
@@ -80,7 +108,13 @@ void App::stack_show() {
     stackui_ = ui;
     ui->dir = dir;
     notify("Reading the stack usage under " + dir + "\xE2\x80\xA6");
-    ui->th = std::jthread([ui, dir, root] {
+    ui->th = std::jthread([ui, dir, root, elf] {
+        u64 stack_size = 0;
+        bool fpu = false;
+        if (!elf.empty() && fs_kind(elf) == 1) {
+            std::string why_elf;
+            if (const std::shared_ptr<const Elf> e = Elf::read_file(elf, &why_elf)) stack_size = elf_stack_size(*e, &fpu);
+        }
         std::vector<std::string> ci, su;
         size_t seen = 0;
         gather(dir, 0, &ci, &su, &seen);
@@ -103,6 +137,7 @@ void App::stack_show() {
         ui->got = std::move(g);
         ui->why = std::move(why);
         ui->files_ci = ci.size(), ui->files_su = su.size();
+        ui->stack_size = stack_size, ui->fpu = fpu;
         ui->done = true;
         post_wake(Wake::kStack);
     });
@@ -174,6 +209,8 @@ void App::stack_fill(i64 at) {
                 head += ")";
             }
         }
+        // (Whether the stack is big enough: main, an interrupt on top.)
+        if (const std::string budget = stack_budget_words(stack_budget(g, ui.stack_size, ui.fpu)); !budget.empty()) head += " \xC2\xB7 stack: " + budget;
     } else {
         head = "Stack frames";
     }
