@@ -675,6 +675,31 @@ bool App::grammar_missing() {
     return !Syntax::installed(lang, so);
 }
 
+std::vector<std::pair<u32, std::string>> App::code_captures(const std::string& lang, std::string_view code) {
+    static std::unordered_map<std::string, std::vector<std::pair<u32, std::string>>> kept;
+    if (lang.empty() || code.empty() || code.size() > 4096 || !cfg_.syntax) return {};
+    std::string key = lang + '\n';
+    key += code;
+    if (const auto it = kept.find(key); it != kept.end()) return it->second;
+    SyntaxOptions so;
+    so.parser_dirs = cfg_.parser_dirs;
+    so.query_dirs = cfg_.query_dirs;
+    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    std::vector<std::pair<u32, std::string>> runs;
+    std::vector<u8> styles;
+    std::vector<std::string> names;
+    if (Syntax::installed(lang, so) && Syntax::highlight_text(lang, code, so, &styles, &names))
+        for (size_t k = 0; k < styles.size();) {
+            size_t e = k;
+            while (e < styles.size() && styles[e] == styles[k]) ++e;
+            runs.push_back({static_cast<u32>(e), styles[k] < names.size() && styles[k] ? names[styles[k]] : std::string()});
+            k = e;
+        }
+    if (kept.size() > 512) kept.clear();
+    kept.emplace(std::move(key), runs);
+    return runs;
+}
+
 // The grammar of the file in front's language, fetched and built by the
 // installer on its thread, as the settings' syntax.install would have it;
 // the bottom line says when it is in (sync_grammars), and the file is
@@ -1864,6 +1889,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
+    machine_marks(fd);  // (and a Machine tab's meters)
+    glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
@@ -2244,6 +2271,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
+            behind_due_ns_ = now_ns() + 2'000'000'000ull;  // (and open files changed meanwhile read again: reload_behind)
             ime_text_.clear();
             drag_cancel();
             text_press_ = false;
@@ -2982,6 +3010,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
     if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
+    if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
     if (prof_wheel(w)) return;   // or over a profile's tab
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
@@ -3095,6 +3124,32 @@ void App::on_mouse_motion(const SDL_MouseMotionEvent& m) {
     scroll_to_cursor();
 }
 
+// The theme's palette with the inks values are shown in (look.hpp's
+// kInkValue*) in place of the syntax colours: the theme's own colours for
+// numbers, strings, constants and types, so a value reads as it would in
+// the code; a pointer and what is quiet a step toward the background.
+void App::value_palette(float out[32][4]) const {
+    std::memcpy(out, theme_.palette, sizeof theme_.palette);
+    const ThemeColors& tc = cfg_.theme(dark());
+    auto set = [&](u32 ink, const Rgb& c) { out[ink][0] = c.r, out[ink][1] = c.g, out[ink][2] = c.b, out[ink][3] = 1; };
+    auto mix = [&](u32 ink, const float* a, const float* b, float k) {
+        for (int i = 0; i < 3; ++i) out[ink][i] = a[i] + (b[i] - a[i]) * k;
+        out[ink][3] = 1;
+    };
+    auto same = [](const Rgb& a, const Rgb& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+    const Rgb fg = tc.foreground;
+    const Rgb num = tc.syntax_color("number"), str = tc.syntax_color("string"), con = tc.syntax_color("boolean"), typ = tc.syntax_color("type");
+    set(kInkValueNumber, same(num, fg) ? tc.info : num);
+    set(kInkValueString, same(str, fg) ? tc.hint : str);
+    set(kInkValueConst, same(con, fg) ? (same(num, fg) ? tc.warning : num) : con);
+    set(kInkValueType, same(typ, fg) ? tc.muted : typ);
+    mix(kInkValueType, out[kInkValueType], theme_.popup_bg, 0.3f);  // (a type is quieter than a value)
+    set(kInkValuePlain, fg);
+    mix(kInkValueAddress, theme_.palette[kInkMuted], theme_.fg, 0.25f);
+    std::memcpy(out[kInkValueChanged], theme_.palette[kInkChanged], sizeof out[0]);
+    std::memcpy(out[kInkValueQuiet], theme_.palette[kInkMuted], sizeof out[0]);
+}
+
 void App::loop() {
     while (running_) loop_once(-1);
 }
@@ -3110,6 +3165,11 @@ bool App::loop_once(int block_ms) {
     bool happened = false;
     if (dirty_ || animating_ || fx_moving_) {
         while (SDL_PollEvent(&e)) handle_timed(e), happened = true;
+        // (While frames follow one another, a cursor gliding, a box fading,
+        // a spinner: the mouse's hover and the Inspector's question still
+        // come when they are due, not once everything has stopped moving.)
+        lsp_tick();
+        lab_tick();
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a

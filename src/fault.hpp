@@ -59,6 +59,9 @@ struct FaultFacts {
     u64 panic_frame = 0;
     bool pseudo = false, in_panic = false;  // (in_panic: the panic handler is on the stack, its frame read or not)
     std::vector<i64> panic_words;
+    // The RTOS task that was running ("" when there is no RTOS, or it
+    // could not be read): FreeRTOS's pxCurrentTCB, Zephyr's, ThreadX's.
+    std::string task;
 };
 
 // The kind of core, from the names of its registers (xPSR and MSP; mcause;
@@ -107,6 +110,7 @@ struct FaultReport {
     bool fault = false;  // the stop is at a fault (else nothing more)
     std::string line;    // the Debug tab's line
     std::string title;   // the report's first line
+    std::string cause;   // what happened, in a plain sentence, where, and in which task: the report's top line
     // The report's lines: each its text, its style (0 plain, 3 the accent,
     // 4 quieter, 2 an error's), and the address Enter goes to on it (0 none).
     struct Line {

@@ -1752,7 +1752,7 @@ void App::Find::load_commands(App& a) {
     f.item_syms.clear();
     f.item_ids.clear();
     for (PaletteItem& it : a.palette_items()) {
-        if (!a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA)
+        if (!(it.id & 0x80000000u) && !a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA; never a plugin's)
         std::string words = it.title + " " + it.keys;
         // (Words a command is looked for by that its name does not have.)
         // (Other editors' words, VS Code's mostly, for the commands people look for by them.)

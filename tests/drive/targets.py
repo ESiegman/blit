@@ -56,6 +56,16 @@ def test_fpga_needs_constraints(t):
     t.check("and its views", out[-1], "yes")
 
 
+def test_hls_project(t):
+    # A Vitis HLS project: its C++ is an FPGA's, so the HLS commands are
+    # offered with no .xdc or HDL beside it; the rest of an FPGA's are not.
+    d = t.path("hls")
+    t.write("hls/hls_config.cfg", "part=xc7a35tcpg236-1\n[hls]\nsyn.top=fir\n")
+    t.write("hls/fir.cpp", "void fir(int* y, int x) { *y = x; }\n")
+    out = scan(t, d, "allows:Run HLS synthesis;allows:Point clangd at Vitis HLS's headers;allows:Show the pins")
+    t.check("an HLS project: its HLS commands, not a board's pins", out[-3:], ["yes", "yes", "no"])
+
+
 def test_hip_kernels(t):
     d = t.path("gpu")
     t.write("gpu/kernels/saxpy.hip", HIP)

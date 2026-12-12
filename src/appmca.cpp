@@ -13,6 +13,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "mca.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -75,7 +76,7 @@ void App::mca_analyze() {
     std::vector<std::string> flags = mca_flags(t.argv, &why);
     if (!why.empty()) return notify(why, 1);
     const std::string mca = mca_find();
-    if (mca.empty()) return notify("llvm-mca is not installed on this machine (LLVM's: on the PATH, Homebrew's llvm, or ROCm's)", 1);
+    if (mca.empty()) return notify(not_installed("llvm-mca", "") + " (LLVM's: on the PATH, Homebrew's llvm, or ROCm's)", 1);
     std::string host, there;
     if (split_remote(t.path, &host, &there) && std::ranges::find(flags, std::string("-mcpu=native")) != flags.end())
         std::erase(flags, std::string("-mcpu=native"));  // (another machine's file: this machine's CPU is not its; llvm-mca's generic model)

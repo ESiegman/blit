@@ -217,20 +217,7 @@ void App::scpi_done() {
             continue;
         }
         for (auto& s : said) u.lines.push_back(std::move(s));
-        if (!values.empty() && !u.vcd_path.empty()) {
-            std::string vcd;
-            char b[64];
-            for (const auto& [t, v] : values) {
-                std::snprintf(b, sizeof b, "#%lld\nr%.10g !\n", static_cast<long long>(t * 1e6), v);
-                vcd += b;
-            }
-            if (FILE* f = std::fopen(u.vcd_path.c_str(), "ab")) {
-                std::fwrite(vcd.data(), 1, vcd.size(), f);
-                std::fclose(f);
-            }
-            u.last_value = values.back().second, u.any_value = true, u.samples += values.size();
-            wave_changed(u.vcd_path);
-        }
+        scpi_log_values(u, values);
         if (!said.empty() || !values.empty() || ended) scpi_fill(u);
         ++it;
     }
@@ -298,12 +285,32 @@ void App::scpi_log(ScpiUi& from) {
     });
 }
 
+// Writes readings the link took into the log's wave file and counts them.
+void App::scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values) {
+    if (values.empty() || u.vcd_path.empty()) return;
+    std::string vcd;
+    char b[64];
+    for (const auto& [t, v] : values) {
+        std::snprintf(b, sizeof b, "#%lld\nr%.10g !\n", static_cast<long long>(t * 1e6), v);
+        vcd += b;
+    }
+    if (FILE* f = std::fopen(u.vcd_path.c_str(), "ab")) {
+        std::fwrite(vcd.data(), 1, vcd.size(), f);
+        std::fclose(f);
+    }
+    u.last_value = values.back().second, u.any_value = true, u.samples += values.size();
+    wave_changed(u.vcd_path);
+}
+
 void App::scpi_stop_log(ScpiUi& u) {
+    std::vector<std::pair<double, double>> values;
     {
         std::lock_guard l(u.mu);
         u.log_query.clear();
+        values.swap(u.values);  // (readings taken before the stop count too)
     }
     u.cv.notify_all();
+    scpi_log_values(u, values);
     u.lines.emplace_back("Stopped logging " + u.logging.substr(0, u.logging.find(" every ")) + " (" + std::to_string(u.samples) + " readings)", 4);
     u.logging.clear();
     scpi_fill(u);

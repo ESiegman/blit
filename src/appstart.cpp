@@ -68,7 +68,8 @@ Section section_of(const ProjectField& f) {
     static constexpr std::string_view checks[] = {"warnings", "sanitizers", "hardening", "tuning", "lto", "ruff", "types"};
     static constexpr std::string_view files[] = {"presets", "clangd", "tidy", "format", "readme", "profiling"};
     static constexpr std::string_view build[] = {"build",  "manager",    "type",        "target", "gpu",   "std",       "python",
-                                                 "layout", "backend_uv", "backend_pip", "cli",    "tests", "generator", "install"};
+                                                 "layout", "backend_uv", "backend_pip", "cli",    "tests", "generator", "install",
+                                                 "openmp", "pymodule"};
     for (const std::string_view k : checks)
         if (f.key == k) return kSecChecks;
     for (const std::string_view k : files)
@@ -106,6 +107,8 @@ std::string field_note(const ProjectField& f, Font& font) {
         {"tests", "A first test, and how the tests are run"},
         {"generator", "What CMake writes the build in"},
         {"install", "Rules for cmake --install: the library, its headers, a CMake package"},
+        {"openmp", "OpenMP's pragmas compiled in, and its runtime linked (find_package(OpenMP))"},
+        {"pymodule", "A Python module of the library's functions, built by CMake (fetched pybind11 or nanobind)"},
         {"warnings", "How much the compiler warns of"},
         {"sanitizers", "Run-time checks built into the debug build"},
         {"hardening", "_FORTIFY_SOURCE and the stack protector in optimized builds"},
@@ -1242,7 +1245,8 @@ void App::start_studio(FrameDesc& fd) {
         };
         const Look1 looks[] = {{"C++", UiIcon::kCube, c.blue},     {"C", UiIcon::kFile, c.key},          {"HIP", UiIcon::kGpu, c.red},
                                {"Python", UiIcon::kFlask, c.amber}, {"Verilog", UiIcon::kWave, c.purple}, {"FPGA", UiIcon::kChip, c.purple},
-                               {"STM32", UiIcon::kChip, c.amber},   {"ESP-IDF", UiIcon::kBolt, c.green},  {"MATLAB", UiIcon::kChart, c.accent}};
+                               {"STM32", UiIcon::kChip, c.amber},   {"ESP-IDF", UiIcon::kBolt, c.green},  {"MATLAB", UiIcon::kChart, c.accent},
+                               {"FreeRTOS", UiIcon::kChip, c.green}};
         const int gap = pt(10), tw = (rw - gap) / 2, th = pt(50);
         for (size_t j = 0; j < s.templates.size(); ++j) {
             const int tx = rx + static_cast<int>(j % 2) * (tw + gap), yy = ty + static_cast<int>(j / 2) * (th + pt(8));

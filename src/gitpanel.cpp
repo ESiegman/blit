@@ -344,6 +344,22 @@ std::string GitPanel::take_action(Git::Result& r) {
         const std::string all = git_trim(r.text);
         if (!all.empty() && r.label + ": " + all != g.note) g.said = r.label + ": " + all;
     }
+    // A merge stopped by changes not committed in the files it changes: said
+    // in words, and offered again with git's --autostash (the changes
+    // stashed, the merge made, the changes put back), in place of git's
+    // "Please commit your changes or stash them before you merge".
+    if (!r.ok && r.label == "Merge" && !g.merging.empty() &&
+        (r.text.find("would be overwritten by merge") != std::string::npos || r.text.find("commit your changes or stash them") != std::string::npos)) {
+        g.note = "Merge: changes not committed are in the way of " + g.merging + "'s";
+        g.note_bad = true;
+        const std::string branch = g.merging;
+        host_.choose_item("Your changes are in the way of the merge of " + branch, {"Stash them, merge, then put them back", "Leave it"}, [this, branch](int i) {
+            if (i != 0) return;
+            s_->busy = "Merge";
+            s_->note.clear();
+            git_.run({"merge", "--no-edit", "--autostash", branch}, "Merge");
+        });
+    }
     if (r.label == "Bisect" || r.label == "Good" || r.label == "Bad" || r.label == "Skip" || r.label == "Bisect run") {
         // What git said of the bisect: what is left; and once the first bad
         // commit is found, it, in its commit's tab.
@@ -534,6 +550,11 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!g.status.bisect.on) {  // (not started: started with it; good, against what is checked out)
                 const std::string commit = of_kind(kRowCommit);
                 if (action == kActBisectSkip || commit.empty()) break;
+                if (commit == "HEAD" && action == kActBisectGood) {  // (good, of the one checked out, with no bad one yet: against what?)
+                    g.note = "Mark the bad commit first: b on it in History, or this command on one that is bad";
+                    g.note_bad = false;
+                    break;
+                }
                 run(action == kActBisectBad ? std::vector<std::string>{"bisect", "start", commit} : std::vector<std::string>{"bisect", "start", "HEAD", commit}, "Bisect");
                 break;
             }
@@ -543,8 +564,11 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             break;
         }
         case kActBisectRun:
-            if (!g.status.bisect.on) {
-                g.note = "Start a bisect first: b on the bad commit in History, g on a good one";
+            if (!g.status.bisect.on || g.status.bisect.good.empty() || g.status.bisect.bad.empty()) {
+                // (Run needs both ends: a run with neither said only "Bisect run:" in red.)
+                g.note = !g.status.bisect.on ? "Start a bisect first: b on the bad commit in History, g on a good one"
+                         : g.status.bisect.bad.empty() ? "Mark a bad commit first (b in History, or the commit checked out is bad)"
+                                                    : "Mark a good commit first (g in History on one that worked)";
                 g.note_bad = false;
             } else if (arg.empty()) {
                 host_.bisect_pick();
@@ -629,7 +653,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             else run({"switch", "-q", name}, "Switch");
             break;
         case kActMerge:
-            if (!name.empty()) run({"merge", "--no-edit", name}, "Merge");
+            if (!name.empty()) g.merging = name, run({"merge", "--no-edit", name}, "Merge");
             break;
         case kActDeleteBranch:
             if (!name.empty() && host_.confirm("Delete the branch " + name + "?", "Delete")) run({"branch", "-d", name}, "Delete branch");
