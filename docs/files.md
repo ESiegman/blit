@@ -2,6 +2,14 @@
 
 Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
 
+On this page:
+
+- [Markdown preview](#markdown-preview)
+- [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
+- [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
+- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+
 ## Markdown preview
 
 **Cmd+Shift+V** in a Markdown file opens its preview in a split to the
@@ -359,7 +367,9 @@ place on the GPU (their textures kept, not made anew), and those not on
 show when they come into view. A picture whose file changes is read again
 when blit comes back to the front.
 
-**Arrays as pictures.** "Show the array at the cursor as a picture" works
+#### Arrays as pictures
+
+"Show the array at the cursor as a picture" works
 out the expression chosen (or the name under the cursor) and shows it in
 the inspector, named by it and its shape: in a notebook (or a file of `#
 %%` cells), in its kernel; with a Python program paused in the debugger,
@@ -376,7 +386,9 @@ eighth of it more each way), drawn over the overview. The range keys use
 the whole array's range; the value under the mouse is the finest one
 fetched there.
 
-**Comparing two pictures.** "Compare the picture with another…" (from a
+#### Comparing two pictures
+
+"Compare the picture with another…" (from a
 picture's tab, or with a picture's file in front) shows it and the one
 chosen in an inspector tab of their own, A and B; the diff of a picture
 in git (a changed PNG in the Git tab, its staged changes, or "Git: Compare
@@ -848,14 +860,18 @@ first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
-**Two folders.** "Compare two folders…" (`\ f F`) asks for one folder,
+#### Two folders
+
+"Compare two folders…" (`\ f F`) asks for one folder,
 then the other, and lists in a tab of its own (from `diff -rq`, where the
 folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
 
-**blit as git's difftool and mergetool.** `blit --diff A B` compares two
+#### blit as git's difftool and mergetool
+
+`blit --diff A B` compares two
 files as "Compare with another file…" does (two folders as "Compare two
 folders…" does) in the blit running, and waits until that tab is closed;
 a third name, the file's own, is shown in place of git's temporary names.

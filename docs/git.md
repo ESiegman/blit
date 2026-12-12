@@ -24,7 +24,11 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-**In the text.** Lines changed since the last commit have a mark beside
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+
+## In the text
+
+Lines changed since the last commit have a mark beside
 their number: one colour for added lines, one for changed ones, and a dash
 where lines were taken out. A change that is staged just as it is has a
 thinner bar (a staged removal, a quiet dash); one with anything not yet
@@ -68,27 +72,7 @@ a rename across the tree) are passed over by blame, as `git blame
 --ignore-revs-file` does: a line is put down to the commit before them.
 `blit.opt.git.blame_ignore_revs = false` shows them as they are.
 
-**A link to the lines.** "Git: Copy a link to the lines on the server" (`\
-g y`) copies a link to the selected lines (or the cursor's line) as the
-server shows them, at the commit checked out, so that it still points at
-the same text after later commits: GitHub's `/blob/COMMIT/PATH#L2-L3`,
-GitLab's `/-/blob/…#L2-3`, Bitbucket's `/src/…#lines-2:3`, Gitea's and
-Forgejo's `/src/commit/…`, and sourcehut's. The remote is the branch's,
-else `origin`. The notice says when the file has changes not committed
-(the lines there may not be the same) or the commit is not pushed yet (the
-link does not work until it is). In a blame tab the link is to that
-commit's file.
-
-**Which kind of server.** blit tells GitHub, GitLab, Bitbucket, Gitea,
-Forgejo, Codeberg and sourcehut by the host's name; any other host (a
-school's or a company's own, `git.example.edu`) is taken for GitHub's,
-the commonest form, and the link's notice says so. Say which it is in
-init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
-host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
-default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
-`sourcehut`). Links to lines, "Git: Pull requests…" and "CI: Show the
-runs" go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
-say that blit has no pull requests or CI runs for them.
+## The Git tab
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
@@ -241,13 +225,17 @@ undo). "Git: Rebase interactively onto…" lists the branch it follows, the
 other branches and the last few commits (`HEAD~5`); anything else can be
 typed.
 
-**Comparing with any revision**: "Git: Compare the file with…" lists the
+### Comparing with any revision
+
+"Git: Compare the file with…" lists the
 branches (but the one checked out), the tags, History's commits and
 HEAD; the one chosen opens a diff tab of the file as it is now against it.
 A revision typed that no row has (`HEAD~3`, a commit's hash) is compared
 with as it is, on Enter.
 
-**The whole project's diff**: "Git: Show all the changes" opens every
+### The whole project's diff
+
+"Git: Show all the changes" opens every
 change not committed (staged or not, against the last commit) in one diff
 tab: the files changed and how much, then each one's hunks. "Git: Compare
 the project with…" does the same against a branch, a tag or a commit (the
@@ -259,7 +247,9 @@ Enter on a hunk's line opens the file at that line as it is now (a line
 taken away: the line after where it was). Files git does not know yet are
 not in them.
 
-**Bisect**: which commit broke something, found by halves. On a commit
+### Bisect
+
+Which commit broke something, found by halves. On a commit
 in History, `b` starts a bisect with it as the bad one, and `g` with it as
 good and the commit checked out as bad ("Git: Bisect: start" starts one
 with neither). While it runs, History is the bad commit's, each commit
@@ -283,49 +273,94 @@ it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
 
-**Compare the file by its syntax.** "Git: Compare the file by its syntax
-with a commit…" (`\gq`) compares the file in front, as it is, with a
-commit's version of it (HEAD, or the commit, branch or tag typed),
-definition by definition as its grammar finds them (functions, classes,
-modules: C, C++, SystemVerilog, MATLAB, Python and the rest). Each is
-compared by its tokens, so the report (in the project's state folder,
-shown) says which were only reformatted, which only had their comments
-changed (a comment just above a definition counts as its), which moved
-among the others (from which line), which changed (how many of their
-tokens, with their lines shown, white space aside), and which were added
-or removed.
+## A file's history
 
-**Review in call order.** "Git: Review the changes in call order…"
-(`\gGv`) lists the functions changed since a branch or a commit (the
-default branch from another branch, else HEAD: what is not committed),
-in chains by the calls between them: each chain starts at a function no
-other changed function calls, and goes down what it calls, each test
-right after the first changed function it calls. Chains that share no
-call are listed as independent parts. Each function says where it is
-called from outside the change (git grep's places that call it, not
-declarations, and how many are in tests) and, after "Run the tests with
-coverage", how many of its changed lines the tests ran. "Git: Mark a
-function of the review as reviewed (or not)…" (`\gGV`) marks one ✓: the
-marks are kept for the branch, and a function's mark goes once its
-changed lines change again. Calls are found by name (`name(`, or a
-module's instance), so two functions of the same name are taken as one.
+"Git: The file's history" opens a tab of the
+commits that changed the file in front, newest first, followed through
+renames, each with its change; "Git: The history of the lines chosen" does
+the same for the lines selected (or the cursor's line), as `git log -L`
+follows them back. Enter on a commit there shows all of it.
 
-**A working set per branch.** The files and the places in them you visit
-while a branch is checked out are kept for that branch (up to 40 files
-and four places in each, in the project's state folder). Checking out
-another branch from blit (the Git tab, a command, a pull request checked
-out) brings its set back: its files open again, the one you were last in
-comes to the front at the place you left it, and the status bar says so
-("On feature (from main): its working set back, 2 files"). A branch
-checked out elsewhere (`git switch` in a terminal, a script) does not take
-the editor away from what you are reading: a message offers the set, and
-its **Bring Back** button opens it.
-Go to file lists them under **This branch**. "Git: Go to a place in this
-branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
-to this branch's working set (or not)" (`\bWn`) shows only those files
-and the folders that hold them, and "Git: Forget this branch's working
-set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
-none.
+## Merging
+
+A merge or pull that conflicts leaves the files under
+Conflicts and "merging" beside the branch. Enter on one (or "Git: Merge the
+file's conflicts" in the file) opens it in a merge tab of three columns:
+theirs (what is merged in), the result, and yours (the branch checked out),
+merged line by line from git's three versions of it. What only one side
+changed is taken from it, the same change by both once; where both
+changed the same lines, or lines next to each other's, there is a
+conflict, red, between git's markers in the result. On a conflict `t` takes
+theirs, `y` yours, `b` both (yours first; `B` theirs first) and `x` opens
+it again; where the two sides' changes only touch (git calls those
+conflicts too) `e` takes each side's, and `a` (or "Git: Resolve the simple
+conflicts") does that for all of them. What the result has of each side is
+green, what it leaves muted. `]` and `[` go to the next conflict and the one
+before. Cmd+S writes the result to the file (with any conflict still open
+between markers) and, once none is, stages it. Then commit; or **Abort
+merge**.
+
+## Rebasing interactively
+
+"Git: Rebase interactively onto…" (the branch
+followed, to start with) or `i` on a commit in History opens the to-do as
+text, as git's own editor would: a line a commit, oldest first, each an
+action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
+It is edited as any text is: the action changed by its word or its letter
+(`p` pick, `r` reword, `e` edit, `s` squash, `f` fixup, `d` drop), lines
+moved (Alt+Up and Alt+Down) or taken out (a commit whose line is gone is
+dropped), and `exec` (`x`) and `break` (`b`) lines added. A reword line
+whose subject is changed there gives the commit that subject, the rest of
+its message kept. On a line, Alt+P, Alt+R, Alt+E, Alt+S, Alt+F and Alt+D put
+that action in one key (Alt+R asks for the new subject). Lines starting
+with `#` are not read. Cmd+S (or `:w`) starts the rebase; a line that
+cannot be read is said (*line 3: "pik" is not something a rebase does*,
+*no commit 9f9f9f9 in this rebase*, a squash with nothing before it) and
+nothing is started. It stops where it was told to, or at a conflict, as
+below.
+
+## Fixups
+
+"Git: Fix up a commit with what is staged…" (`\ g F`) lists the
+branch's recent commits; the one chosen gets a `fixup!` commit of what is
+staged (`git commit --fixup`). "Git: Squash the fixups into their
+commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
+commit into its commit, with `git rebase -i --autosquash` onto the branch
+followed (or from the first commit), without opening the to-do.
+
+A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
+with "rebasing" or "cherry-picking" beside the branch: change or settle the
+files (a merge tab settles a conflict here too) and stage them, then
+**Continue rebase** (or **Continue cherry-pick**), or give it up with
+**Abort rebase** (**Abort cherry-pick**).
+
+## Where HEAD has been
+
+"Git: Where HEAD has been (reflog)…" (`\ g L`)
+lists the reflog, newest first: each place HEAD was, when, and what put it
+there (a commit, a checkout, a rebase, a reset). The one chosen offers to
+show that commit, check it out (detached), move the branch back to it
+(`git reset --keep`, which keeps changes not committed, or `--hard`,
+which does not), or make a branch there. Moving the branch first says
+which commits leave it and which come back, and asks. "Git: Undo the last
+git action" (`\ g U`) undoes what the reflog's latest entry did, asking
+first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
+left staged), a checkout (the branch before checked out again), a rebase
+(back to before it began), and a merge, pull, cherry-pick, revert, reset or
+`am` (back to before it). Anything else is said, and left.
+
+## Patches
+
+"Git: Save commits as patches…" (`\ g O`) asks for the first
+commit and a folder, and writes each commit from there to HEAD as a mail
+(`git format-patch`). "Git: Apply a patch or a mailbox…" (`\ g I`) takes a
+file: a mailbox (one `git format-patch` or a mail program wrote) is
+applied as commits with `git am --3way`, keeping their authors and
+messages; a plain diff is checked first and applied to the files with `git
+apply`. A mailbox that stops at a conflict stops as a rebase does;
+"Git: Stop applying the mailbox (am --abort)" gives it up.
+
+## Pull requests
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
@@ -368,6 +403,8 @@ branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub.
 
+## Issues
+
 **Issues** go through `gh` too. "Git: Issues…" lists the open ones (number,
 title, who opened it, its labels and how many comments); the one chosen
 opens its tab, as Markdown made readable: what it is, who opened it, its
@@ -386,6 +423,8 @@ and a pull request is checked out there by git (its head fetched as the
 branch `pr-N`, then switched to). One whose origin is not on GitHub is
 said to be.
 
+## CI runs
+
 **CI runs** go through `gh` too. "CI: Show the runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
 running, ○ waiting, with the workflow and its number, the commit's title,
@@ -400,7 +439,9 @@ tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
 run's failed jobs again" and "CI: Cancel the run" do that, each asked first.
 
-**Workflows written here.** "CI: Check the workflows (actionlint)" (`\ g G w`)
+## Workflows written here
+
+"CI: Check the workflows (actionlint)" (`\ g G w`)
 runs `actionlint` over `.github/workflows` in the output terminal, and
 each of its findings (a wrong expression, an untrusted value used in a
 script, a job that needs one that does not exist, and the shell scripts'
@@ -426,24 +467,9 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
-**GitLab** goes through its own command, `glab` (its sign-in, and the
-GitLab it is set up for, a school's or a company's own too). **Show the
-merge requests (GitLab)** (`\ g G g`) lists the open ones; for the one
-chosen: check it out, its changes in a tab, its comments (those on lines
-in the quickfix list, gone to with Enter, `]q` and `[q`; every one, as
-threads, on a page in the Docs tab), approve it or comment on it (each
-asked first), its pipelines, or its page in the browser. **Show the
-pipelines (GitLab)** (`\ g G P`) lists the latest; the one chosen opens
-a tab of its jobs by stage, the cursor on the first that failed. Enter on
-a job opens its log in a tab of its own, read as a build's output is, its
-runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
-here, so a compiler's error on CI is a problem in the file here; r runs
-its failed jobs again and x cancels it, each asked first. Where origin is
-on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
-`git.forges` says is GitLab's, "Git: Pull requests" and "CI: Show the
-runs" come here by themselves.
+## CI on the status bar
 
-**CI on the status bar.** On a branch with a pull request, the status bar
+On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
 red while one has failed), asked of `gh` once a minute; a click opens the
 pull request. "Git: Read the
@@ -466,7 +492,104 @@ column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
 
-**Code colours in diffs and merges.** Where its file's language has a
+## GitLab
+
+**GitLab** goes through its own command, `glab` (its sign-in, and the
+GitLab it is set up for, a school's or a company's own too). **Show the
+merge requests (GitLab)** (`\ g G g`) lists the open ones; for the one
+chosen: check it out, its changes in a tab, its comments (those on lines
+in the quickfix list, gone to with Enter, `]q` and `[q`; every one, as
+threads, on a page in the Docs tab), approve it or comment on it (each
+asked first), its pipelines, or its page in the browser. **Show the
+pipelines (GitLab)** (`\ g G P`) lists the latest; the one chosen opens
+a tab of its jobs by stage, the cursor on the first that failed. Enter on
+a job opens its log in a tab of its own, read as a build's output is, its
+runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
+here, so a compiler's error on CI is a problem in the file here; r runs
+its failed jobs again and x cancels it, each asked first. Where origin is
+on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
+`git.forges` says is GitLab's, "Git: Pull requests" and "CI: Show the
+runs" come here by themselves.
+
+## A link to the lines
+
+"Git: Copy a link to the lines on the server" (`\
+g y`) copies a link to the selected lines (or the cursor's line) as the
+server shows them, at the commit checked out, so that it still points at
+the same text after later commits: GitHub's `/blob/COMMIT/PATH#L2-L3`,
+GitLab's `/-/blob/…#L2-3`, Bitbucket's `/src/…#lines-2:3`, Gitea's and
+Forgejo's `/src/commit/…`, and sourcehut's. The remote is the branch's,
+else `origin`. The notice says when the file has changes not committed
+(the lines there may not be the same) or the commit is not pushed yet (the
+link does not work until it is). In a blame tab the link is to that
+commit's file.
+
+## Which kind of server
+
+blit tells GitHub, GitLab, Bitbucket, Gitea,
+Forgejo, Codeberg and sourcehut by the host's name; any other host (a
+school's or a company's own, `git.example.edu`) is taken for GitHub's,
+the commonest form, and the link's notice says so. Say which it is in
+init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
+host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
+default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
+`sourcehut`). Links to lines, "Git: Pull requests…" and "CI: Show the
+runs" go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
+say that blit has no pull requests or CI runs for them.
+
+## Compare the file by its syntax
+
+"Git: Compare the file by its syntax
+with a commit…" (`\gq`) compares the file in front, as it is, with a
+commit's version of it (HEAD, or the commit, branch or tag typed),
+definition by definition as its grammar finds them (functions, classes,
+modules: C, C++, SystemVerilog, MATLAB, Python and the rest). Each is
+compared by its tokens, so the report (in the project's state folder,
+shown) says which were only reformatted, which only had their comments
+changed (a comment just above a definition counts as its), which moved
+among the others (from which line), which changed (how many of their
+tokens, with their lines shown, white space aside), and which were added
+or removed.
+
+## Review in call order
+
+"Git: Review the changes in call order…"
+(`\gGv`) lists the functions changed since a branch or a commit (the
+default branch from another branch, else HEAD: what is not committed),
+in chains by the calls between them: each chain starts at a function no
+other changed function calls, and goes down what it calls, each test
+right after the first changed function it calls. Chains that share no
+call are listed as independent parts. Each function says where it is
+called from outside the change (git grep's places that call it, not
+declarations, and how many are in tests) and, after "Run the tests with
+coverage", how many of its changed lines the tests ran. "Git: Mark a
+function of the review as reviewed (or not)…" (`\gGV`) marks one ✓: the
+marks are kept for the branch, and a function's mark goes once its
+changed lines change again. Calls are found by name (`name(`, or a
+module's instance), so two functions of the same name are taken as one.
+
+## A working set per branch
+
+The files and the places in them you visit
+while a branch is checked out are kept for that branch (up to 40 files
+and four places in each, in the project's state folder). Checking out
+another branch from blit (the Git tab, a command, a pull request checked
+out) brings its set back: its files open again, the one you were last in
+comes to the front at the place you left it, and the status bar says so
+("On feature (from main): its working set back, 2 files"). A branch
+checked out elsewhere (`git switch` in a terminal, a script) does not take
+the editor away from what you are reading: a message offers the set, and
+its **Bring Back** button opens it.
+Go to file lists them under **This branch**. "Git: Go to a place in this
+branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\bWn`) shows only those files
+and the folders that hold them, and "Git: Forget this branch's working
+set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
+none.
+
+## Code colours in diffs and merges
+
+Where its file's language has a
 grammar installed, a diff tab's code is coloured as that language is,
 each file's lines as they were and as they are coloured on their own (a
 diff of several files, each its own way). In one column every line of
@@ -477,95 +600,24 @@ changed (and what a merge takes or leaves) keeps the colours that say so.
 The colours are worked out on a thread of their own and come a moment
 after the text; `syntax.enabled = false` leaves the code plain.
 
-**A file's history.** "Git: The file's history" opens a tab of the
-commits that changed the file in front, newest first, followed through
-renames, each with its change; "Git: The history of the lines chosen" does
-the same for the lines selected (or the cursor's line), as `git log -L`
-follows them back. Enter on a commit there shows all of it.
+## Git LFS
 
-**Merging.** A merge or pull that conflicts leaves the files under
-Conflicts and "merging" beside the branch. Enter on one (or "Git: Merge the
-file's conflicts" in the file) opens it in a merge tab of three columns:
-theirs (what is merged in), the result, and yours (the branch checked out),
-merged line by line from git's three versions of it. What only one side
-changed is taken from it, the same change by both once; where both
-changed the same lines, or lines next to each other's, there is a
-conflict, red, between git's markers in the result. On a conflict `t` takes
-theirs, `y` yours, `b` both (yours first; `B` theirs first) and `x` opens
-it again; where the two sides' changes only touch (git calls those
-conflicts too) `e` takes each side's, and `a` (or "Git: Resolve the simple
-conflicts") does that for all of them. What the result has of each side is
-green, what it leaves muted. `]` and `[` go to the next conflict and the one
-before. Cmd+S writes the result to the file (with any conflict still open
-between markers) and, once none is, stages it. Then commit; or **Abort
-merge**.
-
-**Rebasing interactively.** "Git: Rebase interactively onto…" (the branch
-followed, to start with) or `i` on a commit in History opens the to-do as
-text, as git's own editor would: a line a commit, oldest first, each an
-action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
-It is edited as any text is: the action changed by its word or its letter
-(`p` pick, `r` reword, `e` edit, `s` squash, `f` fixup, `d` drop), lines
-moved (Alt+Up and Alt+Down) or taken out (a commit whose line is gone is
-dropped), and `exec` (`x`) and `break` (`b`) lines added. A reword line
-whose subject is changed there gives the commit that subject, the rest of
-its message kept. On a line, Alt+P, Alt+R, Alt+E, Alt+S, Alt+F and Alt+D put
-that action in one key (Alt+R asks for the new subject). Lines starting
-with `#` are not read. Cmd+S (or `:w`) starts the rebase; a line that
-cannot be read is said (*line 3: "pik" is not something a rebase does*,
-*no commit 9f9f9f9 in this rebase*, a squash with nothing before it) and
-nothing is started. It stops where it was told to, or at a conflict, as
-below.
-
-**Fixups.** "Git: Fix up a commit with what is staged…" (`\ g F`) lists the
-branch's recent commits; the one chosen gets a `fixup!` commit of what is
-staged (`git commit --fixup`). "Git: Squash the fixups into their
-commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
-commit into its commit, with `git rebase -i --autosquash` onto the branch
-followed (or from the first commit), without opening the to-do.
-
-A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
-with "rebasing" or "cherry-picking" beside the branch: change or settle the
-files (a merge tab settles a conflict here too) and stage them, then
-**Continue rebase** (or **Continue cherry-pick**), or give it up with
-**Abort rebase** (**Abort cherry-pick**).
-
-**Where HEAD has been.** "Git: Where HEAD has been (reflog)…" (`\ g L`)
-lists the reflog, newest first: each place HEAD was, when, and what put it
-there (a commit, a checkout, a rebase, a reset). The one chosen offers to
-show that commit, check it out (detached), move the branch back to it
-(`git reset --keep`, which keeps changes not committed, or `--hard`,
-which does not), or make a branch there. Moving the branch first says
-which commits leave it and which come back, and asks. "Git: Undo the last
-git action" (`\ g U`) undoes what the reflog's latest entry did, asking
-first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
-left staged), a checkout (the branch before checked out again), a rebase
-(back to before it began), and a merge, pull, cherry-pick, revert, reset or
-`am` (back to before it). Anything else is said, and left.
-
-**Patches.** "Git: Save commits as patches…" (`\ g O`) asks for the first
-commit and a folder, and writes each commit from there to HEAD as a mail
-(`git format-patch`). "Git: Apply a patch or a mailbox…" (`\ g I`) takes a
-file: a mailbox (one `git format-patch` or a mail program wrote) is
-applied as commits with `git am --3way`, keeping their authors and
-messages; a plain diff is checked first and applied to the files with `git
-apply`. A mailbox that stops at a conflict stops as a rebase does;
-"Git: Stop applying the mailbox (am --abort)" gives it up.
-
-**Git LFS.** A file Git LFS keeps that was not fetched is only its
+A file Git LFS keeps that was not fetched is only its
 pointer (three lines: LFS's version, the object's id, its size). blit
 opens one as text, whatever its name says it is (a `.png`, a `.bit`, a
 `.vcd`), and says so with the size of what it stands for. **Fetch the Git
 LFS file** gets the one in front (`git lfs pull --include=PATH`) and
 opens it again as what it now is (a picture, a dump's waves, a firmware
 image); **Fetch the Git LFS files** gets them all. **Show the Git LFS
-files and locks** (`\ g K`) lists the files LFS keeps (`git lfs ls-files
+files and locks** (`\ g K s`) lists the files LFS keeps (`git lfs ls-files
 --long`), which are only pointers here, and who holds a lock on which
 (`git lfs locks`); **Lock the file (Git LFS)** and **Unlock the file (Git
 LFS)** lock the one in front. These need `git-lfs` installed. (Tested
 with a stand-in for git-lfs.)
 
-**Secrets before a commit.** A commit from the Git tab first looks at
+## Secrets before a commit
+
+A commit from the Git tab first looks at
 the lines it adds for what looks like a key or token: an AWS key id, a
 private key's header, GitHub's, Slack's, Google's, Stripe's, Anthropic's
 and OpenAI's tokens, and a password or key assigned a long string that

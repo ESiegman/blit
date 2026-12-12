@@ -29,7 +29,9 @@ counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
 ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
 PATH.
 
-**Triton kernels.** "Show a Triton kernel's GPU code…" (`\dgT`) lists
+### Triton kernels
+
+"Show a Triton kernel's GPU code…" (`\dgT`) lists
 the kernels in Triton's cache (`$TRITON_CACHE_DIR`, else
 `~/.triton/cache`), newest first, by name, architecture, the Python file
 and line they were written at, and warps. The one chosen opens as an ISA
@@ -41,7 +43,9 @@ once. A kernel compiled for an NVIDIA GPU (its PTX) is said to be one.
 (Tested with a cache written as Triton 3 writes it on ROCm, not with
 Triton itself.)
 
-**Each kernel's registers and memory.** A kernel's heading in the tab has
+### Each kernel's registers and memory
+
+A kernel's heading in the tab has
 its counts after it, and its definition in the HIP file has them as a
 label at the end of its line (the remarks of the device-only compile, or
 of a build whose output has them: a compile given
@@ -71,7 +75,9 @@ look at first when a kernel is slower than its arithmetic says. Where
 the counts come from a program's metadata there is no occupancy (the
 metadata does not say it): the occupancy calculator (below) works it out.
 
-**The instructions.** Each instruction is its name and its operands, its
+### The instructions
+
+Each instruction is its name and its operands, its
 comment quieter. The line the cursor is on has a note beside it saying
 what its instruction does, in a sentence (`s_waitcnt`: "Waits until few
 enough memory operations are still outstanding…"); **K** says all of it,
@@ -111,7 +117,9 @@ blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
 - **]s** and **[s** the next and the previous hottest instruction, by PC
   samples.
 
-**PC samples beside the instructions.** With a profile of GPU PC samples
+### PC samples beside the instructions
+
+With a profile of GPU PC samples
 open (rocprofv3's, the Profile tab's *GPU PC samples*) or a thread
 trace's instruction statistics (`rocprofv3 --att`), each instruction has
 columns before it: its share of the samples (and a bar of it), how many
@@ -121,7 +129,9 @@ twentieth of them or more is in the warning's colour. K on one says each
 reason's count and how many issued; on a line of no single instruction,
 its source line's instructions together.
 
-**Comparing.** Two builds of a kernel seldom differ in their registers
+### Comparing
+
+Two builds of a kernel seldom differ in their registers
 alone, and a diff of them as they are is all register names. These
 compare the code with each function's registers numbered in the order
 they are first used (`v12` becomes `v0`, `s[4:5]` becomes `s[0:1]`), its
@@ -136,7 +146,9 @@ the instructions that changed are marked:
   its rewrite).
 - **d** in the tab: against the next architecture's.
 
-**The occupancy calculator.** "Work out a kernel's occupancy…" asks for a
+### The occupancy calculator
+
+"Work out a kernel's occupancy…" asks for a
 line such as `gfx90a vgpr=128 agpr=0 sgpr=40 lds=16k group=256`,
 already filled in with the kernel at the cursor of an ISA tab (or of a
 HIP file with its labels) and its architecture; any of it can be changed
@@ -241,7 +253,9 @@ have them.
 
 ### Memory accesses (Omniprobe)
 
-**Memory accesses (Omniprobe).** "Check the GPU kernels' memory
+#### Memory accesses (Omniprobe)
+
+"Check the GPU kernels' memory
 accesses (Omniprobe)…" asks for the program and its arguments (the Debug
 tab's, else the one the build made) and runs it under AMD Research's
 [Omniprobe](https://github.com/AMDResearch/omniprobe) memory analysis
@@ -356,7 +370,9 @@ reader wasn't written for is named in the heading, and what it knows is
 shown. Another machine's database is asked there, as any database is.
 The chosen kernel's values are read on a thread of their own.
 
-**Comparing runs.** A database of several workloads (`rocprof-compute
+### Comparing runs
+
+A database of several workloads (`rocprof-compute
 analyze -p A -p B`) shows the last, compared with the first as its
 baseline, as rocprof-compute compares them. The heading says "against"
 the baseline, with its GPU time and the change. The kernel list gives each

@@ -44,7 +44,9 @@ of their own again. It goes a minute after the last MATLAB file is closed
 and the folder is no MATLAB project, and when blit quits.
 `blit.opt.matlab.session = false` keeps none.
 
-**On another machine.** With the project folder on another machine (over
+## On another machine
+
+With the project folder on another machine (over
 SSH), the MATLAB kept running for blit's own features (the command window,
 a script's %% sections, the workspace, the path, shadowing, Publish,
 stopping on errors) is that machine's: blit looks for it there as it does
@@ -56,7 +58,9 @@ as they are drawn (their pan and zoom, which MATLAB draws again, only for
 this machine's MATLAB); Ctrl+C interrupts it there. Runs of `matlab -batch`
 there have a MATLAB of their own.
 
-**Which MATLAB.** blit finds the MATLABs installed: the `PATH`'s, and
+## Which MATLAB
+
+blit finds the MATLABs installed: the `PATH`'s, and
 each release under `/Applications` and `~/Applications` (on a Mac),
 `/usr/local/MATLAB`, `/opt/MATLAB`, `~/MATLAB` and `~/.local/MATLAB`, the
 newest first. "Choose the project's MATLAB…" (`\ m r`) lists them and
@@ -70,7 +74,9 @@ Runs, tasks, the language server's and blit's own MATLAB then use it, and
 the MATLAB kept running is started again with it. "Unpin" there takes it
 away: the `PATH`'s again, else the newest.
 
-**The command window.** "Open the MATLAB command window" (`\ m c`) opens
+## The command window
+
+"Open the MATLAB command window" (`\ m c`) opens
 a tab of MATLAB at its prompt, in the terminals' split: a line typed after
 `>>` runs when Enter is pressed, in MATLAB's workspace, which stays from
 one command to the next; what it prints comes under it, an error's report
@@ -85,7 +91,9 @@ another; "Restart MATLAB" (`\ m R`) does both. "Run the lines in MATLAB"
 (`\ m l`) runs the selection, or the line, of the file in front. MATLAB
 starts at the project's folder and runs its `startup.m`, if it has one.
 
-**Sections.** A script's `%%` lines divide it into sections, run as a
+## Sections
+
+A script's `%%` lines divide it into sections, run as a
 Python script's `# %%` cells are ([Notebooks](python.md#notebooks)): Ctrl+Enter
 (Cmd+Enter on a Mac) runs the section the cursor is in, in the command
 window's MATLAB (its variables are the command window's), and Shift+Enter
@@ -97,7 +105,9 @@ is changed. "Run the MATLAB
 section" (`\ m s`) and "Run all the MATLAB sections" (`\ m S`) do the
 same from the command menu.
 
-**The workspace.** "Show MATLAB's workspace" (`\ m w`) lists its
+## The workspace
+
+"Show MATLAB's workspace" (`\ m w`) lists its
 variables in a table tab: each one's name, size, class, a glance at its
 value, and for numbers the least, the greatest and the mean. It is listed
 again after each command or section. Enter on a variable opens it as a
@@ -107,7 +117,9 @@ struct's fields and a cell array's cells as a list, each opening in turn,
 Backspace going back up. `string`, `table`, `datetime` and other objects
 come as MATLAB's plain values of them (text, a struct of columns).
 
-**The path.** "Show MATLAB's path" (`\ m p`) lists its folders in a table
+## The path
+
+"Show MATLAB's path" (`\ m p`) lists its folders in a table
 tab, each said to be the project's, added (since MATLAB started) or
 MATLAB's own. Enter on one offers to take it off the path (`rmpath`), put
 it at the top (`addpath`), or save the path. "Add a folder to MATLAB's
@@ -119,7 +131,9 @@ the project's functions that shadow MATLAB's" (`\ m h`) lists each `.m`
 of the project that has the name of another function on the path (as
 `which -all` finds it), and the one it hides.
 
-**Stopping at errors.** "MATLAB: stop on errors" (`\ m e`), "on warnings"
+## Stopping at errors
+
+"MATLAB: stop on errors" (`\ m e`), "on warnings"
 (`\ m W`) and "on NaN or Inf" (`\ m n`) turn MATLAB's `dbstop if error`,
 `warning` and `naninf` on and off for the command window's MATLAB. Where
 one stops it, the prompt is `K>>`, the file opens at the line, and the
@@ -128,7 +142,9 @@ workspace, `dbup` and `dbdown` move to the caller's and back (and the
 lines typed after run there), `dbstep`, `dbcont` and `dbquit` are
 MATLAB's, and Ctrl+C quits the debugger.
 
-**Figures.** A figure drawn in the command window's MATLAB (or a
+## Figures
+
+A figure drawn in the command window's MATLAB (or a
 section's) is drawn by MATLAB, off the screen, at the size of the Plots
 tab, and shown there live: dragging pans it, the wheel zooms it about the
 mouse, and two clicks go back to where it started, MATLAB drawing it again
@@ -139,7 +155,9 @@ file at one of a few sizes: PNG at 800 × 600 for the screen (96 dpi),
 of one column (6 × 4.5 inches) or half of one. A figure from a run (no
 MATLAB keeps it) is saved as its picture.
 
-**Data tips and brushing.** MATLAB writes what each figure's axes draw
+## Data tips and brushing
+
+MATLAB writes what each figure's axes draw
 (its lines', scatters' and bars' data) beside the picture, as matplotlib's
 figures do too (see [The Plots tab](python.md#the-plots-tab)). A click by a point
 (within 12 pixels of it) shows its data tip after the figure's title:
@@ -151,7 +169,9 @@ window's) as `brushed`, a row each, x then y. A figure from another
 process has them copied instead, a line each. A figure whose process has
 ended still has its data tips.
 
-**MEX files.** A MATLAB project with a MEX function's C or C++ (a file
+## MEX files
+
+A MATLAB project with a MEX function's C or C++ (a file
 with a `mexFunction`, or `mex.hpp`'s `MexFunction`) at its top or in a
 `mex` or `src` folder has two more tasks in the Build tab: "Build the MEX
 files" (each one, `mex -g` beside its source) and "Build the MEX file"
@@ -168,7 +188,9 @@ again after a change, it is used at once by the MATLAB already attached
 to. On a Mac, `mex -g` leaves the debug information in the `.o` files
 beside the MEX file, so keep them.
 
-**Systems and signals.** "Plot a system's step, Bode and pole-zero…"
+## Systems and signals
+
+"Plot a system's step, Bode and pole-zero…"
 (`\ m t`) lists the workspace's systems (`tf`, `ss`, `zpk`, `frd`, `pid`
 and the System Identification Toolbox's) and has MATLAB plot the one
 chosen with `step`, `bode` and `pzmap`, three figures in the Plots tab.
@@ -178,7 +200,9 @@ sections (`freqz`), or a vector (`pspectrum`, at the workspace's `fs` or
 `Fs` if it has one). They need the Control System and Signal Processing
 Toolboxes.
 
-**Publishing.** "Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"
+## Publishing
+
+"Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"
 (`\ m D`) has MATLAB's `publish` run the saved script in front and write
 it, its sections as headings, its comments as text, its output and
 figures after the code, into an `html` folder beside it (a PDF opens in
@@ -198,7 +222,9 @@ it in the Live Editor. Its name is asked for, `NAMELive.m` first: a
 Equations, pictures, controls and the saved outputs are left out (MATLAB
 makes the outputs again when it runs it).
 
-**Toolboxes.** "Package the MATLAB toolbox (.mltbx)" (`\ m T`) has
+## Toolboxes
+
+"Package the MATLAB toolbox (.mltbx)" (`\ m T`) has
 MATLAB package the project (its `toolbox` folder, if it has one) with
 `matlab.addons.toolbox.packageToolbox` into `release/NAME.mltbx`. A
 toolbox packaging project (`.prj`, the Package a Toolbox app's) in the
@@ -237,7 +263,9 @@ fetched from MathWorks into `~/.cache/blit/mpm` the first time when it is
 not on the PATH. "Install a MATLAB toolbox…" (`\ m I`) does the same for a
 product typed by name. Your license must include the product.
 
-**Simulink.** "Show the Simulink model" (`\ m k`) reads the `.slx` in
+## Simulink
+
+"Show the Simulink model" (`\ m k`) reads the `.slx` in
 front, or the project's (one picked when it has several), without
 Simulink: each system, the top one first and then each subsystem under
 it, drawn as its blocks and the lines between their ports, with a table

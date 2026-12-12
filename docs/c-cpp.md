@@ -68,42 +68,6 @@ translation units a change to it rebuilds. "Show the file's include tree"
 indented by depth, a header met again marked `(above)` and the system's
 headers quieter.
 
-## C++20 modules
-
-Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
-editor. "Show the C++ module graph" (`\CU`) reads every source's module
-declaration and imports (`export module math;`, `module math:ops;`,
-`module math;` for an implementation unit, `import :ops;` as the module's
-own partition) and lists each module with its interface, partitions and
-implementation units, linked, and the files that import it; then any
-cycle between modules (which the build cannot order) and any import no
-unit in the project declares. `import std;` is said to need C++23 and a
-standard library that ships it. "Go to the imported module" (`\CO`) opens
-the interface the import at the cursor names. The project's dependency
-model counts imports as it counts includes, so "Run the tests the change
-touches" and the architecture views follow a module's importers. Where the
-compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
-a module unit's entry) and clangd is 19 or newer, clangd is started with
-`--experimental-modules-support`, so that it understands the imports;
-an older clangd is started as before. (Tested against a project clang 21
-and CMake 4.2 build; clangd itself was not run with it here.)
-
-## Profile-guided optimization and BOLT
-
-"Build with profile-guided optimization (PGO, BOLT)" (`\CP`) takes the
-run configuration's program, if a CMake build makes it, and in
-`build-pgo` beside the source: builds it as it is in Release (the
-baseline); builds it instrumented (`-fprofile-generate`) and runs it once
-with the configuration's arguments as the training workload; builds it
-again with the profile (`-fprofile-use`: clang's `.profraw` merged by
-`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
-again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
-that binary, runs it, and lays it out by what it saw. Each is timed on the
-same workload (three runs, the median), and a page compares them against
-the baseline. The compilers and generator are the build's own, from its
-CMakeCache.txt. (Tested with GCC 16 and clang 21; BOLT was not available
-to test.)
-
 ## One C or C++ file
 
 "Compile this file" (`\Cc`) compiles the file in front alone, with its own
@@ -207,7 +171,9 @@ dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
 are offered as the other presets are. A project with `vcpkg.json` has each
 configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
 
-**Debugging the configure.** "Debug the CMake configure" (`\` C D) runs the
+### Debugging the configure
+
+"Debug the CMake configure" (`\` C D) runs the
 active build folder's configure (else `build`) under CMake's own
 debugger (`cmake --debugger`, CMake 3.27 and later) as a debug session:
 breakpoints in `CMakeLists.txt` and `.cmake` files stop it, its call
@@ -248,7 +214,9 @@ preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
 
-**Throughput.** "Analyze the throughput of the selected instructions
+### Throughput
+
+"Analyze the throughput of the selected instructions
 (llvm-mca)" (`\` C M) gives LLVM's machine-code analyzer the instructions selected
 in the assembly tab (with none selected, the block the cursor is in, from
 its label to the next), or, from the file, the instructions of its
@@ -264,6 +232,42 @@ report opens in a tab: the resources each instruction uses, its
 bottlenecks, and a timeline of the first iterations. llvm-mca is looked
 for on the PATH, with its version after its name too (`llvm-mca-21`).
 An ESP32's Xtensa is not one llvm-mca models, and is said so.
+
+## C++20 modules
+
+Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
+editor. "Show the C++ module graph" (`\CU`) reads every source's module
+declaration and imports (`export module math;`, `module math:ops;`,
+`module math;` for an implementation unit, `import :ops;` as the module's
+own partition) and lists each module with its interface, partitions and
+implementation units, linked, and the files that import it; then any
+cycle between modules (which the build cannot order) and any import no
+unit in the project declares. `import std;` is said to need C++23 and a
+standard library that ships it. "Go to the imported module" (`\CO`) opens
+the interface the import at the cursor names. The project's dependency
+model counts imports as it counts includes, so "Run the tests the change
+touches" and the architecture views follow a module's importers. Where the
+compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
+a module unit's entry) and clangd is 19 or newer, clangd is started with
+`--experimental-modules-support`, so that it understands the imports;
+an older clangd is started as before. (Tested against a project clang 21
+and CMake 4.2 build; clangd itself was not run with it here.)
+
+## Profile-guided optimization and BOLT
+
+"Build with profile-guided optimization (PGO, BOLT)" (`\CP`) takes the
+run configuration's program, if a CMake build makes it, and in
+`build-pgo` beside the source: builds it as it is in Release (the
+baseline); builds it instrumented (`-fprofile-generate`) and runs it once
+with the configuration's arguments as the training workload; builds it
+again with the profile (`-fprofile-use`: clang's `.profraw` merged by
+`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
+again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
+that binary, runs it, and lays it out by what it saw. Each is timed on the
+same workload (three runs, the median), and a page compares them against
+the baseline. The compilers and generator are the build's own, from its
+CMakeCache.txt. (Tested with GCC 16 and clang 21; BOLT was not available
+to test.)
 
 ## MISRA C
 

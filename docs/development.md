@@ -2,6 +2,14 @@
 
 For working on blit itself: what it keeps where, how the source is laid out, the GPU backends, and the tests and CI.
 
+On this page:
+
+- [blit's own state](#blits-own-state)
+- [Layout](#layout)
+- [Shaders and GPU backends](#shaders-and-gpu-backends)
+- [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
+- [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
+
 ## blit's own state
 
 **Show blit's own state** (`\ xs`) opens a tab of what blit is using and
@@ -270,7 +278,9 @@ for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
 
-**Building and testing on any Linux.** blit needs GCC 16 and SDL3, which
+### Building and testing on any Linux
+
+blit needs GCC 16 and SDL3, which
 most distributions do not ship yet. The CI image has everything the
 suites drive (`.github/ci/linux.Dockerfile`); pull it (it is tagged with
 a hash of that file, as `.github/actions/linux-image` computes it) or
@@ -362,7 +372,9 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.
 
-**Vendored code.** Each library in `third_party/` has a `VERSION` file:
+### Vendored code
+
+Each library in `third_party/` has a `VERSION` file:
 the version or commit, where it came from, its sum, and what was kept or
 left out. To update one, copy the new release over it as that file says,
 write the new version, URL and sum there and in `THIRD_PARTY_NOTICES.md`,
@@ -372,7 +384,9 @@ The actions they use are pinned by commit (Dependabot proposes newer
 ones), and each job has only the permissions it needs: in the release,
 only the publishing job can write.
 
-**Caching.** Builds go through ccache, kept between runs (a pull request
+### Caching
+
+Builds go through ccache, kept between runs (a pull request
 starts from main's, and only main's runs save it), so a run compiles only
 what changed. The tree-sitter
 grammars are kept the same way and built again only when their list
@@ -382,7 +396,9 @@ Dockerfile and every run after pulls it
 (`.github/actions/linux-image`). To rebuild it with newer packages and
 nothing else changed, edit the Dockerfile; a comment is enough.
 
-**Signing a release.** With `packaging/release-key.pub` in the sources,
+### Signing a release
+
+With `packaging/release-key.pub` in the sources,
 the release workflow leaves the release a draft. `packaging/sign.sh` signs
 its files with minisign 2.0's SLH-DSA key, whose secret half is never on
 GitHub, and publishes it. A released blit installs only files signed by
@@ -394,7 +410,9 @@ existing signatures are not good for its files (a release workflow run
 again over it) unless told `--resign`. The release workflow will not
 upload over a published release unless run by hand with `force`.
 
-**Mac signing.** Mac releases are signed ad hoc, which is the normal path
+### Mac signing
+
+Mac releases are signed ad hoc, which is the normal path
 and needs no setup. Only for a repository with an Apple Developer account
 (this one has none), the release workflow signs blit.app with a Developer
 ID and has Apple notarize it when these secrets exist (Settings, Secrets

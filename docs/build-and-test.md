@@ -2,6 +2,12 @@
 
 The Build tab runs the folder's tasks and reads what they print into problems. Run configurations, tests (with fault location, mutation testing and fuzzing) and new projects are here too. Each kind of work has a page of its own for what is particular to it.
 
+On this page:
+
+- [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
+- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
+
 ## Building
 
 The side panel's **Build** tab (Cmd+Shift+U) lists what the working
@@ -68,7 +74,9 @@ listens for; on macOS through blit.app's notification centre). A profile
 recording that ends behind another window says so too, once it has run for
 `notify.job_seconds` (10; 0 turns these off).
 
-**Where a file came from.** Each run of a task or a script from blit, in
+### Where a file came from
+
+Each run of a task or a script from blit, in
 a folder on this machine, is kept if it wrote any of the project's files.
 Those are the files changed while it ran, leaving out build folders and
 dot folders. Each run is kept with its command, the git commit (and
@@ -335,7 +343,9 @@ step's name after it: `Synth ✓ · Opt ✓ · Place 20% (Global Placement)`.
 A build's `ERROR:` lines are problems at their file and line (the HDL
 tools' reading), not at the program's name.
 
-**Builds in the Tcl console's Vivado.** Vivado takes half a minute or
+### Builds in the Tcl console's Vivado
+
+Vivado takes half a minute or
 more to start. While the [Tcl console](fpga.md#the-tcl-console) runs Vivado on
 this machine, a task's `vivado -mode batch -source build.tcl` (written
 in the task or run by its Makefile) is sourced in that session, which
@@ -439,7 +449,9 @@ blit.build.matcher("uvm", {
 })
 ```
 
-**Porting CUDA.** A task that runs `hipify-clang --print-stats` has its
+#### Porting CUDA
+
+A task that runs `hipify-clang --print-stats` has its
 statistics in a *HIPIFY statistics* tab when it ends (the one tab, filled
 again by the next such run): references converted and not, for each file
 and all of them, then by API, by kind and by name, those not converted
@@ -683,7 +695,9 @@ lldb-dap, the same board is `"arguments": { "gdb-remote-port": 3333 }`,
 or `"attachCommands": ["gdb-remote 3333"]`. A configuration with a
 `board` needs none of this: its [preset](embedded.md#debugging-the-board) says it.)
 
-**Environments.** Sets of variables kept once, beside the
+#### Environments
+
+Sets of variables kept once, beside the
 configurations, and laid over whichever configuration runs, so that
 validation, a HUD or a trace is a choice rather than a copy of each
 configuration:
@@ -822,7 +836,9 @@ xdist -n 4"`), after blit's and before the tests' ids; a test debugged
 (**d** in the tab, "Debug the test at the cursor") gets them too, after
 blit's `-x -q`.
 
-**A failure as a diff.** **v** on a failed test, or "Show the test's
+### A failure as a diff
+
+**v** on a failed test, or "Show the test's
 failure" (`\` r F: the failed test at the cursor, else the one chosen,
 else the first), opens a tab with the two values its assertion compared,
 as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
@@ -834,7 +850,9 @@ lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
 
-**In the tab.** Up and Down go through the tests and their headings
+### In the tab
+
+Up and Down go through the tests and their headings
 (a build folder, a file, a class): Enter on a heading runs every test
 under it, Left shuts it and Right opens it again. / shows only the
 tests whose name has what is typed, Shift+F only those that failed,
@@ -847,7 +865,9 @@ fails if any of them failed, not only the last. A CTest test is debugged
 in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
 (valgrind, env, timeout) in front of its program.
 
-**Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
+### Until it fails
+
+**u**, or "Run the test until it fails" (`\` r u),
 runs the test at the cursor (or the one chosen in the tab) again and
 again, at most `blit.opt.test.max_runs` times (100), stopping at the first
 run that fails; then it says which run that was ("test_x failed on run
@@ -855,7 +875,9 @@ run that fails; then it says which run that was ("test_x failed on run
 before it is marked *flaky* in the tab, as is one that passed after
 failing with nothing saved in between.
 
-**On-target tests and other reports**: "Read test results from a JUnit
+#### On-target tests and other reports
+
+"Read test results from a JUnit
 report…" reads a JUnit XML file into the tab, listing its tests under the
 file's name. Examples are the report from `pio test
 --junit-output-path`, Zephyr's twister, or a board's test runner. blit
@@ -866,7 +888,9 @@ folder) is read whenever a run writes it, without being asked.
 Running such a test from the tab says what wrote the report, since blit
 cannot run those tests itself.
 
-**Coverage**: "Run the tests with coverage" runs them, then reads what
+#### Coverage
+
+"Run the tests with coverage" runs them, then reads what
 they ran. For C and C++ that is GCC's gcov, over a build folder built
 with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
 are cleared first, and the gcov is the one beside the compiler CMake
@@ -893,7 +917,9 @@ another tool) as a run's is: an lcov tracefile, Cobertura's XML
 JSON or its text (`.gcov`), or coverage.py's JSON, here or on another
 machine, the project's own files of it.
 
-**Locate the fault.** "Locate the fault (each test alone, with coverage)"
+### Locate the fault
+
+"Locate the fault (each test alone, with coverage)"
 (`\` r L) runs each test that coverage can be read for, one at a time:
 CTest's, pytest's, and a test program's own. It reads what each one ran.
 Each line then gets an Ochiai score, *ef* / √(*F* × (*ef* + *ep*)). Here
@@ -909,7 +935,9 @@ build needs coverage, as for "Run the tests with coverage". A fault that
 one test alone shows, as when every test runs the same lines, gets no
 clear answer. More tests, each covering less, give a sharper one.
 
-**The lines only one test runs.** "Show the lines only this test runs…"
+### The lines only one test runs
+
+"Show the lines only this test runs…"
 (`\` r o) takes the test at the cursor (or the one chosen in the Tests
 tab). It asks what to compare that test with: another test, or all the
 others. Each test runs alone with coverage. The lines the first test ran
@@ -917,7 +945,9 @@ and the others did not are numbered in the accent colour and listed in a
 tab. Those lines are its feature's own code, a place to start reading
 when changing what it tests.
 
-**Property-based tests.** A pytest run from the Tests tab sets
+### Property-based tests
+
+A pytest run from the Tests tab sets
 `HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY`, so Hypothesis writes each test
 case it tries to `.hypothesis/observed/` in the project. Afterwards blit
 reads the cases from that run. Beside each property in the Tests tab, it
@@ -932,7 +962,9 @@ than it seems to. `blit.opt.test.hypothesis_stats = false` leaves
 observability off. On another machine, the run's time is this machine's
 clock, so a clock far off there can miss cases.
 
-**Reduce a failure.** "Reduce this failure…" (`\` r z) makes the file in
+### Reduce a failure
+
+"Reduce this failure…" (`\` r z) makes the file in
 front as small as it can be while a command still fails the same way. It
 first asks for the command, filled in from the failed test: its pytest
 node, or its CTest test after a build. It then asks for text the output
@@ -967,7 +999,9 @@ they run and it is left out.
 
 ### Mutation testing
 
-**Mutation testing.** "Run mutation testing (mutmut, mull)" (`\ r m`)
+#### Mutation testing
+
+"Run mutation testing (mutmut, mull)" (`\ r m`)
 changes the code on purpose, one small change at a time, runs the tests
 on each change, and shows which changes no test noticed. Coverage only
 says a line ran; a surviving change means the tests ran that line without
@@ -1049,14 +1083,18 @@ Once the files are written blit runs `git init` and the configure (or
 the venv, or `uv add`) in the Build tab's output terminal, opens the main
 file, and makes the folder the working folder.
 
-**Verilog without a board.** A Verilog project is a counter in `rtl/`
+### Verilog without a board
+
+A Verilog project is a counter in `rtl/`
 and its testbench in `tb/` (it counts, holds, wraps and resets, and says
 `PASS`, or each check that failed), a Makefile (`make` runs the
 testbench, `make lint` Verilator's lint) and a **Simulate** task in
 `.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
 opens in a wave tab as it ends.
 
-**The boards' kinds.** An FPGA project is for the board chosen, and its
+### The boards' kinds
+
+An FPGA project is for the board chosen, and its
 top module has a port for each of the board's peripherals ticked (a
 peripheral the board has not got is not offered): the switches on the
 LEDs, the last blinking once a second (buttons flip their switches'
@@ -1095,7 +1133,9 @@ project is a package (`+NAME/`), `main.m` (the run configuration's), tests
 in `tests/` and a `buildfile.m` whose default tasks check the code and
 run the tests.
 
-**Libraries are looked up, not ticked from a list of a few.** Enter on a
+### Libraries are looked up, not ticked from a list of a few
+
+Enter on a
 Libraries row opens a search of them; choosing one adds it (or takes it
 away) and the search comes back for the next. Where they come from:
 
@@ -1132,7 +1172,9 @@ Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,
 ROCm, GPUs, uv and pkg-config.
 
-**vcpkg in a project.** "Show vcpkg's state" opens a table of what
+### vcpkg in a project
+
+"Show vcpkg's state" opens a table of what
 `vcpkg.json` asks for (each port's version constraint or override, its
 features and platform) beside what each build folder's `vcpkg_installed`
 has, a column for each triplet, ports pulled in by others under them.

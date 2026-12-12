@@ -2,6 +2,11 @@
 
 A folder on another machine (`ssh://`) or in a container (`docker://`, `podman://`, `k8s://`) opens as a project, with everything running there through a small agent blit copies over.
 
+On this page:
+
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session)
+- [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
+
 ## Working on another machine
 
 blit edits files on another machine over ssh, with the tree, the finder,
@@ -146,7 +151,9 @@ opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
 
-**Saved while the machine is away.** A save that cannot be made because
+### Saved while the machine is away
+
+A save that cannot be made because
 the connection is down (after the ten seconds above) is kept: the bottom
 line says *box cannot be reached: notes.txt is saved there once it is back
 (its changes stay here meanwhile)*, the status bar says *saved once box is
@@ -155,12 +162,16 @@ saved then (*box is back: saving notes.txt*), looking first, as every save
 there does, whether the file there changed since it was read: if it did,
 blit asks (save over it, or compare) rather than writing over it.
 
-**How far away it is.** While connected, blit asks the agent something
+### How far away it is
+
+While connected, blit asks the agent something
 small every three seconds, and the time the answer took is after the
 host's name on the status bar (`box 38 ms`), in the warning colour from
 300 ms.
 
-**Each machine's colour.** Each machine has a colour, made from its name
+### Each machine's colour
+
+Each machine has a colour, made from its name
 (the same each time and on every computer), which tints its tabs' icons
 on the tab bar, a line along the foot of its tabs in the studio frame,
 and its name on the status bar, so that a file on `prod` is not taken for
@@ -168,14 +179,18 @@ one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
 (`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
 turns them off.
 
-**Room on its disk.** As each connection is made, blit looks (on a
+### Room on its disk
+
+As each connection is made, blit looks (on a
 thread) at the disk under home, the working folder and `/tmp` there with
 `df`, and at the user's quota with `quota` where there is one, and says
 so when one has less than 1 GB free or is 95% full, or a quota is 90% used
 or past it: *box: 820 MB left on /home (97% full)*. Said once a
 connection.
 
-**The agent outlives the connection.** What ssh runs is only a go-between
+### The agent outlives the connection
+
+What ssh runs is only a go-between
 (`blit-agent --attach`): the agent itself runs apart from it, in a session
 of its own (and on Linux, where systemd would end it with the login, in a
 `systemd-run --user` scope of its own), and the go-between finds it by a
@@ -194,7 +209,9 @@ and is started again when needed. Each program's environment is the
 connection's, so a `PATH` changed in a login file there is seen by what is
 started once connected again.
 
-**Ports on that machine.** A board plugged into it is reached as one
+### Ports on that machine
+
+A board plugged into it is reached as one
 here. Its serial ports are listed by "Open a serial port…", and a serial
 tab on one is as one here is (see "The serial monitor"): the agent runs
 there as the port's pump (`blit-agent --serial PORT SPEED`), which opens
@@ -225,7 +242,9 @@ is made again, and says why when the port there cannot be listened on
 (*box: Cannot listen on port 9000: Address already in use*) or nothing
 answers here.
 
-**The Ports tab.** "Show the ports" (`\ R o`) opens a tab of the ports
+### The Ports tab
+
+"Show the ports" (`\ R o`) opens a tab of the ports
 listening on the project's machine (with the program, where it can be
 seen) and the ports reached from here, each way. Enter on a port reached
 opens it in the browser when it serves HTTP, and on one listening there
@@ -294,7 +313,9 @@ version, the machine, whether it outlives the connection, and how long its
 first answer took), gone or failed and why, and every line ssh wrote on its
 error stream. Asked again, it is read again in the same tab.
 
-**A host's own settings.** In init.lua, `blit.opt.remote.hosts.NAME`
+### A host's own settings
+
+In init.lua, `blit.opt.remote.hosts.NAME`
 (NAME as `ssh://NAME/` writes it: `me@box:2222`, `box`, or
 `login.cluster.org`) gives that machine:
 
@@ -323,7 +344,9 @@ and pulls over ssh, and signs, with the keys on this computer, which
 never leave it. Only for machines you trust: whoever is root there can
 use the forwarded agent while the connection lasts.
 
-**Passwords asked there.** What blit starts on another machine (git,
+### Passwords asked there
+
+What blit starts on another machine (git,
 tasks and builds, run configurations, `blit.system`, language servers) is
 given blit's agent as its askpass: `GIT_ASKPASS`, `SSH_ASKPASS` (with
 `SSH_ASKPASS_REQUIRE=force`, so that ssh asks through it with or without a
@@ -356,7 +379,9 @@ link to the agent, kept pointing at the newest one; it asks the blit
 attached there that connected last. With no blit attached it answers
 "cancelled", and gpg fails: it is for a machine you work on through blit.
 
-**On a cluster's compute node.** `via` starts blit's agent itself under
+### On a cluster's compute node
+
+`via` starts blit's agent itself under
 other words there, so that everything blit does on that host happens on a
 node of a job you hold (an `salloc`, or a job that sleeps):
 
@@ -371,7 +396,9 @@ the agent runs where srun puts it, with the job's GPUs and its
 --jobid=48211 --overlap*. A notebook's kernel can go there alone with
 `blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
 
-**Batch jobs.** "Slurm: Submit the file as a job" runs `sbatch --parsable`
+### Batch jobs
+
+"Slurm: Submit the file as a job" runs `sbatch --parsable`
 on the file in front (saved), in its folder, on its machine: the bottom
 line says *Submitted batch job 48211*, and the job is a row of a Jobs
 section in the Build tab (its id, its state as squeue writes it short,
@@ -393,7 +420,9 @@ a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
 script) writes every wave to its log, which then opens as a *GPU dump*,
 its places problems; one without the agent ends.
 
-**An interactive allocation.** "Slurm: An interactive allocation…" (`\ R
+### An interactive allocation
+
+"Slurm: An interactive allocation…" (`\ R
 a`) asks for salloc's options (`blit.opt.slurm.salloc`, `--nodes=1
 --time=1:00:00`, to start with; the last ones typed after that) and opens a
 terminal on the project's machine running `salloc OPTIONS srun --pty
@@ -487,7 +516,9 @@ host), the other joins it (a guest). There is no account and no server in
 between: the guest connects to the host's blit. The commands are under
 `\RS` in the command menu (share / pair) and in the command search.
 
-**Sharing.** "Share this session…" (`\RSs`) asks how it is reached:
+#### Sharing
+
+"Share this session…" (`\RSs`) asks how it is reached:
 
 - on this machine, at 127.0.0.1 on a port the system gives, or on one you
   choose (for a guest on the same machine, or one that comes in through
@@ -504,7 +535,9 @@ alone), `unix:/tmp/blit-share-x1Yz/socket#…`, or for ssh the address as
 that machine names it. "Copy the join string" (`\RSc`) copies it again.
 The status bar says *Sharing*, and how many guests have joined.
 
-**Joining.** "Join a shared session…" (`\RSj`) takes the join string
+#### Joining
+
+"Join a shared session…" (`\RSj`) takes the join string
 (one just copied is offered). `ssh://HOST/PORT#TOKEN` joins a host's
 session that listens on HOST's loopback, through ssh from here. The host's
 open files come over the connection as tabs of their own (`main.c · ada`),
@@ -515,7 +548,9 @@ the host to save its file, and says so when it has. Undo takes back your
 own edits, not the others': it stops at an edit someone else made over
 yours.
 
-**How edits meet.** The host's file is the true one. Each edit is sent
+#### How edits meet
+
+The host's file is the true one. Each edit is sent
 as what it puts in and takes out at byte offsets, with the version of the
 file it was made on. An edit made on an older version is moved over the
 edits the host has applied since (two pieces of text put in at one place:
@@ -527,18 +562,24 @@ meanwhile follows when that one is answered. An edit the host cannot place
 disk at the host, is not guessed at: the file is sent whole again, and
 what a guest had typed that was not yet taken is lost.
 
-**Seeing each other.** Each one's cursor and selection is drawn in the
+#### Seeing each other
+
+Each one's cursor and selection is drawn in the
 others' views of the same file, with their name after the line their
 cursor is on, in their own colour. "Follow someone in the session…"
 (`\RSf`) makes your view go to the file they are in and keep their
 scroll; typing, or choosing "Stop following" there, ends it.
 
-**The terminal.** "Show the terminal to the session's guests, or stop"
+#### The terminal
+
+"Show the terminal to the session's guests, or stop"
 (`\RSt`), with a terminal in front at the host, shows it to the guests as
 a read-only tab (`Terminal · ada`): what it prints, sent again whenever it
 changes. Nothing a guest types reaches it.
 
-**Ending.** "Stop sharing, or leave the shared session" (`\RSx`): at the
+#### Ending
+
+"Stop sharing, or leave the shared session" (`\RSx`): at the
 host, every guest is told and nothing listens any more; at a guest, the
 session is left. When a guest's connection goes for any reason (the host
 stopped, quit, or the network went), its copies stay as they were, read
@@ -569,7 +610,9 @@ the network log**, `\ xN`; kept across runs in blit's cache as
   push and fetch from the Git tab;
 - connections to other machines with ssh, and blit's agent copied there.
 
-**Sharing a session is the one thing that listens.** Nothing in blit
+### Sharing a session is the one thing that listens
+
+Nothing in blit
 accepts a connection until "Share this session…" is chosen
 ([Sharing a session](#sharing-a-session)), and the listener closes when
 sharing stops (or blit quits). By default it listens on 127.0.0.1 alone,

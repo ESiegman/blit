@@ -2,78 +2,13 @@
 
 One Python per project (uv, `.venv`, conda, or one you choose) runs everything: the language servers, the console, pytest, debugpy and the profilers. Figures land in the Plots tab, and notebooks run cell by cell.
 
-## The Plots tab
+On this page:
 
-What a Python process blit starts shows (matplotlib's figures, PIL's
-`Image.show()`, OpenCV's `imshow`) comes to the **Plots tab**, to the
-right, instead of a window of its own. Every process blit starts on this
-machine (a terminal and what runs in it: Run, the tasks, the tests, the
-Python console; the debugger's debugpy) inherits `MPLBACKEND=
-module://blit_mpl`, a small backend blit writes to its cache with a
-`sitecustomize` beside it (on `PYTHONPATH`) that hooks PIL and OpenCV as
-each is imported (and then runs the `sitecustomize` the process had, if
-any), and `BLIT_PLOTS`, the folder the pictures go to. A figure is drawn by
-Agg at the Plots tab's size in pixels (else half the split in front's), as
-it is when `plt.show()` runs. When the tab's size changes (the window, a
-split made wider), a figure is drawn again at the new size by the process
-that showed it, while that process is still running (a Python console, a
-script waiting at `input()`, a debugger stopped in it): a thread of
-blit_mpl's waits until the size holds, then draws its last eight figures
-again, and the tab shows them as drawn now. A figure whose process has
-ended, and a picture from PIL or OpenCV, is scaled instead. OpenCV's
-`waitKey` does not wait (there is no window to wait on). A notebook's
-kernel keeps its own, inline.
-
-The processes blit starts on another machine (its terminals, Run, the
-tasks, the kernel and debugpy there) get the same. The first time one
-starts on a connection, blit writes blit_mpl and the `sitecustomize` to
-its folder there (`~/.cache/blit/python`), makes a folder for this blit's
-figures beside them (`~/.cache/blit/plots/`), writes the tab's size in it,
-and gives every program it starts there the three variables (under the
-host's own from `remote.hosts` and the program's own). blit watches that
-folder through its agent, fetches each figure into the Plots tab here as
-it comes, and writes the tab's new size there as it changes, so that a
-figure there is drawn again too; dropping one with `x` puts its file there
-aside, and its process draws it no more. Where the folder is not there (a
-Python blit did not start, with blit_mpl on its path), a figure is written
-to the terminal as a kitty picture.
-
-MATLAB's figures come too, from the runs blit starts (the MATLAB tasks
-and a run configuration's `matlab`, under Building): each ends with
-`blit_figures`, a function blit writes to its cache and puts on
-`MATLABPATH` for every process it starts, which exports each figure the
-run left open, whole, at the Plots tab's size (`print`), titled by its
-`Name`, else its first axes' title, else its number. Outside blit, or with no
-Plots tab, it does nothing; a script of your own can call it to show its
-figures part way through.
-
-The tab keeps every picture: `[` and `]` step to the one before and after,
-`x` drops the one shown, `y` copies its file's path. Its title says which of
-how many it is, and the figure's window title. `blit.opt.python.plots =
-false` leaves all of it out.
-
-A matplotlib figure stays **live** while its process goes on, as a
-window's would: dragging in one of its axes pans it, the wheel zooms
-about the mouse, two clicks (or `h`) go back to its first limits, and
-the bottom row says where the mouse is in the data (`x=4.93 y=50.4`).
-Each change is drawn again by matplotlib in the process (a thread
-blit_mpl starts there), so ticks, labels and lines are as matplotlib
-draws them; a logarithmic axis pans and zooms as one. A script that
-showed figures waits at its end for them, as `plt.show()` with a window
-does, saying so in its terminal, until `q` in the Plots tab lets the
-figure go (or `x` drops it, or Ctrl+C); `plt.show(block=False)`, an
-interactive session (IPython, `python -i`, `plt.ion()`) and pytest do not
-wait. A figure whose process has ended is a picture. `BLIT_PLOTS_LIVE=0`
-in a process's environment leaves its figures pictures from the start.
-
-**Data tips.** blit_mpl writes what each figure's axes draw beside it
-(its lines' data, its scatters' points, 200,000 a series at most). A click
-by a point (within 12 pixels) shows its data tip after the figure's
-title: the line's label (else "Line 1"), x and y, and which point it is,
-on a live figure or one whose process has ended. Dragging with Shift
-held brushes the points in the rectangle drawn out: they are copied, x
-and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
-workspace: see [MATLAB](matlab.md)).
+- [The project's Python](#the-projects-python)
+- [The project's packages](#the-projects-packages)
+- [The Python console](#the-python-console)
+- [The Plots tab](#the-plots-tab): [Data tips](#data-tips)
+- [Notebooks](#notebooks): [The notebook's view](#the-notebooks-view) · [Running cells](#running-cells)
 
 ## The project's Python
 
@@ -246,6 +181,81 @@ chosen with `\` y i); sending lines has no key of its own: map it in
 init.lua, for example
 `blit.map("nx", "<leader>r", function() blit.run("Send the lines to the Python console") end)`.
 
+## The Plots tab
+
+What a Python process blit starts shows (matplotlib's figures, PIL's
+`Image.show()`, OpenCV's `imshow`) comes to the **Plots tab**, to the
+right, instead of a window of its own. Every process blit starts on this
+machine (a terminal and what runs in it: Run, the tasks, the tests, the
+Python console; the debugger's debugpy) inherits `MPLBACKEND=
+module://blit_mpl`, a small backend blit writes to its cache with a
+`sitecustomize` beside it (on `PYTHONPATH`) that hooks PIL and OpenCV as
+each is imported (and then runs the `sitecustomize` the process had, if
+any), and `BLIT_PLOTS`, the folder the pictures go to. A figure is drawn by
+Agg at the Plots tab's size in pixels (else half the split in front's), as
+it is when `plt.show()` runs. When the tab's size changes (the window, a
+split made wider), a figure is drawn again at the new size by the process
+that showed it, while that process is still running (a Python console, a
+script waiting at `input()`, a debugger stopped in it): a thread of
+blit_mpl's waits until the size holds, then draws its last eight figures
+again, and the tab shows them as drawn now. A figure whose process has
+ended, and a picture from PIL or OpenCV, is scaled instead. OpenCV's
+`waitKey` does not wait (there is no window to wait on). A notebook's
+kernel keeps its own, inline.
+
+The processes blit starts on another machine (its terminals, Run, the
+tasks, the kernel and debugpy there) get the same. The first time one
+starts on a connection, blit writes blit_mpl and the `sitecustomize` to
+its folder there (`~/.cache/blit/python`), makes a folder for this blit's
+figures beside them (`~/.cache/blit/plots/`), writes the tab's size in it,
+and gives every program it starts there the three variables (under the
+host's own from `remote.hosts` and the program's own). blit watches that
+folder through its agent, fetches each figure into the Plots tab here as
+it comes, and writes the tab's new size there as it changes, so that a
+figure there is drawn again too; dropping one with `x` puts its file there
+aside, and its process draws it no more. Where the folder is not there (a
+Python blit did not start, with blit_mpl on its path), a figure is written
+to the terminal as a kitty picture.
+
+MATLAB's figures come too, from the runs blit starts (the MATLAB tasks
+and a run configuration's `matlab`, under Building): each ends with
+`blit_figures`, a function blit writes to its cache and puts on
+`MATLABPATH` for every process it starts, which exports each figure the
+run left open, whole, at the Plots tab's size (`print`), titled by its
+`Name`, else its first axes' title, else its number. Outside blit, or with no
+Plots tab, it does nothing; a script of your own can call it to show its
+figures part way through.
+
+The tab keeps every picture: `[` and `]` step to the one before and after,
+`x` drops the one shown, `y` copies its file's path. Its title says which of
+how many it is, and the figure's window title. `blit.opt.python.plots =
+false` leaves all of it out.
+
+A matplotlib figure stays **live** while its process goes on, as a
+window's would: dragging in one of its axes pans it, the wheel zooms
+about the mouse, two clicks (or `h`) go back to its first limits, and
+the bottom row says where the mouse is in the data (`x=4.93 y=50.4`).
+Each change is drawn again by matplotlib in the process (a thread
+blit_mpl starts there), so ticks, labels and lines are as matplotlib
+draws them; a logarithmic axis pans and zooms as one. A script that
+showed figures waits at its end for them, as `plt.show()` with a window
+does, saying so in its terminal, until `q` in the Plots tab lets the
+figure go (or `x` drops it, or Ctrl+C); `plt.show(block=False)`, an
+interactive session (IPython, `python -i`, `plt.ion()`) and pytest do not
+wait. A figure whose process has ended is a picture. `BLIT_PLOTS_LIVE=0`
+in a process's environment leaves its figures pictures from the start.
+
+### Data tips
+
+blit_mpl writes what each figure's axes draw beside it
+(its lines' data, its scatters' points, 200,000 a series at most). A click
+by a point (within 12 pixels) shows its data tip after the figure's
+title: the line's label (else "Line 1"), x and y, and which point it is,
+on a live figure or one whose process has ended. Dragging with Shift
+held brushes the points in the rectangle drawn out: they are copied, x
+and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
+workspace: see [MATLAB](matlab.md)).
+
 ## Notebooks
 
 A Jupyter notebook (`.ipynb`) opens as the script of its cells, as
@@ -353,7 +363,9 @@ and gives the keyboard back to the script; the view stays where it is.
 The wheel, the arrow keys, Page Up and Page Down scroll it, as the
 preview's do.
 
-**Jupyter's command mode.** With the keyboard in the view (Escape in the
+#### Jupyter's command mode
+
+With the keyboard in the view (Escape in the
 script, where Vim's keys are off and nothing is selected, gives it the
 keyboard, as Jupyter's Escape leaves edit mode; so does a click on the
 view's tab), Jupyter's keys act on the cell the script's cursor is in,
@@ -481,7 +493,9 @@ IPython's `%autoreload 2`), so a change to a helper module is in the next
 cell run without restarting. `blit.opt.python.autoreload = false` leaves
 modules as they were first imported.
 
-**Stale cells.** As each cell runs, the kernel reads the names it uses
+#### Stale cells
+
+As each cell runs, the kernel reads the names it uses
 and sets from its text, statement by statement. An augmented assignment,
 an item or attribute set, a method such as `append` or `update`, and
 `inplace=True` count as changing a name in place. Names that changed by
@@ -495,7 +509,9 @@ runs, the stale cells below it run. All of this is by name, so it is
 approximate. A function that changes an object it was passed is not
 seen. A restart forgets what the cells read and set.
 
-**Gather the code for a result.** "Gather the code for this output"
+#### Gather the code for a result
+
+"Gather the code for this output"
 (`\` n g) starts from the cell at the cursor's last run. It goes back
 through the runs before it and keeps only the statements that set or
 changed what the cell read, and what those read in turn. It writes them
@@ -503,7 +519,9 @@ in the order they ran to a new script beside the notebook
 (`NAME-gathered.py`, with `# %%` cells), which it opens. A cell that
 changed a needed name without its text saying so is kept whole.
 
-**Projection boxes.** "Show the values beside the function (projection
+#### Projection boxes
+
+"Show the values beside the function (projection
 boxes)" (`\` n p) runs the Python function the cursor is in on an
 example call. Each line then shows the values it set, one column for
 each pass through it (`x=1 │ x=2 │ x=3`). The `def` line shows the
@@ -519,7 +537,9 @@ five seconds. It only runs on the function it is turned on for, since
 code with side effects (writing files, a GPU) runs each time. The same
 command turns it off. It works on files on this machine.
 
-**Code variants.** "Wrap the lines in variants" (`\` n u) turns the
+#### Code variants
+
+"Wrap the lines in variants" (`\` n u) turns the
 lines chosen in a Python or MATLAB script into a block of two variants.
 The second is a commented copy to change:
 
@@ -571,7 +591,9 @@ last line's value is its result (and what it says of itself, an object
 with a `_repr_html_`, say), what it prints is caught, and an error is its
 traceback, the cell's own lines in it. A cell cannot read input.
 
-**A Jupyter kernel.** "Choose the notebook's kernel…" (`\` n E)
+#### A Jupyter kernel
+
+"Choose the notebook's kernel…" (`\` n E)
 lists blit's own kernel, the Jupyter kernels the project's Python knows
 (`jupyter_client`'s kernelspecs: an IPython of another venv, R's IRkernel,
 Julia's IJulia), and "A Jupyter server…", which asks for the server's URL

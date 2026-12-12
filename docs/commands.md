@@ -111,7 +111,9 @@ With a [language server](code.md#language-servers) running:
 | Go to definition (Ctrl+- comes back, Alt+Left elsewhere) | F12 or Cmd+click | F12 or Ctrl+click |
 | Close popups | Esc | Esc |
 
-**Back.** Every jump goes into one list, across files, with or without a
+### Back
+
+Every jump goes into one list, across files, with or without a
 language server: Go to file (and its `:120`), Search in files and F4, a
 problem (F8, or a row of the Problems tab), a file opened from the side
 panel, a definition, and Vim's own long moves (`G`, `gg`, a search, `%`,
@@ -174,7 +176,9 @@ keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
 Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
 words (Ctrl+Shift+P), not in a Mac's symbols.
 
-**Keys the desktop takes first.** Some desktops keep chords for themselves,
+#### Keys the desktop takes first
+
+Some desktops keep chords for themselves,
 and blit never sees them: GNOME, Xfce and Cinnamon switch workspaces with
 Ctrl+Alt+Left and Right (and move a window there with Ctrl+Alt+Shift and
 the arrows), so the splits are also reached with **Alt+Shift+H, J, K and L**.
@@ -196,7 +200,9 @@ does). `blit --help` lists the options (`--config`, `--font`, `--size`,
 
 ![the command menu, opened with Cmd+; in Insert mode: its groups and keys](media/cmdmenu.png)
 
-**The command menu.** `\` in Normal mode opens a menu of keys grouped by
+### The command menu
+
+`\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
 build, `d` debug, `y` Python, `n` notebook cells, `h` hardware, `s` search, `w` windows, `t`
 terminals, `W` waves and more. Every command blit has is in it (the tests

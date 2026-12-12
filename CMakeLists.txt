@@ -942,6 +942,9 @@ if(BLIT_DEV)
   # suite is N tests, SUITE:1/N to SUITE:N/N, that run at once and together
   # are the whole suite (run.py --part): ctest -R SUITE still runs it all.
   find_program(BLIT_PYTHON NAMES python3 REQUIRED)
+  # The manual against the source: links, the command menu's keys, settings,
+  # command-line options and pictures (tests/docs_check.py; nothing is run).
+  add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
   function(blit_drive_test name)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
     if(arg_PARTS)

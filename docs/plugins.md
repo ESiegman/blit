@@ -2,6 +2,12 @@
 
 Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5.5, built in. A project can have its own `.blit/init.lua`. [init.example.lua](../init.example.lua) lists every setting with its default.
 
+On this page:
+
+- [Settings](#settings): [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
+- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover)
+- [Example: a droplets panel](#example-a-droplets-panel)
+
 ## Settings
 
 There is no settings file: settings are made in `init.lua`
@@ -37,7 +43,9 @@ After a setting's value the screen says where it was set: `init.lua:12`,
 `system /etc/xdg/blit/init.lua:4` for the system's. `:set NAME?` says it
 too (`editor.tab_width=2 (set in .blit/local.lua:2)`).
 
-**The system's settings.** Before init.lua, blit runs a system-wide
+### The system's settings
+
+Before init.lua, blit runs a system-wide
 `init.lua` if there is one, for an administrator or a lab's machines to
 set defaults: `/etc/xdg/blit/init.lua` (each folder of
 `$XDG_CONFIG_DIRS`, the first that has one), or `/Library/Application
@@ -45,7 +53,9 @@ Support/blit/init.lua` on macOS (`$BLIT_SYSTEM_INIT` names another, or
 none when empty). What it sets, init.lua and the project's files can set
 over.
 
-**A project's own settings.** When the working folder becomes a project's
+### A project's own settings
+
+When the working folder becomes a project's
 (at start, or with a folder opened), its `.blit/init.lua`, if it has one,
 runs after init.lua, with the same `blit`, and then its
 `.blit/local.lua`: settings of your own for that project that are not to
@@ -59,7 +69,9 @@ and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
 
-**Trusting a folder.** A folder runs none of its own files until you
+### Trusting a folder
+
+A folder runs none of its own files until you
 trust it, wherever it came from (a clone, a ZIP or tarball unpacked, a
 share, a folder on another machine, which runs as your account there):
 its `.blit/init.lua` and `.blit/local.lua`, the environment of
@@ -83,7 +95,9 @@ Saving one in blit is your own change and keeps it trusted.
 `blit.opt.trust.projects = false` (in your init.lua: a project's own
 file cannot set it) trusts every folder, as before.
 
-**.editorconfig.** A file's `.editorconfig` properties (from the
+### .editorconfig
+
+A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with
 `root = true`; the nearest file's last matching section wins, a section
 with no `/` matching its name at any depth) are taken when it is first
@@ -242,7 +256,9 @@ and keys looked up there name it first: where it takes a command's key,
 the command comes after it. To find what a key does, Option+K (Alt+K) in
 the command search, or `\ ?`, then the keys.
 
-**Keys in one place (contexts).** `blit.map("n", "<C-y>", fn, { context =
+### Keys in one place (contexts)
+
+`blit.map("n", "<C-y>", fn, { context =
 "terminal" })` maps the keys only where that has the keyboard, beside (not
 over) the text's mapping of the same keys. A context is `terminal` (a
 terminal tab), a side panel tab by its name (`files` or `tree`, `git`,
@@ -253,7 +269,9 @@ plain letter too, before the panel or the terminal sees it, so map only
 what you mean to take there. `blit.unmap` takes the same `context`, and
 `blit.maps()` says each mapping's.
 
-**Key conflicts.** "Show the key conflicts" (`\ sK`) opens a tab of what
+### Key conflicts
+
+"Show the key conflicts" (`\ sK`) opens a tab of what
 each mapping takes from another: a mapping made over one of a plugin's (or
 init.lua's), one that is the start of a longer one (and so waits
 `keys.timeout_ms` before it runs), one over a key of blit's own commands,
@@ -261,7 +279,9 @@ one over a key of Vim's own, a plugin's key in the command menu over
 blit's, and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
 
-**A command's own keys.** `blit.keys` gives one of blit's commands other
+### A command's own keys
+
+`blit.keys` gives one of blit's commands other
 keys, by its name in the command search: `blit.keys["Show Build"] =
 "<C-S-y>"`, a list for more than one (`{ "<C-S-y>", "<F9>" }`), or `false`
 for none. `<D-...>` is Cmd on a Mac and Ctrl elsewhere, as in `blit.map`.
@@ -358,7 +378,9 @@ task's name for `BuildStart` and `BuildDone`, and on the name for the
 rest of blit's own. `BufWritePre` runs before the file is written, so what it changes
 is saved; the others run just after the input that caused them.
 
-**Commands on the `:` line**: `:lua CODE`, `:lua =EXPR` and `:=EXPR`
+#### Commands on the `:` line
+
+`:lua CODE`, `:lua =EXPR` and `:=EXPR`
 (prints it), `:'<,'>lua` (runs those lines), `:luafile FILE`, `:source
 FILE`, `:messages` (the scripts' messages, the editor's notices and Vim's
 errors, E492 and the like); `:set name=value` (`:set tab_width=2`, `:set

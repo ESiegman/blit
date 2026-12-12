@@ -2,7 +2,9 @@
 
 How to install blit on a Mac or on Linux, how it keeps itself up to date with signed releases, how to remove it, and where it keeps its files.
 
-**The installer.** On an Apple silicon Mac or x86-64 Linux:
+## The installer
+
+On an Apple silicon Mac or x86-64 Linux:
 
 ```bash
 curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
@@ -47,7 +49,9 @@ it whole, so the installer refuses a folder that has other things in it,
 and marks the one it fills (`share/blit/installed-by-blit`) so that
 updates and `--uninstall` only ever replace or remove that folder.
 
-**Uninstalling.** `blit --uninstall` takes out what the installer put in:
+## Uninstalling
+
+`blit --uninstall` takes out what the installer put in:
 blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
 to that blit), and the menu entry and its icons. Your settings
 (`~/.config/blit`) and blit's data (`~/.local/share/blit`: grammars, local
@@ -57,7 +61,8 @@ same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/inst
 A blit from Homebrew is `brew uninstall blit`; an AppImage is deleted as
 it is.
 
-**From its sources.**
+## From its sources
+
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-16
@@ -98,7 +103,9 @@ That build is the editor and nothing else. The tests, the benchmark tools and
 the editor's own benchmark and screenshot modes are compiled only in a Debug
 build; see [Testing](development.md#testing).
 
-**blit.app.** The same build makes `build/blit.app` beside the program: its
+## blit.app
+
+The same build makes `build/blit.app` beside the program: its
 icon in the Dock, Spotlight and Launchpad, and "Open With" in the Finder
 for text, source code, pictures, PDFs and folders (blit is offered there,
 never made the default). `cmake --install build --prefix /Applications`
@@ -112,7 +119,9 @@ started from the desktop's launcher (with no terminal) does the same, from
 `~/.cache/blit/login-env`. `BLIT_LOGIN_ENV=1` asks for it however blit was
 started, `=0` never.
 
-**From the Releases page.** Each version tag (`v0.2.0`) builds blit on
+## From the Releases page
+
+Each version tag (`v0.2.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
 - `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
@@ -143,7 +152,9 @@ the run, and nothing is released (run from a branch, it builds that
 branch). Each release carries `install.sh` too, which is what the
 installer's address (`releases/latest/download/install.sh`) fetches.
 
-**Updates.** A blit from the Releases page looks for a newer release on
+## Updates
+
+A blit from the Releases page looks for a newer release on
 GitHub when it starts, and again each day it is left open
 (`blit.opt.updates.check = false` stops that); "Check for updates" looks
 at any time. None of it holds up the start or the typing: curl, the
@@ -184,7 +195,9 @@ workflow leaves the release a draft until it is). The release builds take their 
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.
 
-**From Homebrew.** This repository is a tap of its own:
+## From Homebrew
+
+This repository is a tap of its own:
 
 ```bash
 brew tap ESiegman/blit https://github.com/ESiegman/blit
@@ -193,7 +206,9 @@ brew install --HEAD ESiegman/blit/blit
 
 That builds blit.app from `main` and puts `blit` on the PATH.
 
-**`blit` in a terminal.** With a blit already running, `blit file` opens
+## `blit` in a terminal
+
+With a blit already running, `blit file` opens
 the file as a tab in its window and returns at once; with none running it
 starts one. `blit a.cpp b.cpp` opens both, `blit src/main.cpp:42` (or
 `:42:7`) opens at a line and column as compilers and grep print them, and
@@ -210,7 +225,9 @@ folder on macOS, and on Linux in `$XDG_RUNTIME_DIR` or else a `blit-UID`
 folder of the user's own in `/tmp`: `blit-UID-HASH.sock`, readable by that
 user alone, and each end checks that the other is the same user.)
 
-**Scripts asking a running blit.** `blit --remote-query state` prints the
+## Scripts asking a running blit
+
+`blit --remote-query state` prints the
 running blit's state as a line of JSON: the working folder, every tab
 (path, split, which is in front, modified, terminal), the cursor's file,
 line and column, and what is working. `blit --remote-command NAME` runs a
@@ -267,7 +284,9 @@ system keeps them).
 
 ## On a Linux desktop
 
-**Typing with an input method.** Chinese, Japanese and Korean input
+### Typing with an input method
+
+Chinese, Japanese and Korean input
 methods (fcitx5, IBus) work in the text and in the terminal: what is being
 composed is drawn at the cursor, underlined, its chosen part as a
 selection, and the input method's list of candidates is told where the
@@ -277,7 +296,9 @@ the input method up from the usual variables (`XMODIFIERS`,
 `GTK_IM_MODULE`; on Wayland the text-input protocol); `blit --doctor` says
 which are set and whether fcitx5 or IBus is running.
 
-**Shortcuts on other keyboard layouts.** A shortcut is the key in its
+### Shortcuts on other keyboard layouts
+
+A shortcut is the key in its
 place: on AZERTY, QWERTZ, Dvorak or Colemak, Ctrl+Z is the key that says Z
 on that keyboard, and with a Cyrillic, Greek, Hebrew or Arabic layout it
 is the key where a US keyboard has Z, so Ctrl+С (the key of C) copies.
@@ -286,7 +307,9 @@ takes the Super (Windows) key on Linux, so a tiling window manager
 (i3, Sway, Hyprland, GNOME's) can have all of it; no keymap of its own is
 needed for that.
 
-**Many folders, and folders on the network.** On Linux the tree and the
+### Many folders, and folders on the network
+
+On Linux the tree and the
 open files are watched with inotify, which has a limit on the folders one
 user may watch (`fs.inotify.max_user_watches`, as low as 8192 on some
 systems). When it is reached blit says so once, with the `sysctl` line
@@ -299,7 +322,9 @@ same way, since inotify does not hear what other machines change there:
 blit.opt.panel.watch_poll = "network"  -- "always": every folder looked at, never heard; "never": inotify alone
 ```
 
-**Saving files that are not yours.** Saving keeps the file's owner and
+### Saving files that are not yours
+
+Saving keeps the file's owner and
 group (as far as you may), its mode, extended attributes (SELinux's label,
 `user.` ones) and ACL, writes through a symbolic link to the file it names,
 and writes a file with more than one hard link in place, so every name
@@ -313,7 +338,9 @@ blit asks for in its own box and passes on without keeping it
 sudo). On a Mac it is macOS's administrator dialog. The file is copied
 with `cat`, so it keeps its owner, mode and the rest.
 
-**The system's file dialogs.** With `blit.opt.files.native_dialogs =
+### The system's file dialogs
+
+With `blit.opt.files.native_dialogs =
 true`, Open a file, Open a folder and Save as use the desktop's dialogs
 (through the XDG desktop portal, or zenity) instead of blit's box. blit's
 box completes paths as they are typed (Tab completes the folder or name,
@@ -324,7 +351,9 @@ SDL chooses the way (the portal, else zenity); `SDL_FILE_DIALOG_DRIVER=zenity`
 (or `portal`) in the environment makes it use that one. A run with no
 window (`blit --script`) shows none unless that variable is set.
 
-**When the GPU cannot be used.** blit draws with Vulkan. Where there is no
+### When the GPU cannot be used
+
+blit draws with Vulkan. Where there is no
 Vulkan driver for the GPU (a virtual machine, a remote desktop, an old
 card), blit tries again with Mesa's lavapipe, which draws with the CPU,
 and says so; `blit --software` (or `BLIT_SOFTWARE=1`) uses it from the
@@ -332,7 +361,9 @@ start. When lavapipe is not installed either, blit says which package has
 it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
 Arch). Drawing with the CPU is slower but everything works.
 
-**Laptops with two GPUs.** blit draws with the integrated GPU, which
+### Laptops with two GPUs
+
+blit draws with the integrated GPU, which
 uses less power, unless `blit.opt.window.gpu = "discrete"` says the other
 (read when blit starts); `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` in the
 environment choose it instead, as for other programs. When the GPU stops
@@ -340,7 +371,9 @@ working (a suspend, a driver's reset or update, an external GPU taken
 away), blit starts it again, falling back to lavapipe if it must, and
 says so on the bottom line; nothing is lost.
 
-**Window decorations on Wayland.** GNOME's compositor draws no title bar
+### Window decorations on Wayland
+
+GNOME's compositor draws no title bar
 for other programs: SDL draws one with libdecor (`libdecor-0-0` on Debian
 and Ubuntu, `libdecor` on Fedora and Arch). Without it blit opens its
 window through XWayland instead, which has a title bar, and says so
