@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -115,6 +116,7 @@ public:
         virtual void build_when_ready(std::function<void()> go) = 0;
         virtual void flash_board(std::function<void(bool)> then) = 0;
         virtual bool flash_busy() = 0;
+        virtual void flash_forget() = 0;  // (the chip written by gdb's load: what blit flashed last is not known to be there)
         virtual void probe_choose() = 0;
         virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
@@ -138,6 +140,12 @@ public:
         virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
         virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
         virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
+        // Work off the main thread (a process list, py-spy's dump, rr ps):
+        // what it gives back is run on the main thread when it is done.
+        // (By default, here and now: a host with no workers.)
+        virtual void background(std::function<std::function<void()>(std::stop_token)> job) {
+            if (std::function<void()> then = job(std::stop_token())) then();
+        }
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
     };
 
@@ -183,6 +191,7 @@ public:
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
@@ -201,6 +210,11 @@ public:
     void debug_signals_fill();
     void debug_signals_apply();
     bool debug_sanitized();
+    void debug_sanitized_look();  // (whether it is, read on a worker as a session starts: debug_sanitized waits only for what is left)
+    // A shell command (fs_run's: a login shell, on the folder's machine) run
+    // on a worker; then, on the main thread, whether it succeeded and what
+    // it printed.
+    void debug_shell(const std::string& dir, std::string cmd, int ms, std::function<void(bool, const std::string&)> then);
     // A board's stop at a fault (fault.hpp): read, named, reported.
     struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
         std::string name, value, type;
@@ -288,9 +302,12 @@ public:
     // handles itself), as its signals table would.
     void debug_quiet_signals(const std::vector<std::string>& names);
     void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
+    void debug_ranks_found(const std::string& root, bool ok, const std::string& out);  // (the processes listed, on a worker)
     void debug_core_pick();
     void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
     void debug_pyspy(i64 pid);
+    void debug_pyspy_listed(const std::string& ps);  // (the processes listed, on a worker: the Python ones to choose from)
+    void debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, const std::string& out);  // (py-spy's dump, run on a worker)
     // Python's: debugpy listening (`--listen host:port`) connected to; a
     // process attached to; a child process's own session; the native
     // debugger attached to the Python session's process too.
@@ -298,6 +315,7 @@ public:
     void debug_py_listen(const std::string& host, i64 port, int wait_s = 0);  // (wait_s: tried again until it listens, that long)
     void debug_cmake(const std::string& source, const std::string& build);  // CMake's configure run under its own debugger (3.27 and later)
     void debug_py_attach_pick();
+    void debug_py_attach_listed(const std::string& ps);  // (the processes listed, on a worker)
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
     void debug_native_too();
@@ -319,6 +337,7 @@ public:
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);
+    void debug_rr_listed(const std::string& trace, const std::string& ps);  // (rr ps's list, read on a worker)
     void debug_qemu_replay(const std::string& dir);  // (a recording "Record the firmware under QEMU" made: its folder)
     void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     // Questions asked of a recording (an rr replay, or gdb's own record from
@@ -464,6 +483,10 @@ public:
     u64 debug_disasm_doc() const;  // the disassembly's tab (0: none)
     u64 debug_console_back() const;  // the split the keyboard came to the console from
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going
+    // `then` once that has let go of the probe (at once if it has): run
+    // from debug_sync on a wake, the main thread never waiting for it.
+    void debug_board_free(std::function<void()> then);
+    void debug_board_freed();
     // (The tests: a board's build and flash under way, the session after
     // them; the session as `state` says ("answers", "stopped", else ended),
     // and what was asked of its debugger answered.)

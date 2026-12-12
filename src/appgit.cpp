@@ -16,8 +16,11 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "secretscan.hpp"
+#include "datafile.hpp"
 #include "build.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "texdata.hpp"
 #include "imagetabs.hpp"
@@ -28,6 +31,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "trust.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -38,8 +42,6 @@ namespace {
 
 constexpr u64 kBlameAfterNs = 400'000'000;  // a blame is asked for this long after the text last changed
 constexpr u64 kGitMaxBytes = 16u << 20;     // files larger than this are not compared or blamed
-constexpr size_t kMessageMost = 10000;      // bytes a commit message may have
-constexpr u32 kFieldMost = 8;               // rows the message field grows to (then it scrolls)
 
 
 
@@ -180,14 +182,34 @@ struct App::GitUi final : GitPanel::Host {
     }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }
-    std::string secret_in_commit(const std::string& root, bool staged) override {
-        if (!app.cfg_.secret_scan || root.empty()) return {};
-        std::string diff;
-        if (!fs_run(root, staged ? "git diff --cached -U0 --no-color --no-ext-diff" : "git diff HEAD -U0 --no-color --no-ext-diff", &diff, 10000)) return {};
-        const std::vector<SecretHit> hits = secret_scan_diff(diff);
-        if (hits.empty()) return {};
-        return hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
-               (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
+    // (git diff read straight, not through a login shell, on a worker; on
+    // the machine the repository is on. In a folder not trusted, with what
+    // keeps its own git settings from running anything: git.hpp.)
+    bool secret_in_commit(const std::string& root, bool staged, std::function<void(const std::string&)> then) override {
+        if (!app.cfg_.secret_scan || root.empty()) return false;
+        std::string host, dir = root;
+        if (is_remote(root) && !split_remote(root, &host, &dir)) return false;
+        std::vector<std::string> argv = {"git", "-C", dir, "diff"};
+        if (staged) argv.push_back("--cached");
+        else argv.push_back("HEAD");
+        argv.insert(argv.end(), {"-U0", "--no-color", "--no-ext-diff", "--no-textconv"});
+        std::weak_ptr<GitUi> ui = app.gitui_;
+        app.cpp_job([host, root, argv = std::move(argv), ui, then = std::move(then)](std::stop_token stop) mutable -> std::function<void(App&)> {
+            const std::vector<std::string> guard = git_guard("git", root);
+            argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+            std::string diff, err, why;
+            std::string said;
+            if (engine_capture(host, std::move(argv), "", 10'000, stop, &diff, &err, nullptr, &why)) {
+                const std::vector<SecretHit> hits = secret_scan_diff(diff);
+                if (!hits.empty())
+                    said = hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
+                           (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
+            }
+            return [ui, then = std::move(then), said = std::move(said)](App&) {
+                if (ui.lock()) then(said);
+            };
+        });
+        return true;
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     u64 front_doc(bool* read_only) override {
@@ -263,7 +285,11 @@ struct App::GitUi final : GitPanel::Host {
     } before;
 };
 
-void App::git_create() { gitui_ = std::make_shared<GitUi>(*this); }
+void App::git_create() {
+    gitui_ = std::make_shared<GitUi>(*this);
+    // (Git in a folder not trusted runs none of what its own .git/config and hooks name: git.hpp.)
+    git_trust_check([](const std::string& root) { return folder_held_back(root); });
+}
 
 // The top of the repository being worked in (empty: none).
 std::string App::git_root() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.root : std::string(); }
@@ -271,10 +297,10 @@ std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ?
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 
-bool App::confirm(const std::string& what, const char* yes) {
+bool App::confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) {
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+        {enter_yes ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u, 1, yes},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | (enter_yes ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT), 0, no},
     };
     SDL_MessageBoxData box{};
     box.flags = SDL_MESSAGEBOX_WARNING;
@@ -682,6 +708,7 @@ void App::reload_changed() {
     picture_recheck();  // (and pictures, for their tabs and the Markdown preview)
     pdf_recheck();      // (and PDFs)
     wave_recheck();     // (and dumps: a rerun, or a simulation still writing one)
+    watch_files();      // (one replaced by another program's save: the new file watched)
     pick_theme();
     dirty_ = true;
 }
@@ -696,8 +723,101 @@ void App::reread_written(const std::string& path, const std::string& text) {
     d.disk_stamp = stamp_of(d.ed.path);
 }
 
-// Reads a file again (or takes these bytes for it), keeping the cursor's line and the view.
+namespace {
+
+// The lines of `now` that differ from the editor's text put in their place,
+// as one step that undo takes back, the text then marked saved: its undo
+// history, marks, folds and carets kept, and the cursor on the same text
+// (Vim's 'undoreload'). False, with nothing done, where the lines cannot be
+// lined up to make `now` exactly (a last line that lost its line break).
+bool reread_lines(Editor& ed, std::string_view now) {
+    const std::string was = ed.buf.text(0, ed.buf.size());
+    const std::vector<GitHunk> hunks = diff_lines(line_hashes(was), line_hashes(now));
+    auto starts = [](std::string_view t) {
+        std::vector<u64> s{0};
+        for (size_t i = 0; i < t.size(); ++i)
+            if (t[i] == '\n') s.push_back(i + 1);
+        return s;
+    };
+    const std::vector<u64> a = starts(was), b = starts(now);
+    auto at = [](const std::vector<u64>& s, u64 size, i64 l) { return l >= 0 && static_cast<size_t>(l) < s.size() ? s[static_cast<size_t>(l)] : size; };
+    struct Cut {
+        u64 a0, a1, b0, b1;
+        i64 line_a0, line_b0, line_b1;  // (the lines they start and end on)
+    };
+    std::vector<Cut> cuts;
+    i64 shift = 0;  // (a line of `now`, less this, is that line of the editor's)
+    for (const GitHunk& h : hunks) {
+        const i64 b0 = h.line, b1 = b0 + h.count, a0 = b0 - shift, a1 = a0 + h.removed;
+        cuts.push_back({at(a, was.size(), a0), at(a, was.size(), a1), at(b, now.size(), b0), at(b, now.size(), b1), a0, b0, b1});
+        shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+    }
+    std::string made;
+    u64 from = 0;
+    for (const Cut& c : cuts) {
+        if (c.a0 < from || c.a1 < c.a0 || c.b1 < c.b0) return false;
+        made.append(was, from, c.a0 - from);
+        made.append(now.substr(c.b0, c.b1 - c.b0));
+        from = c.a1;
+    }
+    if (from > was.size()) return false;
+    made.append(was, from);
+    if (made != now) return false;
+    // (The cursor stays by its text: after lines put in before it, or at
+    // its line's start. One in lines that changed stays on the same line
+    // of them, and column, as a whole read keeps it; on the last line of an
+    // empty file, or past a last line break, it stays where the new lines
+    // start. Each replace below would leave it at the end of what it put
+    // in, as typing does.)
+    const u64 cur = ed.cursor();
+    i64 cur_line = -1, delta = 0;
+    u32 cur_col = 0;
+    for (const Cut& c : cuts) {
+        if ((cur >= c.a0 && cur < c.a1) || (c.a0 == c.a1 && cur == c.a0 && cur == was.size())) {
+            const i64 line = static_cast<i64>(ed.buf.line_of(cur));
+            cur_col = ed.col_between(ed.buf.line_start(static_cast<u64>(line)), cur);
+            cur_line = c.line_b1 > c.line_b0 ? std::min(c.line_b0 + (line - c.line_a0), c.line_b1 - 1) : c.line_b0;
+            break;
+        }
+        if (c.a1 > cur) break;
+        delta += static_cast<i64>(c.b1 - c.b0) - static_cast<i64>(c.a1 - c.a0);
+    }
+    ed.begin_group();
+    for (size_t k = cuts.size(); k-- > 0;) ed.replace(cuts[k].a0, cuts[k].a1, now.substr(cuts[k].b0, cuts[k].b1 - cuts[k].b0));
+    ed.end_group();
+    ed.mark_saved();
+    if (cur_line >= 0) ed.move_to(ed.off_at(std::min(static_cast<u64>(cur_line), ed.buf.line_count() - 1), cur_col), false);
+    else ed.move_to(std::min(static_cast<u64>(static_cast<i64>(cur) + delta), ed.buf.size()), false);
+    return true;
+}
+
+}  // namespace
+
+// Reads a file again (or takes these bytes for it), keeping the cursor's
+// line and the view. A plain UTF-8 file of up to 8 MB keeps more: only its
+// lines that changed are put in their place, as one step that undo takes
+// back (reread_lines), so its undo history, marks, folds and carets
+// outlive another program's change (a formatter's, git checkout's, an
+// agent's), and the language server and the syntax hear of the lines that
+// changed, as they would of typing.
 void App::reread(Pane& p, Doc& d, const std::string* bytes) {
+    constexpr u64 kInPlaceMost = 8u << 20;
+    if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
+        std::string read;
+        const std::string* now = bytes;
+        if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
+        if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
+            reread_lines(d.ed, *now)) {
+            git_.forget(d.id);
+            d.disk_moved = false;  // (what is on disk is what it has now)
+            d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
+            d.blame.reset();
+            ++d.blame_gen;
+            p.cache_rev = ~0ull;
+            dirty_ = true;
+            return;
+        }
+    }
     Pane* const focused = pane_;
     Doc* const front = p.doc;
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
@@ -903,6 +1023,8 @@ void App::git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCod
 bool App::gitui_colouring_idle() const {
     return std::ranges::all_of(gitui_->colouring, [](const auto& c) { return c.first->done.load(); });
 }
+
+bool App::gitui_scanning() const { return git_jobs_ > 0 || (gitui_ && gitui_->panel.scanning()); }
 
 // The colours worked out for diff and merge tabs, taken by those whose
 // text is still what they were worked out for.
@@ -1349,7 +1471,7 @@ void App::git_before_layout(FrameDesc& fd) {
         size_t more = 0;
         if (rows.size() > kBeforeMostRows) more = rows.size() - (kBeforeMostRows - 1), rows.resize(kBeforeMostRows - 1);
         const std::string title = h.kind == GitHunk::kAdded ? "Added since the last commit" : h.kind == GitHunk::kDeleted ? "Taken away since the last commit" : "Changed since the last commit";
-        const Hint hints[] = {{key_symbols("Enter", font), "revert"}, {"s", "stage"}, {"n p", "next, before"}, {key_symbols("Esc", font), "close"}};
+        const Hint hints[] = {{"Enter", "revert"}, {"s", "stage"}, {"n p", "next, before"}, {"Esc", "close"}};
         const u32 room = static_cast<u32>(std::max(20, (pane_->x1 - pane_->text_x) / std::max(1, cw) - 2));
         u32 widest = std::max(width_of(title), hints_width(hints, font));
         for (const auto& [text, in] : rows) widest = std::max(widest, width_of(text));

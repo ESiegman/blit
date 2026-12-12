@@ -1067,17 +1067,19 @@ struct TableTabs::Impl {
             std::string safe = v.member;
             for (char& c : safe)
                 if (c == '/') c = '_';
-            const std::string out_there = (host_name.empty() ? cache_dir() + "/arrays/" : std::string("/tmp/blit-")) + v.name + safe + ".npy";
+            // (There: in a folder of its own, which its Python makes, not a
+            // name in a /tmp of everyone's.)
+            const std::string out_there = (host_name.empty() ? cache_dir() + "/arrays/" : std::string("@tmp/")) + v.name + safe + ".npy";
             if (std::string err; host_name.empty() && !fs_mkdirs(cache_dir() + "/arrays", &err)) return say(v, err, true);
-            const std::string full = host_name.empty() ? out_there : remote_prefix(host_name) + out_there;
+
             say(v, "Writing " + v.member + " as an array\xE2\x80\xA6");
             std::shared_ptr<TableShared> sh = v.sh;
             const std::string python = v.engine_python(), member = v.member;
-            v.pictured = std::jthread([sh, host_name, there, python, member, out_there, full](std::stop_token stop) {
-                std::string why;
+            v.pictured = std::jthread([sh, host_name, there, python, member, out_there](std::stop_token stop) {
+                std::string why, made;
                 TableDone d;
                 d.kind = TableDone::kNone;
-                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why)) d.why = "picture:" + full;
+                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why, &made)) d.why = "picture:" + (host_name.empty() ? made : remote_prefix(host_name) + made);
                 else d.why = "picture-failed:" + why;
                 {
                     std::lock_guard lock(sh->mu);

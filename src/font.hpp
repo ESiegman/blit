@@ -123,6 +123,10 @@ public:
     // right one, and the mark is placed over the whole of it. Each pair is
     // drawn once and then served from a table.
     u32 mark(u32 base, u32 cp, u32 half = 0);
+    // Not characters: for mark(), a cursor's shape drawn over the cell, a
+    // bar down its left edge or a line along its bottom (a terminal's, as
+    // its program asks: DECSCUSR).
+    static constexpr u32 kMarkBar = 0x110000, kMarkUnderline = 0x110001;
     // The same in a style that ensure_style() said yes to. A character the
     // style's face lacks comes back in regular.
     u32 glyph(u32 cp, u32 style) {

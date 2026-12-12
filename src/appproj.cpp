@@ -224,7 +224,7 @@ void App::proj_toggle() {
         proj_run();
     };
     if (!example.empty()) return start(example);
-    find_choose(kFindInput, "An example call of " + name + " (kept in .blit/examples.json)", name + "(", [this, start, store, key](const std::string& ex) {
+    find_choose(kFindInput, "An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
         if (trim(ex).empty()) return;
         std::string text, err;
         fs_read(store, &text);
@@ -260,7 +260,7 @@ void App::proj_run() {
     const std::string python = py ? py->command : std::string("python3");
     std::error_code ec;
     const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-    cpp_job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void(App&)> {
+    cpp_job([text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void(App&)> {
         std::string err, out;
         fs_mkdirs(tmp, &err);
         fs_write(tmp + "/tracer.py", kTracer, &err);

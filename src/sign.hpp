@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blit {
 
@@ -76,9 +77,14 @@ int sign_verify_release(const std::string& file, const std::string& name);
 // ".minisig2" for SLH-DSA, ".minisig" for Ed25519 (minisign's own names).
 const char* sign_suffix(const SignKey& key);
 
-// The public key built into this blit (packaging/release-key.pub's base64
-// line, BLIT_RELEASE_KEY), "" when it was built without one; in a Debug
-// build, BLIT_RELEASE_KEY in the environment instead, if set (the tests').
+// The public keys built into this blit (packaging/release-key.pub's base64
+// lines, BLIT_RELEASE_KEY, commas between them): the release key first,
+// then any backup keys kept offline, any of whose signatures is taken (a
+// lost key does not strand every blit that updates itself). None when it
+// was built without one; in a Debug build, BLIT_RELEASE_KEY in the
+// environment instead, if set (the tests'). release_key(): the first, ""
+// for none.
+std::vector<std::string> release_keys();
 std::string release_key();
 
 }  // namespace blit

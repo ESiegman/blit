@@ -385,6 +385,14 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "editor.undo_levels") return number(key, v, 1, 1'000'000, &c.undo_levels);
+        if (key == "editor.clipboard") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "" && s != "unnamed" && s != "unnamedplus" && s != "unnamed,unnamedplus" && s != "unnamedplus,unnamed"))
+                return warn("editor.clipboard should be \"unnamedplus\", \"unnamed\", \"unnamed,unnamedplus\" or \"\"");
+            c.clipboard = s;
+            return;
+        }
         if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
@@ -393,6 +401,7 @@ struct Parser {
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
         if (key == "slurm.salloc") return text(key, v, &c.slurm_salloc);
+        if (key == "slurm.poll") return number(key, v, 1, 3600, &c.slurm_poll);
         if (key == "remote.remember_passwords") {
             if (!as_bool(v, &c.remember_passwords)) warn(std::string(key) + " should be true or false");
             return;
@@ -430,13 +439,14 @@ struct Parser {
             if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
             else if (rest.ends_with(".color")) name = rest.substr(0, rest.size() - 6), field = "color";
             else if (rest.ends_with(".forward_agent")) name = rest.substr(0, rest.size() - 14), field = "forward_agent";
+            else if (rest.ends_with(".control_master")) name = rest.substr(0, rest.size() - 15), field = "control_master";
             else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
             else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
             else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
-            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color and forward_agent");
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color, forward_agent and control_master");
             HostSettings& h = c.remote_hosts[std::string(name)];
-            if (field == "forward_agent") {
-                if (!as_bool(v, &h.forward_agent)) warn(std::string(key) + " should be true or false");
+            if (field == "forward_agent" || field == "control_master") {
+                if (!as_bool(v, field == "forward_agent" ? &h.forward_agent : &h.control_master)) warn(std::string(key) + " should be true or false");
                 return;
             }
             if (field == "color") {
@@ -555,6 +565,15 @@ struct Parser {
             c.term_predict = m;
             return;
         }
+        if (key == "terminal.osc52") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "allow" : "off";
+            else if (!as_string(v, &m) || (m != "allow" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"allow\", \"ask\" or \"off\"");
+            c.term_osc52 = m;
+            return;
+        }
+        if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -1326,6 +1345,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("editor.undo_levels", num(c.undo_levels)),
+    BLIT_GET("editor.clipboard", str(c.clipboard)),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
@@ -1339,6 +1360,7 @@ const Getter kGetters[] = {
     BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
     BLIT_GET("remote.askpass_timeout", num(c.askpass_timeout)),
     BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
+    BLIT_GET("slurm.poll", num(c.slurm_poll)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
@@ -1410,6 +1432,8 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("terminal.osc52", str(c.term_osc52)),
+    BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),

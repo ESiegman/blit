@@ -320,7 +320,10 @@ def test_command_window(t):
     # (Opened while MATLAB starts, the first line says so, until it is ready.
     # Its start takes a second, as a real one's takes longer: blit looks for
     # its ready as soon as it says anything, so one that starts at once is
-    # ready by the first frame.)
+    # ready by the first frame. A sanitizer's blit is slow enough to its
+    # first frame that MATLAB is ready by then even so: not checked there.)
+    if t.sanitized:
+        t.skip("a sanitizer's build: MATLAB is ready before the first frame")
     out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_START="1"))
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [

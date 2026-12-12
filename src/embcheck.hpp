@@ -143,8 +143,11 @@ std::string h7_ram(u64 addr);
 
 // The udev rules blit offers (ST-LINK, J-Link, CMSIS-DAP and the
 // Raspberry Pi Debug Probe, FTDI, Espressif's USB-Serial/JTAG, WCH and
-// Silicon Labs' bridges), for /etc/udev/rules.d/60-blit-probes.rules.
-std::string udev_rules_text();
+// Silicon Labs' bridges), for /etc/udev/rules.d/60-blit-probes.rules:
+// the serial ports for `serial_group` (dialout; Arch's uucp), the USB
+// devices for plugdev where the machine has it (`plugdev`), and both kept
+// from ModemManager.
+std::string udev_rules_text(std::string_view serial_group = "dialout", bool plugdev = true);
 // A USB device's vendor (and product) a rule covers; its name ("" none).
 std::string udev_rule_for(std::string_view vid, std::string_view pid);
 

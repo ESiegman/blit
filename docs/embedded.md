@@ -284,8 +284,14 @@ sudo usermod -aG dialout,plugdev $USER
 ```
 
 with the rules themselves (written to that file, `MODE="0660"`,
-`GROUP="plugdev"`, `TAG+="uaccess"`). blit runs none of them: they need
-`sudo`, and a group joined counts from the next login.
+`TAG+="uaccess"`, the USB devices for `plugdev` where the machine has that
+group, the serial ports for the serial group it found). The rules also
+keep ModemManager off the probes' serial ports
+(`ENV{ID_MM_DEVICE_IGNORE}="1"`): it otherwise sends AT commands to each
+new `ttyACM` port for several seconds after it appears, so blit's open
+fails with "in use by another program" just after a flash, and firmware
+that reads its UART sees the AT bytes. blit runs none of the commands:
+they need `sudo`, and a group joined counts from the next login.
 
 ## Flashing the board
 
@@ -383,15 +389,41 @@ back until it ends), J-Link Commander, STM32CubeProgrammer and pgrcmd are
 given the terminal itself.
 
 
-**Only if changed.** A flash that went well is remembered for the board,
-for as long as blit runs: a hash of what the image puts into the target
-(an ELF's loadable segments, so a build that changed only its debug
+**Only if changed.** A flash that went well is remembered for the chip
+(its probe, or its port), whichever run configuration flashed it, for as
+long as blit runs: a hash of what the image puts into the target (an
+ELF's loadable segments, so a build that changed only its debug
 information is the same image; any other file whole), with the tool,
 the probe and the target. "Flash the board" with the same again does
 not run the tool, and the row and the button say `Not flashed: unchanged
-since the last flash`. "Flash anyway" flashes it whatever was flashed
-before. A flash that failed, was stopped or whose tab was closed is never
-remembered as done, and the board's flash before it is forgotten too.
+since the last flash`. Another configuration flashed through the same
+probe replaces what is remembered, so flashing A, then B, then A again
+flashes A. "Flash anyway" flashes it whatever was flashed before. A
+flash that failed, was stopped or whose tab was closed is never
+remembered as done, and the board's flash before it is forgotten too;
+so is it after anything else that writes the chip: Board actions' erase,
+recover and option-byte or eFuse writes, gdb's `load` (a board with no
+flash tool, or typed in the console, as are the server's `monitor flash`
+commands), and another task that flashes (an ESP-IDF or PlatformIO
+project's own Flash). With probe-rs, OpenOCD, pyOCD and
+STM32CubeProgrammer, before a flash is skipped or only its changed
+sectors are written, the chip is read back (the image's first 16 bytes,
+its vector table): one that no longer holds what blit flashed last
+(erased, or flashed from a terminal) is flashed whole, and the summary
+says `all of it written: the chip no longer held what blit flashed last`.
+
+**ESP-IDF secure boot and flash encryption.** Before flashing an ESP-IDF
+build (esptool, or Espressif's OpenOCD), blit reads the project's
+`sdkconfig` with the same checks as **Check secure boot and flash
+encryption (ESP-IDF)**, and the chip's eFuses with `espefuse summary` on
+the board's port. When the build turns on secure boot, or flash
+encryption, and the chip does not have it burnt yet, the bootloader
+burns it at the first boot after the flash. Secure boot and release-mode
+encryption cannot be undone, so the flash is refused unless the board
+has `"actions": { "irreversible": true }` in `.blit/run.json`; then, and
+for development-mode encryption, blit asks first ("Don't" first, what the
+first boot burns in words, the command under it), once per chip and
+setting while blit runs.
 
 **Only the sectors that changed.** Flashed once well, a board flashed
 again with a changed image (the same tool, probe and target) has only
@@ -420,7 +452,11 @@ pages; an RP2040's and RP2350's 4 KB from 0x10000000; an nRF5x's 4 KB
 from 0. The flash object's `sectors` gives another layout, as spans of
 COUNTxSIZE from a start, a bank after a `;`
 (`"0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"`), and
-`"sectors": false` always flashes the whole image.
+`"sectors": false` always flashes the whole image. With OpenOCD, the
+STM32H7s with two banks (H742/743/753, H745/747/755/757, H7A3/B3) use
+its `target/stm32h7x_dual_bank.cfg`, as plain `stm32h7x.cfg` declares
+bank 1 alone: bank 2 is then written, and Board actions' erase and
+mass-erase clear both banks.
 
 **Connecting under reset.** Firmware that turns its SWD pins into GPIO,
 sleeps in a low-power mode, or faults as soon as it starts leaves the
@@ -439,6 +475,16 @@ true` does it on every flash. A tool with no such word (esptool,
 picotool, dfu-util) says so instead of flashing. When even that cannot
 reach the chip, **Board actions…** has **Mass-erase a chip that will not
 connect** (below).
+
+Debugging such firmware needs the same. **Debug the board, connecting
+under reset** (`\dH`) is F5 with the chip held in reset as the probe
+connects (and its flash, if F5 flashes it, so too): probe-rs's gdb server
+`--connect-under-reset`, OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, pyOCD's gdb server `-O connect_mode=under-reset`.
+A board session that fails to attach because the probe could not reach
+the core says so. The debug object's `"under_reset": true` does it for
+every session; with none, the flash object's `under_reset` counts for
+debugging too.
 
 **Programming an FPGA.** For a board flashed with openFPGALoader,
 "Flash the board" and "Program the FPGA (SRAM)" load the bitstream into
@@ -489,10 +535,20 @@ program flashed has started). A board with no flash tool is loaded by gdb itself
 after the reset). From there it is a debugging session as any other:
 breakpoints, steps, the call stack, the variables and the registers, the
 debug console (where `monitor ...` reaches the gdb server). An RTOS's
-tasks that the gdb server lists (OpenOCD's FreeRTOS support, on by default
-in Espressif's) are the Debug tab's threads. Restart builds, flashes (if
+tasks that the gdb server lists are the Debug tab's threads, each with
+its own call stack: the OpenOCD preset turns on `-rtos auto` (FreeRTOS,
+Zephyr, ThreadX and the others OpenOCD knows, found by their symbols),
+and Espressif's has FreeRTOS on by default. With probe-rs, whose gdb
+server lists no tasks, the Kernel tab shows where each FreeRTOS task
+that is not running is (below). Restart builds, flashes (if
 changed), resets and runs to `main` again, the breakpoints kept (the last
-session's gdb server is gone before the next starts). Shift+F5 lets the
+session's gdb server is gone before the next starts: the debug panel says
+`Waiting for the last session to let go of the probe…` meanwhile, and the
+window stays live). While a board session holds the probe, Flash the
+board and Board actions ask first: "Stop debugging, flash, then debug
+again" (or "Stop debugging, then erase it", and so on), then run once the
+gdb server has let go of the probe, rather than fail with the tool's
+"probe busy". Shift+F5 lets the
 board go, and it runs on; the gdb server ends with the session: none is
 left behind.
 
@@ -532,9 +588,19 @@ Espressif's for the chip for Xtensa, `riscv32-esp-elf-gdb`,
 `gdb-multiarch` for RISC-V, and last the plain `gdb` where it is built
 for that architecture too, as Arch Linux's and Fedora's are; read from
 the ELF's header, else guessed from
-the chip); `port`, the gdb server's (the defaults above); `machine`,
+the chip); `port`, the gdb server's (else, for probe-rs, pyOCD, the J-Link
+GDB Server and a Renode or Wokwi session it starts, a free port of the
+session's own on this machine, so that a server a crashed session left,
+or another window's board, is never the one gdb reaches; the ports in the
+table above where the folder is on another machine); `machine`,
 QEMU's machine (`mps2-an385`, `netduinoplus2`, `olimex-stm32-h405`, ...)
-or Renode's platform (a `.repl`), else the chip; `script`, Renode's
+or Renode's platform (a `.repl`). For QEMU with none, the machine is the
+one QEMU has for the chip: STM32F100 `stm32vldiscovery`, STM32F205
+`netduino2`, STM32F405 `netduinoplus2`, STM32L475 `b-l475e-iot01a`, nRF51
+`microbit`, LM3S6965 and LM3S811 their evaluation boards, an ESP32's own
+name in Espressif's QEMU; for another microcontroller (an STM32H7) blit
+says QEMU has no machine for it and suggests a generic one
+(`mps2-an500` for a Cortex-M7); `script`, Renode's
 `.resc`, which loads the ELF; `main`, where F5 runs to; and `symbols`,
 another image's ELF (from the project's folder) whose symbols gdb adds
 once attached (`add-symbol-file`), so that a TrustZone project's secure
@@ -607,8 +673,13 @@ and clusters as it says), a line each with its base address. Enter on one
 opens it: each register read with the debugger (`readMemory`, the word it
 is in), its value, and under it each field, its bits, its value and the
 name the SVD gives that value (`IMPLEMENTER [31:24] = 0x41  ARM`). A
-register that reading changes (the SVD's `readAction`: a status register
-that clears as it is read) is never read, and says so; a write-only one is
+register that reading changes is never read unasked, and says so: the
+SVD's `readAction` (a status register that clears as it is read), and the
+ones vendors' SVDs leave unmarked, which blit knows by name (a UART's,
+SPI's or I2C's data register, whose read takes the received byte and
+clears RXNE and ORE; an ADC's, the RNG's, SDMMC's and DCMI's FIFOs, USB
+OTG's GRXSTSP and others). The board's `"svd": { "path": "...",
+"no_read": ["USART2.DR"] }` adds more; a write-only one is
 not either. Those open are read again at each stop. While the board is
 stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
 headers name them: `USART2->CR1`) shows that register: its address, size,
@@ -932,7 +1003,10 @@ output. The probe and port are the board's.
 The option bytes and eFuses each open as a table of name, value and
 meaning, grouped as the tool groups them. Press `r` to read them again.
 In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
-then reads the table again.
+then reads the table again. Every write asks first, "Don't" first, with
+what that option byte does in words (where the chip starts, write
+protection, TrustZone, the watchdogs, read-out protection level 1 and the
+way back from it, which erases the flash) and the command under it.
 
 **Actions that cannot be undone are not listed unless the board opts
 in.** These are read-out protection level 2 (RDP `0xCC`, which turns the
@@ -942,7 +1016,9 @@ leaves out, and why. Opting in means adding
 Even then blit asks once, stating the effect in words, with "Don't" as
 the first answer and the command it runs under the question. Without the
 opt-in, the eFuses table is read only, and writing RDP `0xCC` in the
-option bytes is refused. An erase (and Remove read-out protection, which
+option bytes is refused (however it is written: `0xCC`, `0x00CC`, `204`),
+as are an STM32H7's `SECURITY` bit and an STM32H5's `PRODUCT_STATE`,
+which only move one way. An erase (and Remove read-out protection, which
 erases) asks first too, the command shown. A board flashed through the
 STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
 through a probe it may not have.
@@ -1089,9 +1165,18 @@ shifted by wear levelling, and then can't be read as it is.
 **Sign the image (MCUboot)…** (`\ h V s`) runs MCUboot's `imgtool
 sign` on the board's image. Its command line is guessed from the project
 and shown in the box first, to change before Enter runs it: the `.pem` key
-in the project, the `.bin` beside the board's ELF, a 0x200-byte header,
-version 1.0.0 and a 0x60000-byte slot. Set these to your bootloader's
-layout; add `--confirm` for an image that needs no test boot, or `--pad`
+in the project, the `.bin` beside the board's ELF, version 1.0.0, and the
+slot's size, the header's size and the alignment from the build: a Zephyr
+build's `zephyr.dts` (`slot0_partition`, the flash's
+`write-block-size`) and `.config` (`CONFIG_ROM_START_OFFSET`), or nRF
+Connect SDK's `pm.config`. When the build says nothing, the line has
+`<slot-size>` for you to fill in (Enter refuses to run it as it is), as a
+wrong slot size puts the trailer where MCUboot does not look. A key that
+is one of MCUboot's published sample keys (`root-ec-p256.pem`,
+`root-rsa-2048.pem` and the others, recognised by their contents, not
+their names) is named in the question and again when it runs: its
+private half is public, so a board that trusts it boots anyone's image.
+Check the rest against your bootloader's layout; add `--confirm` for an image that needs no test boot, or `--pad`
 to fill the slot. The line is remembered for next time. When it's signed,
 the image is shown as **Show an MCUboot image…** (`\ h V i`) shows one:
 its version, sizes, flags (encrypted, non-bootable, RAM-loaded…) and its
@@ -1292,6 +1377,17 @@ cannot be bounded:
 - calls code with no stack data (a library built without `-fstack-usage`,
   counted as zero).
 
+The first line also says whether the stack is big enough: `main`'s worst
+path, plus the deepest interrupt handler (the entry points named
+`..._Handler`, `..._IRQHandler`, `..._isr`) and the core's exception
+frame (32 B; 104 B for a hard-float ELF, whose exceptions stack the FPU's
+registers too), against the stack the linker gave: `_Min_Stack_Size`
+(CubeMX's linker scripts), or `__StackTop` minus `__StackLimit`
+(CMSIS's), read from the board's ELF. Interrupt priorities are set as the
+program runs, so nesting is given as its bound: what every handler on
+top of the others would need, and "enough unless interrupts nest" when
+only that does not fit.
+
 Enter goes to the function in its source, and Tab opens or shuts its
 calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
@@ -1365,6 +1461,12 @@ memory. The tab lists:
 - each task's stack: the bytes free now, the least it has had free (the
   part of FreeRTOS's 0xA5 fill still untouched), and its size where the
   build records `pxEndOfStack`.
+- where a FreeRTOS task that is not running is, on a Cortex-M (`in
+  xQueueReceive (queue.c:1572) ← rx_task (main.c:88)`): the registers the
+  port saved on the task's stack when it was switched out (r4-r11, the
+  FPU's when they were stacked, then the core's frame) are read, gdb
+  unwinds from them, and the core's own registers are put back. This
+  works through any gdb server, probe-rs's included.
 - the queues, semaphores and mutexes that the queue registry names
   (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
   many items each holds, who waits on it, and which task holds a mutex.
@@ -1533,13 +1635,16 @@ file itself.
 |---|---|
 | Enter | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
 | `l` | sets the pin's label (its `GPIO_Label`) |
-| `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab |
+| `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab. It asks first, as CubeMX rewrites `Core/`, `Drivers/` and the Makefile outside the USER CODE blocks, and says how many files git has uncommitted under the project; with a tab of the project's not saved it refuses until it is |
 | `f` | fetches the MCU's pin data, when it is not here (it asks first) |
 
 Each change is written to the `.ioc` at once. Only the pin's own keys
 and the pin list change; every other line is kept as it was, so CubeMX
-opens the file as before. A peripheral signal assigned this way still
-needs its peripheral's mode set in CubeMX.
+opens the file as before (freeing a pin also takes a shared signal's
+`SH.` keys with it). A peripheral signal assigned this way still needs its
+peripheral's mode set in CubeMX: when the project does not enable that
+peripheral yet (it is not among the `Mcu.IP` lines), blit says so, as
+CubeMX would otherwise drop the pin or generate no code for it.
 
 The package and each pin's signals come from ST's pin data: the MCU's
 file from [STM32_open_pin_data](https://github.com/STMicroelectronics/STM32_open_pin_data)

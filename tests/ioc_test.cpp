@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     check("written back unchanged", ioc.write(), text);
 
     // A pin assigned and labelled; one freed.
-    ioc.assign("PA5", "GPIO_Output");
+    check("GPIO: no peripheral to enable", ioc.assign("PA5", "GPIO_Output"), "");
     ioc.label("PA5", "LD2");
     ioc.assign("PA3", "");
     ioc.label("PC13-TAMPER-RTC", "");
@@ -64,6 +64,17 @@ int main(int argc, char** argv) {
     check("PA5's keys, sorted in", std::string(has("PA3.Signal")) + has("PA2.Signal=USART2_TX\nPA5.GPIOParameters=GPIO_Label\nPA5.GPIO_Label=LD2\nPA5.Locked=true\nPA5.Signal=GPIO_Output\nPC13") +
                                        has("Mcu.PinsNb=8\n") + has("PC13-TAMPER-RTC.GPIOParameters") + has("PC13-TAMPER-RTC.Locked=true\nPC13-TAMPER-RTC.Signal=GPIO_Output\n"),
           "noyesyesnoyes");
+    // A peripheral's signal: one the project enables, and one it does not;
+    // a shared signal's SH keys gone with the pin freed.
+    {
+        Ioc more;
+        more.read(text + "SH.S_TIM2_CH1.0=TIM2_CH1,PWM Generation1 CH1\nSH.S_TIM2_CH1.ConfNb=1\n", &why);
+        check("USART2 is enabled", more.assign("PA2", "USART2_TX"), "");
+        check("USART1 is not", more.assign("PA9", "USART1_TX"), "USART1");
+        check("a shared one's peripheral", more.assign("PA0-WKUP", "S_TIM2_CH1"), "TIM2");
+        more.assign("PA0-WKUP", "");
+        check("its SH keys gone with it", more.write().find("SH.S_TIM2_CH1") == std::string::npos ? "yes" : "no", "yes");
+    }
     check("the rest as it was", has("ProjectManager.ToolChainLocation=C\\:\\\\Users\\\\me\\\\tools\n"), "yes");
 
     // ST's pin data, laid out.

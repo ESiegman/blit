@@ -49,7 +49,8 @@ What blit doesn't do yet, and which features have been run against the real tool
   lua-language-server, taplo, bash-language-server,
   vscode-json-language-server and verible.
 - Another machine: over ssh, or `docker exec` into a running container, to
-  Linux on x86-64 or ARM64 or a Mac like this one. Files up to 1 GB. The
+  Linux on x86-64, ARM64, 32-bit ARM (armv7: a Raspberry Pi's 32-bit
+  system) or RISC-V (riscv64), or a Mac like this one. Files up to 1 GB. The
   finder lists the whole folder again when it opens (as above), across the
   connection. A language server's own output there is not kept
   (`BLIT_LSP_LOG` is for local ones). Programs a script starts run on this
