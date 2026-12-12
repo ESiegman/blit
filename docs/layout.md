@@ -153,7 +153,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcoz.cpp`: "Profile the Profile tab's program with Coz (causal profiling)…" (coz.hpp)
 - `appcpp.cpp`: C and C++ depth (milestone 23)
 - `appcrash.cpp`: Crash dumps in a task's or a run's output decoded (crashscan.hpp)
-- `appcxxmodules.cpp`: C++20 modules (cxxmodules.hpp)
+- `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp`: C and C++ projects' tools around the build
 - `appcython.cpp`: "Annotate the Cython file (cython -a)" (cython.hpp)
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
@@ -193,7 +193,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apphdl.cpp`: Verilog and SystemVerilog projects in the app (filelist.hpp)
 - `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
-- `apphdlpkg.cpp`: FuseSoC's cores and Bender's packages (hdlpkg.hpp)
+- `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
 - `apphdlvhdl.cpp`: "Run this testbench" for a VHDL testbench (an entity with no ports)
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
@@ -207,7 +207,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appinstall.cpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp).
 - `appinstance.cpp`: One blit takes the files (instance.hpp)
 - `appioc.cpp`: An STM32CubeMX project (.ioc, milestone 18)
-- `appirqshare.cpp`: "Show which interrupts and tasks share which globals" (irqshare.hpp)
+- `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp`: Issues, through GitHub's own command, gh (as pull requests are, apppr.cpp)
 - `appjson.cpp`: JSON as a tree (docs/research/blit/native-general.md 6.6)
@@ -229,7 +229,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
 - `appmex.cpp`: "Debug the MEX file in MATLAB"
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
-- `appmisra.cpp`: "Check the code against MISRA C (cppcheck)" (misra.hpp)
+- `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
 - `appmltbx.cpp`: "Package the MATLAB toolbox (.mltbx)" and "Show what the function needs (files and toolboxes)" (mltbx.hpp)
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
@@ -252,7 +252,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
 - `appprojects.cpp`: Several projects in one session
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
-- `apppyasync.cpp`: "Show a Python program's asyncio tasks…" (pyasync.hpp)
+- `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp`: The Python console's variables
 - `apppyimports.cpp`: "Show the Python import graph" (pyimportgraph.hpp)
 - `apppython.cpp`: The project's Python
@@ -269,7 +269,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appscpi.cpp`: Bench instruments over SCPI (scpi.hpp).
 - `appscratch.cpp`: Scratch tabs: an untitled tab (Cmd+N, "New scratch tab", Vim's :Scratch) with text in it is kept when blit quits, without being asked about, and is back, uns...
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
-- `appsecrets.cpp`: "Scan the changes for secrets" (secretscan.hpp)
+- `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp`: Serial monitors: "Open a serial port…" lists the ports of the USB devices plugged in here (named as the probe picker names them, probes.cpp; on Linux each wi...
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
@@ -299,13 +299,13 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apptest.cpp`: Testing: the side panel's Tests tab lists the project's tests (CTest's, so GoogleTest, Catch2 and doctest tests registered with it, and pytest's), found on a...
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)
-- `apptodos.cpp`: "Show the TODOs": the project's TODO, FIXME, XXX, HACK and BUG comments (todos.hpp), found where the project is (git grep in a repository, else grep -r), in...
+- `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)
 - `apptrustzone.cpp`: "Check the TrustZone images (secure and non-secure)…" (trustzone.hpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
 - `appupdate.cpp`: Updates: the latest release on GitHub looked for (at the start and then hourly, once a day at most, with updates.check; or with "Check for updates"), and, if...
-- `appusbdesc.cpp`: "Show a USB device's descriptors…" (usbdesc.hpp)
+- `appusbdesc.cpp, appusbdesc.hpp`: "Show a USB device's descriptors…" (appusbdesc.cpp)
 - `appvalidusage.cpp`: The Vulkan spec's own statement of a valid usage rule, for a VUID a validation layer's message named (buildvalidation.cpp), in a read-only tab.
 - `appvariant.cpp`: Code variants in a Python or MATLAB script (variants.hpp)
 - `appvim.cpp`: Modal editing in the application

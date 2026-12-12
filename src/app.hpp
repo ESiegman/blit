@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "compat.hpp"
+#include "appcore.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
@@ -58,6 +59,14 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class CxxModulesFeature;
+class TodosFeature;
+class PyAsyncFeature;
+class MisraFeature;
+class HdlPkgFeature;
+class UsbDescFeature;
+class SecretsFeature;
+class IrqShareFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -575,16 +584,6 @@ struct AppWindow {
     u64 key = 0;  // (what it showed when last drawn: its splits' files, their text, cursors and places)
 };
 
-// A hit a results tab shows (appresults.cpp), and what a search's hits are
-// replaced with.
-struct ResultHit {
-    std::string path;                // in full (here or on another machine)
-    u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
-    std::string text;                // the line as it was found ("": read from the file)
-    std::string label;               // said under it (a problem's message, a caller's name)
-    u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
-    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
-};
 // A text against another as a unified diff (apphistory.cpp): its hunks,
 // three lines around each; style 1 what is now and was not, 2 what was and
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
@@ -2711,7 +2710,6 @@ private:
     void lfs_fetch(bool all);
     void lfs_lock(bool lock);
     void lfs_show();
-    void todos_show();
     void array_compare_ask();
     void array_compare_run(const std::string& a, const std::string& b, const std::string& tol);
     std::string array_tol_;  // (the last tolerance typed)
@@ -2885,7 +2883,6 @@ private:
     void ppk2_stop();
     void ppk2_done();
     void ppk2_energy();
-    void irq_share_show();
     void syntax_diff_pick();  // (appsyntaxdiff.cpp) the file in front against a commit's version, by its syntax
     void syntax_diff_show(const std::string& full, const std::string& rev);
     void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
@@ -2924,8 +2921,6 @@ private:
     bool scpi_key(const SDL_KeyboardEvent& k);
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
-    void misra_check();  // cppcheck's misra addon over the project, the findings by rule after (appmisra.cpp)
-    void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
     void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
     u64 cython_problems_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
@@ -2947,8 +2942,6 @@ private:
     std::string fuzz_seconds_ = "600";
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
-    void secret_scan_show();  // the changes looked at for keys and tokens: gitleaks, and blit's rules (appsecrets.cpp)
-    u64 secret_problems_ = 0;
     u64 vuln_problems_ = 0;  // (appvulns.cpp's rows)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
@@ -2979,8 +2972,6 @@ private:
     void ble_command(const std::string& line);
     bool ble_key(const SDL_KeyboardEvent& k);
     // A USB device's descriptors (appusbdesc.cpp).
-    void usb_desc_pick();
-    void usb_desc_show(const struct UsbDevice& dev);
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();
@@ -3609,6 +3600,14 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    CxxModulesFeature& cxx_modules();
+    TodosFeature& todos();
+    PyAsyncFeature& pyasync();
+    MisraFeature& misra();
+    HdlPkgFeature& hdl_pkg();
+    UsbDescFeature& usb_desc();
+    SecretsFeature& secrets();
+    IrqShareFeature& irq_share();
     std::vector<const char*> features_busy() const;  // (busy_now) those at work, by name
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
@@ -3803,11 +3802,6 @@ private:
     void gh_workflow_run_job();  // a workflow's job run here by act
     void vuln_scan();            // known-vulnerable packages (appvulns.cpp)
     void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
-    void hdl_cores_show();       // FuseSoC's cores, Bender's packages (apphdlpkg.cpp)
-    void hdl_core_sim();         // a simulation configuration from a core's target
-    void hdl_deps_fetch();       // bender update, fusesoc library update
-    void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
-    void cxx_module_go();        // the interface the import at the cursor names
     void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
     void test_run_here();

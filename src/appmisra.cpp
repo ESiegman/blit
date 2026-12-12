@@ -4,20 +4,22 @@
 // Problems tab. Once it ends, a page of the findings by rule.
 
 #include <cstdlib>
+#include <memory>
 #include <thread>
 
-#include "app.hpp"
+#include "appmisra.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
 #include "fsio.hpp"
 #include "misra.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
-void App::misra_check() {
-    const std::string root = fs_root();
-    if (root.empty()) return notify("Open a project's folder to check it against MISRA C", 1);
-    if (is_remote(root)) return notify("MISRA C is checked in a project on this machine", 1);
+void MisraFeature::check() {
+    const std::string root = core_.work_root();
+    if (root.empty()) return core_.notify("Open a project's folder to check it against MISRA C", 1);
+    if (is_remote(root)) return core_.notify("MISRA C is checked in a project on this machine", 1);
     auto in = std::make_shared<MisraInputs>();
     in->root = root;
     // Its compile_commands.json: the active build's, else the folder's or build/'s.
@@ -39,19 +41,18 @@ void App::misra_check() {
         if (in->suppressions.empty() && fs_kind(root + "/" + n) == 1) in->suppressions = root + "/" + n;
     const std::string dir = cache_dir() + "/misra";
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return notify("MISRA C: cannot make " + dir + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err)) return core_.notify("MISRA C: cannot make " + dir + ": " + err, 1);
     in->addon_json = dir + "/misra.json";
     in->out = dir + "/findings.txt";
     if ((!in->rule_texts.empty() && !fs_write(in->addon_json, misra_addon_json(in->rule_texts), &err)) || !fs_write(in->out, "", &err))
-        return notify("MISRA C: cannot write in " + dir + ": " + err, 1);
+        return core_.notify("MISRA C: cannot write in " + dir + ": " + err, 1);
     in->jobs = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
-    const u64 term = build_command(root, misra_command(*in), "MISRA C (cppcheck)");
-    ended_then_[term] = [this, in](int status) {
+    core_.run_command(root, misra_command(*in), "MISRA C (cppcheck)", [this, in](int status) {
         std::string text;
         fs_read(in->out, &text, 64u << 20);
-        if (status == 127) return notify("cppcheck is not installed: install it from your package manager (its misra addon comes with it)", 1);
-        docs_open("MISRA C", misra_markdown(misra_tally(text, in->root), *in));
-    };
+        if (status == 127) return core_.notify("cppcheck is not installed: install it from your package manager (its misra addon comes with it)", 1);
+        core_.open_page("MISRA C", misra_markdown(misra_tally(text, in->root), *in));
+    });
 }
 
 }  // namespace blit

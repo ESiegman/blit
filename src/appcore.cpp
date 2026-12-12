@@ -8,6 +8,14 @@
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
+#include "appirqshare.hpp"
+#include "appsecrets.hpp"
+#include "appusbdesc.hpp"
+#include "apphdlpkg.hpp"
+#include "appmisra.hpp"
+#include "apppyasync.hpp"
+#include "apptodos.hpp"
+#include "appcxxmodules.hpp"
 #include "buildscan.hpp"
 
 namespace blit {
@@ -20,8 +28,12 @@ struct App::Lent final : AppCore {
     void unnotify(const std::string& text) override { app.unnotify(text); }
     std::string work_root() override { return app.fs_root(); }
     std::string build_root() override { return app.build_root(); }
+    const std::string* open_folder() override { return app.panel_root(); }
+    std::string git_root() override { return app.git_root(); }
+    std::string default_workdir() override { return app.default_workdir(); }
     void when_built(std::function<void()> then) override { app.build_when_ready(std::move(then)); }
     const BuildTask* run_config() override { return app.run_config(); }
+    const BuildTask* board_config() override { return app.board_config(); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
@@ -29,6 +41,23 @@ struct App::Lent final : AppCore {
     bool front_save() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return !d || !d->ed.modified() || app.save();
+    }
+    std::string front_text() override {
+        const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        return d ? d->ed.buf.text(0, d->ed.buf.size()) : std::string();
+    }
+    std::string front_line() override {
+        const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        if (!d) return {};
+        const u64 line = d->ed.buf.line_of(d->ed.cursor());
+        return d->ed.buf.text(d->ed.buf.line_start(line), d->ed.buf.line_start(line + 1) - d->ed.buf.line_start(line));
+    }
+    bool open_file(const std::string& path) override { return app.open_path(path.c_str()); }
+    void open_report(const std::string& path) override {
+        app.reload_changed();
+        if (!app.open_path(path.c_str())) return;
+        if (app.pane_->doc) app.pane_->doc->read_only = true;
+        app.md_open();
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.build_command(dir, cmd, title);
@@ -43,11 +72,31 @@ struct App::Lent final : AppCore {
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen));
     }
+    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) override {
+        app.find_choose(App::kFindInput, prompt, typed, std::move(answered));
+    }
+    void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
+        app.find_choose(App::kFindOpen, prompt, start, std::move(picked));
+    }
+    void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
+        app.find_choose(App::kFindFolder, prompt, start, std::move(picked));
+    }
+    void quickfix(std::string title, std::vector<ResultHit> hits) override {
+        app.qf_set(std::move(title), std::move(hits));
+        app.qf_open();
+    }
     void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) override {
         if (!*set) *set = app.next_doc_id_++;
         app.build_crashes(*set, title, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.debug_live_add_many(exprs); }
+    void job(std::function<std::function<void()>(std::stop_token)> work) override {
+        app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = work(stop);
+            if (!then) return {};
+            return [then = std::move(then)](App&) { then(); };
+        });
+    }
     MainQueue& main_queue() override { return app.main_; }
 };
 
@@ -58,6 +107,14 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    CxxModulesFeature cxx_modules{core};
+    TodosFeature todos{core};
+    PyAsyncFeature pyasync{core};
+    MisraFeature misra{core};
+    HdlPkgFeature hdl_pkg{core};
+    UsbDescFeature usb_desc{core};
+    SecretsFeature secrets{core};
+    IrqShareFeature irq_share{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -73,6 +130,14 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
+TodosFeature& App::todos() { return features().todos; }
+PyAsyncFeature& App::pyasync() { return features().pyasync; }
+MisraFeature& App::misra() { return features().misra; }
+HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
+UsbDescFeature& App::usb_desc() { return features().usb_desc; }
+SecretsFeature& App::secrets() { return features().secrets; }
+IrqShareFeature& App::irq_share() { return features().irq_share; }
 
 std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;

@@ -12,6 +12,7 @@
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
 #include <functional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,17 @@ class MainQueue;
 struct BuildTask;
 struct BuildProblem;
 
+// A hit a results tab shows (appresults.cpp), and what a search's hits are
+// replaced with.
+struct ResultHit {
+    std::string path;                // in full (here or on another machine)
+    u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
+    std::string text;                // the line as it was found ("": read from the file)
+    std::string label;               // said under it (a problem's message, a caller's name)
+    u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
+};
+
 class AppCore {
 public:
     virtual ~AppCore() = default;
@@ -32,19 +44,36 @@ public:
     virtual void notify(const std::string& text, int level = 0) = 0;
     virtual void unnotify(const std::string& text) = 0;
 
-    // The folder worked in (the file tree's), "" for none; the build's.
+    // The folder worked in (the build's, else the file tree's), "" for none;
+    // the build's (else the file in front's); the file tree's (null: none
+    // is open); the git repository's ("" for none); where a terminal starts
+    // with no folder open (the file in front's, else home).
     virtual std::string work_root() = 0;
     virtual std::string build_root() = 0;
+    virtual const std::string* open_folder() = 0;
+    virtual std::string git_root() = 0;
+    virtual std::string default_workdir() = 0;
     // `then` once the build's targets and configurations are known; the run
     // configuration chosen (null: none).
     virtual void when_built(std::function<void()> then) = 0;
     virtual const BuildTask* run_config() = 0;
+    // The Run button's run configuration if it has a board, else the first
+    // that has one (null: none).
+    virtual const BuildTask* board_config() = 0;
 
     // The file in front: its full path ("" for none, or a tab that is no
     // file); saved if it has changes (false: it was not, and the user was
     // told).
     virtual std::string front_path() = 0;
     virtual bool front_save() = 0;
+    // Its text, and the line the cursor is on ("" for none).
+    virtual std::string front_text() = 0;
+    virtual std::string front_line() = 0;
+    // A file opened in a tab (false: it was not, and the user was told); a
+    // report blit has just written there, opened to be read, not edited,
+    // its Markdown shown rendered.
+    virtual bool open_file(const std::string& path) = 0;
+    virtual void open_report(const std::string& path) = 0;
 
     // A command run in a terminal tab of the build panel, in `dir`, titled
     // `title`; `ended` given its exit status on the main thread.
@@ -59,13 +88,23 @@ public:
     virtual void open_waves(const std::string& path) = 0;
     virtual void open_picture(const std::string& path) = 0;
     virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) = 0;
+    // A line typed by the user, a file or a folder picked, in the box at
+    // the top, starting from `typed` (nothing called if it is closed).
+    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) = 0;
+    virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
+    virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
 
     // A set of problems in the Problems list under `title`, in place of the
     // set's last ones (*set 0: a set made, its number kept there).
     virtual void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // Hits listed in the quickfix list under `title`, and its tab shown.
+    virtual void quickfix(std::string title, std::vector<ResultHit> hits) = 0;
     // Expressions added to the debugger's live watch.
     virtual void watch_live(const std::vector<std::string>& exprs) = 0;
 
+    // `work` run on a worker thread (stop: blit is closing), what it gives
+    // back then run on the main thread.
+    virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
     virtual MainQueue& main_queue() = 0;
 };
 

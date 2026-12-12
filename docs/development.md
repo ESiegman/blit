@@ -143,18 +143,28 @@ bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
 
-The app*.cpp files are App's methods, one file per feature, all declared
-in app.hpp. A feature can instead be a class of its own: it owns its
-state and its methods, and reaches the rest of blit only through AppCore
-(src/appcore.hpp: what the user is told, the folders worked in, the file
-in front, running a command, opening a page, a tab or a choice, the
-build's problems, the main thread's queue), which App lends it
-(App::Lent, src/appcore.cpp). Its header (src/appulp.hpp,
-src/appspice.hpp, src/appwokwi.hpp, src/appmutation.hpp,
-src/appkicad.hpp) does not include app.hpp, so a change to App rebuilds
-none of them. A feature moved out of App adds itself to App::Features and
-an accessor beside the others. Work a worker hands to the main thread goes
-through App::main_ (src/mainqueue.hpp), or a feature's own inbox.
+The app*.cpp files are App's features, one file per feature. Most of
+them are classes of their own now: each owns its state and its methods,
+and reaches the rest of blit only through AppCore (src/appcore.hpp: what
+the user is told, the folders worked in, the file in front, running a
+command or a program, opening a page, a file, a tab or a choice, asking
+for a line, a file or a folder, the build's problems and the quickfix
+list, work on a worker thread and the main thread's queue), which App
+lends them (App::Lent, src/appcore.cpp). Its header (src/appulp.hpp,
+src/appmisra.hpp, src/apptodos.hpp...) does not include app.hpp, so a
+change to App rebuilds none of them, and none of them can read or write
+another feature's state. App holds them together (App::Features, made
+when one is first asked for), each behind an accessor named for it
+(ulp(), misra(), todos()...), which the command table calls.
+
+A feature is moved out of App the same way each time: its methods become
+the class's (named without the feature's prefix: todos_show is
+TodosFeature::show), the fields only it uses become its own, what it
+asked of App it asks of AppCore, and App::Features and an accessor are
+added beside the others. AppCore grows only by a narrow call that a
+feature truly needs, said in a comment of what it does, not how App does
+it. Work a worker hands to the main thread goes through App::main_
+(src/mainqueue.hpp), AppCore::job, or a feature's own inbox.
 
 ## Shaders and GPU backends
 

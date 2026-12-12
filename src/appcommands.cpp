@@ -18,6 +18,14 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appcxxmodules.hpp"
+#include "apptodos.hpp"
+#include "apppyasync.hpp"
+#include "appmisra.hpp"
+#include "apphdlpkg.hpp"
+#include "appusbdesc.hpp"
+#include "appsecrets.hpp"
+#include "appirqshare.hpp"
 #include "appkicad.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
@@ -740,17 +748,17 @@ void App::commands_create() {
     own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
     own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
     own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
-    own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_cores_show(); });
-    own("Show the C++ module graph", {}, [this] { cxx_modules_show(); });
+    own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_pkg().cores_show(); });
+    own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
-    own("Go to the imported module", {}, [this] { cxx_module_go(); });
+    own("Go to the imported module", {}, [this] { cxx_modules().go(); });
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
     own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
     own("Run mutation testing (mutmut, mull)", {}, [this] { mutation().run(); });
     own("Show a mutation report (Stryker, mull)", {}, [this] { mutation().report_open(); });
     own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
-    own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
-    own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
+    own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_pkg().core_sim(); });
+    own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_pkg().deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
     own("Stop the regression", {}, [this] { sv_regress_stop(); });
     own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });
@@ -987,7 +995,7 @@ void App::commands_create() {
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
-    own("Show which interrupts and tasks share which globals", {}, [this] { irq_share_show(); });
+    own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
     own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff_pick(); });
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
@@ -1113,7 +1121,7 @@ void App::commands_create() {
     own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { cxx_fuzz_debug(); });
     own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
-    own("Git: Scan the changes for secrets", {}, [this] { secret_scan_show(); });
+    own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_workflow_check(); });
     own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_workflow_run_job(); });
     own("Check the packages for known vulnerabilities", {}, [this] { vuln_scan(); });
@@ -1198,7 +1206,7 @@ void App::commands_create() {
     own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
     own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
-    own("Check the code against MISRA C (cppcheck)", {}, [this] { misra_check(); });
+    own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
     own("Test on each save", {}, [this] { test_on_save_toggle(); });
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
@@ -1293,7 +1301,7 @@ void App::commands_create() {
     own("Lock the file (Git LFS)", {}, [this] { lfs_lock(true); });
     own("Unlock the file (Git LFS)", {}, [this] { lfs_lock(false); });
     own("Show the Git LFS files and locks", {}, [this] { lfs_show(); });
-    own("Show the TODOs", {}, [this] { todos_show(); });
+    own("Show the TODOs", {}, [this] { todos().show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
     own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
@@ -1304,7 +1312,7 @@ void App::commands_create() {
     own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); });
     own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
     own("Annotate the Cython file (cython -a)", {}, [this] { cython_annotate(); });
-    own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync_show(); });
+    own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync().show(); });
     own("Show the Python import graph", {}, [this] { py_imports_show(); });
     own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
     own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); });
@@ -1318,7 +1326,7 @@ void App::commands_create() {
     own("Show a filesystem image\xE2\x80\xA6", {}, [this] { fs_pick(); });
     own("Read the filesystem from the board (ESP-IDF)", {}, [this] { fs_read_board(); });
     own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble_scan(); });
-    own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc_pick(); });
+    own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
     own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });
     own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { mcuboot_pick(); });
     own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { mcuboot_slots(); });
