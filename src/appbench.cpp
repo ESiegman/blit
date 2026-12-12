@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "applua.hpp"
 #include "crash.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
@@ -1604,6 +1605,37 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", toast_dump().c_str());
         } else if (verb == "toastclick") {  // the newest message with a button: its button
             toast_click_newest();
+        } else if (verb == "a11ydump") {  // whether a screen reader is told, and what has the keyboard as it was told
+            std::fprintf(stderr, "a11y: %s\n", a11y_dump().c_str());
+        } else if (verb == "contrastdump") {  // the worst contrast of the frame's muted, faint, amber and red on its surfaces (WCAG's ratio)
+            std::fprintf(stderr, "%s\n", contrast_dump().c_str());
+        } else if (verb == "toastboxes") {  // each message's box, close button and button, in points, newest first (held: its time stands still)
+            frame();
+            std::fprintf(stderr, "%s\n", toast_boxes_dump().c_str());
+        } else if (verb == "toastat") {  // toastat:close|button|body|off, the pointer on (and a click at) that part of the newest message; toastat:hover the pointer only, on its body; off: away
+            frame();
+            if (arg == "off") {
+                toast_hover(-1, -1);
+            } else if (!script_ || script_->toasts.empty()) {
+                std::fprintf(stderr, "toastat: no message\n");
+            } else {
+                const ScriptUi::Toast& t = script_->toasts.back();
+                const int* r = arg == "close" ? t.close_box : arg == "button" ? t.act_box : nullptr;
+                int x = t.x + pt(8), y = t.y + t.h - pt(4);  // (its body: the bottom left, away from both buttons)
+                if (r && r[2] <= 0) std::fprintf(stderr, "toastat: no %s\n", arg.c_str());
+                else {
+                    if (r) x = r[0] + r[2] / 2, y = r[1] + r[3] / 2;
+                    toast_hover(x, y);
+                    if (arg != "hover") {
+                        SDL_MouseButtonEvent b{};
+                        b.button = SDL_BUTTON_LEFT;
+                        b.x = static_cast<float>(x) / density_;
+                        b.y = static_cast<float>(y) / density_;
+                        if (!toast_mouse_down(b)) std::fprintf(stderr, "toastat: the click was not the message's\n");
+                    }
+                }
+            }
+            frame();
         } else if (verb == "profkind") {  // profkind[:next], what the Record row records (next: it clicked first), once whether the program has the GPU's code is known
             prof_gpu_check();
             settle_until([&] { return prof_gpu_known(); }, 30'000);
@@ -2523,6 +2555,7 @@ void App::run_script(const char* script) {
                         ran = true;
                         break;
                     }
+            if (!ran) ran = command_by_title(arg);  // (one not offered here, by its whole name, or a name it had: run all the same)
             if (!ran) std::fprintf(stderr, "command: no \"%s\"\n", arg.c_str());
         } else if (verb == "termlast") {  // termlast:TEXT, the terminal in front's last row with anything on it is TEXT (a fresh prompt: 10 s at most)
             if (!term_wait_last(arg)) std::fprintf(stderr, "termlast: the last row is not \"%s\"\n", arg.c_str());
@@ -2545,6 +2578,8 @@ void App::run_script(const char* script) {
         } else if (verb == "asked") {  // the last question there was nobody to ask (a box would have asked it)
             std::fprintf(stderr, "%s\n", asked_.empty() ? "nothing asked" : asked_.c_str());
             asked_.clear();
+        } else if (verb == "askeddefault") {  // the button Return would have pressed on the last question asked (Cancel for one that loses something)
+            std::fprintf(stderr, "%s\n", asked_default_.empty() ? "nothing asked" : asked_default_.c_str());
         } else if (verb == "termdump") {
             term_sync();
             std::fprintf(stderr, "%s\n", term_dump().c_str());

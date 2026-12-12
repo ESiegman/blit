@@ -51,7 +51,8 @@ void usage() {
         "  --size PT          font size in points; overrides the config\n"
         "  --line N           open at line N\n"
         "  --debug-gpu        enable GPU validation (Metal's debug layer, Vulkan's validation layers)\n"
-        "  --info             print the settings and font in use, then exit\n"
+        "  --version          print the version and the build, then exit\n"
+        "  --info             print the version, the settings and font in use, then exit\n"
         "  --doctor           --info and how blit finds the desktop: display server, scales, input method, GPU, fonts, limits\n"
         "  --software         draw with the CPU (Vulkan's lavapipe), not the GPU; as BLIT_SOFTWARE=1\n"
         "  --grammars         list the tree-sitter grammars blit can install\n"
@@ -255,6 +256,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--merge")) compare = "merge";
         else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
             usage();
+            return 0;
+        } else if (!std::strcmp(a, "--version") || !std::strcmp(a, "-V")) {
+            std::printf("%s\n", blit::App::build_line().c_str());
             return 0;
         } else if (!std::strncmp(a, "-NS", 3) || !std::strncmp(a, "-Apple", 6)) {
             ++i;  // macOS launch services pass "-NSSomething value" pairs; not ours

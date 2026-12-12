@@ -110,7 +110,7 @@ void App::git_reflog_entry(const std::string& full, const std::string& said) {
         switch (i) {
             case 0: git_open_text({"show", "--stat", "--patch", "--no-ext-diff", full}, hash); break;
             case 1:
-                if (confirm("Check out " + hash + "? No branch is checked out then: commits made there belong to none until a branch is made.", "Check Out"))
+                if (confirm("Check out " + hash + "? No branch is checked out then: commits made there belong to none until a branch is made.", "Check out"))
                     git_act({"checkout", "--detach", full}, "Check out " + hash);
                 break;
             case 2: git_reset_to(full, "--keep", "reset to " + hash, "Reset"); break;

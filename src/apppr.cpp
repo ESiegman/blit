@@ -676,7 +676,7 @@ void App::pr_create() {
         find_choose(kFindInput, "Title", first, [this](const std::string& title) {
             if (title.empty()) return;
             find_choose(kFindInput, "Description", {}, [this, title](const std::string& body) {
-                if (!confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make It")) return;
+                if (!confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
                 pr_run({"pr", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
                     if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                     const std::string url = first_line(out);

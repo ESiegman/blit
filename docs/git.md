@@ -321,10 +321,10 @@ checked out elsewhere (`git switch` in a terminal, a script) does not take
 the editor away from what you are reading: a message offers the set, and
 its **Bring Back** button opens it.
 Go to file lists them under **This branch**. "Git: Go to a place in this
-branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
-to this branch's working set (or not)" (`\gKn`) shows only those files
+branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\bWn`) shows only those files
 and the folders that hold them, and "Git: Forget this branch's working
-set" (`\gKf`) starts it again. `blit.opt.git.working_set = false` keeps
+set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
@@ -386,7 +386,7 @@ and a pull request is checked out there by git (its head fetched as the
 branch `pr-N`, then switched to). One whose origin is not on GitHub is
 said to be.
 
-**CI runs** go through `gh` too. "Show the CI runs" lists the repository's
+**CI runs** go through `gh` too. "CI: Show the runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
 running, ○ waiting, with the workflow and its number, the commit's title,
 the branch, what started it and when. The one chosen opens a tab of its
@@ -398,7 +398,7 @@ read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
 repository here, so that a compiler's error on CI is a row of the Problems
 tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
-run's failed jobs again" and "Cancel the CI run" do that, each asked first.
+run's failed jobs again" and "CI: Cancel the run" do that, each asked first.
 
 **Workflows written here.** "CI: Check the workflows (actionlint)" (`\ g G w`)
 runs `actionlint` over `.github/workflows` in the output terminal, and
@@ -440,8 +440,8 @@ runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
 here, so a compiler's error on CI is a problem in the file here; r runs
 its failed jobs again and x cancels it, each asked first. Where origin is
 on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
-`git.forges` says is GitLab's, "Git: Pull requests" and "Show the CI runs"
-come here by themselves.
+`git.forges` says is GitLab's, "Git: Pull requests" and "CI: Show the
+runs" come here by themselves.
 
 **CI on the status bar.** On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in

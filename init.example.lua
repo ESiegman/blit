@@ -176,6 +176,18 @@
 -- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
 -- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
 
+---------------------------------------------------------------- the commands
+-- Each kind's commands (in the command search, the command menu and the
+-- macOS menu bar): offered when the project has that kind of target or
+-- code ("auto"), always ("on") or never ("off").
+-- blit.opt.commands.fpga = "auto"    -- an FPGA's: Vivado, the timing paths, the pins, programming it
+-- blit.opt.commands.hdl = "auto"     -- HDL's: simulation, waves, UVM, register maps
+-- blit.opt.commands.mcu = "auto"     -- a microcontroller's: flashing, the probe, RTT, the RTOS, the peripherals
+-- blit.opt.commands.esp32 = "auto"   -- ESP-IDF's: Kconfig, NVS, partitions, secure boot
+-- blit.opt.commands.stm32 = "auto"   -- STM32's: CubeMX, SWO
+-- blit.opt.commands.gpu = "auto"     -- a GPU's: ISA, waves, Omniprobe
+-- blit.opt.commands.matlab = "auto"  -- MATLAB's and Simulink's
+
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of
 -- the files in the working directory.
@@ -242,6 +254,7 @@
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+-- blit.opt.look.ui_scale = 1          -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
 
 ---------------------------------------------------------------- files
 -- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)

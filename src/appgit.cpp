@@ -175,6 +175,10 @@ struct App::GitUi final : GitPanel::Host {
     bool git_on() override { return app.cfg_.git; }
     int panel_px() override { return app.panel_px(); }
     u32 guide_inks() override { return app.guide_inks_; }
+    std::string blame_keys() override {  // (as init.lua's blit.keys may have changed it)
+        SDL_KeyboardEvent e{};
+        return app.command_key_now("Show or hide who changed each line (git blame)", &e) ? chord_text(e.key, e.mod) : std::string();
+    }
     bool mouse_at(int* px, int* py) override {
         if (!app.win_ || SDL_GetMouseFocus() != app.win_ || app.mouse_x_ < 0) return false;
         *px = static_cast<int>(app.mouse_x_ * app.density_) - app.panel_x0(), *py = static_cast<int>(app.mouse_y_ * app.density_) - app.panel_y0();
@@ -297,10 +301,23 @@ std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ?
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 
+// Whether saying yes loses something that cannot be had back (a change
+// thrown away, a branch, a stash, a file written over, a program ended) or
+// lets a folder's own code run: by the word on its button. Then Return is
+// Cancel's, not yes's: Enter pressed by habit never does it.
+bool App::confirm_destructive(std::string_view yes) {
+    for (const std::string_view w : {"Discard", "Delete", "Drop", "Remove", "Write over", "Overwrite", "Reset", "Force", "Trust", "Quit", "Close", "Stop", "Undo",
+                                     "Throw", "Clear", "Run again", "Cancel it", "Rebase", "Amend"})
+        if (yes.starts_with(w)) return true;
+    return false;
+}
+
+// (enter_yes false: Return is `no`'s whatever the word, as for trusting a folder.)
 bool App::confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) {
+    const bool careful = !enter_yes || confirm_destructive(yes);
     const SDL_MessageBoxButtonData buttons[] = {
-        {enter_yes ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u, 1, yes},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | (enter_yes ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT), 0, no},
+        {careful ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
+        {careful ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, no},
     };
     SDL_MessageBoxData box{};
     box.flags = SDL_MESSAGEBOX_WARNING;
@@ -311,7 +328,7 @@ bool App::confirm(const std::string& what, const char* yes, const char* no, bool
     box.buttons = buttons;
     int hit = 0;
 #if BLIT_DEV
-    if (!win_) return asked_ = what, true;  // scripted runs have nobody to ask (the tests read what was asked)
+    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, true;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
 #endif
     SDL_ShowMessageBox(&box, &hit);
     return hit == 1;

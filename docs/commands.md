@@ -69,6 +69,11 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
 | The Build tab; run its chosen task (the Run button); stop it | Cmd+Shift+U; Cmd+Shift+B; Cmd+. | Ctrl+Shift+U; Ctrl+Shift+B; Ctrl+. |
+| The Tests tab / the Targets tab / the Inspector on or off | Cmd+Shift+J / Cmd+Option+G / Cmd+Option+I | Ctrl+Shift+J / Ctrl+Alt+G / Ctrl+Alt+I |
+| Comment or uncomment the lines (the selection's, or the cursor's) | Cmd+/ | Ctrl+/ |
+| Go to a line of the file | Ctrl+G | Ctrl+G |
+| Shut the messages (bottom right) / press the newest one's button | Esc / Cmd+Shift+Enter | Esc / Ctrl+Shift+Enter |
+| blit's manual (in the Markdown preview); every key as it is now: **Show the keys** | F1 | F1 |
 | Flash the board (the run configuration's) | Cmd+Ctrl+B | Alt+Shift+B |
 | A new project (the start screen's New project tab, in a tab of its own) | Cmd+Option+N | Ctrl+Alt+N |
 | Markdown preview, a notebook's view, or an SVG's picture, beside the file | Cmd+Shift+V | Ctrl+Alt+V (Ctrl+Shift+V pastes) |
@@ -168,6 +173,19 @@ clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
 keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
 Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
 words (Ctrl+Shift+P), not in a Mac's symbols.
+
+**Keys the desktop takes first.** Some desktops keep chords for themselves,
+and blit never sees them: GNOME, Xfce and Cinnamon switch workspaces with
+Ctrl+Alt+Left and Right (and move a window there with Ctrl+Alt+Shift and
+the arrows), so the splits are also reached with **Alt+Shift+H, J, K and L**.
+IBus, which blit's typing goes through, opens its emoji box on Ctrl+. and
+Ctrl+; (Stop the build, the command menu: the menu is also on `\` in
+Normal mode) and its Unicode box on Ctrl+Shift+U (Show Build); older IBus
+had emoji on Ctrl+Shift+E (Show Files). On a Mac with a second input
+source, Ctrl+Space (completion) switches the input source. **Show the key
+conflicts** and `blit --doctor` list the desktop's and IBus's chords that
+are a command's too, read from gsettings; to give a command other keys (or
+none), set `blit.keys["Show Build"] = "<C-S-y>"` (or `false`) in init.lua.
 
 Scroll with the wheel or touchpad, or drag the bar at the right edge. Drop a
 file on the window to open it in a tab, or a folder to work in it (as `d`

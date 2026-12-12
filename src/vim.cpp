@@ -6709,7 +6709,7 @@ void Vim::run_one(Editor& ed, std::string line) {
                    "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
                    "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
                    "cfilter", "cl", "clist", "pw", "pwd", "cd", "chd", "chdir", "lcd", "lch", "lchdir", "tcd", "tch", "tchdir", "te", "ter", "term", "terminal",
-                   "windo", "wind", "bufdo", "bufd", "tabdo", "tabd", "mak", "make", "changes"})) {
+                   "windo", "wind", "bufdo", "bufd", "tabdo", "tabd", "mak", "make", "changes", "h", "help"})) {
         outside(name, arg, bang);
     } else if (is({"ret", "retab"})) {
         if (refuse()) return;

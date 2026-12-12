@@ -17,10 +17,12 @@ window gets focus.
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
-default) and what it does. Enter (or Space) changes the one under the
-cursor: a switch flips, a theme is picked from a list, anything else is
-typed (a list's items with commas between). Delete puts it back to its
-default, and O opens init.lua at its line. A change is written into
+default) and what it does, its keys on its first line. Enter changes the
+one under the cursor: a switch flips, a theme or a setting of a few words
+(`look.reduce_motion`'s "system", "on" and "off") is picked from a list,
+anything else is typed (a list's items with commas between). `d` (or
+Delete) puts it back to its default, once you say so, and O opens init.lua
+at its line. Space and Backspace only move, as they do in any text. A change is written into
 init.lua as a line, over the statement that sets it (on a line of its own,
 after another statement, or inside an `if`; the value as far as Lua takes
 it, over lines if it goes on), else over the template's commented-out one
@@ -256,7 +258,18 @@ each mapping takes from another: a mapping made over one of a plugin's (or
 init.lua's), one that is the start of a longer one (and so waits
 `keys.timeout_ms` before it runs), one over a key of blit's own commands,
 one over a key of Vim's own, a plugin's key in the command menu over
-blit's, and two of blit's commands on one chord.
+blit's, and two of blit's commands on one chord, and the desktop's or
+IBus's chords that are a command's too (blit never sees those).
+
+**A command's own keys.** `blit.keys` gives one of blit's commands other
+keys, by its name in the command search: `blit.keys["Show Build"] =
+"<C-S-y>"`, a list for more than one (`{ "<C-S-y>", "<F9>" }`), or `false`
+for none. `<D-...>` is Cmd on a Mac and Ctrl elsewhere, as in `blit.map`.
+The keys it had are no longer the command's (one of them that only it had
+then does nothing; Vim, a terminal and a mapping that want it still get
+it), another command with one of the new keys loses it, and the command
+search, the menus and the hints show the new keys. Reading init.lua again
+starts from blit's own keys.
 
 **The API**, in the table `blit` (lines are numbered from 1, -1 is the
 last; columns are bytes from 1; `buf` is a number, 0 or nil for the file in
@@ -271,6 +284,7 @@ front):
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
 | `blit.cmd(line)`, `blit.normal(keys)`, `blit.feed(keys, remap)` | a command line, Vim keys, keys as if typed |
 | `blit.run(name)` | a command of the command search's, by its name (or the start of it); false if there is none |
+| `blit.keys[name] = keys` | a command's keys: `"<C-S-y>"`, a list of them, or `false` for none (see above) |
 | `blit.mode()`, `blit.count()` | `n`, `no`, `i`, `R`, `v`, `V`, `"\x16"`, `c` |
 | `blit.buf()`, `blit.bufs()`, `blit.info(buf)` | info: `id`, `path`, `name`, `language`, `lines`, `bytes`, `modified`, `readonly` |
 | `blit.lines(buf, first, last)`, `blit.set_lines(buf, first, last, lines)`, `blit.text(buf)` | `set_lines` with `last = first - 1` puts lines in before `first` |

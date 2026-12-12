@@ -607,12 +607,18 @@ void App::settings_lay(Doc& d) {
         else off.push_back(at), style.push_back(st);
     };
     sv.line_item.clear();
+    // (Its keys, first.)
+    mark(4);
+    text += "Enter changes the setting under the cursor \xC2\xB7 d puts it back to its default \xC2\xB7 o opens its line in init.lua \xC2\xB7 / finds one\n";
+    sv.line_item.push_back(~0u);
     for (u32 i = 0; i < sv.items.size(); ++i) {
         const SettingsView::Item& it = sv.items[i];
         if (it.key.empty()) {
             if (!text.empty()) text += '\n', sv.line_item.push_back(~0u);
             mark(3);
-            text += it.title + '\n';
+            std::string title = it.title;  // (init.example.lua's "the font": a heading's capital)
+            if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A');
+            text += title + '\n';
             sv.line_item.push_back(i);
             continue;
         }
@@ -711,14 +717,18 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     }
     const std::string key = settings_key_here();
     switch (k.key) {
+        // (Space and Backspace are Vim's motions, and the leader's: a stray
+        // one never changes init.lua. d and Delete ask first.)
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-        case SDLK_SPACE:
             if (!key.empty()) settings_change(key);
             break;
+        case SDLK_D:
         case SDLK_DELETE:
-        case SDLK_BACKSPACE:
-            if (!key.empty()) settings_write(key, nullptr);
+            if (k.mod & SDL_KMOD_SHIFT) return false;
+            if (key.empty()) break;
+            if (confirm("Put " + key + " back to its default (" + config_lua(config_get(defaults(), key)) + ")? Its line in init.lua goes.", "Reset to the default"))
+                settings_write(key, nullptr);
             break;
         case SDLK_O:
             if (k.mod & SDL_KMOD_SHIFT) return false;
@@ -727,7 +737,7 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
             break;
         default: return false;
     }
-    if (k.key == SDLK_SPACE || k.key == SDLK_O) term_drop_text_ = true;  // (only these make text, which would be typed; another's flag would eat the next key's)
+    if (k.key == SDLK_D || k.key == SDLK_O) term_drop_text_ = true;  // (only these make text, which would be typed; another's flag would eat the next key's)
     dirty_ = true;
     return true;
 }
@@ -760,6 +770,19 @@ void App::settings_change(const std::string& key) {
             ConfigValue v;
             v.kind = ConfigValue::kText;
             v.text = names[static_cast<size_t>(i)];
+            settings_write(key, &v);
+        });
+        return;
+    }
+    // (One of a few words: picked from them, never typed blind.)
+    if (const std::span<const char* const> words = config_choices(key); !words.empty()) {
+        std::vector<std::string> shown;
+        for (const char* w : words) shown.push_back(std::string(w) + (now.kind == ConfigValue::kText && now.text == w ? "  (now)" : ""));
+        find_choose_item(key, shown, [this, key, words](int i) {
+            if (i < 0) return;
+            ConfigValue v;
+            v.kind = ConfigValue::kText;
+            v.text = words[static_cast<size_t>(i)];
             settings_write(key, &v);
         });
         return;

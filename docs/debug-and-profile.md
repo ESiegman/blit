@@ -450,7 +450,7 @@ opens as a variable does: Right or Enter shows its members under it, Left
 shuts it, and it stays open at the next stop.
 
 **A value in its own view.** Stopped, "Show the value at the cursor in its
-own view" (`\ d T`) reads the name at the cursor (or what is selected)
+own view" (`\ d e`) reads the name at the cursor (or what is selected)
 whole: its members, and what each pointer points at, each place once (a
 pointer back to one already read is left closed), 400 values at most. A
 script gives a type a view of its own with `blit.debug.view(type, fn)`:

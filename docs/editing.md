@@ -130,7 +130,21 @@ A message (bottom right) wraps to as many lines as it has, twelve at
 most, broken between words or after a path's `/`, the home folder as `~`;
 one longer than that ends in "…" and has an **All of it** button. Three
 are on show at most, and one said again while it is on show is counted
-("(2×)") rather than shown twice.
+("(2×)") rather than shown twice. When a fourth comes, a plain note goes
+first, then a warning, then an error; a message with a button (Install,
+Trust, Debug the core) goes last. Messages sit over the text, above a
+terminal or a run's output along the bottom right, so they never hide
+the last lines of what ran.
+
+Each message has a close button (×) at its top right. Its own button (the
+word with an arrow) is the only part that does what it offers: a click
+anywhere else on it does nothing. While the pointer is over the messages
+their time stands still. Esc in Normal mode (or with no modes), or
+**Dismiss the messages**, shuts them all; **Press the message's button**
+(Cmd+Shift+Enter, Ctrl+Shift+Enter elsewhere) presses the newest one's
+button. A message whose button was not pressed before it went keeps the
+button in the Messages tool window: choose the message there and press
+its button, or Enter.
 Every message is kept whole: **Show the messages** (in the command search
 and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more
@@ -677,8 +691,15 @@ program and debug commands are offered (on the toolbar, in the command
 search, on the command menu and in the macOS menu bar's Hardware menu)
 only once it can be used. A target whose tools are not here (no Arm
 toolchain, no Vivado or openFPGALoader, no ROCm here or on a machine
-connected) says "Not set up" and offers to set them up. On macOS the menu
-bar's items for kinds of target the project has none of are hidden.
+connected) says "Not set up" and offers to set them up. The commands for
+a kind of target or code the project has none of are left out of the
+command search, the command menu and the macOS menu bar (an RP2040's, an
+nRF's or another Cortex-M's sources count as a microcontroller's; a
+Vitis HLS project's C++ counts as an FPGA's for the HLS commands, and
+another machine's folder, not looked through, keeps them all). To
+offer a kind's commands always, or never, whatever the project has:
+`blit.opt.commands.fpga`, `.hdl`, `.mcu`, `.esp32`, `.stm32`, `.gpu` or
+`.matlab` = `"on"` or `"off"` (`"auto"`, the default, follows the project).
 
 `blit.opt.editor.toolbar = false` (or `tab_bar = false`) gives the plain frame instead: no
 toolbar or strips, the side panel's tools as a row of tabs along its top,
@@ -778,10 +799,10 @@ blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- o
 
 ### Distraction-free and presentation modes
 
-"Toggle distraction-free mode" leaves the text alone: the window goes full
+"Distraction-free mode (on or off)" leaves the text alone: the window goes full
 screen (if it was not), and the tab bars, the breadcrumbs, the line
 numbers, the status bar, the side panel and the minimap go, each coming
-back as it was when the mode is left. "Toggle presentation mode" does the
+back as it was when the mode is left. "Presentation mode (on or off)" does the
 same with the text larger, for showing: `blit.opt.look.presentation_size`
 points, or 1.6 times its size (0, the default). Either command goes from
 one mode to the other; the same one again leaves it. Asking for the side
@@ -1025,7 +1046,7 @@ character is kept whole, on the next row). Markdown files wrap as they
 open (`blit.opt.editor.soft_wrap_languages = {"markdown"}`, a list of
 languages as the status bar names them, `text` for plain text);
 `blit.opt.editor.soft_wrap = true` wraps every file, and **Option+Z**
-("Toggle soft wrap", Alt+Z elsewhere) turns it on or off for the file in
+("Soft wrap (on or off)", Alt+Z elsewhere) turns it on or off for the file in
 front, whatever the settings say. A file larger than 16 MB does not wrap.
 While a file wraps, nothing scrolls sideways.
 
@@ -1143,6 +1164,30 @@ GNOME's "Reduce animation" (`enable-animations`), KDE's animation speed
 set to instant, or macOS's Reduce motion. `blit.opt.look.reduce_motion =
 "on"` stops them whatever the desktop says, `"off"` keeps them, and
 `BLIT_REDUCE_MOTION=1` does the same as `"on"` for one run.
+
+The quieter words of the interface (hints, what is off, a path) are drawn
+at 4.5:1 against the bars and panels or more, and its rules and resting
+icons at 3:1, in every theme: a theme's colour that reads less well is
+moved toward its text's colour until it does.
+
+**The interface's size.** `blit.opt.look.ui_scale` (0.75 to 2.5; 1 the
+usual) makes the bars, panels, menus and messages bigger or smaller, the
+text as it is (its own size is Cmd+= and Cmd+-). **Make the interface
+bigger**, **Make the interface smaller** and **Reset the interface size**
+(`\ u L`, `\ u S`, `\ u R`) change it for the run.
+
+**Screen readers.** On Linux, blit tells a screen reader (Orca, through
+AT-SPI) what has the keyboard: the text of the file in front (its first
+megabyte), its caret and selection, with what is typed and taken out as it
+changes; the box that finds things, what is typed in it and the row
+chosen (read out as it moves); the side panel's tab and row; and every
+message, read out as it comes (an error's at once). It starts when the
+desktop's screen reader is on (`BLIT_A11Y=1` starts it anyway, `0` never),
+and costs nothing otherwise. Where things are on the screen is not told
+yet, nor a terminal's text, the panels' rows other than the Files tab's,
+or the menus. On a Mac, VoiceOver is told the same (the thing with the
+keyboard, as one text element in the window, and the messages as
+announcements) when it is on at blit's start.
 
 ## Terminal
 

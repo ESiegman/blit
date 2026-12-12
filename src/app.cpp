@@ -185,6 +185,7 @@ int App::run(const Options& opt) {
     }
     if (opt_.info) {
         const bool dark = App::dark();
+        std::printf("version     %s\n", build_line().c_str());
         std::printf("init.lua    %s%s\n", init_path_.c_str(), file_stamp(init_path_) ? "" : "  (not there: the defaults)");
         std::printf("theme       %s  (dark: %s, light: %s)\n", (dark ? cfg_.theme_dark : cfg_.theme_light).c_str(),
                     cfg_.theme_dark.c_str(), cfg_.theme_light.c_str());
@@ -1015,6 +1016,9 @@ bool App::open_path(const char* p, bool must_exist) {
     }
     if (!remote && SDL_GetPathInfo(p, nullptr)) recent_add(p, false);  // (one that is there: a new one is not, yet)
     if (!remote) fresh->disk_stamp = file_stamp(p);
+    // (A text report blit wrote in its cache, OpenMP's, a topology's ...: read as one.)
+    static const std::string cache = cache_dir() + "/";
+    if (!remote && full.starts_with(cache) && full.ends_with(".txt")) fresh->report = fresh->read_only = fresh->no_numbers = true;
     fresh->id = next_doc_id_++;
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
     size_t at = pane_->tab + 1;
@@ -2473,7 +2477,7 @@ void App::handle_event(const SDL_Event& e) {
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
                 if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
-                if (toast_mouse_down(e.button)) break;  // a message's button (Install)
+                if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
                 if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
                 if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
@@ -2519,10 +2523,12 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
             hover_update(-1, -1);
+            toast_hover(-1, -1);
             break;
         case SDL_EVENT_MOUSE_MOTION:
             mouse_x_ = e.motion.x;
             mouse_y_ = e.motion.y;
+            if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
             if (context_mouse_motion(e.motion)) break;
             if (leader_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
@@ -2964,6 +2970,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     const bool cmd = k.mod & kCmd;
     const i64 page = std::max(1, visible_rows() - 1);
     if (k.key == SDLK_ESCAPE && script_) script_close_floats();
+    // Esc with nothing else to stop (Normal mode with nothing typed, or no
+    // modes): the messages' boxes shut too (an offer on one stays in the
+    // Messages list). It still goes on to do what it does.
+    if (k.key == SDLK_ESCAPE && script_ && !find_open_ && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) &&
+        (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty())))
+        toasts_dismiss();
 
     if ((find_open_ || cmd || (kCtrlShared && (k.mod & SDL_KMOD_ALT))) && find_key(k)) return;  // the box that finds things is open, or this opens it
     if (const JumpFrom from = jump_from(); panel_key(k)) {  // the side panel had the keyboard, or it was one of its shortcuts
@@ -3369,6 +3381,7 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
+    a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();

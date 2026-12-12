@@ -38,6 +38,7 @@
 #include "grammars.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "textbox.hpp"
 #include "sign.hpp"
 #include "wake.hpp"
 
@@ -216,6 +217,34 @@ std::string stamp_path() { return grammar_dir() + "/update-checked"; }
 }  // namespace
 
 std::string App::version() { return BLIT_VERSION; }
+
+// What this blit is, for `blit --version`, --info and About blit: its
+// version, its kind of build, the system and processor it was built for,
+// and the compiler.
+std::string App::build_line() {
+    std::string out = "blit " + version();
+#if BLIT_DEV
+    out += " (Debug build)";
+#endif
+#if defined(__APPLE__)
+    out += " \xC2\xB7 macOS";
+#elif defined(__linux__)
+    out += " \xC2\xB7 Linux";
+#elif defined(_WIN32)
+    out += " \xC2\xB7 Windows";
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+    out += " arm64";
+#elif defined(__x86_64__) || defined(_M_X64)
+    out += " x86_64";
+#endif
+#if defined(__clang__)
+    out += " \xC2\xB7 Clang " + std::to_string(__clang_major__) + "." + std::to_string(__clang_minor__);
+#elif defined(__GNUC__)
+    out += " \xC2\xB7 GCC " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__);
+#endif
+    return out;
+}
 
 // The latest release asked about: by the user (asked: told either way), or
 // at the start and each hour after (at most once a day, the day counted
@@ -409,6 +438,119 @@ void App::update_install(const std::string& version, const std::string& where, c
                    SDL_RemovePath((file + ".sha256").c_str());
                    notify("blit " + version + " is installed: it starts next time");
                });
+}
+
+}  // namespace blit
+
+namespace blit {
+
+// ---------------------------------------------------------------- the manual, the keys, About
+
+// blit's own manual (docs/*.md): where it was put beside the program
+// (share/blit/manual on Linux, blit.app's Resources/manual), else the
+// sources' (a build of one's own); "" if none is here.
+std::string App::manual_dir() {
+    std::vector<std::string> dirs;
+    if (const char* e = std::getenv("BLIT_MANUAL_DIR"); e && *e) dirs.emplace_back(e);  // (for the tests)
+    std::string self = program_path();
+    if (const size_t slash = self.rfind('/'); slash != std::string::npos) {
+        self.resize(slash);
+        dirs.push_back(self + "/../share/blit/manual");
+        dirs.push_back(self + "/../Resources/manual");
+        dirs.push_back(self + "/manual");
+    }
+#if defined(BLIT_SOURCE_DOCS)
+    dirs.emplace_back(BLIT_SOURCE_DOCS);
+#endif
+    for (const std::string& d : dirs)
+        if (fs_kind(d + "/manual.md") == 1) return d;
+    return {};
+}
+
+// A page of the manual ("" its first page, "commands" the keys, "git"
+// ...) in the Markdown preview, beside its text. With no manual here, the
+// page on GitHub, in the browser.
+void App::manual_open(const std::string& page) {
+    const std::string name = page.empty() ? std::string("manual") : page;
+    const std::string dir = manual_dir();
+    if (dir.empty()) {
+        open_url("https://github.com/ESiegman/blit/blob/main/docs/" + name + ".md");
+        return notify("blit's manual is not beside this blit: its page is opening in the browser");
+    }
+    const std::string path = dir + "/" + name + ".md";
+    if (fs_kind(path) != 1) return notify("The manual has no page called \"" + name + "\"", 1);
+    if (!open_path(path.c_str(), true)) return;
+    pane_->doc->read_only = true;  // (blit's own pages: read, not changed)
+    md_open();
+    dirty_ = true;
+}
+
+// :help, :help TOPIC: the manual's page of that name ("git", "editing"),
+// else the first page with a heading that has the words (its place), else
+// its first page, saying so.
+void App::manual_help(const std::string& topic) {
+    if (topic.empty()) return manual_open({});
+    std::string want = topic;
+    for (char& c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string dir = manual_dir();
+    if (dir.empty()) return manual_open({});
+    if (fs_kind(dir + "/" + want + ".md") == 1) return manual_open(want);
+    std::vector<std::string> pages;
+    for (const FsEntry& e : fs_list(dir))
+        if (!e.dir && e.name.ends_with(".md")) pages.push_back(e.name);
+    std::ranges::sort(pages);
+    for (const std::string& f : pages) {
+        std::string text;
+        if (!fs_read(dir + "/" + f, &text)) continue;
+        u32 line = 1;
+        for (size_t at = 0; at < text.size(); ++line) {
+            const size_t nl = std::min(text.find('\n', at), text.size());
+            if (text[at] == '#' || (text.compare(at, 2, "**") == 0)) {
+                std::string l = text.substr(at, nl - at);
+                for (char& c : l) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (l.find(want) != std::string::npos) {
+                    if (!go_to_place(dir + "/" + f, line, 0)) return;
+                    pane_->doc->read_only = true;
+                    md_open();
+                    return;
+                }
+            }
+            at = nl + 1;
+        }
+    }
+    notify("Nothing in the manual on \"" + topic + "\": its first page instead (Search the documentation\xE2\x80\xA6 looks in other projects' documentation)");
+    manual_open({});
+}
+
+// Every command's keys, as they are on this system now (and with the
+// changes init.lua's blit.keys made), in a tab of their own: the key
+// reference that never goes out of date.
+void App::keys_show() {
+    std::string out = "Keys of " + build_line() + "\n";
+    out += std::string(kPrimaryMod == SDL_KMOD_GUI ? "" : "(Ctrl is the editor's own key here, where a Mac has Cmd.)\n");
+    out += "Every command is also in the command search (" + chord_text(SDLK_P, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)) +
+           ") and in the command menu (\\ in Normal mode, or " + chord_text(SDLK_SEMICOLON, static_cast<SDL_Keymod>(kPrimaryMod)) + ").\n\n";
+    std::vector<std::pair<std::string, std::string>> rows;
+    size_t widest = 0;
+    for (const PaletteItem& it : palette_items(true)) {
+        if (it.keys.empty() || (it.id & 0xC0000000u)) continue;
+        rows.emplace_back(it.keys, it.title);
+        widest = std::max<size_t>(widest, width_of(it.keys));
+    }
+    for (const auto& [keys, title] : rows) out += keys + std::string(widest + 3 - width_of(keys), ' ') + title + "\n";
+    text_tab("Keys", out);
+}
+
+// What this blit is: its version and build, where its manual is; with a
+// button that copies it, for a bug report.
+void App::about_show() {
+    const std::string dir = manual_dir();
+    const std::string text = build_line() + "\nThe manual: " + (dir.empty() ? std::string("https://github.com/ESiegman/blit/tree/main/docs") : dir) +
+                             "\nOpen the manual and Show the keys open it from here; blit --doctor prints this and more for a bug report.";
+    notify_act(text, 0, "Copy", [this, text] {
+        SDL_SetClipboardText(text.c_str());
+        notify("Copied what this blit is");
+    });
 }
 
 }  // namespace blit

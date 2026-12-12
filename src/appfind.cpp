@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <cctype>
 #include <cerrno>
@@ -42,6 +43,8 @@
 
 namespace blit {
 
+std::string command_former_names(std::string_view title);  // (appcommands.cpp)
+
 namespace {
 
 constexpr u32 kMaxRows = 14;  // results shown at once
@@ -59,7 +62,6 @@ constexpr size_t kMostRecent = 8;  // Go to file with nothing typed: how many fi
 
 // The keys the footer names, by what the box is for.
 constexpr std::string_view kCmdEnter = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Enter" : "Ctrl+Enter";
-constexpr std::string_view kCmdShiftO = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+O" : "Ctrl+Shift+O";
 constexpr std::string_view kCmdShiftF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+F" : "Ctrl+Shift+F";
 constexpr std::string_view kCmdShiftH = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+H" : "Ctrl+Shift+H";
 constexpr std::string_view kCmdOptionF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Option+F" : "Ctrl+Alt+F";
@@ -1880,12 +1882,48 @@ void App::Find::load_commands(App& a) {
         if (!(it.id & 0x80000000u) && !a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA; never a plugin's)
         std::string words = it.title + " " + it.keys;
         // (Words a command is looked for by that its name does not have.)
-        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {{"Choose the probe\xE2\x80\xA6", " board cable port"}};
+        // (Other editors' words, VS Code's mostly, for the commands people look for by them.)
+        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {
+            {"Choose the probe\xE2\x80\xA6", " board cable port"},
+            {"Comment or uncomment the lines", " toggle line comment"},
+            {"Go to line\xE2\x80\xA6", " goto line number"},
+            {"Make the text bigger", " zoom in font size increase"},
+            {"Make the text smaller", " zoom out font size decrease"},
+            {"Reset text size", " zoom reset font size"},
+            {"Make the interface bigger", " zoom ui scale"},
+            {"Make the interface smaller", " zoom ui scale"},
+            {"Reset the interface size", " zoom ui scale"},
+            {"Show the keys", " keybindings keyboard shortcuts hotkeys"},
+            {"Open the manual", " help documentation docs"},
+            {"About blit", " version"},
+            {"Command search", " command palette"},
+            {"Go to file", " quick open"},
+            {"Search in files", " find in files grep"},
+            {"Replace in files", " find and replace in files"},
+            {"Show or hide the side panel", " toggle sidebar explorer"},
+            {"Show Files", " explorer sidebar tree"},
+            {"Show or hide the terminal", " toggle panel integrated terminal"},
+            {"Soft wrap (on or off)", " word wrap"},
+            {"Settings", " preferences options configuration"},
+            {"Choose a theme\xE2\x80\xA6", " color colour scheme"},
+            {"Go to a symbol in the project", " workspace symbol"},
+            {"Show the file's outline", " document symbol breadcrumbs"},
+            {"Format the file, or the selected lines", " format document prettier"},
+            {"Rename the symbol\xE2\x80\xA6", " refactor"},
+            {"Move the lines up", " move line up"},
+            {"Move the lines down", " move line down"},
+            {"Split to the right", " split editor"},
+            {"Close the tab", " close editor"},
+            {"Show what this is", " hover"},
+        };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
+        words += command_former_names(it.title);
         for (char& ch : words)
             if (ch == '+') ch = ' ';
-        f.item_syms.push_back(key_symbols(it.keys, *a.font_));
+        // (One that turns something on or off says which it is now, before its keys.)
+        const std::string syms = key_symbols(it.keys, *a.font_);
+        f.item_syms.push_back(it.state < 0 ? syms : std::string(it.state ? "on" : "off") + (syms.empty() ? "" : "  " + syms));
         f.items.push_back(std::move(it.title));
         f.item_keys.push_back(std::move(it.keys));
         f.item_search.push_back(std::move(words));
@@ -2989,7 +3027,7 @@ void App::find_step(int by) {
     Find& f = *find_;
     const std::shared_ptr<const FindResults> r = f.last;
     if (!r || !r->index || r->hits.empty()) {
-        Find::say(*this, "No search in files yet: " + key_symbols(kCmdShiftF, *font_));
+        Find::say(*this, "No search in files yet: " + command_keys_now("Search in files"));
         return;
     }
     const i64 n = static_cast<i64>(r->hits.size());
@@ -3492,6 +3530,21 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 break;
             default: break;
         }
+        // (A hint that names a command's key: the key it has now, as
+        // init.lua's blit.keys may have changed it, and that works here.)
+        std::vector<Hint> live(hints.begin(), hints.end());
+        std::array<std::string, 8> live_keys;
+        {
+            static constexpr std::pair<std::string_view, std::string_view> kOf[] = {
+                {kCmdShiftF, "Search in files"}, {kCmdShiftH, "Replace in files"}, {kCmdOptionF, "Replace in this file"}, {kOptionK, "Command search: find by keys"}};
+            for (size_t i = 0; i < live.size() && i < live_keys.size(); ++i)
+                for (const auto& [lit, title] : kOf)
+                    if (live[i].first == lit) {
+                        SDL_KeyboardEvent e{};
+                        if (command_key_now(title, &e)) live_keys[i] = chord_text(e.key, e.mod), live[i].first = live_keys[i];
+                    }
+            hints = live;
+        }
         if (names || f.mode == kFindAll) where = tilde(f.root);
         if (text) where = f.where_text();  // (and which of its files: the scope)
         // What the footer says in place of where: the question before
@@ -3527,7 +3580,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 empty = reading && !files   ? std::string("Reading the folder\xE2\x80\xA6")
                         : f.shown && !f.shown->note.empty() ? f.shown->note  // (another machine's that cannot be listed: why)
                         : !asked.empty()    ? "No file matches " + quoted
-                        : !panel_root()     ? "Choose a project folder: " + key_symbols(kCmdShiftO, font)
+                        : !panel_root()     ? "Choose a project folder: " + command_keys_now("Open a folder\xE2\x80\xA6")
                                             : "No files in " + tilde(f.root);
             } else if (text) {
                 empty = f.pattern.bad()                                                                   ? std::string("Not a pattern: see below")
@@ -3959,6 +4012,27 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 }
 
 std::string App::find_heading() const { return find_open_ ? find_->prompt : "closed"; }
+
+// For a screen reader: what the box is for, what is typed in it (a secret
+// as stars), and the row chosen in its list ("" none).
+void App::find_a11y(std::string* heading, std::string* typed, std::string* chosen) const {
+    const Find& f = *find_;
+    *heading = f.prompt.empty() ? std::string("Find") : f.prompt;
+    *typed = f.mode == kFindAsk && f.secret ? std::string(f.typed.size(), '*') : f.typed;
+    chosen->clear();
+    if (f.everywhere() || f.nearby()) {
+        if (f.sel < f.near.size()) *chosen = f.near[f.sel].folder.empty() ? f.near[f.sel].name : f.near[f.sel].folder + "/" + f.near[f.sel].name;
+    } else if (f.mode == kFindNames && f.shown && f.sel < f.shown->hits.size()) {
+        *chosen = std::string(f.shown->index->path(f.shown->hits[f.sel].file));
+    } else if (f.mode == kFindText && f.shown && f.sel < f.shown->hits.size()) {
+        const FindHit& h = f.shown->hits[f.sel];
+        *chosen = std::string(f.shown->index->path(h.file)) + " line " + std::to_string(h.line + 1) + ": " + h.text;
+    } else if (f.sel < f.entries.size()) {
+        *chosen = f.entries[f.sel].name;
+        if (f.mode == kFindCommand && f.entries[f.sel].index < f.item_keys.size() && !f.item_keys[f.entries[f.sel].index].empty())
+            *chosen += ", " + f.item_keys[f.entries[f.sel].index];
+    }
+}
 
 // (Tests.) The preview as last drawn: beside or under the rows (and their
 // columns), the file and the line it is of, its first lines (as many as

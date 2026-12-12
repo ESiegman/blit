@@ -558,6 +558,12 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         }
     } else if (r.tool == kRightMessages && script_ && r.sel >= 0 && static_cast<size_t>(r.sel) < script_->messages.size()) {
         const int lh = pt(17);
+        // (An offer its box made and that went untaken: its button, here still.)
+        if (const std::string offer = toast_offer(script_->messages[static_cast<size_t>(r.sel)]); !offer.empty()) {
+            int x = lx;
+            chip(x, y, offer, true, 13, r.sel);
+            y += pt(28);
+        }
         for (const std::string& l : split_lines(script_->messages[static_cast<size_t>(r.sel)])) {
             if (y + lh > y1) break;
             ui.text(lx, y, lh, l, 11.5f, c.text, false, lr - lx);
@@ -643,6 +649,9 @@ void App::right_act(int kind, int arg, int clicks) {
         case 11: script_panel_act(right_script_id_, arg); break;
         case 12:
             if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(arg)]), true);
+            break;
+        case 13:  // (a message's offer, kept: done)
+            if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(arg)]);
             break;
         case 5:
             if (script_) script_->messages.clear(), script_->message_levels.clear(), script_->message_times.clear();
@@ -756,6 +765,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_KP_ENTER:
             if (r.tool == kRightOutline) right_go(at), r.focus = false;
             else if (r.tool == kRightHistory) history_compare(pane_->doc->id, r.hist, at);
+            else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)
             if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(at)]), true);

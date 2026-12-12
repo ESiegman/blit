@@ -40,6 +40,8 @@ int blit_mac_notify_for(const char* title, const char* body, unsigned long long 
 // separator.
 void blit_mac_menu_handler(void (*handler)(int id));
 void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key, unsigned mods);
+// Every item of blit's command `id`: its key equivalent now (key 0: none).
+void blit_mac_menu_key(int id, unsigned key, unsigned mods);
 // The application menu's item whose title starts so ("Settings", "Quit")
 // runs blit's command `id`: Quit asks about unsaved changes as Cmd+Q does.
 void blit_mac_menu_app_item(const char* starts, int id);
@@ -61,6 +63,17 @@ int blit_mac_menu_press(const char* menu, const char* title);
 // system's way (the dot in its close button), and the file it shows
 // (Cmd-click on its title): "" or null, none.
 void blit_mac_window_edited(void* window, int edited, const char* path);
+
+// Screen readers (VoiceOver), src/atspi.cpp's A11y on macOS: whether
+// VoiceOver is on; the thing that has the keyboard, as one accessibility
+// element in the key window (kind: 0 a file's text, 1 a terminal, 2 a box
+// typed in, 3 a list's row, 4 a label; text NULL: the same as last time;
+// caret and selection in UTF-8 bytes of the text); a message read out
+// (urgent: an error's, at once). On the main thread.
+int blit_mac_voiceover_on(void);
+void blit_mac_a11y_focus(unsigned long long id, int kind, const char* name, const char* description, const char* text, unsigned long long caret,
+                         unsigned long long sel0, unsigned long long sel1, int editable);
+void blit_mac_a11y_announce(const char* text, int urgent);
 
 #ifdef __cplusplus
 }

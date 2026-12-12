@@ -1285,7 +1285,7 @@ void Builds::build_run(int index, const std::string& chosen) {
         for (const State::Run& r : u.runs)
             if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
-                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run Again"))
+                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
                     return;
                 was = r.doc;
             }

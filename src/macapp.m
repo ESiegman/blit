@@ -251,6 +251,33 @@ void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key
     }
 }
 
+static void blit_menu_key_in(NSMenu* m, NSInteger tag, NSString* equivalent, NSEventModifierFlags flags) {
+    for (NSMenuItem* item in m.itemArray) {
+        if (item.submenu != nil) blit_menu_key_in(item.submenu, tag, equivalent, flags);
+        else if (item.target == g_menu_target && item.tag == tag) {
+            item.keyEquivalent = equivalent;
+            item.keyEquivalentModifierMask = flags;
+        }
+    }
+}
+
+void blit_mac_menu_key(int id, unsigned key, unsigned mods) {
+    @autoreleasepool {
+        if (NSApp == nil || [NSApp mainMenu] == nil) return;
+        NSString* equivalent = @"";
+        if (key) {
+            unichar c = (unichar)key;
+            equivalent = [NSString stringWithCharacters:&c length:1];
+        }
+        NSEventModifierFlags flags = 0;
+        if (mods & 1) flags |= NSEventModifierFlagCommand;
+        if (mods & 2) flags |= NSEventModifierFlagShift;
+        if (mods & 4) flags |= NSEventModifierFlagOption;
+        if (mods & 8) flags |= NSEventModifierFlagControl;
+        blit_menu_key_in([NSApp mainMenu], id, equivalent, flags);
+    }
+}
+
 void blit_mac_menu_done(void) {
     @autoreleasepool {
         if (NSApp == nil) return;
@@ -360,5 +387,153 @@ int blit_mac_menu_press(const char* menu, const char* title) {
         NSMenuItem* item = [m itemAtIndex:i];
         if (g_menu_handler && item.action == @selector(run:)) g_menu_handler((int)item.tag);
         return 1;
+    }
+}
+
+// Screen readers: the one element VoiceOver reads (what has the keyboard),
+// a child of the key window's content view, which answers as the focused
+// element while it is there.
+@interface BlitA11yElement : NSAccessibilityElement
+@property(nonatomic, copy) NSString* blitText;
+@property(nonatomic) NSRange blitSelection;
+@property(nonatomic) unsigned long long blitId;
+@property(nonatomic, weak) NSView* blitView;
+@end
+
+@implementation BlitA11yElement
+- (NSString*)accessibilityValue {
+    return self.blitText ? self.blitText : @"";
+}
+- (NSInteger)accessibilityNumberOfCharacters {
+    return (NSInteger)self.blitText.length;
+}
+- (NSRange)accessibilitySelectedTextRange {
+    return self.blitSelection;
+}
+- (NSString*)accessibilitySelectedText {
+    return [self accessibilityStringForRange:self.blitSelection];
+}
+- (NSRange)accessibilityVisibleCharacterRange {
+    return NSMakeRange(0, self.blitText.length);
+}
+- (NSString*)accessibilityStringForRange:(NSRange)range {
+    const NSUInteger n = self.blitText.length;
+    if (range.location > n) return @"";
+    if (range.length > n - range.location) range.length = n - range.location;
+    return [self.blitText substringWithRange:range];
+}
+- (NSInteger)accessibilityLineForIndex:(NSInteger)index {
+    NSString* t = self.blitText ? self.blitText : @"";
+    const NSUInteger end = MIN((NSUInteger)MAX(index, 0), t.length);
+    NSInteger line = 0;
+    for (NSUInteger i = 0; i < end; ++i)
+        if ([t characterAtIndex:i] == '\n') ++line;
+    return line;
+}
+- (NSRange)accessibilityRangeForLine:(NSInteger)line {
+    NSString* t = self.blitText ? self.blitText : @"";
+    NSUInteger start = 0;
+    for (NSInteger l = 0; l < line && start <= t.length; ++l) {
+        const NSRange nl = [t rangeOfString:@"\n" options:0 range:NSMakeRange(start, t.length - start)];
+        if (nl.location == NSNotFound) return NSMakeRange(t.length, 0);
+        start = nl.location + 1;
+    }
+    const NSRange nl = [t rangeOfString:@"\n" options:0 range:NSMakeRange(start, t.length - start)];
+    return NSMakeRange(start, (nl.location == NSNotFound ? t.length : nl.location + 1) - start);
+}
+- (NSInteger)accessibilityInsertionPointLineNumber {
+    return [self accessibilityLineForIndex:(NSInteger)self.blitSelection.location];
+}
+- (BOOL)isAccessibilityFocused {
+    return YES;
+}
+- (NSRect)accessibilityFrame {
+    NSView* v = self.blitView;
+    if (v == nil || v.window == nil) return NSZeroRect;
+    return [v.window convertRectToScreen:[v convertRect:v.bounds toView:nil]];
+}
+- (id)accessibilityParent {
+    return self.blitView;
+}
+@end
+
+static BlitA11yElement* g_a11y;
+
+// The content view's class answers with the element as its focused one
+// (added to that class once; any other view of it answers as before).
+static id blit_a11y_focused(id self, SEL sel) {
+    if (g_a11y != nil && g_a11y.blitView == self) return g_a11y;
+    IMP up = class_getMethodImplementation([NSView class], sel);
+    return ((id(*)(id, SEL))up)(self, sel);
+}
+
+int blit_mac_voiceover_on(void) {
+    return [[NSWorkspace sharedWorkspace] isVoiceOverEnabled] ? 1 : 0;
+}
+
+// UTF-16 units (an NSString's) of the first `bytes` bytes of UTF-8 text.
+static NSUInteger blit_utf16_of(const char* text, unsigned long long bytes) {
+    NSUInteger units = 0;
+    for (unsigned long long i = 0; i < bytes && text[i]; ++i) {
+        const unsigned char c = (unsigned char)text[i];
+        if ((c & 0xC0) == 0x80) continue;  // (a continuation byte)
+        units += c >= 0xF0 ? 2 : 1;        // (past the first plane: a surrogate pair)
+    }
+    return units;
+}
+
+void blit_mac_a11y_focus(unsigned long long id, int kind, const char* name, const char* description, const char* text, unsigned long long caret,
+                         unsigned long long sel0, unsigned long long sel1, int editable) {
+    @autoreleasepool {
+        NSWindow* w = NSApp.keyWindow ? NSApp.keyWindow : NSApp.mainWindow;
+        NSView* v = w.contentView;
+        if (v == nil) return;
+        static NSString* last_text;
+        static char* last_utf8;
+        if (text) {
+            free(last_utf8);
+            last_utf8 = strdup(text);
+            last_text = [NSString stringWithUTF8String:text];
+            if (last_text == nil) last_text = @"";
+        }
+        const BOOL fresh = g_a11y == nil || g_a11y.blitId != id || g_a11y.blitView != v;
+        if (g_a11y == nil) g_a11y = [[BlitA11yElement alloc] init];
+        if (g_a11y.blitView != v) {
+            static Class added;
+            if (added != [v class]) {
+                added = [v class];
+                class_replaceMethod(added, @selector(accessibilityFocusedUIElement), (IMP)blit_a11y_focused, "@@:");
+            }
+            g_a11y.blitView = v;
+            [v setAccessibilityChildren:@[ g_a11y ]];
+        }
+        g_a11y.accessibilityRole = kind == 2 ? NSAccessibilityTextFieldRole : kind >= 3 ? NSAccessibilityStaticTextRole : NSAccessibilityTextAreaRole;
+        g_a11y.accessibilityLabel = [NSString stringWithUTF8String:name ? name : ""];
+        g_a11y.accessibilityHelp = description && *description ? [NSString stringWithUTF8String:description] : nil;
+        g_a11y.accessibilityEnabled = YES;
+        NSString* role = NSAccessibilityRoleDescription(g_a11y.accessibilityRole, nil);
+        g_a11y.accessibilityRoleDescription = kind <= 1 && !editable ? [role stringByAppendingString:@", read only"] : role;
+        const BOOL changed = text != NULL && ![g_a11y.blitText isEqualToString:last_text];
+        g_a11y.blitText = last_text ? last_text : @"";
+        const char* t = last_utf8 ? last_utf8 : "";
+        const NSUInteger lo = blit_utf16_of(t, sel1 > sel0 ? sel0 : caret), hi = blit_utf16_of(t, sel1 > sel0 ? sel1 : caret);
+        const NSRange sel = NSMakeRange(lo, hi - lo);
+        const BOOL moved = !NSEqualRanges(sel, g_a11y.blitSelection);
+        g_a11y.blitSelection = sel;
+        g_a11y.blitId = id;
+        if (fresh) NSAccessibilityPostNotification(g_a11y, NSAccessibilityFocusedUIElementChangedNotification);
+        else if (changed) NSAccessibilityPostNotification(g_a11y, NSAccessibilityValueChangedNotification);
+        if (!fresh && moved) NSAccessibilityPostNotification(g_a11y, NSAccessibilitySelectedTextChangedNotification);
+    }
+}
+
+void blit_mac_a11y_announce(const char* text, int urgent) {
+    @autoreleasepool {
+        NSString* said = [NSString stringWithUTF8String:text ? text : ""];
+        if (said.length == 0) return;
+        NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : said,
+            NSAccessibilityPriorityKey : @(urgent ? NSAccessibilityPriorityHigh : NSAccessibilityPriorityMedium)
+        });
     }
 }

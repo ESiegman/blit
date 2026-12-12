@@ -1,4 +1,4 @@
-// Batch jobs (slurm.hpp): "Submit the file as a Slurm job" runs sbatch on
+// Batch jobs (slurm.hpp): "Slurm: Submit the file as a job" runs sbatch on
 // the file in front, on its machine; the jobs submitted are watched by a
 // thread that asks squeue (then scontrol, once the queue has let one go)
 // only while one of them is still in the queue. They are rows of the Build
@@ -191,7 +191,7 @@ void App::jobs_start() {
     });
 }
 
-// "Submit the file as a Slurm job": sbatch on the file in front (saved), in its folder.
+// "Slurm: Submit the file as a job": sbatch on the file in front (saved), in its folder.
 void App::job_submit() {
     const Doc& d = *pane_->doc;
     const std::string path = d.ed.path;

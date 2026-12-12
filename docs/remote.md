@@ -371,7 +371,7 @@ the agent runs where srun puts it, with the job's GPUs and its
 --jobid=48211 --overlap*. A notebook's kernel can go there alone with
 `blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
 
-**Batch jobs.** "Submit the file as a Slurm job" runs `sbatch --parsable`
+**Batch jobs.** "Slurm: Submit the file as a job" runs `sbatch --parsable`
 on the file in front (saved), in its folder, on its machine: the bottom
 line says *Submitted batch job 48211*, and the job is a row of a Jobs
 section in the Build tab (its id, its state as squeue writes it short,

@@ -91,9 +91,9 @@ def test_recent_commands(t):
     W = t.path("work")
     script = "workdir:%s;frame;key:cmd+shift+p;text:toggle soft wrap;key:Return;key:cmd+shift+p;finddump" % W
     got = last(t.once(script, W + "/README.md", size=NARROW))
-    t.check("a command run: first of those listed with nothing typed", re.sub(r" .*", "", got.split(">", 1)[1]) if ">" in got else got, "Toggle")
+    t.check("a command run, found by the name it had (Toggle soft wrap): first of those listed with nothing typed", re.sub(r" .*", "", got.split(">", 1)[1]) if ">" in got else got, "Soft")
     got = last(t.once("workdir:%s;frame;key:cmd+shift+p;finddump" % W, W + "/README.md", size=NARROW))
-    t.check("and the next time", re.sub(r" .*", "", got.split(">", 1)[1]) if ">" in got else got, "Toggle")
+    t.check("and the next time", re.sub(r" .*", "", got.split(">", 1)[1]) if ">" in got else got, "Soft")
 
 
 def test_pinned(t):

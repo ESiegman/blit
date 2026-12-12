@@ -240,6 +240,7 @@ public:
     bool ignore_case = false, smart_case = false;
     // What goes before and after a line to make a comment of it (gc): "// "
     // and "", or "<!-- " and " -->". Both empty: the language has none.
+    void toggle_comment(Editor& ed, u64 line0, u64 line1);  // gc over those lines (the App's Cmd+/ too, with no modes)
     std::string comment_left, comment_right;
     // How its lines indent (none: each new line as far in as the one before).
     const IndentRules* indent_rules = nullptr;
@@ -427,7 +428,6 @@ private:
     bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
     bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
-    void toggle_comment(Editor& ed, u64 line0, u64 line1);
     bool commented(const Editor& ed, u64 line) const;
     void put(Editor& ed, bool before, u32 count, bool then_after = false, bool reindent = false);
     void enter_insert(Editor& ed, u32 count, Mode mode = kInsert);

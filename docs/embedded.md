@@ -1413,7 +1413,7 @@ that enum type, the number written again as `7'h..`.
 
 ## Which interrupts and tasks share which globals
 
-**Show which interrupts and tasks share which globals** (`\hh`) reads the
+**Show which interrupts and tasks share which globals** (`\hog`) reads the
 project's C and C++ and finds its entry points:
 
 - `main`, `app_main`, and Arduino's `setup` and `loop`.
@@ -1573,7 +1573,7 @@ zeroed) and its symbols, biggest first (**s** sorts them by address).
 a section's as it is where it runs. A `.hex` or `.srec` that is not one
 opens as text.
 
-**Compare with another image…** compares the image in front (else the
+**Compare the firmware image with another build…** compares the image in front (else the
 board's firmware) with one chosen: a tab says they are the same, or lists
 the address ranges where bytes differ and those only one of them has.
 Enter on one shows both images' bytes there.
@@ -1741,7 +1741,7 @@ HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
 
 The board can name the inputs in its run configuration, `"board": { ...,
 "ppk2": { "D0": "radio send", "D3": "sensor read" } }`. **Show the
-energy per region** (`\he`) reads the last recording (this session's, or
+energy per region** (`\hPe`) reads the last recording (this session's, or
 the newest in blit's cache) and writes a table. For each input that went
 high it gives the passes, the energy of each on average, the time high,
 the energy in all, its share and the mean current. A last row covers the

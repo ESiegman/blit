@@ -12,7 +12,7 @@
 // PROJECT/..., taken as the repository's here); r runs its failed jobs
 // again and x cancels it (each asked first). Where origin is on a host
 // named gitlab (or git.forge, git.forges say it is GitLab's), "Git: Pull
-// requests" and "Show the CI runs" come here.
+// requests" and "CI: Show the runs" come here.
 
 #include <SDL3/SDL.h>
 
@@ -354,7 +354,7 @@ bool App::gitlab_key(const SDL_KeyboardEvent& k) {
         case SDLK_X: {
             term_drop_text_ = true;
             const bool cancel = k.key == SDLK_X;
-            if (!confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel It" : "Run Again")) return true;
+            if (!confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel it" : "Run again")) return true;
             glab_run({"api", "-X", "POST", "projects/:id/pipelines/" + std::to_string(p->id) + (cancel ? "/cancel" : "/retry")},
                      [this, p, cancel](int c, const std::string& o, const std::string& e) {
                          if (c != 0) return notify(glab_failed(c, o, e), 1);

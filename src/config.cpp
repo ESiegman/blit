@@ -13,12 +13,6 @@ namespace blit {
 
 namespace {
 
-// The keys for git's blame column, for a message (this file knows nothing of SDL).
-#if defined(__APPLE__)
-constexpr const char* kBlameKeys = "Cmd+Option+B";
-#else
-constexpr const char* kBlameKeys = "Ctrl+Alt+B";
-#endif
 
 constexpr Rgb hex(u32 v) {
     return {static_cast<float>((v >> 16) & 255) / 255.0f, static_cast<float>((v >> 8) & 255) / 255.0f,
@@ -572,6 +566,12 @@ struct Parser {
             h.env.push_back(var + "=" + s);
             return;
         }
+        if (key == "look.ui_scale") {
+            double n = 0;
+            if (!as_number(v, &n) || n < 0.75 || n > 2.5) return warn("look.ui_scale should be a number from 0.75 to 2.5 (1 is the usual size)");
+            c.ui_scale = static_cast<float>(n);
+            return;
+        }
         if (key == "look.presentation_size") {
             double n = 0;
             if (!as_number(v, &n) || n < 0 || n > 96) return warn("look.presentation_size should be a size from 6 to 96, or 0");
@@ -616,6 +616,21 @@ struct Parser {
             if (printed.empty() || !as_string(v, &to)) return warn(std::string(key) + " should be a folder, like paths.map[\"/build/src\"] = \"src\"");
             std::erase_if(c.path_map, [&](const auto& m) { return m.first == printed; });
             if (!to.empty()) c.path_map.emplace_back(printed, to);
+            return;
+        }
+        if (key == "commands.fpga" || key == "commands.hdl" || key == "commands.mcu" || key == "commands.esp32" || key == "commands.stm32" || key == "commands.gpu" ||
+            key == "commands.matlab") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
+            (key == "commands.fpga"    ? c.cmd_fpga
+             : key == "commands.hdl"   ? c.cmd_hdl
+             : key == "commands.mcu"   ? c.cmd_mcu
+             : key == "commands.esp32" ? c.cmd_esp
+             : key == "commands.stm32" ? c.cmd_stm
+             : key == "commands.gpu"   ? c.cmd_gpu
+                                       : c.cmd_matlab) = m;
             return;
         }
         if (key == "terminal.predict") {
@@ -830,7 +845,7 @@ struct Parser {
             return;
         }
         if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
-        if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when ") + kBlameKeys + " or the Git tab's Blame turns it on");
+        if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when the command Show or hide who changed each line (git blame), or the Git tab's Blame, turns it on"));
         if (key == "search.ignore") {
             if (!as_string_array(v, &c.search_ignore)) warn("search.ignore should be a list like [\"*.log\", \"/dist/\"]");
             return;
@@ -1310,6 +1325,7 @@ const Getter kGetters[] = {
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
+    BLIT_GET("look.ui_scale", num(c.ui_scale)),
     BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
     BLIT_GET("editor.modal", flag(c.modal)),
     BLIT_GET("syntax.parser_dirs", list(c.parser_dirs)),
@@ -1335,6 +1351,13 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.predict", str(c.term_predict)),
     BLIT_GET("terminal.osc52", str(c.term_osc52)),
     BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
+    BLIT_GET("commands.fpga", str(c.cmd_fpga)),
+    BLIT_GET("commands.hdl", str(c.cmd_hdl)),
+    BLIT_GET("commands.mcu", str(c.cmd_mcu)),
+    BLIT_GET("commands.esp32", str(c.cmd_esp)),
+    BLIT_GET("commands.stm32", str(c.cmd_stm)),
+    BLIT_GET("commands.gpu", str(c.cmd_gpu)),
+    BLIT_GET("commands.matlab", str(c.cmd_matlab)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
     BLIT_GET("terminal.env_run", flag(c.term_env_run)),
@@ -1411,6 +1434,19 @@ std::string config_lua(const ConfigValue& v) {
         }
         default: return {};
     }
+}
+
+// The words a setting can be, for one that is one of a few ("" none: any value of its kind).
+std::span<const char* const> config_choices(std::string_view key) {
+    static constexpr const char* kOnOff[] = {"auto", "on", "off"};
+    static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
+    static constexpr const char* kMotion[] = {"system", "on", "off"};
+    static constexpr const char* kPoll[] = {"network", "always", "never"};
+    if (key == "terminal.predict" || key.starts_with("commands.")) return kOnOff;
+    if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
+    if (key == "look.reduce_motion") return kMotion;
+    if (key == "panel.watch_poll") return kPoll;
+    return {};
 }
 
 std::span<const char* const> config_keys() {

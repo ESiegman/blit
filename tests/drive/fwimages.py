@@ -108,9 +108,9 @@ def test_the_images(t):
         rec[-1] = (-sum(rec[:-1])) & 0xFF
         hexl[1] = ":" + rec.hex().upper()
         t.write("fw/changed.hex", "\n".join(hexl))
-        b("open:" + p + "/fw.elf;settle;command:Compare with another image…;text:fw.hex;key:Return;settle")
+        b("open:" + p + "/fw.elf;settle;command:Compare the firmware image with another build…;text:fw.hex;key:Return;settle")
         t.check("fw.elf with fw.hex: the same", hashed(b.one("fwdump").split("|")[0]), "fw.elf ⇄ fw.hex: the same (# in 1 range)")
-        b("command:Compare with another image…;text:changed.hex;key:Return;settle")
+        b("command:Compare the firmware image with another build…;text:changed.hex;key:Return;settle")
         lines = b.one("fwdump").split("|")
         t.check("fw.elf with a changed HEX: one byte", [lines[0], hashed(lines[2]) if len(lines) > 2 else ""],
                 ["fw.elf ⇄ changed.hex: 1 difference", "  0x08000000  #  differ"])

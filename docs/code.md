@@ -146,7 +146,7 @@ case: a match all in capitals is replaced in capitals, one all in small
 letters in small letters, one with a capital first with a capital first
 (`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
 mix is replaced as typed. Each is in the command search too (**Find: whole
-words on or off**, **Replace: keep each match's case, or not**).
+words on or off**, **Replace: keep each match's case (on or off)**).
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of
