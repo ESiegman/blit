@@ -19,12 +19,15 @@ minisign -V -m install.sh -P "$(tail -1 packaging/release-key.pub)"   # (the key
 sh install.sh
 ```
 
-It fetches the latest release, checks its SHA-256 against the `.sha256`
-published beside it and, where minisign 2.0 or later is installed, its
-signature against the release key (key ID `0ACB72C84297816A`; without
-minisign it says the signature was not checked, and `--verify` refuses
-to go on), and puts it where you alone can write, so that blit can
-update itself there (see Updates below):
+The installer fetches the latest release and checks it:
+
+- its SHA-256, against the `.sha256` published beside it;
+- its signature, against the release key (key ID `0ACB72C84297816A`),
+  where minisign 2.0 or later is installed. Without minisign it says the
+  signature was not checked; with `--verify` it then refuses to go on.
+
+It puts blit where you alone can write, so that blit can update itself
+there (see [Updates](#updates)):
 
 - macOS: blit.app in `/Applications` (or `~/Applications` when
   `/Applications` cannot be written to). Fetched by curl, it carries no
@@ -39,15 +42,19 @@ Either way the `blit` command is linked into `/usr/local/bin`, or
 `~/.local/bin` when that cannot be written to (it says so if that is not
 on the PATH). What it put in place is listed in
 `~/.local/share/blit/installed`. Running it again installs the latest
-over what is there; `sh -s -- --version v0.2.0` installs that release,
-`--dir` and `--bin` choose other folders, `--no-menu` leaves out the
-Linux menu entry, and `--system` (as root, Linux) installs for everyone
-in `/opt/blit` and `/usr/local` (blit cannot update itself there; run the
-installer again for a new release). On Linux `--dir` names a folder of
-blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each update replaces
-it whole, so the installer refuses a folder that has other things in it,
-and marks the one it fills (`share/blit/installed-by-blit`) so that
-updates and `--uninstall` only ever replace or remove that folder.
+release over what is there. Its options (`sh -s -- OPTION`):
+
+- `--version v0.2.0` installs that release.
+- `--dir` and `--bin` choose other folders. On Linux `--dir` names a
+  folder of blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each
+  update replaces it whole, so the installer refuses a folder that holds
+  other things. It marks the folder it fills
+  (`share/blit/installed-by-blit`), and updates and `--uninstall` only
+  ever replace or remove that folder.
+- `--no-menu` leaves out the Linux menu entry.
+- `--system` (as root, on Linux) installs for everyone, in `/opt/blit` and
+  `/usr/local`. blit cannot update itself there: run the installer again
+  for a new release.
 
 ## From the Releases page
 
@@ -153,37 +160,42 @@ started, `=0` never.
 
 ## Updates
 
-A blit from the Releases page looks for a newer release on
-GitHub when it starts, and again each day it is left open
-(`blit.opt.updates.check = false` stops that); "Check for updates" looks
+A blit from the Releases page looks for a newer release on GitHub when
+it starts, and again each day it is left open
+(`blit.opt.updates.check = false` stops that). "Check for updates" looks
 at any time. None of it holds up the start or the typing: curl, the
-checksum and the swap are programs run apart. If there is a newer
-release, blit fetches the file for this blit, checks its SHA-256 against
-the `.sha256` published beside it, checks its minisign signature (the
-`.minisig2` beside it) against the release key built into this blit, and
-puts it in place: blit.app is
-unpacked beside the one there and the two swapped, the installer's
-`~/.local/opt/blit` the same from the tarball, the AppImage written
-beside it and renamed over it. The new version is the one that starts
-next time. A blit the installer put in place, an AppImage, or blit.app
-in an Applications folder is updated without asking
-(`blit.opt.updates.auto = false` asks first: at the start, with a
-message whose Install button installs it); any other blit.app (one built
-here) is asked about first. A blit installed some other way (Homebrew,
-the tarball unpacked by hand, a build of your own) is only told that a
-new release is out; a build of your own never looks by itself.
+checksum and the swap are programs run apart.
 
-The signature is what makes an update safe: the `.sha256` comes from the
+When there is a newer release, blit fetches the file for this blit and
+checks its SHA-256 and its minisign signature (the `.minisig2` beside
+it), against the release key built into this blit. Then it puts it in
+place. blit.app is unpacked beside the one there, and the two are
+swapped; the installer's `~/.local/opt/blit` is done the same way from
+the tarball; an AppImage is written beside the old one and renamed over
+it. The new version starts next time.
+
+- A blit the installer put in place, an AppImage, or blit.app in an
+  Applications folder is updated without asking.
+  `blit.opt.updates.auto = false` asks first, at the start, with an
+  Install button.
+- Any other blit.app (one built here) is asked about first.
+- A blit installed some other way (Homebrew, the tarball unpacked by hand,
+  a build of your own) is only told that a new release is out. A build of
+  your own never looks by itself.
+
+The signature is what makes an update safe. The `.sha256` comes from the
 same release as the file, so anyone who could publish a release could
-match it, but the release key's secret half is kept off GitHub. The key
-is minisign 2.0's default kind, SLH-DSA (post-quantum: a `.minisig2`
-signature), and blit takes minisign's older Ed25519 keys and `.minisig`
-signatures too. A blit built with the key (`packaging/release-key.pub`,
-built in when it is in the sources) installs only a file signed by it, and signed as that very
-file (its name, with its version, in the signature's trusted comment, so
-an older release's file cannot pass for a newer one); a release without a
-signature is not even fetched, and one whose signature is not good is
-deleted, each said. `blit --verify-release FILE NAME` makes the same
+match it; the release key's secret half is kept off GitHub. The key is
+minisign 2.0's default kind, SLH-DSA (post-quantum, with a `.minisig2`
+signature). blit takes minisign's older Ed25519 keys and `.minisig`
+signatures too.
+
+A blit built with the key (`packaging/release-key.pub`, built in when it
+is in the sources) installs only a file signed by it, and signed as that
+very file. The file's name, with its version, is in the signature's
+trusted comment, so an older release's file cannot pass for a newer one.
+A release without a signature is not even fetched, and one whose
+signature is not good is deleted; blit says which. `blit --verify-release FILE NAME` makes the same
 check by hand. `packaging/release-key.pub` may hold backup keys after
 the first, kept offline: a release signed by any key built in is taken,
 so losing one key does not strand an installed blit. Updates are fetched
