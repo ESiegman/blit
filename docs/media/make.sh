@@ -178,7 +178,9 @@ want theme && anim theme 2 "frame" "command:Choose a theme;frame" "key:Down;fram
 want commands && shot commands "open:$demo/src/main.cpp;frame;key:cmd+shift+p;text:split;frame;frame"
 
 # A new project, from a form.
-want newproject && shot newproject "newproject;project:name=gravity;project:where=$HOME/projects;frame;frame"
+# (projectwait: the machine's libraries looked up first, so the form shows
+# them and not "Looking…".)
+want newproject && shot newproject "newproject;project:name=gravity;project:where=$HOME/projects;projectwait;frame;frame"
 
 # Peek: the definition of step() in a box under the line that calls it.
 if want peek && command -v clangd >/dev/null; then
