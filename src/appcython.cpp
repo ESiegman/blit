@@ -5,18 +5,19 @@
 
 #include <functional>
 
-#include "app.hpp"
+#include "appcython.hpp"
 #include "buildscan.hpp"
 #include "cython.hpp"
 #include "fsio.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
-void App::cython_annotate() {
-    if (!pane_ || !pane_->doc || pane_->doc->ed.path.empty()) return notify("Annotate: a Cython file (.pyx) in front", 1);
-    const std::string path = full_path(pane_->doc->ed.path);
-    if (!path.ends_with(".pyx") && !path.ends_with(".py")) return notify("Annotate: a Cython file (.pyx, or a .py in pure Python mode) in front", 1);
-    if (is_remote(path)) return notify("Cython is annotated here, on this machine's files", 1);
+void CythonFeature::annotate() {
+    const std::string path = core_.front_path();
+    if (path.empty()) return core_.notify("Annotate: a Cython file (.pyx) in front", 1);
+    if (!path.ends_with(".pyx") && !path.ends_with(".py")) return core_.notify("Annotate: a Cython file (.pyx, or a .py in pure Python mode) in front", 1);
+    if (is_remote(path)) return core_.notify("Cython is annotated here, on this machine's files", 1);
     std::string text;
     fs_read(path, &text, 16u << 20);
     const std::string dir = cache_dir() + "/cython/" + std::to_string(std::hash<std::string>{}(path));
@@ -24,17 +25,17 @@ void App::cython_annotate() {
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string name = path.substr(path.rfind('/') + 1), stem = name.substr(0, name.rfind('.'));
     const std::string out_c = dir + "/" + stem + ".c", html = dir + "/" + stem + ".html";
-    if (!fs_write(html, "", &err)) return notify("Cannot write " + html + ": " + err, 1);
-    notify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
-    host_run({}, {"sh", "-c", cython_command(path, text, out_c)}, parent_of(path), [this, path, name, html](int code, const std::string& out, const std::string& errs) {
-        unnotify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
+    if (!fs_write(html, "", &err)) return core_.notify("Cannot write " + html + ": " + err, 1);
+    core_.notify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
+    core_.host_run({}, {"sh", "-c", cython_command(path, text, out_c)}, parent_of(path), [this, path, name, html](int code, const std::string& out, const std::string& errs) {
+        core_.unnotify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
         std::string page;
         fs_read(html, &page, 64u << 20);
         if (page.empty()) {
             std::string why = errs.empty() ? out : errs;
             while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
-            if (code == 127) return notify("Cython is not installed: pip install cython (in the project's environment)", 1);
-            return notify("cython -a failed" + (why.empty() ? std::string() : ": " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1)), 1);
+            if (code == 127) return core_.notify("Cython is not installed: pip install cython (in the project's environment)", 1);
+            return core_.notify("cython -a failed" + (why.empty() ? std::string() : ": " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1)), 1);
         }
         const std::vector<CythonLine> lines = cython_annotation(page);
         std::vector<BuildProblem> problems;
@@ -49,10 +50,9 @@ void App::cython_annotate() {
             worst = std::max<u32>(worst, static_cast<u32>(l.score));
         }
         const size_t n = problems.size();
-        if (!cython_problems_) cython_problems_ = next_doc_id_++;
-        build_crashes(cython_problems_, "Cython", std::move(problems));
-        docs_open("Cython: " + name, cython_markdown(lines, name, path));
-        notify(n == 0 ? name + ": every line is C" : name + ": " + std::to_string(n) + (n == 1 ? " line calls" : " lines call") + " into Python (the worst scores " + std::to_string(worst) + ")");
+        core_.problems(&problems_, "Cython", std::move(problems));
+        core_.open_page("Cython: " + name, cython_markdown(lines, name, path));
+        core_.notify(n == 0 ? name + ": every line is C" : name + ": " + std::to_string(n) + (n == 1 ? " line calls" : " lines call") + " into Python (the worst scores " + std::to_string(worst) + ")");
     });
 }
 

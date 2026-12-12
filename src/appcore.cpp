@@ -16,6 +16,15 @@
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
 #include "appcxxmodules.hpp"
+#include "apptrustzone.hpp"
+#include "appghactions.hpp"
+#include "apphls.hpp"
+#include "apppgo.hpp"
+#include "apparraycmp.hpp"
+#include "appvulns.hpp"
+#include "appcython.hpp"
+#include "appslx.hpp"
+#include "apppyconsole.hpp"
 #include "buildscan.hpp"
 
 namespace blit {
@@ -52,6 +61,10 @@ struct App::Lent final : AppCore {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
         return d->ed.buf.text(d->ed.buf.line_start(line), d->ed.buf.line_start(line + 1) - d->ed.buf.line_start(line));
     }
+    u64 front_cursor_line() override {
+        const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        return d ? d->ed.buf.line_of(d->ed.cursor()) : 0;
+    }
     bool open_file(const std::string& path) override { return app.open_path(path.c_str()); }
     void open_report(const std::string& path) override {
         app.reload_changed();
@@ -61,13 +74,25 @@ struct App::Lent final : AppCore {
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.build_command(dir, cmd, title);
-        if (ended) app.ended_then_[term] = std::move(ended);
+        if (ended && term) app.ended_then_[term] = std::move(ended);
     }
+    void python_send(std::string code) override { app.py_send(std::move(code)); }
+    void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
+    void restart_servers() override { app.lsp_restart(); }
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
     void open_page(const std::string& title, std::string markdown) override { app.docs_open(title, std::move(markdown)); }
     void open_waves(const std::string& path) override { app.wave_open(path); }
+    void open_trace(const std::string& path) override { app.trace_open(path); }
+    void open_table(const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override {
+        app.table_open_source(name, std::move(make), std::move(enter));
+    }
+    void retitle_front(const std::string& title) override {
+        if (!app.pane_ || !app.pane_->doc) return;
+        app.pane_->doc->title = title;
+        app.dirty_ = true;
+    }
     void open_picture(const std::string& path) override { app.image_open(path); }
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen));
@@ -107,6 +132,15 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    PyConsoleFeature py_vars{core};
+    SlxFeature slx{core};
+    CythonFeature cython{core};
+    VulnsFeature vulns{core};
+    ArrayCmpFeature array_cmp{core};
+    PgoFeature pgo{core};
+    HlsFeature hls{core};
+    GhActionsFeature gh_actions{core};
+    TrustZoneFeature trustzone{core};
     CxxModulesFeature cxx_modules{core};
     TodosFeature todos{core};
     PyAsyncFeature pyasync{core};
@@ -130,6 +164,15 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+PyConsoleFeature& App::py_vars() { return features().py_vars; }
+SlxFeature& App::slx() { return features().slx; }
+CythonFeature& App::cython() { return features().cython; }
+VulnsFeature& App::vulns() { return features().vulns; }
+ArrayCmpFeature& App::array_cmp() { return features().array_cmp; }
+PgoFeature& App::pgo() { return features().pgo; }
+HlsFeature& App::hls() { return features().hls; }
+GhActionsFeature& App::gh_actions() { return features().gh_actions; }
+TrustZoneFeature& App::trustzone() { return features().trustzone; }
 CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
 TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }

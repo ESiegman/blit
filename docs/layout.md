@@ -129,7 +129,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appactions.cpp`: "Board actions…" (milestone 18)
 - `apparch.cpp`: The project's shape (archmodel.hpp reads it)
 - `apparchive.cpp`: Archives as folders, the App's side (tree.cpp lists them; archive.cpp reads them).
-- `apparraycmp.cpp`: "Compare two arrays…" (arraycmp.hpp)
+- `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp`: A file's assembly in a tab beside it ("Show the assembly")
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
@@ -155,7 +155,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcrash.cpp`: Crash dumps in a task's or a run's output decoded (crashscan.hpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp`: C and C++ projects' tools around the build
-- `appcython.cpp`: "Annotate the Cython file (cython -a)" (cython.hpp)
+- `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
 - `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt)
@@ -184,7 +184,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appfwimage.cpp`: Firmware images opened as what they are (milestone 18, the embedded design's E12; fwimage.hpp reads them)
 - `appfwlibs.cpp`: "Add a library to the project…" for firmware (fwlibs.hpp)
 - `appfx.cpp`: How things look and move
-- `appghactions.cpp`: GitHub Actions workflows written here (ghactions.hpp)
+- `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
 - `appgitlab.cpp`: GitLab, through its own command, glab (its sign-in, its idea of which project this is; a self-hosted GitLab as glab is set up for it)
 - `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
@@ -200,7 +200,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
 - `apphexdiff.cpp`: The hex diff (milestone 24; hexdiff.hpp)
 - `apphistory.cpp`: Local history (history.hpp)
-- `apphls.cpp`: Vitis HLS (hls.hpp): the project's C simulation, synthesis and C/RTL co-simulation run in the output terminal, and what synthesis and co-simulation reported...
+- `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp`: The ILA tab (native-fpga.md 4, ila.hpp)
 - `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
@@ -240,7 +240,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
 - `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
-- `apppgo.cpp`: "Build with profile-guided optimization (PGO, BOLT)" (pgo.hpp)
+- `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
 - `apppins.cpp`: The Pins tab (native-fpga.md 10, pins.hpp)
 - `apppio.cpp`: The RP2040's and RP2350's PIO (pio.hpp)
 - `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
@@ -253,7 +253,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appprojects.cpp`: Several projects in one session
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
-- `apppyconsole.cpp`: The Python console's variables
+- `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
 - `apppyimports.cpp`: "Show the Python import graph" (pyimportgraph.hpp)
 - `apppython.cpp`: The project's Python
 - `apppytools.cpp`: The Python project's tools (its packages, its builds, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit hook stopped
@@ -278,7 +278,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appsim.cpp`: Simulation runs and their waves (native-fpga.md 7).
 - `appsize.cpp`: "Show where the bytes are" (milestone 18, the embedded design's E11)
 - `appslurm.cpp`: Batch jobs (slurm.hpp)
-- `appslx.cpp`: "Show the Simulink model" (slx.hpp)
+- `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp`: Snippets (snippet.hpp reads them)
 - `appspell.cpp`: Spelling (spell.hpp), in English
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
@@ -301,7 +301,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)
 - `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)
-- `apptrustzone.cpp`: "Check the TrustZone images (secure and non-secure)…" (trustzone.hpp)
+- `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
 - `appupdate.cpp`: Updates: the latest release on GitHub looked for (at the start and then hourly, once a day at most, with updates.check; or with "Check for updates"), and, if...
@@ -309,7 +309,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appvalidusage.cpp`: The Vulkan spec's own statement of a valid usage rule, for a VUID a validation layer's message named (buildvalidation.cpp), in a read-only tab.
 - `appvariant.cpp`: Code variants in a Python or MATLAB script (variants.hpp)
 - `appvim.cpp`: Modal editing in the application
-- `appvulns.cpp`: "Check the packages for known vulnerabilities" (vulnscan.hpp)
+- `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)

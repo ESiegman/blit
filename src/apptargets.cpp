@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "apphls.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
 #include "builds.hpp"
@@ -1023,7 +1024,7 @@ void App::lab_sync() {
                 // marks every HLS type an error. Offered once a folder.)
                 if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
                     u.hls_told = u.root;
-                    notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls_clangd(); });
+                    notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls().clangd(); });
                 }
                 // This machine is always one, if the project builds nothing for it yet.
                 if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {

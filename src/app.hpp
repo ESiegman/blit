@@ -59,6 +59,15 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class PyConsoleFeature;
+class SlxFeature;
+class CythonFeature;
+class VulnsFeature;
+class ArrayCmpFeature;
+class PgoFeature;
+class HlsFeature;
+class GhActionsFeature;
+class TrustZoneFeature;
 class CxxModulesFeature;
 class TodosFeature;
 class PyAsyncFeature;
@@ -2710,9 +2719,6 @@ private:
     void lfs_fetch(bool all);
     void lfs_lock(bool lock);
     void lfs_show();
-    void array_compare_ask();
-    void array_compare_run(const std::string& a, const std::string& b, const std::string& tol);
-    std::string array_tol_;  // (the last tolerance typed)
     void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
@@ -2921,28 +2927,21 @@ private:
     bool scpi_key(const SDL_KeyboardEvent& k);
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
-    void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
-    u64 cython_problems_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
     std::string regex_last_;
     void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
     void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
-    void hls_clangd();              // a .clangd for an HLS project, with Vitis's include folder (apphls.cpp)
     void matlab_codegen();          // MATLAB Coder's C for the function in front (appmltbx.cpp)
     void matlab_codegen_handoff(const std::string& folder, const std::string& fn);  // that C copied into a firmware project
     void matlab_toolbox_install();  // a MATLAB product added with mpm (install.hpp's "matlab:" keys)
-    void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
-    void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
-    void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
     void cxx_fuzz_pick();   // "Fuzz a target…": the build's fuzz targets, the one picked fuzzed (applibfuzz.cpp)
     void cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds);
     void cxx_fuzz_debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
     std::string fuzz_seconds_ = "600";
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
-    u64 vuln_problems_ = 0;  // (appvulns.cpp's rows)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
@@ -2975,8 +2974,6 @@ private:
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();
-    void tz_check_show();  // a TrustZone project's secure and non-secure images checked against each other (apptrustzone.cpp)
-    void tz_check_files(const std::string& first, const std::string& second);
     void mcuboot_pick();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots();
@@ -3225,9 +3222,6 @@ private:
     TermView* py_console(bool keyboard);
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
-    void py_console_vars();
-    void py_console_value(const std::string& var);
-    void py_console_ask(const std::string& code, const std::string& here, std::function<void(App&, std::string)> done);
     void py_send_lines();
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
@@ -3600,6 +3594,15 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    PyConsoleFeature& py_vars();
+    SlxFeature& slx();
+    CythonFeature& cython();
+    VulnsFeature& vulns();
+    ArrayCmpFeature& array_cmp();
+    PgoFeature& pgo();
+    HlsFeature& hls();
+    GhActionsFeature& gh_actions();
+    TrustZoneFeature& trustzone();
     CxxModulesFeature& cxx_modules();
     TodosFeature& todos();
     PyAsyncFeature& pyasync();
@@ -3798,11 +3801,7 @@ private:
     void test_sync();
     void test_run(const std::vector<size_t>& which, bool coverage = false);
     void test_run_touched();  // the tests the change touches (testpick.hpp)
-    void gh_workflow_check();    // actionlint (appghactions.cpp)
-    void gh_workflow_run_job();  // a workflow's job run here by act
-    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)
     void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
-    void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);
@@ -4986,9 +4985,6 @@ private:
     struct IlaUi;
     std::shared_ptr<IlaUi> ilaui_;
     void ila_show(bool vio = false);
-    void hls_step(int which);  // (HlsStep: 0 C simulation, 1 synthesis, 2 co-simulation)
-    void hls_show();
-    void hls_show_in(const std::string& dir);
     void ila_read(bool connect);
     void ila_set(const std::string& tcl);
     void ila_capture(bool now);

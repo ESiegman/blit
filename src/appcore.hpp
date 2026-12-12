@@ -12,6 +12,7 @@
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
 #include <functional>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@
 namespace blit {
 
 class MainQueue;
+class TableSource;
 struct BuildTask;
 struct BuildProblem;
 
@@ -69,6 +71,8 @@ public:
     // Its text, and the line the cursor is on ("" for none).
     virtual std::string front_text() = 0;
     virtual std::string front_line() = 0;
+    // The cursor's line in it, from 0.
+    virtual u64 front_cursor_line() = 0;
     // A file opened in a tab (false: it was not, and the user was told); a
     // report blit has just written there, opened to be read, not edited,
     // its Markdown shown rendered.
@@ -78,6 +82,13 @@ public:
     // A command run in a terminal tab of the build panel, in `dir`, titled
     // `title`; `ended` given its exit status on the main thread.
     virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
+    // Code run in the folder's Python console, a line in MATLAB's (shown:
+    // echoed there; `ended` given its status), each made the first time.
+    virtual void python_send(std::string code) = 0;
+    virtual void matlab_command(const std::string& line, bool shown, std::function<void(int status)> ended) = 0;
+    // Every language server stopped and started again for the open files
+    // (a configuration they read has changed).
+    virtual void restart_servers() = 0;
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread.
     virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
@@ -86,7 +97,14 @@ public:
     // `items` chosen by the user (-1: none).
     virtual void open_page(const std::string& title, std::string markdown) = 0;
     virtual void open_waves(const std::string& path) = 0;
+    virtual void open_trace(const std::string& path) = 0;
     virtual void open_picture(const std::string& path) = 0;
+    // A table tab named `name` of rows from elsewhere (made by `make` on a
+    // worker); `enter` given a row's first cell when Enter is pressed on it.
+    using TableMaker = std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)>;
+    virtual void open_table(const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) = 0;
+    // The tab in front named `title` (a file opened for what it shows).
+    virtual void retitle_front(const std::string& title) = 0;
     virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) = 0;
     // A line typed by the user, a file or a folder picked, in the box at
     // the top, starting from `typed` (nothing called if it is closed).
