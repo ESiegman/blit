@@ -5,7 +5,8 @@
 // commented on, closed or opened again, each asked first, as is a new one.
 #include <algorithm>
 
-#include "app.hpp"
+#include "appissues.hpp"
+#include "doc.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
 
@@ -30,9 +31,9 @@ std::string labels_of(const json::Value v) {
 }  // namespace
 
 // "Git: Issues…": the open ones, the most lately changed first.
-void App::issue_list() {
-    pr_run({"issue", "list", "--limit", "50", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+void IssuesFeature::list() {
+    core_.pr_run({"issue", "list", "--limit", "50", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         json::Doc doc;
         std::vector<std::string> rows;
         std::vector<i64> numbers;
@@ -45,20 +46,20 @@ void App::issue_list() {
                 rows.push_back(std::move(row));
                 numbers.push_back(n);
             }
-        if (numbers.empty()) return notify("No open issues");
-        find_choose_item("Issues", std::move(rows), [this, numbers](int k) {
-            if (k >= 0 && static_cast<size_t>(k) < numbers.size()) issue_tab(numbers[static_cast<size_t>(k)]);
+        if (numbers.empty()) return core_.notify("No open issues");
+        core_.choose("Issues", std::move(rows), [this, numbers](int k) {
+            if (k >= 0 && static_cast<size_t>(k) < numbers.size()) tab(numbers[static_cast<size_t>(k)]);
         });
     });
 }
 
 // An issue's tab, made (or made again) from what gh says of it.
-void App::issue_tab(i64 n) {
-    pr_run({"issue", "view", std::to_string(n), "--json", "number,title,body,author,state,stateReason,labels,assignees,milestone,comments,createdAt,url"},
+void IssuesFeature::tab(i64 n) {
+    core_.pr_run({"issue", "view", std::to_string(n), "--json", "number,title,body,author,state,stateReason,labels,assignees,milestone,comments,createdAt,url"},
            [this, n](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+               if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                json::Doc doc;
-               if (!doc.parse(out)) return notify("gh's answer could not be read", 1);
+               if (!doc.parse(out)) return core_.notify("gh's answer could not be read", 1);
                const json::Value v = doc.root();
                std::string text;
                auto put = [&](std::string_view line) {
@@ -103,65 +104,65 @@ void App::issue_tab(i64 n) {
                if (v["comments"].size() == 0) put(""), put("(none)");
                while (text.ends_with('\n')) text.pop_back();
                u64& id = issue_tabs_[n];
-               Doc* d = debug_tab(id, ("Issue #" + std::to_string(n)).c_str());
+               Doc* d = core_.view_open(&id, ("Issue #" + std::to_string(n)).c_str());
                d->issue = n;
                d->measurer = {};
                d->ed.open_bytes({}, text);
                d->ed.mark_saved();
                d->wrap_choice = 1;
-               set_language(*d, "markdown");
-               dirty_ = true;
+               core_.set_language(*d, "markdown");
+               core_.redraw();
            });
 }
 
 // The issue whose tab is in front (else the last one opened): 0 if none.
-i64 App::issue_here() {
-    if (pane_->doc && pane_->doc->issue) return pane_->doc->issue;
+i64 IssuesFeature::here() {
+    if (core_.front_doc() && core_.front_doc()->issue) return core_.front_doc()->issue;
     for (auto it = issue_tabs_.rbegin(); it != issue_tabs_.rend(); ++it)
-        if (find_doc(it->second)) return it->first;
+        if (core_.tab_open(it->second)) return it->first;
     return 0;
 }
 
 // What is told to it from its tab: a comment, closed, opened again (each asked first).
-void App::issue_tell(const std::string& what) {
-    const i64 n = issue_here();
-    if (!n) return notify("No issue open in a tab", 1);
+void IssuesFeature::tell(const std::string& what) {
+    const i64 n = here();
+    if (!n) return core_.notify("No issue open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
     auto again = [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        issue_tab(n);
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        tab(n);
     };
     if (what == "comment") {
-        find_choose(kFindInput, "Comment on issue " + tag, {}, [this, n, tag, again](const std::string& text) {
-            if (text.empty() || !confirm("Post this comment on issue " + tag + " on GitHub?\n\n" + text, "Post")) return;
-            pr_run({"issue", "comment", std::to_string(n), "--body", text}, again);
+        core_.ask("Comment on issue " + tag, {}, [this, n, tag, again](const std::string& text) {
+            if (text.empty() || !core_.confirm("Post this comment on issue " + tag + " on GitHub?\n\n" + text, "Post")) return;
+            core_.pr_run({"issue", "comment", std::to_string(n), "--body", text}, again);
         });
     } else if (what == "close") {
-        find_choose_item("Close issue " + tag, {"Completed", "Not planned"}, [this, n, tag, again](int k) {
+        core_.choose("Close issue " + tag, {"Completed", "Not planned"}, [this, n, tag, again](int k) {
             if (k < 0 || k > 1) return;
-            if (!confirm("Close issue " + tag + " on GitHub (" + std::string(k == 0 ? "completed" : "not planned") + ")?", "Close it")) return;
-            pr_run({"issue", "close", std::to_string(n), "--reason", k == 0 ? "completed" : "not planned"}, again);
+            if (!core_.confirm("Close issue " + tag + " on GitHub (" + std::string(k == 0 ? "completed" : "not planned") + ")?", "Close it")) return;
+            core_.pr_run({"issue", "close", std::to_string(n), "--reason", k == 0 ? "completed" : "not planned"}, again);
         });
     } else if (what == "reopen") {
-        if (!confirm("Open issue " + tag + " again on GitHub?", "Reopen")) return;
-        pr_run({"issue", "reopen", std::to_string(n)}, again);
+        if (!core_.confirm("Open issue " + tag + " again on GitHub?", "Reopen")) return;
+        core_.pr_run({"issue", "reopen", std::to_string(n)}, again);
     }
 }
 
 // A new issue: its title and description asked for, then made (asked first), and its tab opened.
-void App::issue_create() {
-    if (git_root().empty()) return notify("Not in a git repository");
-    find_choose(kFindInput, "The issue's title", {}, [this](const std::string& title) {
+void IssuesFeature::create() {
+    if (core_.git_root().empty()) return core_.notify("Not in a git repository");
+    core_.ask("The issue's title", {}, [this](const std::string& title) {
         if (title.empty()) return;
-        find_choose(kFindInput, "Its description", {}, [this, title](const std::string& body) {
-            if (!confirm("Make an issue on GitHub: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
-            pr_run({"issue", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        core_.ask("Its description", {}, [this, title](const std::string& body) {
+            if (!core_.confirm("Make an issue on GitHub: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
+            core_.pr_run({"issue", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
+                if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                 const std::string url = first_line(out);
                 const size_t slash = url.rfind('/');
                 const i64 made = slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1);
-                notify("Made issue " + (made ? "#" + std::to_string(made) : url));
-                if (made) issue_tab(made);
+                core_.notify("Made issue " + (made ? "#" + std::to_string(made) : url));
+                if (made) tab(made);
             });
         });
     });

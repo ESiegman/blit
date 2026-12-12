@@ -42,6 +42,7 @@ struct TclEvent;
 struct HdlIndex;
 struct FileList;
 struct RunEnvironment;
+struct WaveView;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -63,6 +64,9 @@ struct GitSummary {
     size_t changed = 0;    // files that differ from the last commit, or are new
     size_t untracked = 0;  // (of them, git's untracked: new)
 };
+
+// Markdown made easy to read as text (appdocs.cpp).
+std::string docs_markdown(std::string_view md);
 
 class AppCore {
 public:
@@ -367,6 +371,31 @@ public:
     // again); the file tree read again.
     virtual void panel_focus(bool on) = 0;
     virtual void panel_refresh() = 0;
+    // GitHub's gh run in the repository with `args`, `done` given its status,
+    // output and errors on the main thread.
+    virtual void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) = 0;
+    // An HDL file's testbenches: each one's line and name.
+    virtual const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) = 0;
+    // A documentation page opened in the Docs tab from its URL (known_host:
+    // fetched whatever its host, one blit chose and not docs.hosts').
+    virtual void docs_url(const std::string& url, bool known_host = false) = 0;
+    // Whether a tab is in front of a split, to be seen.
+    virtual bool on_show(u64 id) = 0;
+    // Lines run, from coverage another run measured (lcov's, a simulator's),
+    // taken as the Tests tab's for the files under `root`: how many files.
+    virtual size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) = 0;
+    // The waves' tabs open, in their order (front: only those in front of
+    // their splits).
+    virtual std::vector<WaveView*> wave_views(bool front) = 0;
+    // A tab's own problems (`doc`: its number, their set's) in the Problems
+    // list under `title`, in place of its last ones.
+    virtual void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // Whether a run of any of the build's tasks is still going; whether the
+    // debugger is running a program.
+    virtual bool build_live() = 0;
+    virtual bool debug_running() = 0;
+    // Rows made here (a JSON array's) in a table tab of their own.
+    virtual void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

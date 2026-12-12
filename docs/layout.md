@@ -164,7 +164,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appdired.cpp`: "Edit the folder as text"
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp`: The Docs tab: documentation read in blit, as Markdown in a tab of its own to the right (one for the window)
-- `appdocsets.cpp`: Dash and Zeal docsets in the Docs tab (milestone 24)
+- `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
 - `appeditorconfig.cpp, appeditorconfig.hpp`: What .editorconfig files say of a file, read and kept to as it is saved (appeditorconfig.cpp)
@@ -194,7 +194,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
-- `apphdlvhdl.cpp`: "Run this testbench" for a VHDL testbench (an entity with no ports)
+- `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
@@ -209,7 +209,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appioc.cpp`: An STM32CubeMX project (.ioc, milestone 18)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
-- `appissues.cpp`: Issues, through GitHub's own command, gh (as pull requests are, apppr.cpp)
+- `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
 - `appjson.cpp`: JSON as a tree (docs/research/blit/native-general.md 6.6)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
@@ -218,7 +218,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
 - `applibrary.cpp`: The document library in the app (doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
-- `applog.cpp`: The system log, followed (docs/research/blit/native-general.md 1, row 21's neighbour; TODO.md milestone 24)
+- `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp`: The language servers' side of the editor
 - `applua.cpp, applua.hpp`: What the scripting's code shares (src/applua.cpp runs the scripts, src/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp, appemb.cpp and appde...
 - `appmachine.cpp`: The Machine tab (docs/research/blit/native-general.md 8; milestone 24's part: CPU, memory and processes, the GPU section being milestone 20's)
@@ -247,7 +247,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp`: Pull requests, through GitHub's own command, gh (its sign-in, its idea of which repository this is)
-- `appprobe.cpp`: The probe and port picker
+- `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp`: Profiling in the editor
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
 - `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)
@@ -275,7 +275,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp`: Two blits editing the same files (share.hpp has the parts that know nothing of windows)
-- `appsim.cpp`: Simulation runs and their waves (native-fpga.md 7).
+- `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
 - `appsize.cpp`: "Show where the bytes are" (milestone 18, the embedded design's E11)
 - `appslurm.cpp`: Batch jobs (slurm.hpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)

@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "appdocsets.hpp"
 #include "appdevdocs.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
@@ -793,7 +794,7 @@ void App::docs_search() {
         if (i < 0) return;
         const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
         if (k < sets) dev_docs().open(choice->sets[k].first, choice->sets[k].second);
-        else if (k - sets < docsets) docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
+        else if (k - sets < docsets) docset_pages().open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
         else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
     });
     find_wait("Reading the man pages\xE2\x80\xA6");
@@ -920,7 +921,7 @@ bool App::docs_lookup(u64 off) {
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();
-        if (dev_docs().lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
+        if (dev_docs().lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_pages().lookup(word)) return true;
         const size_t scope = word.rfind("::");
         // (A keyword or a built-in type has no man page: said so, not looked for.)
         static constexpr std::string_view kWords[] = {"int", "double", "float", "char", "bool", "void", "long", "short", "unsigned", "signed", "auto", "const", "constexpr", "static", "struct",
@@ -931,7 +932,7 @@ bool App::docs_lookup(u64 off) {
     }
     if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
-    } else if (py && docset_lookup(word)) {
+    } else if (py && docset_pages().lookup(word)) {
     } else if (py) pydoc_open(word);
     else man_open(word, c ? "3 2" : "1 8");
     return true;
@@ -1017,7 +1018,7 @@ void App::man_done() {
             std::vector<std::pair<std::string, std::string>> sets;
             dev_docs().entries(&items, &sets);
             std::vector<std::pair<size_t, std::string>> docsets;
-            docset_entries(&items, &docsets);
+            docset_pages().entries(&items, &docsets);
             items.insert(items.end(), names.begin(), names.end());
             const bool listing = find_waiting("Documentation");
             if (items.empty()) {

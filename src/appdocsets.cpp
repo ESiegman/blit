@@ -18,11 +18,13 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appdocsets.hpp"
 #include "datafile.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "missing.hpp"
@@ -122,7 +124,7 @@ void docset_read(Docsets::Set& s) {
 
 }  // namespace
 
-Docsets& App::docsets() {
+Docsets& DocsetsFeature::docsets() {
     if (!docsets_) docsets_ = std::make_shared<Docsets>();
     Docsets& ds = *docsets_;
     if (!ds.found) {
@@ -153,34 +155,34 @@ Docsets& App::docsets() {
 // A docset's page (its path in the Documents folder, with its #anchor),
 // read into the Docs tab; one that is a web address, as the Docs tab has
 // such addresses.
-bool App::docset_open(size_t set, const std::string& path, const std::string& title) {
+bool DocsetsFeature::open(size_t set, const std::string& path, const std::string& title) {
     Docsets& ds = docsets();
     if (set >= ds.sets.size()) return false;
     if (path.starts_with("http://") || path.starts_with("https://")) {
-        docs_url(path);
+        core_.docs_url(path);
         return true;
     }
     const std::string file = ds.sets[set].dir + "/Contents/Resources/Documents/" + path.substr(0, path.find('#'));
     std::string text;
-    if (!fs_read(file, &text, 64u << 20)) return notify("Cannot read " + file, 1), true;
+    if (!fs_read(file, &text, 64u << 20)) return core_.notify("Cannot read " + file, 1), true;
     const size_t hash = path.find('#');
     const std::string url = "file://" + file + (hash == std::string::npos ? std::string() : path.substr(hash));
     const HtmlDoc h = html_read(text, url);
-    docs_open(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
+    core_.open_page(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
     return true;
 }
 
 // K's lookup: the name as an entry of a docset (of several, the first's, by docset's name); false if none has it.
-bool App::docset_lookup(const std::string& name) {
+bool DocsetsFeature::lookup(const std::string& name) {
     Docsets& ds = docsets();
     for (size_t i = 0; i < ds.sets.size(); ++i)
         for (const Docsets::Entry& e : ds.sets[i].entries)
-            if (e.name == name || e.name == name + "()") return docset_open(i, e.path, e.name);
+            if (e.name == name || e.name == name + "()") return open(i, e.path, e.name);
     return false;
 }
 
 // Every docset's entries, for "Search the documentation": "entry  · type · Docset", and where each is.
-void App::docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) {
+void DocsetsFeature::entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) {
     Docsets& ds = docsets();
     for (size_t i = 0; i < ds.sets.size(); ++i)
         for (const Docsets::Entry& e : ds.sets[i].entries) {
@@ -190,7 +192,7 @@ void App::docset_entries(std::vector<std::string>* items, std::vector<std::pair<
 }
 
 // "Search the docsets…": their entries alone.
-void App::docset_search() {
+void DocsetsFeature::search() {
     Docsets& ds = docsets();
     if (ds.sets.empty()) {  // (where they were looked for, by the program that downloads them, and what to use meanwhile)
 #if defined(__APPLE__)
@@ -200,16 +202,16 @@ void App::docset_search() {
         const char* where = "~/.local/share/Zeal/Zeal/docsets";
         const char* who = "Zeal";
 #endif
-        return notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
+        return core_.notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
     }
     std::vector<std::string> items;
     std::vector<std::pair<size_t, std::string>> where;
-    docset_entries(&items, &where);
+    entries(&items, &where);
     for (const Docsets::Set& s : ds.sets)
-        if (!s.why.empty()) notify("Docset " + s.name + ": " + s.why, 1);
-    if (items.empty()) return notify("The docsets have no entries", 1);
-    find_choose_item("Docsets", std::move(items), [this, where](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < where.size()) docset_open(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
+        if (!s.why.empty()) core_.notify("Docset " + s.name + ": " + s.why, 1);
+    if (items.empty()) return core_.notify("The docsets have no entries", 1);
+    core_.choose("Docsets", std::move(items), [this, where](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < where.size()) open(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
     });
 }
 
@@ -246,7 +248,7 @@ const Markup* markup_of(const std::string& path) {
 
 }  // namespace
 
-struct App::MarkupUi {
+struct DocsetsFeature::MarkupUi {
     struct Done {
         std::string title, url, html, why, engine;
     };
@@ -256,13 +258,13 @@ struct App::MarkupUi {
     u32 working = 0;
 };
 
-bool App::is_markup_path(const std::string& path) { return markup_of(path) != nullptr; }
+bool DocsetsFeature::is_markup_path(const std::string& path) { return markup_of(path) != nullptr; }
 
 // A markup file (the one in front) read through its program into the Docs tab.
-void App::markup_open() {
-    const Doc& d = *pane_->doc;
+void DocsetsFeature::markup_open() {
+    const Doc& d = *core_.front_doc();
     const Markup* m = markup_of(d.ed.path);
-    if (!m) return notify("Not a markup blit reads through another program", 1);
+    if (!m) return core_.notify("Not a markup blit reads through another program", 1);
     if (!markup_ui_) markup_ui_ = std::make_shared<MarkupUi>();
     std::shared_ptr<MarkupUi> ui = markup_ui_;
     std::string host, there;
@@ -271,7 +273,7 @@ void App::markup_open() {
     const std::string url = is_remote(d.ed.path) ? std::string() : "file://" + full_path(d.ed.path);
     std::string text = d.ed.buf.text(0, d.ed.buf.size());
     ++ui->working;
-    notify("Reading " + leaf + "\xE2\x80\xA6");
+    core_.notify("Reading " + leaf + "\xE2\x80\xA6");
     std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
     ui->workers.emplace_back([ui, host, leaf, url, text = std::move(text), m](std::stop_token stop) {
         MarkupUi::Done done;
@@ -296,9 +298,9 @@ void App::markup_open() {
     });
 }
 
-bool App::markup_busy() const { return markup_ui_ && markup_ui_->working; }
+bool DocsetsFeature::markup_busy() const { return markup_ui_ && markup_ui_->working; }
 
-void App::markup_done() {
+void DocsetsFeature::markup_done() {
     if (!markup_ui_) return;
     MarkupUi& ui = *markup_ui_;
     std::vector<MarkupUi::Done> done;
@@ -308,14 +310,14 @@ void App::markup_done() {
     }
     for (MarkupUi::Done& x : done) {
         ui.working = ui.working ? ui.working - 1 : 0;
-        unnotify("Reading " + x.title + "\xE2\x80\xA6");
+        core_.unnotify("Reading " + x.title + "\xE2\x80\xA6");
         if (!x.why.empty()) {
-            notify(x.title + ": " + x.why, 1);
+            core_.notify(x.title + ": " + x.why, 1);
             continue;
         }
         markup_engine_ = x.engine;
         const HtmlDoc h = html_read(x.html, x.url);
-        docs_open(h.title.empty() ? x.title : h.title, h.markdown, x.url);
+        core_.open_page(h.title.empty() ? x.title : h.title, h.markdown, x.url);
     }
     std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
 }

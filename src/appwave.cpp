@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "appsim.hpp"
 #include "watch.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
@@ -227,7 +228,7 @@ void App::wave_recheck() {
 }
 
 void App::wave_sync() {
-    sim_sync();  // (a simulation's dump found: opened, or read again)
+    sim_runs().sync();  // (a simulation's dump found: opened, or read again)
     if (waves_) waves_->tabs.sync(wave_views(false));
 }
 
@@ -291,7 +292,7 @@ bool App::wave_key(const SDL_KeyboardEvent& k) {
     if (took == WaveTabs::Key::kNotMine) return false;
     term_drop_text_ = true;  // (a key's text is not typed after it)
     dirty_ = true;
-    if (took == WaveTabs::Key::kLastRun) sim_last_waves();
+    if (took == WaveTabs::Key::kLastRun) sim_runs().last_waves();
     return true;
 }
 

@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdocsets.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
 #include "picturestore.hpp"
@@ -88,7 +89,7 @@ void App::preview_open() {
     else if (d.nb || (d.md && md_notebook(d))) nb_view_toggle();
     else if (report_here()) report_tables();  // (an FPGA tool's report: its tables)
     else if (d.has_own_text() && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_tree_open();  // (JSON: as a tree)
-    else if (d.has_own_text() && is_markup_path(d.ed.path)) markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
+    else if (d.has_own_text() && docset_pages().is_markup_path(d.ed.path)) docset_pages().markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
     else if (d.md || (d.has_own_text() && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) md_open();
     else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, another markup, a notebook or an SVG");
 }

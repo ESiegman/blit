@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appsim.hpp"
 #include "appfuzz.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
@@ -108,7 +109,7 @@ struct App::BuildUi final : Builds::Host {
         app.find_choose(kFindInput, prompt, typed, std::move(answer));
     }
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) override { app.run_crashed(cmd, dir, how, started_at); }
-    void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_runs().ended(doc, dir, cmd, started_at); }
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
         app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
     }

@@ -18,6 +18,11 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appsim.hpp"
+#include "applog.hpp"
+#include "appdocsets.hpp"
+#include "appissues.hpp"
+#include "appprobe.hpp"
 #include "apparchive.hpp"
 #include "appfwlibs.hpp"
 #include "appbitfields.hpp"
@@ -839,14 +844,14 @@ void App::commands_create() {
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });
     own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
-    own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
+    own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("CI: Show the runs", {}, [this] { ci_runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_tree_open(); });
-    own("Show the system log", {}, [this] { log_open(); });
-    own("Read the file as a log", {}, [this] { log_file_open(); });
+    own("Show the system log", {}, [this] { system_log().open(); });
+    own("Read the file as a log", {}, [this] { system_log().file_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
@@ -855,17 +860,17 @@ void App::commands_create() {
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
-    own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
+    own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) issue_list();
+        if (Commands::git_ready(*this)) issues().list();
     });
-    own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issue_tell("comment"); });
-    own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issue_tell("close"); });
-    own("Git: Open the issue again", {}, [this] { issue_tell("reopen"); });
+    own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issues().tell("comment"); });
+    own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issues().tell("close"); });
+    own("Git: Open the issue again", {}, [this] { issues().tell("reopen"); });
     own("Git: New issue\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) issue_create();
+        if (Commands::git_ready(*this)) issues().create();
     });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
     own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
@@ -1241,13 +1246,13 @@ void App::commands_create() {
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
     own("Look for build systems again", {}, [this] { build_changed(); });
     own("Edit the run configurations", {}, [this] { run_config_edit(); });
-    own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_choose(); });
+    own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); });
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
     own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flash_board(FlashMode::kFlash, false); });
     own("Flash anyway", {}, [this] { flash_board(FlashMode::kFlash, true); });
     own("Program the FPGA (SRAM)", {}, [this] { flash_board(FlashMode::kSram, false); });
     own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
-    own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
+    own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });

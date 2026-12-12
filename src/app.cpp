@@ -2,6 +2,9 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appsim.hpp"
+#include "applog.hpp"
+#include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
@@ -1310,7 +1313,7 @@ bool App::save() {
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
-        sim_saved(path);     // (and the simulation, when that is on)
+        sim_runs().saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -2855,7 +2858,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
-                probe_sync();
+                probe_picker().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
@@ -2977,7 +2980,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
-        if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
@@ -3545,7 +3548,7 @@ std::vector<std::string> App::busy_now() const {
     add(pdfs_busy(), "pdfs");
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
-    add(sim_busy(), "simulations");
+    add(feature_busy("simulations"), "simulations");
     add(fpga_busy(), "fpga results");
     add(tcl_busy(), "tcl");
     add(md_busy(), "markdown");
@@ -3558,7 +3561,7 @@ std::vector<std::string> App::busy_now() const {
     add(prof_busy(), "profile");
     add(hdl_far_busy(), "design there");
     add(man_busy(), "man page");
-    add(probes_busy(), "probes");
+    add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");

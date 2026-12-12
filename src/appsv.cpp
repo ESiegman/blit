@@ -39,6 +39,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appsim.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -530,7 +531,7 @@ void App::sv_run_ended(u64 doc, int status) {
     // (Questa's and xsim's waves, which blit's run line had them write: the
     // wave tab opens them, as a Verilator or Icarus task's are, if this run
     // wrote them.)
-    if (!u.run_waves.empty()) sim_ended(doc, u.run_dir, u.run_waves, u.run_started);
+    if (!u.run_waves.empty()) sim_runs().ended(doc, u.run_dir, u.run_waves, u.run_started);
     sv_waves_flag();
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;

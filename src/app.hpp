@@ -47,7 +47,6 @@
 
 namespace blit {
 
-std::string docs_markdown(std::string_view md);  // Markdown made easy to read as text (appdocs.cpp)
 std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
@@ -60,6 +59,12 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class SimFeature;
+class LogFeature;
+class DocsetsFeature;
+class VhdlBenchFeature;
+class IssuesFeature;
+class ProbesFeature;
 class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
@@ -449,7 +454,6 @@ private:
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
     bool build_live() const;
-    bool probes_busy() const;
     bool firmware_busy() const;
     bool serial_ports_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
@@ -679,7 +683,6 @@ private:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
-    void hdl_run_vhdl_testbench(const std::string& which);
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
@@ -1258,22 +1261,6 @@ private:
     void docs_search();
     void docs_url(const std::string& url, bool known_host = false);
     bool sphinx_lookup(const std::string& name);
-    // Dash's and Zeal's docsets (appdocsets.cpp): read where they keep them.
-    std::shared_ptr<struct Docsets> docsets_;
-    struct Docsets& docsets();
-    bool docset_open(size_t set, const std::string& path, const std::string& title = {});
-    bool docset_lookup(const std::string& name);
-    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where);
-    void docset_search();
-    // Other markups (appdocsets.cpp): reStructuredText, Org, Textile,
-    // MediaWiki, AsciiDoc, through their programs into the Docs tab.
-    struct MarkupUi;
-    std::shared_ptr<MarkupUi> markup_ui_;
-    std::string markup_engine_;  // (the tests: the program the last one was read through)
-    static bool is_markup_path(const std::string& path);
-    void markup_open();
-    bool markup_busy() const;
-    void markup_done();
     bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
@@ -1369,15 +1356,6 @@ private:
     void json_table(Doc& d, json::Value v, const std::string& path);
     void json_open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read);
     // The system log, followed (applog.cpp).
-    struct LogUi;
-    std::shared_ptr<LogUi> log_ui_;
-    void log_open();
-    void log_file_open();  // "Read the file as a log" (applog.cpp)
-    void log_done();
-    void log_fill(Doc& d);
-    bool log_key(const SDL_KeyboardEvent& k);
-    std::string log_dump();
-    void log_wait(u64 n);
     // The containers tab (appcontainers.cpp).
     struct ContainersUi;
     std::shared_ptr<ContainersUi> containers_ui_;
@@ -1570,12 +1548,6 @@ private:
     std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
-    void issue_list();
-    void issue_tab(i64 n);
-    i64 issue_here();
-    void issue_tell(const std::string& what);
-    void issue_create();
-    std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
     std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
     struct PrBranch {
         std::string key, state;  // (root and branch, as last asked; what gh said)
@@ -2413,8 +2385,6 @@ private:
     void sweep_fill();
     void sweep_done();
     std::string sweep_pareto_dump();
-    void sim_on_save_toggle();  // "Rerun the simulation on each save (on or off)"
-    void sim_saved(const std::string& path);
     std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
@@ -3191,6 +3161,12 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    SimFeature& sim_runs();
+    LogFeature& system_log();
+    DocsetsFeature& docset_pages();
+    VhdlBenchFeature& vhdl_benches();
+    IssuesFeature& issues();
+    ProbesFeature& probe_picker();
     ArchiveFeature& archives();
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
@@ -3247,7 +3223,7 @@ private:
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
     std::vector<const char*> features_busy() const;
-    bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture or fwimage at work (false: none made yet)
+    bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
@@ -4476,13 +4452,6 @@ private:
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.
-    struct ProbeUi;
-    std::shared_ptr<ProbeUi> probeui_;  // (made the first time)
-    void probe_choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
-    void probe_sync();
-    void probe_take(const std::string& root, const ProbeRow& row);
-    void probe_settle();       // (the tests: the listing waited for)
-    std::string probe_dump();  // (the tests: the last listing's rows)
     // Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp):
     // its image found and hashed on a worker, then the tool run as a task;
     // the image each board was last flashed with, for "only if changed".
@@ -4517,12 +4486,6 @@ private:
     // Simulation runs (appsim.cpp, simrun.hpp): as one ends, the dump it
     // wrote found on a worker and opened in the wave tab (or read again);
     // "Open the last run's waves".
-    struct SimUi;
-    std::shared_ptr<SimUi> simui_;  // (made the first time)
-    void sim_ended(u64 term, const std::string& dir, const std::string& cmd, i64 started);
-    void sim_sync();
-    void sim_last_waves();
-    bool sim_busy() const;
     // What an FPGA build came to (appfpgaresults.cpp, fpgaresults.hpp): its
     // reports and output read as it ends, on a worker; in words on its
     // task's row, and "Show the run's results" as a page of the Docs tab,

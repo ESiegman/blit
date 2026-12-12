@@ -18,6 +18,10 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appsim.hpp"
+#include "appdocsets.hpp"
+#include "applog.hpp"
+#include "appprobe.hpp"
 #include "apparchive.hpp"
 #include "apppacks.hpp"
 #include "appcapture.hpp"
@@ -1965,7 +1969,7 @@ void App::run_script(const char* script) {
             }
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
-            log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+            system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
             sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
@@ -1977,7 +1981,7 @@ void App::run_script(const char* script) {
             settle_until([&] { return !sv_busy(); }, 60'000);
             if (svui_) sv_regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
-            std::fprintf(stderr, "%s\n", log_dump().c_str());
+            std::fprintf(stderr, "%s\n", system_log().dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
             const bool gone = arg.starts_with('!');
             const std::string want = gone ? arg.substr(1) : arg;
@@ -1999,7 +2003,7 @@ void App::run_script(const char* script) {
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
             std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
-            std::fprintf(stderr, "markup: %s\n", markup_engine_.c_str());
+            std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
@@ -2189,7 +2193,7 @@ void App::run_script(const char* script) {
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
             settle_until([&] { return !fpga_busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
-            settle_until([&] { return !sim_busy(); }, 20'000);
+            settle_until([&] { return !sim_runs().busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels
             std::fprintf(stderr, "%s at %s\n", arg.c_str(), pdf_dump_more(arg).c_str());
         } else if (verb == "pixel") {  // pixel:X,Y, the colour of the last frame there (pixels, not points)
@@ -2392,9 +2396,9 @@ void App::run_script(const char* script) {
             forward_sync();
             std::fprintf(stderr, "%s\n", forward_dump().c_str());
         } else if (verb == "probedump") {  // the probe picker's last listing (waited for): each row's role, kind, ids and text
-            std::fprintf(stderr, "%s\n", probe_dump().c_str());
+            std::fprintf(stderr, "%s\n", probe_picker().dump().c_str());
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen
-            probe_settle();
+            probe_picker().settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
             if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken

@@ -63,7 +63,15 @@
 #include "appbitfields.hpp"
 #include "appfwlibs.hpp"
 #include "apparchive.hpp"
+#include "appprobe.hpp"
+#include "appissues.hpp"
+#include "apphdlvhdl.hpp"
+#include "appdocsets.hpp"
+#include "applog.hpp"
+#include "appsim.hpp"
 #include "buildscan.hpp"
+#include "table.hpp"
+#include "tests.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -386,6 +394,20 @@ struct App::Lent final : AppCore {
     }
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
+    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.pr_run(std::move(args), done); }
+    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.hdl_benches(d); }
+    void docs_url(const std::string& url, bool known_host) override { app.docs_url(url, known_host); }
+    bool on_show(u64 id) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc && p->doc->id == id) return true;
+        return false;
+    }
+    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) override { return app.test_take_coverage(std::move(files), root); }
+    std::vector<WaveView*> wave_views(bool front) override { return app.wave_views(front); }
+    void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.build_crashes(doc, title, std::move(found)); }
+    bool build_live() override { return app.build_live(); }
+    bool debug_running() override { return app.debug_running(); }
+    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -404,6 +426,12 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    SimFeature sim_runs{core};
+    LogFeature system_log{core};
+    DocsetsFeature docset_pages{core};
+    VhdlBenchFeature vhdl_benches{core};
+    IssuesFeature issues{core};
+    ProbesFeature probe_picker{core};
     ArchiveFeature archives{core};
     FwLibsFeature fw_libs{core};
     BitFieldsFeature bit_fields{core};
@@ -474,6 +502,12 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+SimFeature& App::sim_runs() { return features().sim_runs; }
+LogFeature& App::system_log() { return features().system_log; }
+DocsetsFeature& App::docset_pages() { return features().docset_pages; }
+VhdlBenchFeature& App::vhdl_benches() { return features().vhdl_benches; }
+IssuesFeature& App::issues() { return features().issues; }
+ProbesFeature& App::probe_picker() { return features().probe_picker; }
 ArchiveFeature& App::archives() { return features().archives; }
 FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
@@ -538,6 +572,9 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "ble") return features_->ble.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "fwimage") return features_->fwimage.busy();
+    if (which == "probes") return features_->probe_picker.busy();
+    if (which == "markup") return features_->docset_pages.markup_busy();
+    if (which == "simulations") return features_->sim_runs.busy();
     return false;
 }
 
