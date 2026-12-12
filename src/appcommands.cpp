@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apppyimports.hpp"
+#include "appdevdocs.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
 #include "appppk2.hpp"
@@ -838,7 +840,7 @@ void App::commands_create() {
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
-    own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
+    own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
@@ -1340,8 +1342,8 @@ void App::commands_create() {
     own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
     own("Annotate the Cython file (cython -a)", {}, [this] { cython().annotate(); });
     own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync().show(); });
-    own("Show the Python import graph", {}, [this] { py_imports_show(); });
-    own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
+    own("Show the Python import graph", {}, [this] { py_imports().show(); });
+    own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { py_imports().regex_test(); });
     own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); });
     own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { esp().secboot_show(); });

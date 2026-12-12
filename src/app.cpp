@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdevdocs.hpp"
+#include "appblitcrash.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
 #include "appppk2.hpp"
@@ -295,7 +297,7 @@ bool App::init(std::string* err) {
         notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
     if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
     if (script_) t_script_ns_ = now_ns() - t_script;
-    crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
+    own_crashes().start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
 #if !defined(_WIN32)
     adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
 #endif
@@ -512,7 +514,7 @@ bool App::init(std::string* err) {
     instance_start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
-    crash_offer();  // (and a crash of the last run's, said)
+    own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
 }
 
@@ -875,7 +877,7 @@ void App::apply_config(Config next) {
     const bool crash_changed = next.crash_reports != cfg_.crash_reports;
     cfg_ = std::move(next);
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
-    if (crash_changed) crash_start();
+    if (crash_changed) own_crashes().start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
@@ -2639,7 +2641,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
-                devdocs_done();
+                dev_docs().done();
                 pack_done();
                 man_done();
                 break;

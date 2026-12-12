@@ -66,8 +66,10 @@ public:
     // a machine (host "": this one).
     virtual void install_offer(const std::string& key, const std::string& host) = 0;
 
-    // The settings (settings.toml and the folder's own), to be read.
+    // The settings (settings.toml and the folder's own), to be read; this
+    // blit's version.
     virtual const Config& config() = 0;
+    virtual std::string version() = 0;
 
     // The folder worked in (the build's, else the file tree's), "" for none;
     // the build's (else the file in front's); the file tree's (null: none
@@ -147,18 +149,25 @@ public:
     // cursor is on, the cursor then moved down a line if `step` (code sent
     // to a console or an instrument a line at a time).
     virtual std::string front_selection(bool step) = 0;
+    // The selection's text (*selected true), else the whole text, at most
+    // `most` bytes of it; *first_line: the line it starts on (from 0).
+    virtual std::string front_chosen(u64 most, u64* first_line, bool* selected) = 0;
     virtual void front_edit(u64 at, u64 to, const std::string& with) = 0;
     // Whether a file is open in a tab; an open file's text, its language
     // and its definitions as its syntax tree has them (false: not open, or
     // no grammar for it).
     virtual bool is_open(const std::string& path) = 0;
     virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
-    // A file opened in a tab (false: it was not, and the user was told); a
+    // A file opened in a tab (must_exist: not made if it is not there;
+    // false: it was not, and the user was told); a
     // report blit has just written there (`written`: its text, else every
     // file changed on disk read again), opened to be read, not edited, its
     // Markdown shown rendered.
-    virtual bool open_file(const std::string& path) = 0;
+    virtual bool open_file(const std::string& path, bool must_exist = false) = 0;
     virtual bool open_report(const std::string& path, const std::string* written) = 0;
+    // A report on the project's shape (Markdown) written to its state's
+    // arch folder as `name`.md and opened so.
+    virtual void arch_report(const std::string& name, const std::string& text) = 0;
 
     // A command run in a terminal tab of the build panel, in `dir`, titled
     // `title`; `ended` given its exit status on the main thread.
@@ -169,6 +178,9 @@ public:
     // Code run in the folder's Python console, a line in MATLAB's (shown:
     // echoed there; `ended` given its status), each made the first time.
     virtual void python_send(std::string code) = 0;
+    // The Python a folder runs (its environment's, as found before; "": not
+    // known, or missing).
+    virtual std::string python_for(const std::string& dir) = 0;
     virtual void matlab_command(const std::string& line, bool shown, std::function<void(int status)> ended) = 0;
     // A question of blit's MATLAB helper (matlab.hpp), its JSON answer or
     // why there is none given to `done`.
@@ -184,9 +196,10 @@ public:
     // `done` on the main thread.
     virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
 
-    // A page of Markdown in a tab; a dump's waves; a picture; one of
-    // `items` chosen by the user (-1: none).
-    virtual void open_page(const std::string& title, std::string markdown) = 0;
+    // A page of Markdown in a tab (url: where it is from, for its links);
+    // a dump's waves; a picture; one of `items` chosen by the user (-1:
+    // none).
+    virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
     virtual void open_waves(const std::string& path) = 0;
     virtual void open_trace(const std::string& path) = 0;
     // A dump that is being written shown in the Waves tab (front: brought

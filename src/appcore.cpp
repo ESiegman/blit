@@ -44,6 +44,9 @@
 #include "apppio.hpp"
 #include "apprtos.hpp"
 #include "appcrash.hpp"
+#include "appblitcrash.hpp"
+#include "appdevdocs.hpp"
+#include "apppyimports.hpp"
 #include "buildscan.hpp"
 #include "vim.hpp"
 
@@ -54,6 +57,7 @@ struct App::Lent final : AppCore {
     explicit Lent(App& a) : app(a) {}
 
     const Config& config() override { return app.cfg_; }
+    std::string version() override { return App::version(); }
     void notify(const std::string& text, int level, const std::string& detail) override { app.notify(text, level, detail); }
     void unnotify(const std::string& text) override { app.unnotify(text); }
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) override {
@@ -177,7 +181,7 @@ struct App::Lent final : AppCore {
         *text = d->ed.buf.text(0, d->ed.buf.size());
         return true;
     }
-    bool open_file(const std::string& path) override { return app.open_path(path.c_str()); }
+    bool open_file(const std::string& path, bool must_exist) override { return app.open_path(path.c_str(), must_exist); }
     bool open_report(const std::string& path, const std::string* written) override {
         if (written) app.reread_written(path, *written);
         else app.reload_changed();
@@ -186,11 +190,25 @@ struct App::Lent final : AppCore {
         app.md_open();
         return true;
     }
+    void arch_report(const std::string& name, const std::string& text) override { app.arch_report(name, text); }
+    std::string front_chosen(u64 most, u64* first_line, bool* selected) override {
+        *first_line = 0, *selected = false;
+        if (!app.pane_ || !app.pane_->doc) return {};
+        const Editor& ed = app.pane_->doc->ed;
+        *selected = ed.has_selection();
+        const u64 from = *selected ? ed.sel_min() : 0, n = std::min<u64>(*selected ? ed.sel_max() - ed.sel_min() : ed.buf.size(), most);
+        *first_line = ed.buf.line_of(from);
+        return ed.buf.text(from, n);
+    }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.build_command(dir, cmd, title);
         if (ended && term) app.ended_then_[term] = std::move(ended);
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
+    std::string python_for(const std::string& dir) override {
+        if (const auto f = app.py_known(dir); f && !f->command.empty() && f->missing.empty()) return f->command;
+        return {};
+    }
     void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
     void restart_servers() override { app.lsp_restart(); }
     void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.build_command(dir, cmd, task.name, {}, &task); }
@@ -202,7 +220,7 @@ struct App::Lent final : AppCore {
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
-    void open_page(const std::string& title, std::string markdown) override { app.docs_open(title, std::move(markdown)); }
+    void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs_open(title, std::move(markdown), url); }
     void open_waves(const std::string& path) override { app.wave_open(path); }
     void open_trace(const std::string& path) override { app.trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -300,6 +318,9 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    PyImportsFeature py_imports{core};
+    DevDocsFeature dev_docs{core};
+    OwnCrashFeature own_crashes{core};
     CrashFeature crash_decode{core};
     RtosFeature rtos{core};
     PioFeature pio{core};
@@ -351,6 +372,9 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+PyImportsFeature& App::py_imports() { return features().py_imports; }
+DevDocsFeature& App::dev_docs() { return features().dev_docs; }
+OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
 CrashFeature& App::crash_decode() { return features().crash_decode; }
 RtosFeature& App::rtos() { return features().rtos; }
 PioFeature& App::pio() { return features().pio; }

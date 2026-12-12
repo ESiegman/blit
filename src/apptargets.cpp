@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "apppyimports.hpp"
 #include "appstack.hpp"
 #include "apphls.hpp"
 #include "archmodel.hpp"
@@ -3237,7 +3238,7 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
             else if (what == "includers") includers_show();
             else if (what == "compile") compile_command_show();
-            else if (what == "imports") py_imports_show();
+            else if (what == "imports") py_imports().show();
             break;
         }
         if (s.command.starts_with("\x05")) {  // a place the symbol is: "\x05LINE:COL:PATH"

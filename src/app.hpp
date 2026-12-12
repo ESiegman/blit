@@ -59,6 +59,9 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class PyImportsFeature;
+class DevDocsFeature;
+class OwnCrashFeature;
 class CrashFeature;
 class RtosFeature;
 class PioFeature;
@@ -1455,15 +1458,6 @@ private:
     void docs_search();
     void docs_url(const std::string& url, bool known_host = false);
     bool sphinx_lookup(const std::string& name);
-    // DevDocs sets (appdevdocs.cpp): downloaded on request, then offline.
-    std::shared_ptr<struct DevDocs> devdocs_;
-    struct DevDocs& devdocs();
-    void devdocs_fetch(const std::string& what, const std::string& slug, const std::string& script);
-    void devdocs_choose();
-    void devdocs_done();
-    bool devdocs_open(const std::string& slug, const std::string& path, const std::string& title = {});
-    bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name);
-    void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
     // Dash's and Zeal's docsets (appdocsets.cpp): read where they keep them.
     std::shared_ptr<struct Docsets> docsets_;
     struct Docsets& docsets();
@@ -1804,9 +1798,6 @@ private:
     void update_check(bool asked);
     // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
     // off as the setting is; at the start, a crash since the last offered.
-    void crash_start();
-    void crash_offer();
-    void crash_open(const std::string& path);
     void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
     void update_verified(const std::string& version, const std::string& where, const std::string& file);
     void update_install(const std::string& version, const std::string& where, const std::string& file);
@@ -2844,10 +2835,6 @@ private:
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
-    void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
-    u64 py_imports_problems_ = 0;
-    void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
-    std::string regex_last_;
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
@@ -3457,6 +3444,9 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    PyImportsFeature& py_imports();
+    DevDocsFeature& dev_docs();
+    OwnCrashFeature& own_crashes();
     CrashFeature& crash_decode();
     RtosFeature& rtos();
     PioFeature& pio();

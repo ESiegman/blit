@@ -135,7 +135,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbitfields.cpp`: "Show the bit fields of the number at the cursor" (bitfields.hpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
-- `appblitcrash.cpp`: blit's own crashes (crash.cpp)
+- `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through AppCore.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
@@ -159,7 +159,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
 - `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt)
-- `appdevdocs.cpp`: DevDocs sets in the Docs tab
+- `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp`: What blit says about itself
 - `appdired.cpp`: "Edit the folder as text"
 - `appdoccomment.cpp`: Documentation comments from a function's signature (docstub.hpp)
@@ -254,7 +254,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
-- `apppyimports.cpp`: "Show the Python import graph" (pyimportgraph.hpp)
+- `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
 - `apppython.cpp`: The project's Python
 - `apppytools.cpp`: The Python project's tools (its packages, its builds, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit hook stopped
 - `appqemu.cpp`: Time-travel debugging for firmware under QEMU (its record/replay: the guest run deterministically with -icount, its inputs logged, a snapshot in a qcow2 of i...

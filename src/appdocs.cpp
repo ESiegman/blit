@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "appdevdocs.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -645,7 +646,7 @@ void App::docs_url(const std::string& url_in, bool known_host) {
     std::string url = url_in;
     if (url.starts_with("devdocs://")) {  // (a DevDocs set's page: devdocs://SLUG/PATH)
         const size_t slash = url.find('/', 10);
-        if (slash == std::string::npos || !devdocs_open(url.substr(10, slash - 10), url.substr(slash + 1))) notify("Not a DevDocs set downloaded: " + url, 1);
+        if (slash == std::string::npos || !dev_docs().open(url.substr(10, slash - 10), url.substr(slash + 1))) notify("Not a DevDocs set downloaded: " + url, 1);
         return;
     }
     std::string path;
@@ -791,7 +792,7 @@ void App::docs_search() {
     find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
         if (i < 0) return;
         const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
-        if (k < sets) devdocs_open(choice->sets[k].first, choice->sets[k].second);
+        if (k < sets) dev_docs().open(choice->sets[k].first, choice->sets[k].second);
         else if (k - sets < docsets) docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
         else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
     });
@@ -919,7 +920,7 @@ bool App::docs_lookup(u64 off) {
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();
-        if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
+        if (dev_docs().lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
         const size_t scope = word.rfind("::");
         // (A keyword or a built-in type has no man page: said so, not looked for.)
         static constexpr std::string_view kWords[] = {"int", "double", "float", "char", "bool", "void", "long", "short", "unsigned", "signed", "auto", "const", "constexpr", "static", "struct",
@@ -1014,7 +1015,7 @@ void App::man_done() {
             // docsets': each set installed by choice, for this work.)
             std::vector<std::string> items;
             std::vector<std::pair<std::string, std::string>> sets;
-            devdocs_entries(&items, &sets);
+            dev_docs().entries(&items, &sets);
             std::vector<std::pair<size_t, std::string>> docsets;
             docset_entries(&items, &docsets);
             items.insert(items.end(), names.begin(), names.end());
