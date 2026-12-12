@@ -7,7 +7,11 @@ Git is built in: changed lines in the gutter, blame, the Git tab for staging, hi
 blit shows what git knows about the files it has open, and does the
 everyday things from the side panel. It runs the `git` program for all of
 it, so whatever your git does in a terminal (credential helpers, ssh keys,
-hooks, your settings) it does here. Nothing git does ever holds up the
+hooks, your settings) it does here. In a folder you have not trusted
+(see *Trusting a folder* in [Plugins](plugins.md)) git runs none of what
+the folder's own `.git/config` and hooks name: no fsmonitor or hooks, and
+its pager, editor, ssh, diff and merge drivers, filters and credential
+helpers set back to your own settings' (or none). Nothing git does ever holds up the
 editor: a push that takes ten seconds takes them on a thread of its own.
 What git would ask at a terminal (an HTTPS server's name and password, a
 key's passphrase for the ssh it runs, whether to trust a new host) is

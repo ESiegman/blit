@@ -1385,7 +1385,8 @@ def test_debugpy_fetched(t):
     os.remove(t.path("adapter.log"))
     got = run(t, "workdir:%s;debug:program=%s/prog.py;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle;pydump" % (O, O), O + "/prog.py", env={"XDG_DATA_HOME": t.path("data-own")})
     logs = "\n".join(sub(r"/lib/python[0-9.]*/", "/lib/pythonV/", l) for l in adapter_log(t))
-    own = len(os.listdir(t.path("data-own"))) if os.path.isdir(t.path("data-own")) else 0
+    # (blit's own folder there is made as blit starts, private, and left empty.)
+    own = len(os.listdir(t.path("data-own/blit"))) if os.path.isdir(t.path("data-own/blit")) else 0
     got = "%s ;; %s ;; %d" % (got, logs, own)
     check(t, "a Python with debugpy of its own: that one, nothing fetched", python_v(got), "@/own = @/own (.venv) @/own/.venv/bin/python V debugpy ;; adapter @/own/.venv/bin/python @/own/.venv/lib/pythonV/site-packages/debugpy ;; 0")
     # On another machine: the copy there (the wheel fetched here copied

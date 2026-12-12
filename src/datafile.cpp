@@ -729,7 +729,11 @@ elif op in ("h5list", "h5read", "h5npy"):
             print("blit-why a MATLAB object (%s): its values are in the file's MATLAB-only part, which is not read" % ob[0], file=sys.stderr); sys.exit(4)
         if ds.size * ds.dtype.itemsize > (512 << 20):
             print("blit-why larger than 512 MB", file=sys.stderr); sys.exit(4)
-        np.save(sys.argv[4], np.transpose(ds[()]) if mat else ds[()]); sys.exit(0)
+        out = sys.argv[4]
+        if out.startswith("@tmp/"):  # (a folder of its own, not a name in a /tmp of everyone's)
+            import os, tempfile
+            out = os.path.join(tempfile.mkdtemp(prefix="blit-"), out[5:])
+        np.save(out, np.transpose(ds[()]) if mat else ds[()]); print("blit-out " + out); sys.exit(0)
     page, most = int(sys.argv[4]), int(sys.argv[5])
     if mat:
         c = mclass(ds)
@@ -960,9 +964,14 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
 }
 
 bool engine_member_npy(const std::string& host, const std::string& there, const std::string& python, const std::string& member, const std::string& out_there, std::stop_token stop,
-                       std::string* why) {
+                       std::string* why, std::string* made) {
     std::string o;
-    return python_run(host, python, {"h5npy", there, member, out_there}, stop, &o, why, "HDF5 files");
+    if (!python_run(host, python, {"h5npy", there, member, out_there}, stop, &o, why, "HDF5 files")) return false;
+    if (made) {
+        const size_t at = o.rfind("blit-out ");
+        *made = at == std::string::npos ? out_there : o.substr(at + 9, o.find('\n', at) == std::string::npos ? std::string::npos : o.find('\n', at) - at - 9);
+    }
+    return true;
 }
 
 }  // namespace blit

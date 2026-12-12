@@ -75,13 +75,13 @@ void App::remote_room_check(const std::string& host) {
     const char* fake = SDL_getenv("BLIT_FAKE_DF");  // (the tests': what df says, as a file here)
     // (A thread of its own, not an errand: nothing waits for it, and what
     // else is asked of the machine as it connects is not held up by it.)
-    copy_threads_.emplace_back([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token) {
+    copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
         std::string df, quota;
         if (!fake_df.empty()) fs_read(fake_df, &df);
         else fs_run(root, "df -Pk . \"$HOME\" /tmp 2>/dev/null", &df, 15000);
         if (fake_df.empty()) fs_run(root, "command -v quota >/dev/null 2>&1 && quota -w 2>/dev/null", &quota, 15000);
         std::vector<std::string> said = room_warnings(host, df, quota);
-        if (said.empty()) return;
+        if (said.empty() || stop.stop_requested()) return;
         {
             std::lock_guard lock(later_mu_);
             later_.push_back([this, said = std::move(said)] {
@@ -130,13 +130,12 @@ bool App::remote_drop(const std::string& file, float x, float y) {
 void App::remote_upload(const std::string& from, const std::string& dir) {
     ++copies_;
     notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
-    copy_threads_.emplace_back([this, from, dir](std::stop_token stop) {
+    copy_thread([this, from, dir](std::stop_token stop) {
         std::string why;
         size_t files = 0;
         bool ok = true;
         auto one = [&](const std::string& src, const std::string& to) {
-            std::string bytes;
-            if (!fs_read_whole(src, &bytes, &why, 4ull << 30, stop) || !fs_mkdirs(parent_of(to), &why) || !fs_write(to, bytes, &why)) return ok = false;
+            if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(src, to, &why, stop)) return ok = false;  // (a part at a time)
             ++files;
             return true;
         };
@@ -177,7 +176,7 @@ void App::remote_download() {
         std::string to = typed;
         if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
         ++copies_;
-        copy_threads_.emplace_back([this, from, to](std::stop_token stop) {
+        copy_thread([this, from, to](std::stop_token stop) {
             std::string why;
             size_t files = 0;
             bool ok = true;
@@ -192,8 +191,7 @@ void App::remote_download() {
                     for (const FsEntry& e : fs_list(src)) todo.push_back({src + "/" + e.name, dst + "/" + e.name});
                     continue;
                 }
-                std::string bytes;
-                if (!fs_read_whole(src, &bytes, &why, 4ull << 30, stop) || !fs_mkdirs(parent_of(dst), &why) || !fs_write(dst, bytes, &why)) ok = false;
+                if (!fs_mkdirs(parent_of(dst), &why) || !fs_copy(src, dst, &why, stop)) ok = false;  // (a part at a time)
                 else ++files;
             }
             {

@@ -46,12 +46,20 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
 // A server for everything a file asks (no roles, or "all"), and whether a
 // server with these roles is for one thing ("formatting").
 bool lsp_full_server(const LspServer& s);
+// The language servers are told a file is in, for the language its grammar
+// is: HIP's files are C++'s to them (clangd's, and any server set up for
+// C++), though CUDA's grammar colours them.
+inline std::string lsp_language(const std::string& lang) { return lang == "hip" ? std::string("cpp") : lang; }
 bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role);
 
 // How well `pattern` (what has been typed) matches `text` (a completion):
 // -1 for not at all, higher for better. `at`, if given, receives the byte
-// position in `text` of each matched letter.
+// position in `text` of each matched letter. The score is a class (the
+// whole word as typed, a prefix as typed, a prefix in another case, word
+// starts, letters scattered: lsp_match_class) and, within it, a finer
+// order (shorter, earlier) for lists no server has ordered.
 int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>* at = nullptr);
+inline int lsp_match_class(int score) { return score < 0 ? -1 : score / 100000; }
 
 // A place a diagnostic goes on to name (the protocol's relatedInformation:
 // clangd's notes, the candidate a call did not match, the template's
@@ -72,6 +80,13 @@ struct Diagnostic {
     std::string raw;  // as the server sent it (JSON): handed back when its fixes are asked for
     std::vector<DiagRelated> related;
     u32 from = 0;  // (the server that said it: a file's servers each send theirs)
+    // The protocol's tags: the code is not needed (an unused import or
+    // variable: drawn faded, not underlined, when it is a hint), or it uses
+    // what is deprecated (struck through). And where the rule is explained
+    // (codeDescription.href: Ruff's, clang-tidy's pages).
+    static constexpr u8 kUnnecessary = 1, kDeprecated = 2;
+    u8 tags = 0;
+    std::string href;
 };
 
 struct CompletionItem {
@@ -79,10 +94,18 @@ struct CompletionItem {
     std::string filter;  // what typed characters are matched against
     std::string insert;  // what accepting it puts in
     bool snippet = false;  // `insert` is a snippet ($1, ${2:x} ...: snippet.hpp)
+    // The server ordered the list (sortText: by scope, type, use): among
+    // matches of one class (lsp_match_class) its order is kept. And the one
+    // it would have chosen (preselect), first among those.
+    bool sorted = false, preselect = false;
+    bool deprecated = false;  // (its tag, or the older flag: struck through in the list)
     u8 kind = 0;         // the protocol's CompletionItemKind
     // Start of the text `insert` replaces (it ends at the cursor); ~0 means
-    // the word being typed.
+    // the word being typed. And the bytes after the cursor it replaces too
+    // (a server's edit whose range goes on past it: the rest of a word, a
+    // quoted path's closing quote), 0 for none.
     u64 replace_from = ~0ull;
+    u32 replace_tail = 0;
     struct Extra {
         u64 start, end;
         std::string text;
@@ -345,12 +368,51 @@ public:
     void follow(u64 key);
     void unfollow();
     u64 front() const;
-    // Every server stops (the settings changed), every document goes.
+    // Every server stops (the settings changed), every document goes, and
+    // those that stopped or would not start are forgiven.
     void shutdown();
     // Stops the servers that have had no document for longer than
-    // idle_stop_ms. When the next one is due, in ns of now_ns() (0: none).
-    void tick();
+    // idle_stop_ms, and lets a server that stopped be started again once
+    // its pause is over: true then (the files that waited for it are to be
+    // offered to it again: open()). When the next is due, in ns of now_ns()
+    // (0: none).
+    bool tick();
     u64 next_tick_ns() const;
+
+    // A server that went: one that stopped by itself once up (crashed) is
+    // started again after a pause that doubles (half a second, then 1, 2,
+    // 4 s), up to kRestarts times in kRestartWindowNs; after that it is
+    // held back, for its project only, until it is restarted by hand. One
+    // that would not start (it never came up, or refused to) is not tried
+    // again for its project, and another server for the language may be.
+    // (This machine's and, for a crash, another's; one there that would not
+    // start is take_failed()'s, by name and host.)
+    static constexpr int kRestarts = 5;
+    static constexpr u64 kRestartWindowNs = 180'000'000'000ull;
+    struct Down {
+        std::string name, shown, remote, root;
+        std::string why;          // what was said of it ("clangd stopped (Segmentation fault)")
+        bool crashed = false;     // stopped by itself once up (else: would not start)
+        bool held = false;        // (crashed) too often: not started again until restart()
+        u64 retry_ns = 0;         // (crashed) not started again before this
+        bool due = false;         // (crashed) retry_ns has passed and tick() has said so
+        std::vector<u64> at;      // (crashed) when it stopped, the last kRestartWindowNs' times
+        std::vector<u64> keys;    // (crashed) the documents it had
+        bool beside = false;      // (crashed) it was a server beside files' own
+    };
+    const std::vector<Down>& downs() const { return down_; }
+    // The server a document has none for because it went (stopped and held
+    // back, or waiting out its pause, or would not start); null if none.
+    const Down* down_of(u64 key) const;
+    // The server a document is on (or waits for, having gone), stopped if it
+    // runs, forgiven, and started again: its documents are to be opened on
+    // it again (open()). Its name as shown; empty if the document has none.
+    std::string restart(u64 key);
+    // The same for a server by its name as shown and its project.
+    bool restart_server(const std::string& shown, const std::string& root);
+    // Servers that stopped by themselves since the last call: each as it
+    // now is (held, or to be started again).
+    std::vector<Down> take_crashes() { return std::exchange(crashed_, {}); }
     void set_idle_stop_ms(u64 ms) { idle_stop_ms_ = ms; }
     // (Tests.) Each server: its name, its project, how many documents.
     std::string servers_dump() const;
@@ -426,16 +488,23 @@ public:
     bool can_switch() const;  // (clangd's own question)
     bool completion_trigger(char c) const;
     bool signature_trigger(char c) const;
-    void complete(u64 offset, char trigger);  // trigger: the character that set it off, or 0
+    // trigger: the character that set it off, or 0; again: asked again for
+    // a list the server said was incomplete (triggerKind 3).
+    void complete(u64 offset, char trigger, bool again = false);
     void hover(u64 offset);
-    void signature(u64 offset);
+    // trigger: the character typed that asks (0: none); retrigger: asked
+    // again while it shows (typed on, the cursor moved).
+    void signature(u64 offset, char trigger = 0, bool retrigger = false);
+    // The next (by 1) or the one before (-1) of the overloads shown: false
+    // if there is no other.
+    bool signature_next(int by);
     void definition(u64 offset);
     void link(u64 offset);                      // the document link at offset: link_target(), as kLink
     void references(u64 offset, bool declaration = true);
     void places(u64 offset, PlaceKind kind);    // the answer, place_list(), comes as kPlaces
     void highlight(u64 offset);                 // highlights(), as kHighlights
     void outline();                             // outline_list(), as kOutline
-    void find_symbols(const std::string& query);  // found_symbols(), as kSymbols
+    void find_symbols(const std::string& query, const std::string& root = {});  // found_symbols(), as kSymbols: every server's for the project at root
     void switch_header();                       // switch_target(), as kSwitch
     // A call (or type) hierarchy: the items at a place, then those under one
     // of them; hierarchy_list(), as kHierarchy.
@@ -492,9 +561,14 @@ public:
     void rename(u64 offset, const std::string& name);
     // The whole document, or the lines from lo to hi (bytes). With `key`,
     // that document rather than the one in front.
-    void format(u64 lo, u64 hi, bool whole, u64 key = 0);
+    // indent: the columns of a level of indentation, and spaces: whether it
+    // is spaces (else a tab, `indent` wide), sent as tabSize and
+    // insertSpaces; 0: guessed from the text.
+    void format(u64 lo, u64 hi, bool whole, u64 key = 0, u32 indent = 0, bool spaces = true);
     // The actions for the bytes lo..hi, with the problems there.
-    void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0);
+    // only: of these kinds alone ("source.organizeImports"); automatic: blit
+    // asks, not the user (before a save: the protocol's triggerKind 2).
+    void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0, const std::vector<std::string>& only = {}, bool automatic = false);
     void resolve_action(const LspAction& a);  // its edit filled in: arrives as kActions
     // The rest of completions()[i] (its documentation, its detail), asked of
     // the server once, when it is selected: arrives as kCompletion with the
@@ -547,6 +621,8 @@ public:
     u64 hover_offset() const { return hover_at_; }
     const SignatureInfo& signature_info() const { return sig_; }
     const LspLocation& definition_target() const { return def_; }
+    // Every place it named, where it named more than one (empty: one, or none).
+    const std::vector<LspPlace>& definition_places() const { return def_places_; }
     const LspLink& link_target() const { return link_; }
     const std::vector<LspPlace>& reference_list() const { return refs_; }
     const std::vector<LspPlace>& place_list() const { return places_; }
@@ -576,6 +652,19 @@ public:
     u64 format_key() const { return format_key_; }
     bool format_failed() const { return format_failed_; }
     const std::vector<LspAction>& actions() const { return actions_; }
+    // What servers said to the user (window/showMessage: errors and
+    // warnings, each distinct text once a server; the rest is only in their
+    // logs) and asked (window/showMessageRequest, with actions to choose
+    // from: answer it with answer_message(), its serial and the choice).
+    struct ServerMessage {
+        std::string server;  // its name as shown
+        u8 type = 3;         // 1 error, 2 warning, 3 info, 4 log
+        std::string text;
+        std::vector<std::string> actions;
+        u64 serial = 0;      // (a question: what answer_message() takes; 0: none)
+    };
+    std::vector<ServerMessage> take_server_messages() { return std::exchange(server_messages_, {}); }
+    void answer_message(u64 serial, int choice, const std::vector<std::string>& actions);
     // What a server asked to have changed (workspace/applyEdit); answer it
     // with answer_apply() once it is done (or not).
     bool take_apply(LspWorkspaceEdit* edit, std::string* label);
@@ -675,6 +764,10 @@ private:
     bool unopened_ = false;  // some document is still to be told to its server (see flush_opens())
     std::string message_;
     std::vector<std::string> failed_;
+    std::vector<Down> down_, crashed_;
+    std::map<u64, std::string> parked_;  // documents with no server because one went: the key of its Down (down_key)
+    void server_crashed(Server* s, const std::string& why);
+    Down* down_at(const std::string& name, const std::string& remote, const std::string& root);
     std::vector<Missing> missing_;
     std::function<std::string(const std::string&)> python_source_;
     std::function<std::string(const std::string&)> lua_library_;
@@ -691,12 +784,20 @@ private:
     u32 complete_id_ = 0, hover_id_ = 0, sig_id_ = 0, def_id_ = 0, refs_id_ = 0, prepare_id_ = 0, rename_id_ = 0, format_id_ = 0,
         actions_id_ = 0, resolve_id_ = 0, place_id_ = 0, highlight_id_ = 0, outline_id_ = 0, found_id_ = 0, switch_id_ = 0;
     Server* asked_ = nullptr;  // the server the front's questions went to
+    std::map<u32*, Server*> holder_;  // each question slot's (complete_id_, hover_id_...): the server its question under way went to
+    void cancel_held(u32* latest);
     u64 complete_at_ = 0, hover_at_ = 0;
     u64 complete_first_edit_ = ~0ull;  // the earliest place the text changed since completion was asked for
+    u64 complete_typed_ = 0;  // where what has been typed since it was asked ends, all of it inserted at complete_at_ on (~0: other edits)
     std::vector<InfoLine> hover_lines_;
     std::string hover_markdown_;
     SignatureInfo sig_;
+    std::vector<SignatureInfo> sigs_;  // (every overload of the last answer)
+    std::string sig_raw_;              // (its signatures, as sent: named back to the server when asking again)
+    i64 sig_param_ = -1;               // (its activeParameter, if it said)
+    bool sig_chosen_ = false;          // (one gone to by hand: kept while the same overloads come back)
     LspLocation def_;
+    std::vector<LspPlace> def_places_;
     LspLink link_;
     u32 link_id_ = 0;
     u64 link_at_ = 0;
@@ -720,6 +821,8 @@ private:
     std::vector<std::pair<u64, u64>> highlights_;
     u64 highlight_at_ = 0;
     std::vector<LspSymbol> outline_, found_;
+    std::vector<std::pair<u32, Server*>> found_more_;  // the project's symbols asked of each server, not yet answered
+    u32 found_parts_ = 0;  // answers to the query had
     const void* highlight_doc_ = nullptr;  // (the documents those were asked about: an answer for another is dropped)
     const void* outline_doc_ = nullptr;
     std::string found_query_, found_asked_, switch_;
@@ -757,6 +860,14 @@ private:
         std::string label;
         LspWorkspaceEdit edit;
     };
+    std::vector<ServerMessage> server_messages_;
+    struct Asking {
+        u64 serial = 0;
+        Server* server = nullptr;
+        std::string id;  // the request's id (JSON)
+    };
+    std::vector<Asking> asking_;  // servers' questions to the user not yet answered
+    u64 message_serial_ = 0;
     std::vector<Apply> applies_;  // asked for, not yet taken
     std::vector<u32> executing_;  // commands run (workspace/executeCommand) not yet answered
     Apply applying_;              // taken, not yet answered

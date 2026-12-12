@@ -37,6 +37,7 @@ struct Minimap {
     // A change seen and not yet acted on: the tiles from `from` on (all, for
     // other colours) made again once typing pauses, at `due`.
     u64 due_ns = 0, from = ~0ull;
+    u32 device_gen = 0;  // (the renderer's device its tiles are on)
 };
 
 namespace {
@@ -206,6 +207,10 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
 // made if they are not current, and the view's box over them.
 void App::minimap_layout(FrameDesc& fd) {
     minimap_due_ns_ = 0;
+    if (minimap_device_ != gpu_.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        minimap_device_ = gpu_.device_generation();
+        minimap_bg_ = minimap_box_ = 0;
+    }
     for (const std::unique_ptr<Pane>& pp : panes_) {
         Pane& p = *pp;
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0, lp = 0;
@@ -214,6 +219,10 @@ void App::minimap_layout(FrameDesc& fd) {
         Doc& d = *p.doc;
         if (!d.minimap) d.minimap = std::make_shared<Minimap>();
         Minimap& m = *d.minimap;
+        if (m.device_gen != gpu_.device_generation()) {  // (its tiles made again, on the new device)
+            m.device_gen = gpu_.device_generation();
+            m.tiles.clear();
+        }
         // The colours the tiles are drawn in, worked out again whenever the
         // theme's are set (which a switch of tab does too, mostly to the
         // same ones): the background and each syntax style's.

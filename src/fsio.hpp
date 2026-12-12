@@ -2,6 +2,7 @@
 // Files and folders, here or on another machine (ssh://host/path, through
 // blit's agent): what the build systems are found from and new projects
 // are written with.
+#include <cstring>
 #include <functional>
 #include <initializer_list>
 #include <stop_token>
@@ -13,6 +14,22 @@
 #include "common.hpp"
 
 namespace blit {
+
+// errno's words, as std::strerror gives them, but safe on any thread
+// (strerror's buffer is shared: strerror_r, in whichever of its two forms
+// the C library has).
+namespace detail {
+inline const char* strerror_words(int r, const char* buf) { return r == 0 ? buf : "unknown error"; }
+inline const char* strerror_words(const char* r, const char*) { return r; }
+}  // namespace detail
+inline std::string errno_text(int e) {
+    char buf[256] = "";
+#if defined(_WIN32)
+    return strerror_s(buf, sizeof buf, e) == 0 ? buf : "unknown error";
+#else
+    return detail::strerror_words(::strerror_r(e, buf, sizeof buf), buf);
+#endif
+}
 
 struct FsEntry {
     std::string name;
@@ -61,7 +78,17 @@ int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::strin
 // the answer, though not for a connection); 0 if it is not there, or there
 // is no connection now.
 i64 fs_remote_stamp(const std::string& path);
-bool fs_write(const std::string& path, std::string_view text, std::string* err);
+// A file written whole: on this machine beside itself and then put in its
+// place (safewrite.hpp: a read-only file refused unless flags has
+// SafeWrite::kForce); on another, through its agent, which does the same.
+bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags = 0);
+// A file copied, here or to or from another machine, a part of a few MB at
+// a time (a dump or a core of gigabytes is never held here whole), written
+// beside the file named and put in its place once all of it is there. One
+// larger than a few MB is shown on the bottom row as it goes, where a click
+// stops it, as `stop` does. False, and why, if it could not be (the file
+// named is then as it was). A worker's call.
+bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
 bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
@@ -74,6 +101,10 @@ std::string blit_data_dir();
 // ~/.local/state/blit); on a Mac ~/Library/Application Support/blit.
 // BLIT_STATE_DIR overrides it (the tests).
 std::string blit_state_dir();
+// blit's cache, data and state folders (and `more`, its settings' folder)
+// made if they are not there, and made the user's alone (0700): they keep
+// copies of what the user works on, saved passwords' names, sessions.
+void fs_private_roots(const std::string& more);
 // Where blit keeps what it makes for the project at `root` (`what`: its
 // "profiles", "sizes", "bench", "waves", "ila", "captures", "gpu-dumps"):
 // not in the project, which blit does not write into uninvited, but in

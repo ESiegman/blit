@@ -55,5 +55,21 @@ if [ -z "${_blit_done-}" ]; then
     else
         PROMPT_COMMAND="_blit_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"$'\n_blit_ready=1'
     fi
-    trap '_blit_preexec' DEBUG
+    if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+        # (bash 4.4 on: PS0, printed as a typed command starts (not for an
+        # empty line), marks it, and the DEBUG trap is left to the user's
+        # own (bash-preexec, atuin, starship). The array's subscript sets
+        # _blit_ran in this shell as PS0 is expanded.)
+        _blit_ps0=()
+        PS0="${PS0-}"'${_blit_ps0[_blit_ran=1]}\033]133;C\007'
+    else
+        # (An older bash: the DEBUG trap, with the one already set, if any,
+        # run after it.)
+        _blit_old=
+        _blit_chain() { [ $# -ge 3 ] && _blit_old=$3; }
+        eval "_blit_chain $(trap -p DEBUG)"
+        unset -f _blit_chain
+        trap '_blit_preexec'"${_blit_old:+; $_blit_old}" DEBUG
+        unset _blit_old
+    fi
 fi

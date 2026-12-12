@@ -392,6 +392,7 @@ struct TableView {
     u64 plot_asked = 0, plot_have = 0;
     std::jthread plotter;
     Renderer* gpu = nullptr;
+    u32 device_gen = 0;  // (the renderer's device its pictures are on)
     u32 plot_image = 0;
     ChartFrame frame;
     Chart chart;  // (its numbers: what the pointer reads)
@@ -475,6 +476,7 @@ struct TableTabs::Impl {
     Renderer& gpu;
     u32 ring = 0;  // (the ring round the cursor's point on a plot: for this theme and density)
     u64 ring_key = 0;
+    u32 device_gen = 0;  // (the renderer's device the ring is on)
     int ring_px = 0;
     Impl(Host& h, Renderer& g) : host(h), gpu(g) {}
     ~Impl() {
@@ -1065,17 +1067,19 @@ struct TableTabs::Impl {
             std::string safe = v.member;
             for (char& c : safe)
                 if (c == '/') c = '_';
-            const std::string out_there = (host_name.empty() ? cache_dir() + "/arrays/" : std::string("/tmp/blit-")) + v.name + safe + ".npy";
+            // (There: in a folder of its own, which its Python makes, not a
+            // name in a /tmp of everyone's.)
+            const std::string out_there = (host_name.empty() ? cache_dir() + "/arrays/" : std::string("@tmp/")) + v.name + safe + ".npy";
             if (std::string err; host_name.empty() && !fs_mkdirs(cache_dir() + "/arrays", &err)) return say(v, err, true);
-            const std::string full = host_name.empty() ? out_there : remote_prefix(host_name) + out_there;
+
             say(v, "Writing " + v.member + " as an array\xE2\x80\xA6");
             std::shared_ptr<TableShared> sh = v.sh;
             const std::string python = v.engine_python(), member = v.member;
-            v.pictured = std::jthread([sh, host_name, there, python, member, out_there, full](std::stop_token stop) {
-                std::string why;
+            v.pictured = std::jthread([sh, host_name, there, python, member, out_there](std::stop_token stop) {
+                std::string why, made;
                 TableDone d;
                 d.kind = TableDone::kNone;
-                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why)) d.why = "picture:" + full;
+                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why, &made)) d.why = "picture:" + (host_name.empty() ? made : remote_prefix(host_name) + made);
                 else d.why = "picture-failed:" + why;
                 {
                     std::lock_guard lock(sh->mu);
@@ -1652,9 +1656,18 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     const TabLooks lk = m.host.looks();
     Font& font = *lk.font;
     const int cw = font.cell_w(), ch = font.cell_h();
+    if (m.device_gen != m.gpu.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        m.device_gen = m.gpu.device_generation();
+        m.ring = 0, m.ring_key = 0;
+    }
     for (const Placed& p : on_show) {
         if (fd.popup_count >= std::size(fd.popups)) break;
         TableView& v = *p.view;
+        if (v.device_gen != m.gpu.device_generation()) {  // (its charts drawn again, for the new device)
+            v.device_gen = m.gpu.device_generation();
+            v.mem_image = v.roof_image = v.plot_image = 0;
+            v.mem_asked = v.roof_asked = v.plot_asked = 0;
+        }
         if (p.w < cw * 12 || p.h < ch * 4) continue;
         const u32 cols = static_cast<u32>(p.w / cw), rows = static_cast<u32>(p.h / ch);
         v.x = p.x, v.y = p.y, v.w = p.w, v.h = p.h;

@@ -162,10 +162,33 @@ std::string vivado_cfgmem(const Board& b);
 // the mode; the image's hash goes with it). `why`: it cannot be run.
 struct FlashPlan {
     std::string tool, kind, command, same, why;
+    // (The chip it writes, whatever the image: `target` the tool, the
+    // probe, the target and the mode, as `same` has them without the
+    // image's files; `device` the probe that reaches it alone (its ids and
+    // serial number, else the port, else the boot ROM's volume), what blit
+    // remembers a flash by, whichever configuration flashed it.)
+    std::string target, device;
     std::string shown;  // the command as it is shown before it runs (without the shell around it)
     FlashTransport transport = FlashTransport::kPty;
 };
 FlashPlan flash_plan(const Board& b, const std::string& tool, const std::string& program, const FlashImage& image, FlashMode mode);
+
+// Whether the chip still holds what blit last flashed into it, read back
+// before blit skips a flash as unchanged or writes only the sectors that
+// changed (the chip may have been erased, or flashed by something else,
+// since): the command that reads the first 16 bytes of that image (the
+// tool's own read: probe-rs read, OpenOCD's mdw, STM32CubeProgrammer's
+// -r32, pyOCD's read32), and the words it should print (lower-case hex,
+// 32-bit words, each as the tool prints it). Empty command: the tool reads
+// nothing blit knows of, or the image is too small.
+struct FlashCheck {
+    std::string command, expect;
+};
+FlashCheck flash_check(const Board& b, const std::string& tool, const std::string& program, const FlashContents& image);
+// The words a read printed ("0x08000000: 20020000 080001c5", "08000000:
+// 20020000 ...", a line of words alone), joined, lower case: the lines
+// with no words (OpenOCD's "Info : ...") left out.
+std::string flash_read_words(std::string_view out);
 
 
 // Vivado where AMD installs it, on the machine whose paths start with

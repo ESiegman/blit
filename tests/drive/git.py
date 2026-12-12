@@ -424,12 +424,12 @@ def test_format_only_the_changed_lines(t):
     t.write("fmt.lua", fmt)
     t.write("save.lua", fmt + "blit.opt.format.on_save = true\nblit.opt.format.changed_lines = true\n")
     f = t.path("ada/f.py")
-    got = run(t, f, "frame;gitwait;key:Down;key:End;text:2;frame;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    got = run(t, f, "frame;gitwait;key:Down;key:End;text:2;frame;command:Format the lines changed since the last commit;settle;frame;lsptext", init="fmt.lua")
     check(t, "the command: only the changed line formatted", got.split(" @ ")[0], "x = 1 / Y = 22 / z = 3 / ")
-    run(t, f, "frame;gitwait;key:End;text:0;key:cmd+S;frame", init="save.lua")
+    run(t, f, "frame;gitwait;key:End;text:0;key:cmd+S;settle;frame", init="save.lua")  # (formatted off the main thread, then saved)
     check(t, "format.changed_lines: on save, only the changed line", read(f), "x = 10\ny = 2\nz = 3\n".replace("x = 10", "X = 10"))
     t.write("ada/g.py", "a = 1\nb = 2\n")
-    got = run(t, t.path("ada/g.py"), "frame;gitwait;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    got = run(t, t.path("ada/g.py"), "frame;gitwait;command:Format the lines changed since the last commit;settle;frame;lsptext", init="fmt.lua")
     check(t, "a file git does not know yet: all new, all formatted", got.split(" @ ")[0], "A = 1 / B = 2 / ")
 
 
@@ -1560,6 +1560,7 @@ def test_a_diff_by_syntax(t):
     # The file against the last commit, definition by definition: one
     # reformatted, one moved, one whose comment alone changed, one changed
     # (its tokens counted, its lines shown), one added and one removed.
+    t.grammar("c")
     setup(t)
     fresh(t)
     f = t.write("ada/calc.c", SYN_OLD)
@@ -1582,6 +1583,7 @@ def test_a_diff_by_syntax(t):
 
 def test_a_diff_by_syntax_of_verilog(t):
     # The same for SystemVerilog: its modules, one moved and reformatted, one changed.
+    t.grammar("systemverilog")
     setup(t)
     fresh(t)
     f = t.write("ada/top.sv", "module a(input logic x, output logic y);\n  assign y = x;\nendmodule\n\nmodule b(input logic x, output logic y);\n  assign y = ~x;\nendmodule\n")
@@ -1634,6 +1636,7 @@ def test_a_review_in_call_order(t):
     # it calls, with parse's test after it, one part; other alone, another.
     # Each with its callers outside the change (the header's declarations
     # are none). One marked reviewed: kept, and shown so.
+    t.grammar("c")
     setup(t)
     fresh(t)
     for rel, text in CALLS_OLD.items():

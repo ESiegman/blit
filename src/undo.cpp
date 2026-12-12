@@ -133,6 +133,59 @@ bool Editor::undo_to(u64 id) {
     return true;
 }
 
+bool Editor::undo_time(i64 n, char unit) {
+    if (n == 0) return false;
+    std::vector<UndoState> all = undo_states();
+    std::ranges::sort(all, [](const UndoState& a, const UndoState& b) { return a.id < b.id; });  // (ids are made in order: the order the states were)
+    size_t cur = 0;
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].current) cur = i;
+    const size_t last = all.size() - 1;
+    size_t to = cur;
+    if (unit == 's') {
+        const i64 when = all[cur].id == 0 ? (all.size() > 1 ? all[1].when_ms : 0) : all[cur].when_ms;
+        const i64 want = when + n * 1000;
+        if (n < 0) {
+            to = 0;  // (as opened, if every state is newer)
+            for (size_t i = cur; i-- > 1;)
+                if (all[i].when_ms <= want) {
+                    to = i;
+                    break;
+                }
+        } else {
+            for (size_t i = cur + 1; i <= last && all[i].when_ms <= want; ++i) to = i;
+        }
+    } else if (unit == 'f') {
+        std::vector<size_t> saved;  // (the saved states, in order)
+        for (const u64 id : saves_)
+            for (size_t i = 0; i < all.size(); ++i)
+                if (all[i].id == id) saved.push_back(i);
+        std::ranges::sort(saved);
+        saved.erase(std::unique(saved.begin(), saved.end()), saved.end());
+        if (n < 0) {
+            i64 left = -n;
+            to = 0;
+            for (size_t k = saved.size(); k-- > 0;)
+                if (saved[k] < cur && --left == 0) {
+                    to = saved[k];
+                    break;
+                }
+        } else {
+            i64 left = n;
+            to = last;
+            for (const size_t i : saved)
+                if (i > cur && --left == 0) {
+                    to = i;
+                    break;
+                }
+        }
+    } else {
+        to = n < 0 ? (static_cast<u64>(-n) >= cur ? 0 : cur - static_cast<size_t>(-n)) : std::min(last, cur + static_cast<size_t>(n));
+    }
+    if (to == cur) return false;
+    return undo_to(all[to].id);
+}
+
 // ---------------------------------------------------------------- kept in a file
 
 namespace {

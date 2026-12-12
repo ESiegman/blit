@@ -171,10 +171,10 @@ std::vector<std::string> lines_in(std::string_view t, u64 a, u64 z) {
     a = nl == std::string_view::npos ? 0 : nl + 1;
     std::string_view s = t.substr(a, std::min<u64>(z, t.size()) - a);
     while (!s.empty()) {
-        const size_t nl = s.find('\n');
-        out.emplace_back(s.substr(0, nl));
-        if (nl == std::string_view::npos) break;
-        s.remove_prefix(nl + 1);
+        const size_t end = s.find('\n');
+        out.emplace_back(s.substr(0, end));
+        if (end == std::string_view::npos) break;
+        s.remove_prefix(end + 1);
     }
     return out;
 }

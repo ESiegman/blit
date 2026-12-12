@@ -40,6 +40,10 @@ bool address(const std::string& path, sockaddr_un* a) {
     return true;
 }
 
+bool same_user(int fd);
+
+// Connected only to a socket of this account's: one another account has
+// put there (a /tmp of everyone's) is not handed paths and text.
 int connect_to(const std::string& path) {
     sockaddr_un a;
     if (!address(path, &a)) return -1;
@@ -47,11 +51,20 @@ int connect_to(const std::string& path) {
     if (fd < 0) return -1;
     cloexec(fd);
     no_sigpipe(fd);
-    if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0) {
+    if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 || !same_user(fd)) {
         ::close(fd);
         return -1;
     }
     return fd;
+}
+
+// A folder only this account can reach, made if it is not there: not a
+// link, its own, nobody else's to read or write.
+bool private_dir(const std::string& dir) {
+    ::mkdir(dir.c_str(), 0700);
+    struct stat st;
+    if (::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid()) return false;
+    return (st.st_mode & 077) == 0 || ::chmod(dir.c_str(), 0700) == 0;
 }
 
 bool write_all(int fd, std::string_view s) {
@@ -190,9 +203,23 @@ std::string instance_socket() {
     char buf[PATH_MAX];
     if (::confstr(_CS_DARWIN_USER_TEMP_DIR, buf, sizeof buf) > 0) dir = buf;
 #endif
-    if (dir.empty())
-        if (const char* t = std::getenv("TMPDIR"); t && *t) dir = t;
-    if (dir.empty()) dir = "/tmp";
+#if !defined(__APPLE__)
+    // Elsewhere the session's own runtime folder (only this account's), else
+    // a folder of this account's own in the temporary folder: not a name in
+    // /tmp itself, which another account could take first.
+    if (const char* r = std::getenv("XDG_RUNTIME_DIR"); r && *r && private_dir(r)) dir = r;
+#endif
+    if (dir.empty()) {
+        std::string tmp = "/tmp";
+        if (const char* t = std::getenv("TMPDIR"); t && *t) tmp = t;
+        while (tmp.size() > 1 && tmp.back() == '/') tmp.pop_back();
+#if defined(__APPLE__)
+        dir = tmp;  // (the system's folder for the user: their own already)
+#else
+        dir = tmp + "/blit-" + std::to_string(static_cast<unsigned>(::getuid()));
+        if (!private_dir(dir)) dir = tmp;  // (taken by another account: the socket checks who it talks to, both ends)
+#endif
+    }
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     u32 h = 2166136261u;  // (FNV-1a of the program's path)
     for (const char c : program_path()) {
@@ -202,7 +229,10 @@ std::string instance_socket() {
     char name[64];
     std::snprintf(name, sizeof name, "/blit-%u-%08x.sock", static_cast<unsigned>(::getuid()), h);
     std::string path = dir + name;
-    if (path.size() >= sizeof(sockaddr_un{}.sun_path)) path = std::string("/tmp") + name;
+    if (path.size() >= sizeof(sockaddr_un{}.sun_path)) {
+        const std::string own = "/tmp/blit-" + std::to_string(static_cast<unsigned>(::getuid()));
+        path = (private_dir(own) ? own : std::string("/tmp")) + name;
+    }
     return path;
 }
 

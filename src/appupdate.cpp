@@ -49,6 +49,10 @@ namespace blit {
 
 namespace {
 
+// What curl may fetch an update by: https; and file:// only where
+// BLIT_UPDATES_URL names another place to ask (the tests').
+const char* update_protocols() { return std::getenv("BLIT_UPDATES_URL") && *std::getenv("BLIT_UPDATES_URL") ? "=https,file" : "=https"; }
+
 constexpr i64 kDaySeconds = 24 * 60 * 60;
 constexpr Uint32 kHourMs = 60 * 60 * 1000;
 
@@ -242,7 +246,7 @@ void App::update_check(bool asked) {
     }
     update_busy_ = true;
     SDL_CreateDirectory(grammar_dir().c_str());
-    script_run({"curl", "-fsSL", "--proto", "=https,file", "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
+    script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
                [this, asked](int code, const std::string& out, const std::string& err) {
                    update_busy_ = false;
                    if (code != 0) {
@@ -313,7 +317,7 @@ void App::update_fetch(const std::string& version, const std::string& where, con
     const std::string sig_file = file + (sig.ends_with(".minisig2") ? ".minisig2" : ".minisig");
     update_busy_ = true;
     notify("Fetching blit " + version + "\xE2\x80\xA6");
-    std::vector<std::string> argv = {"curl", "-fsSL", "--proto", "=https,file", "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
+    std::vector<std::string> argv = {"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
     if (!sig.empty()) argv.insert(argv.end(), {"-o", sig_file, sig});
     script_run(std::move(argv), dir,
                [this, version, where, file](int code, const std::string& out, const std::string& err) {
@@ -375,11 +379,20 @@ void App::update_install(const std::string& version, const std::string& where, c
         "mv \"$1\" \"$old\" || exit 1; "
         "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
         "rm -rf \"$old\" \"$fresh\"";
+    // (The folder is replaced whole, so only one of blit's own: with the
+    // marker the installer writes, or named blit and laid out as a release
+    // is, from before the marker. Never ~/.local or /usr/local, which an
+    // older installer's --dir could have listed. The same test as the
+    // installer's ours().)
     const char* dir_swap =
+        "m=share/blit/installed-by-blit; "
+        "if [ ! -f \"$1/$m\" ] && ! { [ \"$(basename \"$1\")\" = blit ] && [ -x \"$1/bin/blit\" ] && [ -f \"$1/share/blit/install.sh\" ]; }; then "
+        "echo \"$1 is not a folder of blit's own (it may hold other files), so it is not replaced; install blit again into a folder of its own\" >&2; exit 1; fi; "
         "fresh=\"$1.blit-update\"; old=\"$1.blit-old\"; "
         "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && tar -xzf \"$2\" -C \"$fresh\" || exit 1; "
         "new=''; for d in \"$fresh\"/blit-*; do [ -x \"$d/bin/blit\" ] && new=$d; done; "
         "[ -n \"$new\" ] || { rm -rf \"$fresh\"; echo 'no blit in it' >&2; exit 1; }; "
+        "mkdir -p \"$new/share/blit\" && echo \"This folder is blit's own: its installer and its updates replace it whole, and blit --uninstall takes it out. Keep nothing else in it.\" >\"$new/$m\" || exit 1; "
         "mv \"$1\" \"$old\" || exit 1; "
         "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
         "rm -rf \"$old\" \"$fresh\"";

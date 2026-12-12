@@ -86,6 +86,19 @@ int main() {
     check("a permanent one", mcuboot_swap_type(none, mcuboot_trailer(trailer(true, 0x01, 0xFF))), "perm");
     check("on test, not confirmed", mcuboot_swap_type(mcuboot_trailer(trailer(true, 0xFF, 0x01)), none), "revert");
     check("confirmed", mcuboot_swap_type(mcuboot_trailer(trailer(true, 0x01, 0x01)), none), "none");
+    // imgtool's layout from a Zephyr build, and from NCS's partition manager.
+    {
+        const McubootLayout z = mcuboot_layout("flash0: flash@0 {\n\twrite-block-size = < 0x4 >;\n\tslot0_partition: partition@c000 {\n\t\tlabel = \"image-0\";\n\t\treg = < 0xc000 0x76000 >;\n\t};\n",
+                                               "CONFIG_ROM_START_OFFSET=0x800\n", "");
+        check("zephyr: slot, header, align", z.slot_size + " " + z.header_size + " " + z.align + " " + z.from, "0x76000 0x800 4 zephyr.dts");
+        const McubootLayout pm = mcuboot_layout("", "", "PM_MCUBOOT_PRIMARY_SIZE=0xf0000\nPM_MCUBOOT_PAD_SIZE=0x200\n");
+        check("pm.config", pm.slot_size + " " + pm.header_size + " " + pm.from, "0xf0000 0x200 pm.config");
+        check("nothing says", mcuboot_layout("", "", "").slot_size, "");
+    }
+    // MCUboot's sample keys, by their text, whatever their files are called.
+    check("sample key", mcuboot_sample_key("-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEINeY1S+DASQ701QrflXtTHRhGQCw+VBagk/h6OwGO8/xoAoGCCqGSM49\n-----END EC PRIVATE KEY-----\n"),
+          "root-ec-p256.pem");
+    check("a key of one's own", mcuboot_sample_key("-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIBx0ae1W7lnQe8r1tCXnUsEyqk4w2S9yPcT0l4VbYZmXoAoGCCqGSM49\n-----END EC PRIVATE KEY-----\n"), "");
     if (!failed) std::printf("mcuboot: all passed\n");
     return failed ? 1 : 0;
 }

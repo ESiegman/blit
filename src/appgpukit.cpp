@@ -76,6 +76,9 @@ struct GpuKitUi {
     std::shared_ptr<SweepRun> sweep;
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
     std::map<u64, std::pair<std::string, std::string>> made;  // (now, before)
+    // The sweep's thread (its stop is the run's): stopped and joined as blit
+    // goes (sweep_end), before what it hands its rows to is gone. (Last.)
+    std::jthread sweep_thread;
 };
 
 namespace {
@@ -684,6 +687,7 @@ bool sweep_fpga_files(const std::string& dir, std::filesystem::file_time_type si
 
 void App::sweep_start(const Sweep& sw, const std::string& pattern) {
     GpuKitUi& u = kit(gpukit_);
+    if (u.sweep && !u.sweep->done) return notify("A sweep is running: Stop the sweep first", 1);
     std::string why;
     if (!pattern.empty() && lua_pattern_check(pattern, &why) < 0) return notify("Not a pattern: " + why, 1);
     u.sweep_pattern = pattern;
@@ -704,7 +708,9 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
     const bool far = split_remote(root, &host, &there);
     const std::string dir = far ? there : root;
     const std::string exports = project_env_exports(project_env(root, 3000).vars);
-    std::thread([this, s, host, dir, exports] {
+    if (u.sweep_thread.joinable()) u.sweep_thread.join();  // (the last one's: done, so at its end)
+    u.sweep_thread = std::jthread([this, s, host, dir, exports](std::stop_token quit) {
+        const std::stop_callback quitting(quit, [s] { s->stop.request_stop(); });  // (blit going: the run going now ended)
         for (const std::vector<std::string>& pt : s->points) {
             if (s->stop.stop_requested()) break;
             std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;
@@ -742,13 +748,23 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             if (gpukit_ && gpukit_->sweep == s) sweep_done();
         });
         post_wake(Wake::kRemote);
-    }).detach();
+    });
 }
 
 void App::sweep_stop() {
-    if (!gpukit_ || !gpukit_->sweep || gpukit_->sweep->done) return notify("No sweep is running");
+    if (!sweep_running()) return notify("No sweep is running");
     gpukit_->sweep->stop.request_stop();
     notify("Stopping the sweep after the run going now");
+}
+
+bool App::sweep_running() const { return gpukit_ && gpukit_->sweep && !gpukit_->sweep->done; }
+
+// As blit goes: the sweep stopped (the run going now ended) and its thread
+// joined, before App's queue it hands its rows to is gone.
+void App::sweep_end() {
+    if (!gpukit_ || !gpukit_->sweep_thread.joinable()) return;
+    gpukit_->sweep_thread.request_stop();
+    gpukit_->sweep_thread.join();
 }
 
 void App::sweep_fill() {

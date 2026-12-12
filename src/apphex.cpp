@@ -257,7 +257,10 @@ void App::hex_open(const std::string& want) {
 bool App::hex_save(Doc& d, std::string* err) {
     std::string bytes;
     if (!hex_parse(d.ed.buf.text(0, d.ed.buf.size()), &bytes, err)) return false;
-    if (!fs_write(d.hex->path, bytes, err)) return false;
+    if (!fs_write(d.hex->path, bytes, err)) {
+        if (!is_remote(d.hex->path)) *err = "cannot save: " + d.hex->path + " (" + *err + ")";
+        return false;
+    }
     // The rows made again where they differ (offsets after a byte added or
     // taken out, the text column), as a step of their own to undo.
     std::string rows = hex_rows(bytes);

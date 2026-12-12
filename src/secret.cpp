@@ -99,9 +99,22 @@ bool secret_get(const std::string& key, std::string* value, std::string* why) {
 bool secret_set(const std::string& key, const std::string& value, std::string* why) {
     std::string out, err;
 #if defined(__APPLE__)
-    // (-U: one there already is replaced. The value is an argument: security
-    // reads one from a terminal only.)
-    const int code = run({"security", "add-generic-password", "-U", "-s", "blit", "-a", key, "-w", value}, {}, &out, &err);
+    // (-U: one there already is replaced. Said to `security -i` on its
+    // standard input, not as an argument, which any program could see in
+    // the list of processes while it runs; it takes a line, its words
+    // quoted, a backslash before a quote or a backslash in one.)
+    if (value.find_first_of("\n\r", 0) != std::string::npos || value.find('\0') != std::string::npos || key.find_first_of("\n\r") != std::string::npos)
+        return *why = "a secret of more than one line cannot be kept in the keychain", false;
+    auto quoted = [](const std::string& w) {
+        std::string q = "\"";
+        for (const char c : w) {
+            if (c == '"' || c == '\\') q += '\\';
+            q += c;
+        }
+        return q + "\"";
+    };
+    int code = run({"security", "-i"}, "add-generic-password -U -s blit -a " + quoted(key) + " -w " + quoted(value) + "\n", &out, &err);
+    if (code == 0 && !err.empty()) code = 1;  // (-i says what went wrong, and leaves 0)
 #else
     const int code = run({"secret-tool", "store", "--label=blit: " + key, "service", "blit", "account", key}, value, &out, &err);
 #endif
