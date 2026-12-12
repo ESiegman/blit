@@ -47,8 +47,8 @@ written, each with a folder of its own (`t.dir`) and blits of its own.
   each blit's whole transcript after it.
 - `t.write(rel, text, mode=None)`, `t.path(...)`, `t.init(lua)`,
   `t.env` (BLIT_INIT, BLIT_RECENT_FILE, BLIT_CACHE_DIR, BLIT_APPEARANCE=dark,
-  BLIT_CELL=16x31 already), `t.here` (tests/), `t.mac`, `t.machine` ("this
-  Mac" or "this machine").
+  BLIT_CELL=16x31, BLIT_TRUST_PROJECTS=0: every folder trusted, already),
+  `t.here` (tests/), `t.mac`, `t.machine` ("this Mac" or "this machine").
 - `t.skip(why)`, `t.tool(*names)` (the first on the PATH, else skipped). A
   suite whose every test is skipped exits 77, as ctest's SKIP_RETURN_CODE.
 

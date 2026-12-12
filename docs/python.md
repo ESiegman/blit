@@ -104,6 +104,12 @@ above its folder. The Python is, first to last:
 - the active conda environment's (`$CONDA_PREFIX`);
 - else `python3`.
 
+In a folder you have not trusted (see Trusting a folder in plugins.md),
+none of the folder's own is run, not its `.venv`'s, pixi's, Poetry's,
+Hatch's or uv's (which build the project, or take plugins its
+`pyproject.toml` names): the chosen or pinned one, conda's, or
+`python3`, and no venv is put first on a terminal's PATH.
+
 It is found on a thread, by asking it its version and where it is (for a
 folder on another machine, there, through blit's agent), and kept: it is
 looked for again when a venv is made or taken away in the folder (as the

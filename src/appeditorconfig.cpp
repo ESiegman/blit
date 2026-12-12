@@ -28,7 +28,7 @@ void App::ec_load(Doc& d) {
 
 void App::ec_on_save(Doc& d) {
     if (!d.ec_read) ec_load(d);
-    if (d.read_only) return;
+    if (d.read_only || d.binary) return;  // (a binary file's bytes are written as they are: no newline put on, nothing trimmed)
     static const EditorConfig kNone;
     const EditorConfig& ec = d.ec ? *d.ec : kNone;
     // (A last newline, as Vim's fixendofline puts one, unless .editorconfig's

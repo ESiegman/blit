@@ -111,13 +111,15 @@ bool read_file(const std::string& path, std::string* out) {
 
 // Where grammars and queries are looked for: folders from the settings, then
 // the one beside init.lua (for grammars put there by hand), then the one
-// blit installs into (see grammars.hpp).
+// blit installs into, then the release's own beside the program (see
+// grammars.hpp).
 std::vector<std::string> search_dirs(const std::vector<std::string>& extra, const char* sub) {
     std::vector<std::string> d = extra;
     const std::string cfg = default_init_path();
     const size_t slash = cfg.find_last_of("/\\");
     if (slash != std::string::npos) d.push_back(cfg.substr(0, slash + 1) + sub);
     d.push_back(grammar_dir() + "/" + sub);
+    if (const std::string carried = bundled_grammar_dir(); !carried.empty()) d.push_back(carried + "/" + sub);
     return d;
 }
 

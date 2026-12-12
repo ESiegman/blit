@@ -208,6 +208,8 @@
 -- blit.opt.editor.smart_case = false   -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
 -- blit.opt.editor.whitespace = false   -- spaces and tabs drawn as faint dots and arrows (Vim's list)
 -- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
+-- blit.opt.editor.clipboard = ""       -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
+-- blit.opt.editor.undo_levels = 1000   -- the most undo steps a file keeps (Vim's undolevels)
 
 ---------------------------------------------------------------- scrolling
 -- blit.opt.scroll.lines = 3         -- lines per mouse wheel notch

@@ -6,13 +6,18 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <mutex>
 #include <string>
 
 #include "base64.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -32,19 +37,81 @@ constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipb
 
 void Term::set_picture_reader(PictureReader r) { g_picture_reader = r; }
 
+constexpr u32 kKittyDone = 1;  // (the kitty keyboard protocol's flags done: 1, keys told apart)
+
+namespace {
+
+// A colour as xterm answers OSC 10, 11, 12 and 4: rgb:RRRR/GGGG/BBBB.
+std::string rgb_text(u32 c) {
+    char buf[32];
+    const u32 r = c >> 16 & 0xFF, g = c >> 8 & 0xFF, b = c & 0xFF;
+    std::snprintf(buf, sizeof buf, "rgb:%02x%02x/%02x%02x/%02x%02x", r, r, g, g, b, b);
+    return buf;
+}
+
+}  // namespace
+
+void Term::set_colours(u32 fg, u32 bg, u32 cursor, const u32 (&palette)[256]) {
+    colour_fg_ = fg, colour_bg_ = bg, colour_cursor_ = cursor;
+    std::copy(std::begin(palette), std::end(palette), palette_);
+}
+
 int term_width(u32 cp) {
     if (cp < 0x300) return 1;
-    // Combining marks and zero-width characters.
-    if ((cp >= 0x300 && cp <= 0x36F) || (cp >= 0x1AB0 && cp <= 0x1AFF) || (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) ||
-        (cp >= 0xFE20 && cp <= 0xFE2F) || cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E)
-        return 0;
-    // East Asian wide and full-width, and emoji.
-    if ((cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0x303E) || (cp >= 0x3041 && cp <= 0x33FF) || (cp >= 0x3400 && cp <= 0x4DBF) ||
-        (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xA000 && cp <= 0xA4CF) || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) ||
-        (cp >= 0xFE30 && cp <= 0xFE4F) || (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x1F300 && cp <= 0x1F64F) ||
-        (cp >= 0x1F680 && cp <= 0x1F6FF) || (cp >= 0x1F900 && cp <= 0x1F9FF) || (cp >= 0x1FA70 && cp <= 0x1FAFF) || (cp >= 0x20000 && cp <= 0x3FFFD))
-        return 2;
-    return 1;
+    if (cp == 0x200B) return 0;  // (a zero width space: as wcwidth has it)
+    return static_cast<int>(cp_width(cp));
+}
+
+namespace {
+
+// The clusters cells head, by number (from 1): every terminal's, each kept
+// once (a cell's cp has 11 bits for its number). Past the most, a mark is
+// dropped as it always was.
+constexpr size_t kClustersMost = (1u << (32 - kTermClusterShift)) - 1;
+std::mutex clusters_mu;
+std::vector<std::u32string> clusters;            // [n - 1]: what follows the cell's own character
+std::map<std::u32string, u32> cluster_numbers;  // (the other way)
+
+// The number of the cluster: what came after a character already, and cp after it (0: no room for another).
+u32 cluster_with(u32 had, u32 cp) {
+    std::lock_guard lock(clusters_mu);
+    std::u32string more = had ? clusters[had - 1] : std::u32string();
+    if (more.size() >= 16) return had;  // (a run of marks with no end: the first few)
+    more += static_cast<char32_t>(cp);
+    if (const auto it = cluster_numbers.find(more); it != cluster_numbers.end()) return it->second;
+    if (clusters.size() >= kClustersMost) return 0;
+    clusters.push_back(more);
+    const u32 n = static_cast<u32>(clusters.size());
+    cluster_numbers.emplace(std::move(more), n);
+    return n;
+}
+
+}  // namespace
+
+std::u32string term_cluster(u32 cp) {
+    std::u32string out(1, static_cast<char32_t>(cp & kTermCpMask));
+    if (const u32 n = cp >> kTermClusterShift) {
+        std::lock_guard lock(clusters_mu);
+        if (n <= clusters.size()) out += clusters[n - 1];
+    }
+    return out;
+}
+
+void term_append_utf8(std::string* out, u32 cp) {
+    auto put = [&](u32 c) {
+        if (c < 0x80) {
+            *out += static_cast<char>(c);
+        } else if (c < 0x800) {
+            *out += static_cast<char>(0xC0 | c >> 6), *out += static_cast<char>(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            *out += static_cast<char>(0xE0 | c >> 12), *out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), *out += static_cast<char>(0x80 | (c & 0x3F));
+        } else {
+            *out += static_cast<char>(0xF0 | c >> 18), *out += static_cast<char>(0x80 | (c >> 12 & 0x3F)), *out += static_cast<char>(0x80 | (c >> 6 & 0x3F)),
+                *out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    };
+    if (!(cp >> kTermClusterShift)) return put(cp);
+    for (const char32_t c : term_cluster(cp)) put(static_cast<u32>(c));
 }
 
 namespace {
@@ -64,6 +131,10 @@ Term::Term(u32 cols, u32 rows, size_t scrollback) : cols_(std::max(cols, 1u)), r
     bottom_ = rows_ - 1;
     tabs_.assign(cols_, false);
     for (u32 c = 8; c < cols_; c += 8) tabs_[c] = true;
+#if !defined(_WIN32)
+    char host[256] = {};
+    if (::gethostname(host, sizeof host - 1) == 0) own_host_ = host;
+#endif
 }
 
 TermCell Term::blank() const {
@@ -81,6 +152,8 @@ void Term::reset() {
     graphics_ = insert_ = origin_ = app_cursor_ = bracketed_paste_ = mouse_sgr_ = false;
     mouse_mode_ = 0;
     autowrap_ = cursor_visible_ = true;
+    focus_events_ = false, sync_since_ns_ = 0, cursor_shape_ = 0, modify_other_keys_ = 0;  // (and what the program asked of keys and the screen)
+    kitty_keys_[0].clear(), kitty_keys_[1].clear();
     if (alt_) alt_ = false;
     for (std::vector<TermCell>& r : cells_) std::ranges::fill(r, TermCell{});
     for (std::vector<TermCell>& r : alt_cells_) std::ranges::fill(r, TermCell{});
@@ -91,6 +164,12 @@ void Term::reset() {
     kitty_images_.clear();
     kitty_control_.clear(), kitty_payload_.clear();
     forget_commands(lines_gone_ + history_.size());
+    ++generation_;
+}
+
+void Term::set_scrollback(size_t lines) {
+    scrollback_ = lines;
+    while (history_.size() > scrollback_) history_pop();
     ++generation_;
 }
 
@@ -367,6 +446,7 @@ void Term::feed(std::string_view bytes) {
             } else if (state_ == kOsc || state_ == kString) {
                 // Strings (a title, and what is not understood) run to BEL or ESC \.
                 if (b == 0x07) {
+                    osc_bel_ = true;
                     if (state_ == kOsc) osc();
                     state_ = kGround;
                 } else if (b == 0x1B) {
@@ -377,6 +457,7 @@ void Term::feed(std::string_view bytes) {
                 }
                 continue;
             } else {
+                osc_bel_ = false;
                 if (state_ == kOscEscape) osc();
                 state_ = kGround;
                 if (b == '\\') continue;  // (ST)
@@ -519,7 +600,21 @@ void Term::control(u8 c) {
 
 void Term::print(u32 cp) {
     int w = term_width(cp);
-    if (w == 0) return;  // (a combining mark: dropped; the character before it stands)
+    if (w == 0) {  // (a mark, a joiner, a selector: with the character before it, in its cell)
+        u32 c = wrap_next_ ? cols_ - 1 : col_;
+        if (c == 0 || c > cols_) return;
+        if (!wrap_next_) --c;
+        TermCell* l = line(row_);
+        if ((l[c].attr & TermCell::kWideTail) && c > 0) --c;
+        TermCell& had = l[c];
+        if ((had.cp & kTermCpMask) < 0x20) return;
+        if (const u32 n = cluster_with(had.cp >> kTermClusterShift, cp)) had.cp = (had.cp & kTermCpMask) | n << kTermClusterShift;
+        // (A narrow emoji shown as an emoji, VS16, stays one column, as
+        // wcwidth has it: a shell's line editor counts it so, and the cursor
+        // is where it thinks.)
+        ++generation_;
+        return;
+    }
     if (w == 2 && cols_ < 2) w = 1;  // (a screen one column wide has no room for both halves)
     if (wrap_next_) {
         if (autowrap_) {
@@ -658,6 +753,49 @@ void Term::csi(u8 final) {
     if (private_ == '?' && (final == 'h' || final == 'l')) return set_mode(final == 'h');
     if (private_) {  // (a marked sequence is not the plain one of the same final: what is not handled here is dropped)
         if (final == 'c' && (private_ == '>' || private_ == '=')) reply_ += "\x1b[>0;0;0c";  // (secondary device attributes)
+        if (final == 'p' && private_ == '?' && intermediate_ == '$') {  // DECRQM: whether a mode is set (1), reset (2), or not known (0)
+            const int m = param(0, 0);
+            int how = 0;
+            switch (m) {
+                case 1: how = app_cursor_ ? 1 : 2; break;
+                case 6: how = origin_ ? 1 : 2; break;
+                case 7: how = autowrap_ ? 1 : 2; break;
+                case 25: how = cursor_visible_ ? 1 : 2; break;
+                case 47:
+                case 1047:
+                case 1049: how = alt_ ? 1 : 2; break;
+                case 9:
+                case 1000:
+                case 1002:
+                case 1003: how = mouse_mode_ == static_cast<u32>(m) ? 1 : 2; break;
+                case 1004: how = focus_events_ ? 1 : 2; break;
+                case 1006: how = mouse_sgr_ ? 1 : 2; break;
+                case 2004: how = bracketed_paste_ ? 1 : 2; break;
+                case 2026: how = sync_since_ns_ ? 1 : 2; break;
+                default: break;
+            }
+            reply_ += "\x1b[?" + std::to_string(m) + ";" + std::to_string(how) + "$y";
+        }
+        // The kitty keyboard protocol: its flags asked (?), pushed (>), popped
+        // (<), set (=). Of its flags only 1 (keys told apart) is done (2 and
+        // on need keys' releases): those kept, and answered, are what is done,
+        // as the protocol has it, so a program knows.
+        if (final == 'u') {
+            std::vector<u32>& stack = kitty_keys_[alt_ ? 1 : 0];
+            if (private_ == '?') {
+                reply_ += "\x1b[?" + std::to_string(stack.empty() ? 0 : stack.back()) + "u";
+            } else if (private_ == '>') {
+                stack.push_back(static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone);
+                if (stack.size() > 64) stack.erase(stack.begin());
+            } else if (private_ == '<') {
+                for (int k = std::max(1, param(0, 1)); k > 0 && !stack.empty(); --k) stack.pop_back();
+            } else if (private_ == '=') {
+                const u32 flags = static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone, mode = static_cast<u32>(param(1, 1));
+                if (stack.empty()) stack.push_back(0);
+                stack.back() = mode == 2 ? stack.back() | flags : mode == 3 ? stack.back() & ~flags : flags;
+            }
+        }
+        if (final == 'm' && private_ == '>' && param(0, -1) == 4) modify_other_keys_ = static_cast<u32>(std::clamp(param(1, 0), 0, 2));  // (xterm's modifyOtherKeys)
         if (final == 'S' && private_ == '?' && param(1, 0) == 1) {  // XTSMGRAPHICS: sixel's colours, and the most a picture may be
             char buf[64];
             if (param(0, 0) == 1) std::snprintf(buf, sizeof buf, "\x1b[?1;0;256S");
@@ -669,7 +807,15 @@ void Term::csi(u8 final) {
     }
     switch (intermediate_) {
         case 0: break;
-        case ' ': return;  // (DECSCUSR, the cursor's shape: drawn as it is)
+        case ' ':  // DECSCUSR, the cursor's shape
+            if (final == 'q') {
+                cursor_shape_ = static_cast<u32>(std::clamp(param(0, 0), 0, 6));
+                ++generation_;
+            }
+            return;
+        case '$':  // DECRQM of an ANSI mode: insert's (4), known; the rest not
+            if (final == 'p') reply_ += "\x1b[" + std::to_string(param(0, 0)) + ";" + (param(0, 0) == 4 ? (insert_ ? "1" : "2") : "0") + "$y";
+            return;
         default: return;
     }
     TermCell* l = line(row_);
@@ -751,7 +897,7 @@ void Term::csi(u8 final) {
         case 'T': scroll_down(top_, bottom_, static_cast<u32>(n1)); break;
         case 'b': {  // the last character, again
             const u32 c = col_ > 0 ? col_ - 1 : 0;
-            const u32 cp = line(row_)[c].cp;
+            const u32 cp = line(row_)[c].cp & kTermCpMask;
             for (int k = 0; k < std::min(n1, 10000); ++k) print(cp);
             break;
         }
@@ -844,7 +990,12 @@ void Term::set_mode(bool on) {
                 else if (mouse_mode_ == static_cast<u32>(params_[i])) mouse_mode_ = 0;
                 break;
             case 1006: mouse_sgr_ = on; break;
-            default: break;  // (focus events, blinking, other ways of telling the mouse: not done)
+            case 1004: focus_events_ = on; break;
+            case 2026:  // (synchronized output: the screen not drawn until it is done)
+                if (on && !sync_since_ns_) sync_since_ns_ = now_ns();
+                if (!on) sync_since_ns_ = 0;
+                break;
+            default: break;  // (blinking, other ways of telling the mouse: not done)
         }
     }
 }
@@ -930,12 +1081,35 @@ void Term::osc() {
             const size_t s2 = rest.find(';');
             notes_.push_back({rest.substr(0, s2), s2 == std::string::npos ? std::string() : rest.substr(s2 + 1)});
         }
+    } else if ((what == "10" || what == "11" || what == "12") && text == "?") {  // the colours asked: foreground, background, the cursor's
+        reply_ += "\x1b]" + what + ";" + rgb_text(what == "10" ? colour_fg_ : what == "11" ? colour_bg_ : colour_cursor_) + (osc_bel_ ? "\x07" : "\x1b\\");
+    } else if (what == "4") {  // 4;N;? (pairs of them): one of the 256 colours asked (one set is not: the theme's they stay)
+        for (size_t at = 0; at < text.size();) {
+            const size_t s1 = text.find(';', at);
+            if (s1 == std::string::npos) break;
+            const size_t s2 = text.find(';', s1 + 1);
+            const std::string n = text.substr(at, s1 - at), spec = text.substr(s1 + 1, s2 == std::string::npos ? std::string::npos : s2 - s1 - 1);
+            const int k = n.empty() || n.size() > 3 || !std::ranges::all_of(n, [](char c) { return c >= '0' && c <= '9'; }) ? -1 : std::stoi(n);
+            if (spec == "?" && k >= 0 && k < 256) reply_ += "\x1b]4;" + n + ";" + rgb_text(palette_[k]) + (osc_bel_ ? "\x07" : "\x1b\\");
+            if (s2 == std::string::npos) break;
+            at = s2 + 1;
+        }
     } else if (what == "0" || what == "2") {
         title_ = text;
     } else if (what == "7") {  // file://host/path, the shell's working directory
         std::string path = text;
         if (path.starts_with("file://")) {
             const size_t slash = path.find('/', 7);
+            // (Another machine's folder, said by the shell of an ssh run in
+            // this terminal: not this one's. The same name to its first dot,
+            // as hostnames are written with or without their domain.)
+            const std::string host = path.substr(7, slash == std::string::npos ? std::string::npos : slash - 7);
+            auto first = [](std::string_view h) {
+                std::string out(h.substr(0, h.find('.')));
+                for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return out;
+            };
+            if (!own_host_.empty() && !host.empty() && first(host) != "localhost" && first(host) != first(own_host_)) return;
             path = slash == std::string::npos ? std::string() : path.substr(slash);
         }
         std::string decoded;  // (%-escapes)
@@ -1021,13 +1195,45 @@ void Term::hyperlink(std::string_view params, std::string_view uri) {
         pen_.link = it->second;
         return;
     }
-    if (links_.size() >= kLinksMost) {  // (as many as are named: what comes is plain text)
+    // (As many as can be numbered: the numbers no cell holds any more, gone
+    // with the history or written over, are used again; with none of those
+    // either, what comes is plain text.)
+    if (links_.size() >= kLinksMost && links_free_.empty()) links_collect();
+    if (links_.size() >= kLinksMost && links_free_.empty()) {
         pen_.link = 0;
         return;
     }
-    links_.emplace_back(uri);
-    pen_.link = static_cast<u16>(links_.size());
+    if (!links_free_.empty()) {
+        pen_.link = links_free_.back();
+        links_free_.pop_back();
+        links_[pen_.link - 1] = uri;
+    } else {
+        links_.emplace_back(uri);
+        pen_.link = static_cast<u16>(links_.size());
+    }
     link_ids_.emplace(std::move(key), pen_.link);
+}
+
+void Term::links_collect() {
+    std::vector<bool> held(links_.size() + 1, false);
+    auto hold = [&](const std::vector<TermCell>& line) {
+        for (const TermCell& c : line)
+            if (c.link && c.link < held.size()) held[c.link] = true;
+    };
+    for (const std::vector<TermCell>& l : cells_) hold(l);
+    for (const std::vector<TermCell>& l : alt_cells_) hold(l);
+    for (const std::vector<TermCell>& l : history_) hold(l);
+    for (const u16 n : {pen_.link, saved_.pen.link, alt_saved_.pen.link})
+        if (n < held.size()) held[n] = true;
+    for (auto it = link_ids_.begin(); it != link_ids_.end();) {
+        if (held[it->second]) {
+            ++it;
+            continue;
+        }
+        links_free_.push_back(it->second);
+        links_[it->second - 1].clear();
+        it = link_ids_.erase(it);
+    }
 }
 
 const std::string& Term::link(u16 n) const {
@@ -1403,20 +1609,32 @@ std::string Term::line_text(const TermCell* cells, u32 n) {
     size_t keep = 0;
     for (u32 c = 0; c < n; ++c) {
         if (cells[c].attr & TermCell::kWideTail) continue;
-        u32 cp = cells[c].cp;
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | cp >> 6), out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | cp >> 12), out += static_cast<char>(0x80 | (cp >> 6 & 0x3F)), out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | cp >> 18), out += static_cast<char>(0x80 | (cp >> 12 & 0x3F)), out += static_cast<char>(0x80 | (cp >> 6 & 0x3F)),
-                out += static_cast<char>(0x80 | (cp & 0x3F));
-        }
+        const u32 cp = cells[c].cp;
+        term_append_utf8(&out, cp);  // (with the marks that go with it)
         if (cp != ' ') keep = out.size();
     }
     out.resize(keep);
+    return out;
+}
+
+std::string Term::paste_safe(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const u8 b = static_cast<u8>(text[i]);
+        if (b < 0x80) {  // (C0 and DEL: only tab, line feed and carriage return)
+            if ((b >= 0x20 && b != 0x7F) || b == '\t' || b == '\n' || b == '\r') out += static_cast<char>(b);
+            ++i;
+            continue;
+        }
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
+        if (d.len == 1 ? b <= 0x9F : d.cp >= 0x80 && d.cp <= 0x9F) {  // (C1: CSI, OSC, ST ... as one byte or as UTF-8)
+            i += d.len;
+            continue;
+        }
+        out.append(text, i, d.len);
+        i += d.len;
+    }
     return out;
 }
 

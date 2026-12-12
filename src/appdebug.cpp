@@ -26,6 +26,7 @@
 #include "build.hpp"
 #include "highlight.hpp"
 #include "rtt.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -179,6 +180,17 @@ struct App::DebugUi final : Debugger::Host {
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
+    // (On cpp_job's workers; what comes back is run only while the debugger is.)
+    void background(std::function<std::function<void()>(std::stop_token)> job) override {
+        std::weak_ptr<DebugUi> ui = app.debugui_;
+        app.cpp_job([job = std::move(job), ui](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = job(stop);
+            if (!then) return {};
+            return [then = std::move(then), ui](App&) {
+                if (ui.lock()) then();
+            };
+        });
+    }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 
@@ -397,6 +409,17 @@ void App::debug_session_take(const std::vector<std::string>& lines) {
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,
+    // what it gives the debugger shown; Not now debugs without it, trust.hpp.)
+    if (const std::string* root = panel_root(); root && !root->empty() && !is_remote(*root) && !debug_running() && folder_held_back(*root))
+        for (const char* f : {".gdbinit", ".lldbinit"}) {
+            std::string text;
+            if (!fs_read(*root + "/" + f, &text, 2048)) continue;
+            const std::string asked = "Trust " + *root + "?\n\nIts " + f + " gives the debugger these commands, which can run any program as you:\n\n" + text +
+                                      "\n\nTrusting the folder lets them, and its other files, run, now and from now on. Not now debugs without them.";
+            if (confirm(asked, "Trust and debug", "Not now", false)) trust_folder(*root);
+            break;
+        }
     // F5 in a Python file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.

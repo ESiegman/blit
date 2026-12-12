@@ -88,6 +88,8 @@ public:
 private:
     void measure(u64 line);   // one line's rows and breaks, from the text
     void tree();              // the sums made again from the counts
+    void tree_from(u64 line);  // and those of the counts from that line on (the ones before it the same)
+    u32 fits_in(u64 line) const;  // (measure's: fit_ for a line it found one row)
     void add(u64 line, i64 by);
     u64 sum_before(u64 line) const;  // rows of the lines before it
 
@@ -97,6 +99,7 @@ private:
     u32 width_ = 0, tab_ = 4;
     std::vector<u32> count_;                // each line's rows (0: folded away)
     std::vector<std::vector<u32>> starts_;  // each line's breaks (empty: one row)
+    std::vector<u32> fit_;                  // the fewest columns each line is known to fit in one row in (~0u: not known), so a width change measures only those that may not
     std::vector<u64> fen_;                  // a Fenwick tree of the counts (1-based)
     // The notes, by line and their bytes in it (an edit within a line, as
     // typing is, moves none but that line's).

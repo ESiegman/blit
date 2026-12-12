@@ -112,6 +112,14 @@ enum Op : uint8_t {
                  //   kWaveClose: u32 wave -> nothing
     kAnswer,     // u32 ask, u8 how (kAnswered, kCancelled, kTimedOut), str text -> nothing (from agent 11: what was
                  //   typed in blit's box for a question kAsk brought, or why nothing was; the askpass waiting prints it)
+    kPing,       // -> nothing but the reply (from agent 13: answered on the agent's own loop, touching no file system,
+                 //   so that its round trip is the link's alone: what blit times to see a link that has gone)
+    kCancel,     // u32 request -> nothing (from agent 13: a search (kGrep) blit no longer wants stops between files;
+                 //   it is answered all the same, with what it had found)
+    kSnapshot,   // str folder, u8 deep, u32 most, u32 n, n * str name skipped -> u8 ok, u32 folders, folders * (str folder,
+                 //   u32 n, n * (str name, u8 folder, i64 modified, i64 size)) (from agent 13: what a folder holds, each
+                 //   entry's time and size, and with deep the folders under it too (not .git, nor those named), no more
+                 //   than `most` entries in all: the language servers' file watching, filewatch.hpp, for a project there)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -125,10 +133,13 @@ enum Op : uint8_t {
     kPart,         // u8 last, bytes (to a blit of level 5: a reply larger than kPartMost, a piece at a time, with the
                    //   number of its request; put together, the pieces are what kReply would have carried. The
                    //   reverse of kWritePart: what else the agent sends goes between the pieces)
-    kChanged,      // u32 watch, u8 flags (kChangedLost, kChangedAll), u32 n, n * str folder (to a blit that asked kWatch:
-                   //   the folders something changed in, a file watched told as its folder; kChangedAll: it lost track
-                   //   (inotify's queue overflowed), every folder under the root to be looked at again; kChangedLost:
-                   //   it cannot watch, or can no longer (no inotify, or too many folders): blit looks itself)
+    kChanged,      // u32 watch, u8 flags (kChangedLost, kChangedAll, kChangedPolled), u32 n, n * str folder (to a blit that
+                   //   asked kWatch: the folders something changed in, a file watched told as its folder; kChangedAll: it
+                   //   lost track (inotify's queue overflowed), every folder under the root to be looked at again;
+                   //   kChangedLost: it cannot watch, or can no longer (no inotify, or too many folders): blit looks
+                   //   itself. From agent 13, to a blit of level 8, kChangedPolled alone: the folders named are on a
+                   //   network or FUSE file system, where inotify hears only this machine's changes, and are looked at
+                   //   every few seconds instead; nothing changed in them)
     kEdit,         // u32 edit, u32 n, n * str path (to a blit of level 6 whose terminal ran `blit-agent --edit`, the
                    //   EDITOR the agent gives its terminals: those files, whole paths there, to open, and kEdited
                    //   sent once their tabs are closed)
@@ -157,7 +168,7 @@ enum : uint8_t { kWaveRead = 1, kWaveDone, kWaveOpen, kWaveLanes, kWaveClose };
 
 // kWatch's what, and kChanged's flags.
 enum : uint8_t { kWatchStop = 0, kWatchRoot = 1, kWatchDir = 2, kWatchFile = 3 };
-enum : uint8_t { kChangedLost = 1, kChangedAll = 2 };
+enum : uint8_t { kChangedLost = 1, kChangedAll = 2, kChangedPolled = 4 };
 // kWritePart's parts.
 enum : uint8_t { kFirst = 1, kLast = 2 };
 // The most of a reply one frame carries (to a blit of level 5): a larger
@@ -180,14 +191,16 @@ constexpr size_t kQueryMost = 256u << 20;
 // kWave, the waves read there; 11: kAsk, kAnswer, the askpass and
 // pinentry it gives what it starts, `--askpass` and `--pinentry`; 12:
 // kWaveOpen, kWaveLanes, kWaveClose, a dump's lanes sent as they are
-// asked for), so that
+// asked for; 13: kPing, kCancel, kSnapshot, kChangedPolled, a network file system's
+// folders polled, file work off its loop (a hung NFS mount holds up no
+// terminal), and each volume's own trash), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
-// 7: it answers kAsk with kAnswer).
-constexpr uint32_t kAgentLevel = 12;
-constexpr uint32_t kBlitLevel = 7;
+// 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
+constexpr uint32_t kAgentLevel = 13;
+constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.
 struct Writer {

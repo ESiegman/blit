@@ -22,7 +22,7 @@ using namespace blit;
 // test does without fsio.cpp and all it brings.)
 namespace blit {
 bool fs_mkdirs(const std::string&, std::string* why) { return *why = "not in this test", false; }
-bool fs_write(const std::string&, std::string_view, std::string* why) { return *why = "not in this test", false; }
+bool fs_write(const std::string&, std::string_view, std::string* why, unsigned) { return *why = "not in this test", false; }
 }  // namespace blit
 
 static int failed = 0;

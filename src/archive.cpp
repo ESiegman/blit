@@ -14,6 +14,9 @@ namespace blit {
 
 namespace {
 
+constexpr u64 kMostTaken = 2ull << 30;       // (one file taken out, at most)
+constexpr u64 kMostExtracted = 16ull << 30;  // (all of what one extract writes)
+
 bool ends_with_any_case(std::string_view s, std::string_view end) {
     if (s.size() < end.size()) return false;
     for (size_t i = 0; i < end.size(); ++i) {
@@ -29,7 +32,9 @@ u32 le32(const std::string& b, u64 at) { return at + 4 <= b.size() ? le16(b, at)
 u64 le64(const std::string& b, u64 at) { return static_cast<u64>(le32(b, at)) | static_cast<u64>(le32(b, at + 4)) << 32; }
 
 // A path as an archive names it, made plain: '\' as '/', no "./" or '/' at
-// either end, no empty parts.
+// either end, no empty parts. A name with a ".." part comes back empty, and
+// so is not listed at all: it would climb out of the folder it is taken out
+// to, or out of blit's cache as a file is opened ("a/../../.bashrc").
 std::string plain_path(std::string_view p) {
     std::string out;
     size_t at = 0;
@@ -37,6 +42,7 @@ std::string plain_path(std::string_view p) {
         size_t end = p.find_first_of("/\\", at);
         if (end == std::string_view::npos) end = p.size();
         const std::string_view part = p.substr(at, end - at);
+        if (part == "..") return {};
         if (!part.empty() && part != ".") out += (out.empty() ? "" : "/") + std::string(part);
         at = end + 1;
     }
@@ -140,8 +146,10 @@ bool read_tar(Archive* a, std::string* why) {
         const char type = h[156];
         const u64 size = tar_number(h.substr(124, 12));
         const u64 data = at + 512;
+        // (Checked before it is added to: a size near 2^64 would wrap the
+        // sums back to this header, read again for ever.)
+        if (size > b.size() - data) return *why = "cut short", false;
         at = data + (size + 511) / 512 * 512;
-        if (data + size > b.size()) return *why = "cut short", false;
         if (type == 'L') {  // (GNU: the next one's name)
             long_name = std::string(tar_text(std::string_view(b).substr(data, size)));
             continue;
@@ -285,29 +293,48 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     if (e.dir) return *why = e.path + " is a folder", false;
     const std::string& b = a.bytes;
     if (a.kind != "zip") {  // (a tar's bytes are as they are)
-        if (e.at + e.size > b.size()) return *why = "cut short", false;
+        if (e.at > b.size() || e.size > b.size() - e.at) return *why = "cut short", false;
         out->assign(b, e.at, e.size);
         return true;
     }
-    if (e.at + 30 > b.size() || le32(b, e.at) != 0x04034b50) return *why = "damaged at " + e.path, false;
+    if (e.at > b.size() || b.size() - e.at < 30 || le32(b, e.at) != 0x04034b50) return *why = "damaged at " + e.path, false;
     const u64 data = e.at + 30 + le16(b, e.at + 26) + le16(b, e.at + 28);
-    if (data + e.packed > b.size()) return *why = "cut short at " + e.path, false;
+    // (Compared without adding to it: a zip64 size near 2^64 would wrap.)
+    if (data > b.size() || e.packed > b.size() - data) return *why = "cut short at " + e.path, false;
     if (e.method == 0) {
         out->assign(b, data, e.packed);
         return true;
     }
     if (e.method != 8) return *why = e.path + " is packed a way blit does not unpack (method " + std::to_string(e.method) + ")", false;
+    // (The size the directory says is not believed: no more than deflate
+    // can make of what is packed (1032 to 1), nor than blit takes out, and
+    // unpacked a piece at a time, so that a lie costs nothing.)
+    if (e.size > kMostTaken || e.size / 1032 > e.packed + 1) return *why = e.path + " is larger than blit takes out of an archive", false;
     z_stream z{};
     if (inflateInit2(&z, -MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
-    out->resize(e.size);
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(b.data() + data));
-    z.avail_in = static_cast<uInt>(std::min<u64>(e.packed, 0xFFFFFFFFu));
-    z.next_out = reinterpret_cast<Bytef*>(out->data());
-    z.avail_out = static_cast<uInt>(std::min<u64>(e.size, 0xFFFFFFFFu));
-    const int r = inflate(&z, Z_FINISH);
-    const u64 got = e.size - z.avail_out;
+    out->reserve(static_cast<size_t>(std::min<u64>(e.size, 64u << 20)));
+    u64 in_left = e.packed;
+    const char* in_at = b.data() + data;
+    char buf[1 << 16];
+    int r = Z_OK;
+    while (r != Z_STREAM_END) {
+        if (z.avail_in == 0 && in_left > 0) {
+            const uInt n = static_cast<uInt>(std::min<u64>(in_left, 1u << 30));
+            z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in_at));
+            z.avail_in = n;
+            in_at += n, in_left -= n;
+        }
+        z.next_out = reinterpret_cast<Bytef*>(buf);
+        z.avail_out = sizeof buf;
+        r = inflate(&z, Z_NO_FLUSH);
+        if (r != Z_OK && r != Z_STREAM_END) break;
+        const size_t made = sizeof buf - z.avail_out;
+        if (out->size() + made > e.size) break;  // (more than it said: damaged)
+        out->append(buf, made);
+        if (made == 0 && z.avail_in == 0 && in_left == 0 && r != Z_STREAM_END) break;  // (its bytes ended first)
+    }
     inflateEnd(&z);
-    if (r != Z_STREAM_END || got != e.size) return *why = "damaged at " + e.path, false;
+    if (r != Z_STREAM_END || out->size() != e.size) return out->clear(), *why = "damaged at " + e.path, false;
     return true;
 }
 
@@ -330,6 +357,11 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
 bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why) {
     std::string err;
     if (!fs_mkdirs(dir, &err)) return *why = err, false;
+    // (What it says it holds, counted before anything is written: a zip
+    // that claims more than blit writes out is refused whole.)
+    u64 total = 0;
+    for (const auto& [e, rel] : archive_part(a, under)) total += e->dir ? 0 : std::min<u64>(e->size, kMostTaken + 1);
+    if (total > kMostExtracted) return *why = "it would unpack to more than " + std::to_string(kMostExtracted >> 30) + " GB", false;
     for (const auto& [e, rel] : archive_part(a, under)) {
         const std::string to = dir + "/" + rel;
         if (e->dir) {

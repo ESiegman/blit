@@ -609,7 +609,7 @@ void Builds::build_follow() {
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
-        // (A cloned folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
+        // (A folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
         if (!f.tasks.empty() && folder_held_back(root))
             for (BuildTask& t : f.tasks) t.foreign = true;
         // (Another editor's tasks and launch configurations: .vscode's, run only in a trusted folder.)

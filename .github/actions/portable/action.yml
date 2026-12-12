@@ -1,0 +1,48 @@
+name: The Linux release, started
+description: >
+  The Linux release's files (packaging/linux/build.sh's out/) unpacked and
+  started on the system the job's container is, drawing with Mesa's
+  software Vulkan, and the installer tried on them. For a job whose
+  container is one of the systems the release names (release.yml's
+  portable matrix, nightly.yml's release-portable).
+
+inputs:
+  files:
+    description: The folder the release's files are in
+    default: files
+
+runs:
+  using: composite
+  steps:
+    - name: What a desktop already has
+      shell: sh
+      run: |
+        if command -v apt-get >/dev/null; then
+          apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6 zlib1g curl
+        elif command -v pacman >/dev/null; then
+          pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl ttf-dejavu
+        else
+          dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib  # (curl: curl-minimal, there already)
+        fi
+
+    - name: It starts
+      shell: sh
+      env:
+        FILES: ${{ inputs.files }}
+      run: |
+        tar -xzf "$FILES"/blit-*-linux-x86_64.tar.gz
+        bin=$(echo blit-*-linux-x86_64)/bin/blit
+        ldd "$bin"
+        if ldd "$bin" | grep -q 'not found'; then echo "a library is missing" >&2; exit 1; fi
+        "$bin" --help | head -1
+        "$bin" --info
+        # (Syntax colours from the grammars it carries, with no compiler here.)
+        "$bin" --grammars
+        chmod +x "$FILES"/blit-*-x86_64.AppImage
+        APPIMAGE_EXTRACT_AND_RUN=1 "$FILES"/blit-*-x86_64.AppImage --info
+
+    - name: The installer, on it
+      shell: sh
+      env:
+        FILES: ${{ inputs.files }}
+      run: BLIT_ASSET=$(ls "$FILES"/blit-*-linux-x86_64.tar.gz) tests/installer/test.sh

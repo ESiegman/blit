@@ -11,7 +11,8 @@
 # build). SDL3 is built from its sources, at the version blit is tested
 # with; Lua, tree-sitter, Vulkan's headers, HarfBuzz and Hunspell are in
 # third_party and compiled in (with Hunspell's en_US dictionary in
-# share/blit/hunspell); SDL3 and the picture readers (libpng,
+# share/blit/hunspell, and the grammars for syntax colours, built at the
+# revisions src/grammars.cpp pins, in share/blit/parsers); SDL3 and the picture readers (libpng,
 # libjpeg-turbo, giflib, libwebp) are carried beside the program. glibc, the Vulkan loader, fontconfig and FreeType are
 # the system's, and so are librsvg and poppler, which blit loads only when
 # an SVG or a PDF is opened. Leaves
@@ -32,9 +33,18 @@ dnf -q -y install gcc-toolset-16-gcc-c++ gcc-toolset-16-libstdc++-devel gcc-tool
     libpng-devel turbojpeg-devel giflib-devel libwebp-devel cairo-devel librsvg2-devel poppler-glib-devel \
     libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXi-devel libXScrnSaver-devel libXfixes-devel libXtst-devel \
     libxkbcommon-devel wayland-devel wayland-protocols-devel mesa-libEGL-devel libdecor-devel
-pip3 install -q 'cmake>=3.28' ninja
+# (Pinned: what builds a release is what was tried, not whatever is newest.)
+pip3 install -q 'cmake==3.31.6' 'ninja==1.13.2'
 tools=/opt/rh/gcc-toolset-16/root/usr/bin
 export PATH="/usr/local/bin:$tools:$PATH" CC="$tools/gcc" CXX="$tools/g++"
+# (cc and c++ by those names too: what blit builds the grammars it carries with)
+for n in cc:gcc c++:g++; do [ -e "$tools/${n%%:*}" ] || ln -sf "$tools/${n#*:}" "/usr/local/bin/${n%%:*}"; done
+
+# linuxdeploy, at a tagged build checked against the SHA-256 kept here (not
+# its "continuous" build, which changes under the same name): it runs with
+# the release's files in hand.
+LINUXDEPLOY=1-alpha-20250213-2
+LINUXDEPLOY_SHA256=4648f278ab3ef31f819e67c30d50f462640e5365a77637d7e6f2ad9fd0b4522a
 
 # SDL3: the video and events blit uses (no sound, camera or joysticks to bring their libraries along).
 git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$work/SDL"
@@ -51,8 +61,17 @@ cmake --build "$work/blit"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/blit"
 
+# The grammars for syntax colours, built at the revisions src/grammars.cpp
+# pins and carried in share/blit (parsers/ and queries/), so that a fresh
+# install has colours without a C compiler (blit looks there after its own
+# grammar folder).
+BLIT_GRAMMAR_INSTALL_DIR="$work/AppDir/usr/share/blit" LD_LIBRARY_PATH="$deps/lib" "$work/AppDir/usr/bin/blit" --install-grammar all
+rm -rf "$work/AppDir/usr/share/blit/build"
+ls "$work"/AppDir/usr/share/blit/parsers/cpp.so "$work"/AppDir/usr/share/blit/parsers/python.so "$work"/AppDir/usr/share/blit/queries >/dev/null
+
 # The AppImage, SDL3 carried inside it (and beside the program in the tarball).
-curl -sSfL -o "$work/linuxdeploy" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+curl -sSfL -o "$work/linuxdeploy" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY/linuxdeploy-x86_64.AppImage"
+echo "$LINUXDEPLOY_SHA256  $work/linuxdeploy" | sha256sum -c - || { echo "linuxdeploy $LINUXDEPLOY is not the file whose SHA-256 is kept here" >&2; exit 1; }
 chmod +x "$work/linuxdeploy"
 cd "$work"
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 LINUXDEPLOY_OUTPUT_VERSION="$version" LD_LIBRARY_PATH="$deps/lib" ./linuxdeploy --appdir AppDir \
@@ -86,7 +105,7 @@ rm -rf "$dir" && mkdir "$dir"
 cp -a AppDir/usr/bin AppDir/usr/lib AppDir/usr/share "$dir/"
 tar -czf "$top/out/$dir.tar.gz" "$dir"
 mv ./blit*.AppImage "$top/out/blit-$version-x86_64.AppImage"
-for f in AppDir/usr/bin/blit AppDir/usr/lib/*.so*; do objdump -T "$f" | grep -o 'GLIBC_[0-9.]*'; done | sort -uV | tail -1 > "$top/out/linux-glibc.txt"
+for f in AppDir/usr/bin/blit AppDir/usr/lib/*.so* AppDir/usr/share/blit/parsers/*.so; do objdump -T "$f" | grep -o 'GLIBC_[0-9.]*'; done | sort -uV | tail -1 > "$top/out/linux-glibc.txt"
 (cd "$top/out" && for f in blit-*; do case "$f" in *.sha256) ;; *) sha256sum "$f" > "$f.sha256" ;; esac; done)
 ls -l "$top/out" AppDir/usr/lib
 echo "needs $(cat "$top/out/linux-glibc.txt")"

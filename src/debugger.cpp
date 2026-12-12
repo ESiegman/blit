@@ -24,6 +24,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +68,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 #include "render.hpp"
 #include "livewatch.hpp"
 #include "streamplot.hpp"
@@ -917,6 +919,13 @@ struct Debugger::State : DebugSession {
     int sanitize = -1;
     int sanitized = -1;  // (whether the program is sanitized, as last looked: -1 not looked)
     std::string sanitized_of;
+    // (The look itself, on a worker: -1 while it reads.)
+    struct SanitizedLook {
+        std::mutex mu;
+        std::condition_variable done;
+        int found = -1;
+    };
+    std::shared_ptr<SanitizedLook> sanitized_look;
     ~State() {
         for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
             std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
@@ -1708,12 +1717,81 @@ bool Debugger::debug_sanitized() {
     if (!u.python.empty() || u.snapshot() || u.sanitize == 0) return false;
     if (u.sanitize == 1) return true;
     if (u.program.empty()) return false;
-    if (u.sanitized_of != u.program) {
-        std::string out;
-        u.sanitized_of = u.program;
-        u.sanitized = fs_run(host_.default_workdir(), "grep -a -c -m1 -e __asan_init -e __ubsan_handle_ -e __tsan_init " + sh_word(u.there(full_path(u.program))) + " 2>/dev/null", &out, 10000) && std::atoi(out.c_str()) > 0;
+    debug_sanitized_look();
+    if (u.sanitized < 0 && u.sanitized_look) {
+        // (Begun as the session began, so by the time its breakpoints are
+        // sent it is usually done: what is left of it is waited for, as the
+        // program must not run before the hooks' breakpoints are set.)
+        State::SanitizedLook& look = *u.sanitized_look;
+        std::unique_lock lock(look.mu);
+        look.done.wait_for(lock, std::chrono::seconds(10), [&] { return look.found >= 0; });
+        u.sanitized = look.found == 1;
     }
     return u.sanitized == 1;
+}
+
+namespace {
+
+// Whether a program has a sanitizer's runtime in it: ASan's, UBSan's or
+// TSan's entry points named in it (what `grep -a -m1 -e __asan_init -e
+// __ubsan_handle_ -e __tsan_init` finds, ELF or Mach-O alike). Read here
+// in pieces, with no shell; on another machine, grep there.
+bool sanitizer_in(const std::string& dir, const std::string& program) {
+    if (is_remote(dir)) {
+        std::string out;
+        return fs_run(dir, "grep -a -c -m1 -e __asan_init -e __ubsan_handle_ -e __tsan_init " + sh_word(program) + " 2>/dev/null", &out, 10000) && std::atoi(out.c_str()) > 0;
+    }
+    const int fd = ::open(program.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    static constexpr std::string_view kNames[] = {"__asan_init", "__ubsan_handle_", "__tsan_init"};
+    constexpr size_t kKeep = 16;  // (the longest name's length, less one, kept from the piece before: a name across two pieces)
+    std::string buf(kKeep + (4u << 20), '\0');
+    size_t kept = 0;
+    bool found = false;
+    for (;;) {
+        const ssize_t n = ::read(fd, buf.data() + kept, buf.size() - kept);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        const std::string_view piece(buf.data(), kept + static_cast<size_t>(n));
+        if (std::ranges::any_of(kNames, [&](std::string_view name) { return piece.find(name) != std::string_view::npos; })) {
+            found = true;
+            break;
+        }
+        kept = std::min(kKeep, piece.size());
+        std::memmove(buf.data(), piece.data() + piece.size() - kept, kept);
+    }
+    ::close(fd);
+    return found;
+}
+
+}  // namespace
+
+// The program looked at for a sanitizer's runtime, on a thread of its own
+// (once for each program): a large debug or HIP build is read to its end
+// when it has none.
+void Debugger::debug_sanitized_look() {
+    State& u = *s_;
+    if (!u.python.empty() || u.snapshot() || u.program.empty() || u.sanitized_of == u.program) return;
+    u.sanitized_of = u.program;
+    u.sanitized = -1;
+    auto look = std::make_shared<State::SanitizedLook>();
+    u.sanitized_look = look;
+    std::thread([look, dir = host_.default_workdir(), program = u.there(full_path(u.program))] {
+        const bool yes = sanitizer_in(dir, program);
+        {
+            std::lock_guard lock(look->mu);
+            look->found = yes;
+        }
+        look->done.notify_all();
+    }).detach();  // (it holds nothing of the debugger's: only what it found, shared)
+}
+
+void Debugger::debug_shell(const std::string& dir, std::string cmd, int ms, std::function<void(bool, const std::string&)> then) {
+    host_.background([dir, cmd = std::move(cmd), ms, then = std::move(then)](std::stop_token) -> std::function<void()> {
+        std::string out;
+        const bool ok = fs_run(dir, cmd, &out, ms);
+        return [then, ok, out = std::move(out)] { then(ok, out); };
+    });
 }
 
 // "Stop at sanitizer reports": on, off (where the program is sanitized it
@@ -2209,13 +2287,19 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
 }
 
 // Attaching to a process of the user's: the list of them, narrowed by name.
+// (Listed on a worker: ps through a login shell, on the folder's machine.)
 void Debugger::debug_attach_pick() {
-    std::vector<std::pair<std::string, i64>> procs;
-    if (!user_processes(host_.default_workdir(), &procs)) return host_.notify("Cannot list the processes");
-    std::vector<std::string> items;
-    for (const auto& [text, pid] : procs) items.push_back(text);
-    host_.choose_item("Attach to", std::move(items), [this, procs](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_attach(procs[static_cast<size_t>(i)].second);
+    host_.background([this, dir = host_.default_workdir()](std::stop_token) -> std::function<void()> {
+        std::vector<std::pair<std::string, i64>> procs;
+        const bool ok = user_processes(dir, &procs);
+        return [this, ok, procs = std::move(procs)] {
+            if (!ok) return host_.notify("Cannot list the processes");
+            std::vector<std::string> items;
+            for (const auto& [text, pid] : procs) items.push_back(text);
+            host_.choose_item("Attach to", std::move(items), [this, procs](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_attach(procs[static_cast<size_t>(i)].second);
+            });
+        };
     });
 }
 
@@ -2253,8 +2337,11 @@ void Debugger::debug_ranks() {
         "for d in /proc/[0-9]*; do [ -O \"$d\" ] || continue; "
         "r=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^\\(OMPI_COMM_WORLD_RANK\\|PMIX_RANK\\|PMI_RANK\\|SLURM_PROCID\\)=//p' | head -n 1); "
         "[ -n \"$r\" ] || continue; e=$(readlink \"$d/exe\" 2>/dev/null) || continue; echo \"${d#/proc/} $r $e\"; done";
-    std::string out;
-    if (!fs_run(root, kList, &out, 10000)) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
+    debug_shell(root, kList, 10000, [this, root](bool ok, const std::string& out) { debug_ranks_found(root, ok, out); });
+}
+
+void Debugger::debug_ranks_found(const std::string& root, bool ok, const std::string& out) {
+    if (!ok) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
     struct Rank {
         i64 pid = 0, rank = 0;
         std::string exe;
@@ -2324,8 +2411,13 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
 // shown as a stop is: its threads, each one's stack, each frame's locals.
 // Nothing is attached; the process goes on. Dump again for another look.
 void Debugger::debug_pyspy_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    debug_shell(host_.default_workdir(), "ps -x -o pid= -o args=", 5000, [this](bool ok, const std::string& out) {
+        if (!ok) return host_.notify("Cannot list the processes");
+        debug_pyspy_listed(out);
+    });
+}
+
+void Debugger::debug_pyspy_listed(const std::string& out) {
     std::vector<std::pair<std::string, i64>> procs;
     const i64 self = static_cast<i64>(::getpid());
     for (size_t at = 0; at < out.size();) {
@@ -2350,12 +2442,15 @@ void Debugger::debug_pyspy_pick() {
     });
 }
 
+// (py-spy run on a worker: it takes a second or more, up to 30.)
 void Debugger::debug_pyspy(i64 pid) {
-    State& u = *s_;
     const std::string dir = host_.default_workdir();
-    std::string out;
     const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --locals --pid " + std::to_string(pid) + " 2>&1";
-    const bool ran = fs_run(dir, cmd, &out, 30000);
+    debug_shell(dir, cmd, 30000, [this, pid, dir](bool ran, const std::string& out) { debug_pyspy_dumped(pid, dir, ran, out); });
+}
+
+void Debugger::debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, const std::string& out) {
+    State& u = *s_;
     json::Doc doc;
     const size_t open = out.find('[');
     if (!ran || open == std::string::npos || !doc.parse(out.substr(open)) || doc.root().type() != json::Type::Array) {
@@ -2631,8 +2726,13 @@ void Debugger::debug_cmake(const std::string& source, const std::string& build) 
 // debugpy, which puts itself into it (through gdb or lldb, as the machine
 // allows a process to be read).
 void Debugger::debug_py_attach_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    debug_shell(host_.default_workdir(), "ps -x -o pid= -o args=", 5000, [this](bool ok, const std::string& out) {
+        if (!ok) return host_.notify("Cannot list the processes");
+        debug_py_attach_listed(out);
+    });
+}
+
+void Debugger::debug_py_attach_listed(const std::string& out) {
     std::vector<std::pair<std::string, i64>> procs;
     const i64 self = static_cast<i64>(::getpid());
     for (size_t at = 0; at < out.size();) {
@@ -2788,10 +2888,14 @@ bool direct_call(const std::string& caller_line, const std::string& callee) {
     return false;
 }
 
-// A line of a file (from 1), as it is on disk (kept: the stack is drawn often).
+// A line of a file (from 1), as it is on disk (kept: the stack is drawn
+// often). (The kept lines are locked: it is the main thread's now, but
+// nothing would say so to a worker that came to call it.)
 std::string file_line(const std::string& path, u32 line) {
+    static std::mutex mu;
     static std::map<std::string, std::vector<std::string>> kept;
     if (path.empty() || line == 0) return {};
+    std::lock_guard lock(mu);
     auto it = kept.find(path);
     if (it == kept.end()) {
         if (kept.size() > 64) kept.clear();
@@ -3145,12 +3249,19 @@ void Debugger::debug_rr_replay(const std::string& given) {
     (void)given;
     return host_.notify("rr replays on Linux alone");
 #else
-    State& u = *s_;
     std::string trace = full_path(given);
     while (trace.size() > 1 && trace.back() == '/') trace.pop_back();
-    // The program it ran: rr ps's first process's command line.
-    std::string ps;
-    if (!fs_run(parent_of(trace), "rr ps " + sh_word(trace), &ps, 20000)) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+    // The program it ran: rr ps's first process's command line (read on a worker).
+    debug_shell(parent_of(trace), "rr ps " + sh_word(trace), 20000, [this, trace](bool ok, const std::string& ps) {
+        if (!ok) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+        debug_rr_listed(trace, ps);
+    });
+#endif
+}
+
+#if !defined(__APPLE__)
+void Debugger::debug_rr_listed(const std::string& trace, const std::string& ps) {
+    State& u = *s_;
     // ("PID\tPPID\tEXIT\tCMD", then a row a process: the first's command's
     // first word, unless it is a runner's (CTest's, a shell's), whose first
     // child's is the test's, replayed from its exec, rr replay -p PID.)
@@ -3188,8 +3299,8 @@ void Debugger::debug_rr_replay(const std::string& given) {
     u.name = base_name(program) + " (rr)";
     u.again = [this, trace] { debug_rr_replay(trace); };
     debug_begin("attach", "{\"program\":" + quoted(program) + ",\"target\":" + quoted("127.0.0.1:" + std::to_string(port)) + "}");
-#endif
 }
+#endif
 
 void Debugger::debug_reverse(const std::string& how) {
     State& u = *s_;
@@ -5238,6 +5349,7 @@ void Debugger::debug_ask_source(const std::string& printed) {
 
 void Debugger::debug_begin(const std::string& request, const std::string& args_in) {
     State& u = *s_;
+    if (u.sanitize < 0) debug_sanitized_look();  // (read meanwhile: wanted as the breakpoints are sent)
     // (lldb-dap: a value whose type has no summary of its own gets one made
     // from its members, "{first:"a", second:1}" for "std::pair<...> @ 0x..."
     // in a map. The other debuggers pass over what they do not know.)
@@ -5346,10 +5458,19 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // The project's own commands for its debugger (its folder's
                        // .lldbinit, .gdbinit): lldb-dap's before it makes the target,
                        // gdb's before the program runs. (Here; not a board's session.)
+                       // Only in a trusted folder (trust.hpp): their `shell`,
+                       // `python` and `script` run any program, which is why gdb
+                       // and lldb themselves never read a project's on their own.
                        if (v.python.empty() && !v.board && args.ends_with('}')) {
                            const std::string root = host_.folder();
+                           const char* init = v.gdb ? ".gdbinit" : ".lldbinit";
                            std::string text;
-                           if (!root.empty() && !is_remote(root) && fs_read(root + (v.gdb ? "/.gdbinit" : "/.lldbinit"), &text, 1u << 20)) {
+                           const bool has = !root.empty() && !is_remote(root) && fs_read(root + "/" + init, &text, 1u << 20);
+                           if (has && folder_held_back(root)) {
+                               host_.notify(std::string("The folder's ") + init + " was left out: the folder is not trusted (\"Trust this folder\" lets it run)", 1);
+                               text.clear();
+                           }
+                           if (has && !text.empty()) {
                                std::vector<std::string> lines;
                                for (size_t at = 0; at < text.size();) {
                                    size_t nl = text.find('\n', at);
@@ -6387,9 +6508,9 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         const i64 ref = b["variablesReference"].integer(), named = b["namedVariables"].integer();
         if (ref <= 0) return done(w->root, {});
         auto start = [w, ref, named] {
-            const ValueNode& r = *w->root;
-            if (r.points) w->seen.insert(r.points);
-            else if (r.addr) w->seen.insert(r.addr);
+            const ValueNode& top = *w->root;
+            if (top.points) w->seen.insert(top.points);
+            else if (top.addr) w->seen.insert(top.addr);
             ++w->left;  // (held while the first is asked for)
             w->open(w->root, ref, named, 0, false);
             if (--w->left == 0 && w->done) std::exchange(w->done, nullptr)(w->root, {});

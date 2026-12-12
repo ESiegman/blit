@@ -353,29 +353,43 @@ std::string sign_trusted_file(std::string_view trusted) {
 }
 
 int sign_verify_release(const std::string& file, const std::string& name) {
-    const std::string key_text = release_key();
-    if (key_text.empty()) {
+    const std::vector<std::string> keys = release_keys();
+    if (keys.empty()) {
         std::fprintf(stderr, "this blit was built without a release key\n");
         return 1;
     }
-    SignKey key;
-    std::string why, sig, trusted;
-    if (!sign_key_read(key_text, &key, &why)) {
-        std::fprintf(stderr, "the release key built in: %s\n", why.c_str());
-        return 1;
+    // (Each key built in, the release key first, then its backups: a
+    // release signed with any of them is taken, so that losing one key
+    // does not strand every blit that updates itself.)
+    std::string why, trusted;
+    bool good = false, any_sig = false;
+    for (const std::string& key_text : keys) {
+        SignKey key;
+        std::string said;
+        if (!sign_key_read(key_text, &key, &said)) {
+            why = "the release key built in: " + said;
+            continue;
+        }
+        // (The key's own kind's file first; a signature's own kind is in it, so the other name is taken too.)
+        const std::string mine = file + sign_suffix(key), other = file + (key.slhdsa ? ".minisig" : ".minisig2");
+        FILE* f = std::fopen(mine.c_str(), "rb");
+        if (!f) f = std::fopen(other.c_str(), "rb");
+        if (!f) {
+            if (!any_sig) why = "no signature (" + mine + ")";
+            continue;
+        }
+        any_sig = true;
+        std::string sig;
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0 && sig.size() < 65536;) sig.append(buf, n);
+        std::fclose(f);
+        if (sign_verify_file(key, sig, file, &trusted, &said)) {
+            good = true;
+            break;
+        }
+        why = said;
     }
-    // (The key's own kind's file first; a signature's own kind is in it, so the other name is taken too.)
-    const std::string mine = file + sign_suffix(key), other = file + (key.slhdsa ? ".minisig" : ".minisig2");
-    FILE* f = std::fopen(mine.c_str(), "rb");
-    if (!f) f = std::fopen(other.c_str(), "rb");
-    if (!f) {
-        std::fprintf(stderr, "no signature (%s)\n", mine.c_str());
-        return 1;
-    }
-    char buf[4096];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0 && sig.size() < 65536;) sig.append(buf, n);
-    std::fclose(f);
-    if (!sign_verify_file(key, sig, file, &trusted, &why)) {
+    if (!good) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
     }
@@ -393,11 +407,24 @@ const char* sign_suffix(const SignKey& key) { return key.slhdsa ? ".minisig2" : 
 #define BLIT_RELEASE_KEY ""
 #endif
 
-std::string release_key() {
+std::vector<std::string> release_keys() {
+    std::string all = BLIT_RELEASE_KEY;
 #if BLIT_DEV
-    if (const char* own = std::getenv("BLIT_RELEASE_KEY")) return own;
+    if (const char* own = std::getenv("BLIT_RELEASE_KEY")) all = own;
 #endif
-    return BLIT_RELEASE_KEY;
+    std::vector<std::string> out;
+    for (size_t at = 0; at < all.size();) {
+        size_t comma = all.find(',', at);
+        if (comma == std::string::npos) comma = all.size();
+        if (comma > at) out.push_back(all.substr(at, comma - at));
+        at = comma + 1;
+    }
+    return out;
+}
+
+std::string release_key() {
+    const std::vector<std::string> keys = release_keys();
+    return keys.empty() ? std::string() : keys.front();
 }
 
 }  // namespace blit

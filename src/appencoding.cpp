@@ -27,11 +27,16 @@ void App::encoding_detect(Doc& d) {
     std::string head(static_cast<size_t>(std::min<u64>(size, 64u << 10)), '\0');
     ed.buf.read(0, head.data(), head.size());
     const Encoding e = encoding_guess(head, head.size() == size);
-    if (e == Encoding::kUtf8) return;
+    if (e == Encoding::kUtf8) {
+        if (const size_t stray = utf8_stray_bytes(head, head.size() == size); stray && head.find('\0') == std::string::npos)
+            notify(std::string(base_name(ed.path)) + " is UTF-8 with " + std::to_string(stray) + (stray == 1 ? " byte that is not" : " bytes that are not") + ": read as UTF-8, and written back with them as they are");
+        return;
+    }
     std::string text;
     if (!encoding_decode(ed.buf.text(0, size), e, &text)) return;  // (not that after all: as its bytes are)
     if (e == Encoding::kLatin1) {
-        // (The whole file, if its start was UTF-8 enough: Latin-1 only where it is not.)
+        // (A file with UTF-8 past ASCII in it, and a stray byte or two, is
+        // UTF-8 instead: encoding_guess.)
         notify(std::string(base_name(ed.path)) + " is not UTF-8: read as Latin-1, and saved so (the status bar changes it)");
     }
     const std::string path = ed.path;
@@ -39,7 +44,7 @@ void App::encoding_detect(Doc& d) {
     d.encoding = static_cast<u8>(e);
 }
 
-bool App::encoding_write(Doc& d, std::string* err) {
+bool App::encoding_write(Doc& d, std::string* err, unsigned flags) {
     const Encoding e = static_cast<Encoding>(d.encoding);
     size_t lost = 0;
     const std::string bytes = encoding_encode(d.ed.buf.text(0, d.ed.buf.size()), e, &lost);
@@ -48,7 +53,10 @@ bool App::encoding_write(Doc& d, std::string* err) {
                ": not saved. Change its encoding (in the status bar) to UTF-8, or take them out.";
         return false;
     }
-    if (!fs_write(d.ed.path, bytes, err)) return false;
+    if (!fs_write(d.ed.path, bytes, err, flags)) {
+        if (!is_remote(d.ed.path)) *err = "cannot save: " + d.ed.path + " (" + *err + ")";
+        return false;
+    }
     d.ed.mark_saved();
     return true;
 }
