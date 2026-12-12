@@ -95,14 +95,16 @@ struct NeedOf {
     const char* title;
     u32 needs;
 };
-constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = App::kNeedMcu, kNeedEsp = App::kNeedEsp, kNeedStm = App::kNeedStm, kNeedGpu = App::kNeedGpu,
-              kNeedReady = App::kNeedReady, kNeedMatlab = App::kNeedMatlab, kNeedHls = App::kNeedHls, kNeedProject = App::kNeedProject, kNeedWaves = App::kNeedWaves, kNeedTerm = App::kNeedTerm,
-              kNeedCells = App::kNeedCells, kNeedPdf = App::kNeedPdf, kNeedHex = App::kNeedHex, kNeedJson = App::kNeedJson, kNeedDb = App::kNeedDb, kNeedCsv = App::kNeedCsv,
-              kNeedPicture = App::kNeedPicture, kNeedSerial = App::kNeedSerial, kNeedStream = App::kNeedStream, kNeedText = App::kNeedText;
+// (The ones App's own methods use are App's: kNeedWaves and the like.)
+constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = App::kNeedMcu, kNeedEsp = App::kNeedEsp, kNeedStm = App::kNeedStm,
+              kNeedGpu = App::kNeedGpu, kNeedReady = App::kNeedReady, kNeedMatlab = App::kNeedMatlab, kNeedHls = App::kNeedHls, kNeedPdf = App::kNeedPdf,
+              kNeedHex = App::kNeedHex, kNeedJson = App::kNeedJson, kNeedDb = App::kNeedDb, kNeedCsv = App::kNeedCsv, kNeedPicture = App::kNeedPicture,
+              kNeedSerial = App::kNeedSerial, kNeedStream = App::kNeedStream;
 // Names commands had before, and theirs now: a script's blit.run, a
 // plugin's menu key or a mapping that names one the old way still finds it.
 constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
     {"Toggle soft wrap", "Soft wrap (on or off)"},
+    {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
     {"Toggle distraction-free mode", "Distraction-free mode (on or off)"},
     {"Toggle presentation mode", "Presentation mode (on or off)"},
     {"Replace: keep each match's case, or not", "Replace: keep each match's case (on or off)"},
@@ -269,6 +271,7 @@ constexpr NeedOf kNeeds[] = {
         {"Open the Tcl console\xE2\x80\xA6", kNeedFpga},
         {"Send the lines to the Tcl console", kNeedFpga},
         {"End the Tcl session", kNeedFpga},
+        {"Open the routed checkpoint in the Tcl console", kNeedFpga},
         {"Explain the Vivado message", kNeedFpga},
         {"Show Vivado's messages explained", kNeedFpga},
         {"Hide the picked Vivado message in the project", kNeedFpga},
@@ -1836,13 +1839,10 @@ std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) cons
     return out;
 }
 
-// Commands that were renamed: an init.lua, a plugin or a key mapping written
-// with the old name still finds the command.
+// Commands that were renamed (kRenamed): an init.lua, a plugin or a key
+// mapping written with the old name still finds the command.
 namespace {
 std::string_view command_renamed(std::string_view title) {
-    static constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
-        {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
-    };
     for (const auto& [was, now] : kRenamed)
         if (title == was) return now;
     return title;
