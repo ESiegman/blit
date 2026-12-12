@@ -3,6 +3,7 @@
 #include <tree_sitter/api.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <unordered_map>
 
 #include "config.hpp"
 #include "grammars.hpp"
@@ -568,6 +570,8 @@ void Syntax::Snapshot::copy(u32 start, u32 len, std::string* out) const {
 // ---------------------------------------------------------------- engine
 
 // Everything the worker thread owns for one document.
+struct Injections;
+
 struct Syntax::Engine {
     std::shared_ptr<Bundle> bundle;
     TSParser* parser = nullptr;
@@ -617,6 +621,7 @@ struct Syntax::Engine {
     bool sv_words(TSNode n, SyntaxWords* out, u32* close_row);
 
     ~Engine() {
+        if (injection_cursor) ts_query_cursor_delete(injection_cursor);
         for (TSQueryCursor* c : cursors) ts_query_cursor_delete(c);
         if (walking) ts_tree_cursor_delete(&walk);
         if (tree) ts_tree_delete(tree);
@@ -659,8 +664,18 @@ struct Syntax::Engine {
     const SyntaxOptions* opt = nullptr;
     std::string lang;
     std::vector<std::string> extra_names;
-    std::shared_ptr<Bundle> inject_waiting;  // (a grammar inside this one still compiling: painted again once it is ready)
+    std::vector<std::shared_ptr<Bundle>> inject_waiting;  // (grammars inside this one still compiling: painted again once they are ready)
     void inject(u32 lo, u32 hi);
+    // (The grammar's injections query; an engine for each language inside
+    // this one, its parser and queries kept; each injected text's styles
+    // as last painted, by its language and text, so that one not changed
+    // is not parsed again.)
+    std::shared_ptr<const Injections> injections;
+    bool injections_read = false;
+    TSQueryCursor* injection_cursor = nullptr;
+    std::map<std::string, std::unique_ptr<Engine>> subs;
+    std::unordered_map<u64, std::vector<u8>> inject_kept;
+    size_t inject_kept_bytes = 0;
     u8 style_for(const std::string& name);
 };
 
@@ -885,7 +900,7 @@ std::string Syntax::injection_for(std::string_view host, std::string_view node, 
         }
     }
     // SQL: a string whose first word is one a statement starts with.
-    static constexpr std::string_view kHosts[] = {"python", "cpp", "c", "cuda", "rust", "go", "java", "javascript", "typescript", "lua", "ruby", "php", "bash", "kotlin", "c_sharp"};
+    static constexpr std::string_view kHosts[] = {"python", "cpp", "c", "cuda", "hip", "rust", "go", "java", "javascript", "typescript", "lua", "ruby", "php", "bash", "kotlin", "c_sharp"};
     if (std::ranges::find(kHosts, host) == std::end(kHosts)) return {};
     size_t i = 0;
     while (i < text.size() && std::isspace(static_cast<u8>(text[i]))) ++i;
@@ -930,16 +945,140 @@ u8 Syntax::Engine::style_for(const std::string& name) {
     }
 }
 
+// A grammar's injections query (queries/LANG/injections.scm, as its
+// repository has it): where its files have other languages in them. Read
+// and compiled once a language. The captures' standard names
+// (@injection.content, @injection.language, #set! injection.language) and
+// the older ones (@content, @language).
+struct Injections {
+    QuerySet qs;  // (its predicates as a highlight query's)
+    u32 content = ~0u, language = ~0u;
+    std::vector<std::string> language_of;  // each pattern's #set! injection.language ("": none)
+};
+
+static std::shared_ptr<const Injections> get_injections(const std::string& lang, const TSLanguage* language, const SyntaxOptions& opt) {
+    static std::mutex mu;
+    static std::map<std::string, std::shared_ptr<const Injections>> all;
+    std::string key = lang;
+    for (const std::string& d : opt.query_dirs) key += '\n' + d;
+    std::lock_guard lk(mu);
+    if (auto it = all.find(key); it != all.end()) return it->second;
+    std::shared_ptr<Injections> inj;
+    std::string src;
+    for (const std::string& d : query_dirs(opt))
+        if (read_file(d + "/" + lang + "/injections.scm", &src)) break;
+    u32 err_off = 0;
+    if (!src.empty() && language) {
+        inj = std::make_shared<Injections>();
+        if (!compile_set(language, src, {""}, 0, &inj->qs, &err_off)) {
+            inj.reset();
+        } else {
+            TSQuery* q = inj->qs.query;
+            for (u32 i = 0; i < ts_query_capture_count(q); ++i) {
+                // (The name, then its length: the length is only set by the
+                // call, and a constructor's arguments are read in no set order.)
+                u32 len = 0;
+                const char* s = ts_query_capture_name_for_id(q, i, &len);
+                const std::string_view name(s, len);
+                if (name == "injection.content" || name == "content") inj->content = i;
+                else if (name == "injection.language" || name == "language") inj->language = i;
+            }
+            inj->language_of.resize(ts_query_pattern_count(q));
+            for (u32 pi = 0; pi < ts_query_pattern_count(q); ++pi) {
+                u32 n = 0;
+                const TSQueryPredicateStep* steps = ts_query_predicates_for_pattern(q, pi, &n);
+                auto str = [&](u32 k) {
+                    u32 len = 0;
+                    const char* v = ts_query_string_value_for_id(q, steps[k].value_id, &len);
+                    return std::string(v, len);
+                };
+                for (u32 at = 0; at + 2 < n; ++at)
+                    if (steps[at].type == TSQueryPredicateStepTypeString && str(at) == "set!" && steps[at + 1].type == TSQueryPredicateStepTypeString &&
+                        steps[at + 2].type == TSQueryPredicateStepTypeString && str(at + 1) == "injection.language")
+                        inj->language_of[pi] = str(at + 2);
+            }
+            if (inj->content == ~0u) inj.reset();
+        }
+    }
+    all[key] = inj;
+    return inj;
+}
+
+namespace {
+u64 fnv(std::string_view a, std::string_view b) {
+    u64 h = 1469598103934665603ull;
+    for (const std::string_view s : {a, std::string_view("\0", 1), b})
+        for (const char c : s) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    return h;
+}
+}  // namespace
+
 void Syntax::Engine::inject(u32 lo, u32 hi) {
-    inject_waiting.reset();
+    inject_waiting.clear();
     if (!opt || !tree || hi <= lo) return;
     const bool markdown = lang == "markdown";
-    u32 done = 0, bytes = 0;
+    struct Region {
+        std::string target;
+        u32 cs = 0, ce = 0;
+    };
+    std::vector<Region> regions;
     std::string buf, before;
-    // Down the tree through the nodes that meet [lo, hi), each string (or
-    // code block) once.
-    std::vector<TSNode> stack{ts_tree_root_node(tree)};
-    while (!stack.empty() && done < 64 && bytes < (256u << 10)) {
+    // (Whether bytes [a, b) meet one of the query's regions, which are by where they start and do not meet.)
+    size_t queried = 0;
+    auto covered = [&](u32 a, u32 b) {
+        const auto end = regions.begin() + static_cast<std::ptrdiff_t>(queried);
+        auto it = std::upper_bound(regions.begin(), end, a, [](u32 x, const Region& r) { return x < r.cs; });
+        if (it != end && it->cs < b) return true;
+        return it != regions.begin() && std::prev(it)->ce > a;
+    };
+
+    // What the grammar's own injections query says (Markdown's code blocks
+    // and inline text; C++'s raw strings named by their delimiter...).
+    if (!injections_read) {
+        injections_read = true;
+        injections = get_injections(parser_of(lang, *opt), bundle ? bundle->language : nullptr, *opt);
+    }
+    if (injections) {
+        const Injections& inj = *injections;
+        if (!injection_cursor) {
+            injection_cursor = ts_query_cursor_new();
+            ts_query_cursor_set_match_limit(injection_cursor, 256);
+        }
+        ts_query_cursor_set_byte_range(injection_cursor, lo, hi);
+        ts_query_cursor_exec(injection_cursor, inj.qs.query, ts_tree_root_node(tree));
+        TSQueryMatch m;
+        while (regions.size() < 4096 && ts_query_cursor_next_match(injection_cursor, &m)) {
+            const Pattern& pat = inj.qs.patterns[m.pattern_index];
+            if (pat.disabled || (!pat.preds.empty() && !accept(pat, m))) continue;
+            std::string target = inj.language_of[m.pattern_index];
+            u32 cs = 0, ce = 0;
+            for (u16 k = 0; k < m.capture_count; ++k) {
+                const TSQueryCapture& c = m.captures[k];
+                if (c.index == inj.content) cs = ts_node_start_byte(c.node), ce = ts_node_end_byte(c.node);
+                else if (c.index == inj.language && target.empty()) target = std::string(node_text(c.node, &buf, 64));
+            }
+            if (target.empty() || ce <= cs) continue;
+            if (const size_t sp = target.find_first_of(" \t{"); sp != std::string::npos) target.resize(sp);
+            target = Syntax::language_named(target, {}, *opt);
+            if (!target.empty() && target != lang) regions.push_back({std::move(target), cs, ce});
+        }
+        std::ranges::stable_sort(regions, {}, &Region::cs);
+        size_t keep = 0;  // (two patterns on one stretch: the first)
+        for (size_t i = 0; i < regions.size(); ++i)
+            if (keep == 0 || regions[i].cs >= regions[keep - 1].ce) {
+                if (i != keep) regions[keep] = std::move(regions[i]);  // (not onto itself: a string moved onto itself is left empty)
+                ++keep;
+            }
+        regions.resize(keep);
+        queried = keep;
+    }
+
+    // And blit's own: Markdown's code blocks and inline text (for a grammar
+    // installed before its injections were kept), and other languages in
+    // strings (Syntax::injection_for).
+    std::vector<TSNode> stack;
+    if (!(markdown && injections)) stack.push_back(ts_tree_root_node(tree));  // (Markdown's query says it all)
+    for (u32 seen = 0; !stack.empty() && regions.size() < 4096 && ++seen < 200000;) {
         const TSNode n = stack.back();
         stack.pop_back();
         const u32 s = ts_node_start_byte(n), e = ts_node_end_byte(n);
@@ -960,6 +1099,9 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                     cs = ts_node_start_byte(c), ce = ts_node_end_byte(c);
                 }
             }
+        } else if (markdown && (type == "inline" || type == "pipe_table_cell")) {
+            target = "markdown_inline";
+            cs = s, ce = e;
         } else if (!markdown && (type == "string_literal" || type == "raw_string_literal" || type == "string")) {
             for (u32 k = 0; k < ts_node_child_count(n); ++k) {
                 const TSNode c = ts_node_child(n, k);
@@ -969,7 +1111,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                     ce = ts_node_end_byte(c);
                 }
             }
-            if (ce > cs) {
+            if (ce > cs && !covered(cs, ce)) {
                 const u32 b0 = s > 120 ? s - 120 : 0;
                 before.clear();
                 snap.copy(b0, s - b0, &before);
@@ -982,29 +1124,86 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             for (u32 k = ts_node_child_count(n); k-- > 0;) stack.push_back(ts_node_child(n, k));
             continue;
         }
-        if (target.empty() || ce <= cs || ce - cs > (64u << 10) || !Syntax::installed(target, *opt)) continue;
+        if (!target.empty() && ce > cs && !covered(cs, ce)) regions.push_back({std::move(target), cs, ce});
+    }
+
+    // Each painted with its own grammar's colours. One whose text was
+    // painted before (unchanged since: a paragraph or block not typed in)
+    // is taken from what was kept, not parsed again; at most 64 are parsed
+    // a pass, the rest on later passes.
+    if (inject_kept_bytes > (8u << 20) || inject_kept.size() > 4096) inject_kept.clear(), inject_kept_bytes = 0;
+    u32 parsed = 0, bytes = 0;
+    std::string inner;
+    std::map<std::string, std::array<u8, 256>> maps;  // each language's styles as this grammar's
+    for (const Region& r : regions) {
+        if (r.ce - r.cs > (64u << 10) || !Syntax::installed(r.target, *opt)) continue;
+        Engine* sub = nullptr;
         {
-            // (only a grammar whose query is ready: one still compiling is
-            // left for a later pass rather than holding this one up)
-            std::string err;
-            const std::shared_ptr<Bundle> other = get_bundle(parser_of(target, *opt), *opt, &err);
-            if (!other) continue;
-            std::lock_guard lk(other->mu);
-            if (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty())) {
-                if (!(other->whole_done && other->parts_done)) inject_waiting = other;
-                continue;
+            auto it = subs.find(r.target);
+            if (it == subs.end()) {
+                // (only a grammar whose query is ready: one still compiling is
+                // left for a later pass rather than holding this one up)
+                std::string err;
+                const std::shared_ptr<Bundle> other = get_bundle(parser_of(r.target, *opt), *opt, &err);
+                if (!other) continue;
+                const std::vector<QuerySet>* pick = nullptr;
+                {
+                    std::lock_guard lk(other->mu);
+                    if (other->whole_done && !other->whole.empty()) pick = &other->whole;
+                    else if (other->parts_done && other->parts_usable && !other->parts.empty()) pick = &other->parts;
+                    else if (!(other->whole_done && other->parts_done) && std::ranges::find(inject_waiting, other) == inject_waiting.end())
+                        inject_waiting.push_back(other);
+                }
+                if (!pick) continue;
+                auto e = std::make_unique<Engine>();
+                e->bundle = other;
+                e->parser = ts_parser_new();
+                if (!ts_parser_set_language(e->parser, other->language)) continue;
+                e->use(pick);
+                it = subs.emplace(r.target, std::move(e)).first;
             }
+            sub = it->second.get();
         }
-        std::string inner;
-        snap.copy(cs, ce - cs, &inner);
-        std::vector<u8> styles;
-        std::vector<std::string> names;
-        if (!Syntax::highlight_text(target, inner, *opt, &styles, &names)) continue;
-        ++done;
-        bytes += ce - cs;
-        u8 map[256];
-        for (size_t k = 0; k < 256; ++k) map[k] = k < names.size() ? style_for(names[k]) : 0;
-        for (u32 k = std::max(cs, std::max(lo, paint_lo)); k < std::min({ce, hi, paint_hi}); ++k) paint[k - paint_lo] = map[styles[k - cs]];
+        inner.clear();
+        snap.copy(r.cs, r.ce - r.cs, &inner);
+        const u64 key = fnv(r.target, inner);
+        auto kept = inject_kept.find(key);
+        if (kept == inject_kept.end()) {
+            if (parsed >= 64 || bytes >= (256u << 10)) continue;
+            ++parsed;
+            bytes += r.ce - r.cs;
+            Engine& e = *sub;
+            if (e.walking) ts_tree_cursor_delete(&e.walk), e.walking = false;
+            if (e.tree) ts_tree_delete(e.tree);
+            const u32 n = static_cast<u32>(inner.size());
+            e.tree = ts_parser_parse_string(e.parser, nullptr, inner.data(), n);
+            if (!e.tree) continue;
+            e.snap.pieces.assign(1, {inner.data(), n, 0});
+            e.snap.index();
+            if (!e.collect(0, n, [] { return false; })) continue;
+            e.paint.resize(n);
+            e.paint_lo = 0;
+            e.paint_hi = n;
+            e.paint_caps(0, n);
+            inject_kept_bytes += n;
+            kept = inject_kept.emplace(key, std::move(e.paint)).first;
+            e.paint = {};
+            e.snap.pieces.clear();  // (inner goes on to the next region)
+        }
+        auto m = maps.find(r.target);
+        if (m == maps.end()) {
+            std::vector<std::string> names;
+            {
+                std::lock_guard lk(sub->bundle->mu);
+                names = sub->bundle->names;
+            }
+            std::array<u8, 256> map{};
+            for (size_t k = 0; k < 256; ++k) map[k] = k < names.size() ? style_for(names[k]) : 0;
+            m = maps.emplace(r.target, map).first;
+        }
+        const std::vector<u8>& styles = kept->second;
+        for (u32 k = std::max(r.cs, std::max(lo, paint_lo)); k < std::min({r.ce, hi, paint_hi}) && k - r.cs < styles.size(); ++k)
+            if (const u8 st = m->second[styles[k - r.cs]]) paint[k - paint_lo] = st;
     }
 }
 
@@ -1451,16 +1650,16 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         for (const GrammarSource& g : own)
             if (std::ranges::find(g.extensions, ext) != g.extensions.end()) return g.name;
 
-    // Built in: C, C++ and HIP, Python, and the files around them (build
+    // Built in: C, C++, Python, and the files around them (build
     // files, settings, notes, scripts); hardware (SystemVerilog, Verilog,
-    // Tcl), shaders, CUDA and firmware's other files; MATLAB. Any other language
+    // Tcl), shaders, CUDA and HIP and firmware's other files; MATLAB. Any other language
     // comes from the settings, as above.
     static const struct {
         const char* ext;
         const char* lang;
     } by_ext[] = {
         {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
-        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"mm", "cpp"},
+        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "hip"}, {"mm", "cpp"},
         {"cppm", "cpp"}, {"ixx", "cpp"}, {"mpp", "cpp"}, {"cxxm", "cpp"}, {"ccm", "cpp"}, {"c++m", "cpp"},  // (C++20 module units)  // (Objective-C++ to clangd; .m below)
         {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
@@ -1493,6 +1692,9 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         // (Kconfig's own files, and the configurations made with it, which its grammar reads too.)
         {"Kconfig", "kconfig"}, {"Kconfig.*", "kconfig"}, {"sdkconfig", "kconfig"}, {"sdkconfig.*", "kconfig"},
         {"defconfig", "kconfig"}, {"*_defconfig", "kconfig"},
+        // (clangd's, clang-format's and clang-tidy's settings are YAML: coloured
+        // as it, and yaml-language-server checks them against their schemas.)
+        {".clangd", "yaml"}, {".clang-format", "yaml"}, {"_clang-format", "yaml"}, {".clang-tidy", "yaml"},
     };
     for (const auto& e : by_name)
         if (name_fits(name, e.name)) return e.lang;
@@ -1596,6 +1798,7 @@ bool Syntax::highlight_text(const std::string& lang, std::string_view text, cons
 bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOptions& opt) {
     detach();
     std::string use = parser_of(lang, opt);  // (an alias's files: its grammar's language)
+    if (use == "cuda" && !installed(use, opt)) use = "cpp";  // (CUDA's and HIP's files, until CUDA's grammar is in: as C++)
     if (use == "cpp" && !installed(use, opt)) use = "c";  // headers still read well as C
     if (buf.size() > std::min<u64>(opt.max_bytes, 0x7FFFFFFFull) || !installed(use, opt)) return false;
     lang_ = use;
@@ -2095,10 +2298,13 @@ void Syntax::work(Job& job) {
     // A language inside this one whose grammar was still compiling (the
     // first Markdown file with a Python block, say): the host's colours are
     // sent without it, and once it is ready the range is painted again.
-    if (const std::shared_ptr<Bundle> other = std::move(e.inject_waiting)) {
-        {
+    // (Every one of them: Markdown's front matter (YAML) and its inline
+    // text, say, each compiling at once.)
+    if (const std::vector<std::shared_ptr<Bundle>> waiting = std::move(e.inject_waiting); !waiting.empty()) {
+        e.inject_waiting.clear();
+        const u64 until = now_ns() + 10'000'000'000ull;
+        for (const std::shared_ptr<Bundle>& other : waiting) {
             std::unique_lock lk(other->mu);
-            const u64 until = now_ns() + 10'000'000'000ull;
             while (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty()) && !(other->whole_done && other->parts_done)) {
                 other->cv.wait_for(lk, std::chrono::milliseconds(5));
                 if (superseded() || now_ns() > until) return;

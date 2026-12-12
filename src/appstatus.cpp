@@ -41,7 +41,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -613,8 +613,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 }
             }
             if (text) {
-                // (HIP's files are C++'s to the grammar and clangd: named as what they are.)
-                const bool hip = u.lang == "cpp" && (ed.path.ends_with(".hip") || ed.path.ends_with(".hip.cpp"));
+                // (A .hip.cpp is C++'s to the grammar and clangd: named as what it is. A .hip is HIP's own.)
+                const bool hip = u.lang == "cpp" && ed.path.ends_with(".hip.cpp");
                 u.right.push_back({hip ? std::string("HIP") : u.c_header ? std::string("C") : u.lang.empty() ? std::string("Plain text") : language_name(u.lang, cfg_.grammars), ink::kMuted, kLanguage, 2, 3});
                 // (What a narrow window drops first: the rest stays where it was without it.)
                 // (A click fetches and builds its grammar, as the command does.)
@@ -624,6 +624,12 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     std::string named = *server;
                     for (const std::string& other : lsp_.beside_of(d.id)) named += " + " + other;  // (the servers beside it: Ruff beside basedpyright)
                     u.right.push_back({"\xC2\xB7 " + named + (!server_ready ? " (starting)" : busy ? " (" + *busy + ")" : ""), ink::kMuted, kServers, 1, 2});  // (a click: every server, appdiag.cpp)  // (before the language)
+                } else if (const Lsp::Down* down = server ? nullptr : lsp_.down_of(d.id)) {
+                    // (The server it went without: one that stopped (held back,
+                    // or about to start again) or would not start. A click:
+                    // restart it, or its log.)
+                    const char* how = !down->crashed ? " (would not start)" : down->held ? " (stopped)" : " (restarting)";
+                    u.right.push_back({"\xC2\xB7 " + down->shown + how, down->crashed && !down->held ? ink::kMuted : ink::kWarning, kServerDown, 2, 2});
                 }
             }
         }
@@ -799,6 +805,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 else if (s.action == kScript) script_status_click(std::string(s.script));
                 else if (s.action == kServers) lsp_servers_show();
+                else if (s.action == kServerDown) lsp_down_choose();
                 break;
             }
     }
@@ -860,7 +867,9 @@ void App::status_pick(int what) {
         }, nullptr);
     } else {  // the language: every one blit knows of, by its name, and plain text first
         std::vector<std::string> ids;
-        for (const GrammarSource& g : grammar_list(cfg_.grammars)) ids.push_back(g.name);
+        const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
+        for (const GrammarSource& g : list)  // (not one only installed along with another: Markdown's inline text)
+            if (std::ranges::none_of(list, [&](const GrammarSource& o) { return std::ranges::find(o.with, g.name) != o.with.end(); })) ids.push_back(g.name);
         std::sort(ids.begin(), ids.end(), [this](const std::string& a, const std::string& b) {
             return SDL_strcasecmp(language_name(a, cfg_.grammars).c_str(), language_name(b, cfg_.grammars).c_str()) < 0;
         });

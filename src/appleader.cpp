@@ -327,6 +327,9 @@ std::vector<Leaf> leader_tree() {
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
+    cmd("cS", "restart this file's server", "Restart this file's language server");
+    cmd("cO", "organize imports", "Organize imports");
+    cmd("cu", "fix all in file", "Fix all in file");
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");

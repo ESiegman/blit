@@ -604,6 +604,7 @@ private:
     std::vector<GridDeco> snippet_decos_;
     bool snippet_live();
     void snippet_end();
+    void snippet_pop();  // the snippet in front done: the one it was put in (if any) goes on
     void snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected);
     void snippet_go(size_t k);
     bool snippet_key(const SDL_KeyboardEvent& k);
@@ -1149,7 +1150,7 @@ private:
     void sync_lsp();
     void lsp_close(u32 what);
     void hover_quiet();
-    void request_completion(char trigger);
+    void request_completion(char trigger, bool again = false);
     bool filter_completions();
     void accept_completion();
     bool completion_is_typed();
@@ -1184,6 +1185,7 @@ private:
     bool lsp_key(const SDL_KeyboardEvent& k);
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
+    bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
     bool lsp_click(float x, float y, bool cmd);
     // gx and Cmd+click: the server's document link at offset, else (gx) the
     // address or file name written there, (a click) the definition.
@@ -1246,6 +1248,8 @@ private:
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
+    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
+    std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -4828,8 +4832,17 @@ private:
     std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
+    void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
     void lsp_restart();  // every server stopped and started again for the open files
+    std::pair<u32, bool> format_indent();
+    void lsp_tags(FrameDesc& fd);  // code not needed faded, deprecated code struck through (applsp.cpp)
+    void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
+    void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
+    void lsp_restart_one();  // the front file's server (or the one it went without) started again
+    void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
+    void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
     void lsp_log();      // the front file's server's log, opened
+    void lsp_log_of(const std::string& name);  // a server's log, by name, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
     bool format_program_spec(const Doc& d, struct EngineSpec* spec);
     void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);

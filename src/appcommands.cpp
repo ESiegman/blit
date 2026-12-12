@@ -418,7 +418,10 @@ void App::commands_create() {
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
+    own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });

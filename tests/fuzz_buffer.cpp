@@ -1602,13 +1602,16 @@ void config_test() {
     // around them, hardware, shader, GPU and firmware languages are built
     // in; any other comes from the settings, by the file endings or names
     // a grammar lists.
-    check(Syntax::language_for("a/main.CPP", "") == "cpp" && Syntax::language_for("k.hip", "") == "cpp" &&
+    check(Syntax::language_for("a/main.CPP", "") == "cpp" && Syntax::language_for("k.hip", "") == "hip" &&
               Syntax::language_for("x.c", "") == "c" && Syntax::language_for("s.py", "") == "python" &&
               Syntax::language_for("p/CMakeLists.txt", "") == "cmake" && Syntax::language_for("init.lua", "") == "lua" &&
               Syntax::language_for("run", "#!/usr/bin/env python3") == "python" && Syntax::language_for("k.cu", "") == "cuda" &&
               Syntax::language_for("top.sv", "") == "systemverilog" && Syntax::language_for("boot.S", "") == "asm" &&
               Syntax::language_for("esp/main/Kconfig.projbuild", "") == "kconfig" && Syntax::language_for("nrf_defconfig", "") == "kconfig",
           "built-in languages");
+    check(Syntax::language_for("p/.clangd", "") == "yaml" && Syntax::language_for(".clang-format", "") == "yaml" &&
+              Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
+          "clangd's, clang-format's and clang-tidy's settings are YAML");
     check(Syntax::language_for("main.rs", "").empty() && Syntax::language_for("app.ts", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),
@@ -3878,6 +3881,14 @@ void json_test() {
     check(lsp_match("gv", "getValue", &at) > 0 && at.size() == 2 && at[0] == 0 && at[1] == 3, "match: letters found, positions reported");
     check(lsp_match("gw", "get_width") > lsp_match("gw", "aligned_window"), "match: word starts beat the middle of words");
     check(lsp_match("val", "getValue") > 0 && lsp_match("get", "getValue") > lsp_match("val", "getValue"), "match: a prefix beats the middle");
+    // (Classes: a server's order is kept within one, so libc's gets does not
+    // come before the member get_value for being shorter.)
+    check(lsp_match_class(lsp_match("get", "gets")) == lsp_match_class(lsp_match("get", "get_value")), "match: prefixes of any length, one class");
+    check(lsp_match_class(lsp_match("get", "get")) > lsp_match_class(lsp_match("get", "gets")), "match: the whole word, a class above");
+    check(lsp_match_class(lsp_match("get", "gets")) > lsp_match_class(lsp_match("GET", "gets")), "match: the case typed, a class above");
+    check(lsp_match_class(lsp_match("gw", "get_width")) > lsp_match_class(lsp_match("gw", "aligned_window")) &&
+              lsp_match_class(lsp_match("gw", "aligned_window")) > lsp_match_class(lsp_match("xyz", "abc")),
+          "match: word starts a class above scattered letters");
 
     // Servers from the settings come first and inherit from built-in
     // servers of the same name.
@@ -8619,7 +8630,20 @@ void lsp_test() {
         got |= lsp.poll();
         lsp.wait(10);
     }
-    check(!lsp.attached() && (got & Lsp::kState) && lsp.take_message() == "language server: fake stopped", "a dead server is noticed");
+    check(!lsp.attached() && (got & Lsp::kState) && lsp.take_message() == "language server: fake stopped (exit code 3)", "a dead server is noticed");
+    {
+        // (It had come up: it is to be started again, after a pause, and was
+        // said to have stopped, once.)
+        const std::vector<Lsp::Down> crashes = lsp.take_crashes();
+        check(crashes.size() == 1 && crashes[0].crashed && !crashes[0].held && crashes[0].at.size() == 1 && lsp.take_crashes().empty(), "a server that crashed is said once");
+        check(lsp.downs().size() == 1 && lsp.next_tick_ns() == lsp.downs()[0].retry_ns && lsp.downs()[0].retry_ns > now_ns(), "and started again after a pause");
+        bool again = false;
+        for (int i = 0; i < 200 && !again; ++i) {
+            if (now_ns() >= lsp.next_tick_ns()) again = lsp.tick();
+            lsp.wait(10);
+        }
+        check(again && lsp.downs()[0].due, "its pause over, its files may go to it again");
+    }
     ed.insert("still typing");  // must be harmless
     ed.unlisten(&lsp);
 

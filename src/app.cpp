@@ -207,7 +207,7 @@ int App::run(const Options& opt) {
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
         const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
-        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lang, &program) : nullptr;
+        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lsp_language(lang), &program) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"
                                         : pane_->doc->ed.path.empty()   ? "no file"
@@ -653,6 +653,10 @@ void App::want_grammars() {
         const std::string lang = file_language();
         if (!lang.empty() && find_grammar(list, lang)) wanted.push_back(lang);
     }
+    // (And what each is installed along with, which one installed before it was may lack.)
+    for (size_t i = 0, n = wanted.size(); i < n; ++i)
+        if (const GrammarSource* g = find_grammar(list, grammar_parser(list, wanted[i])))
+            for (const std::string& w : g->with) wanted.push_back(w);
     bool asked = false;
     for (std::string& name : wanted) {
         name = grammar_parser(list, name);  // (an alias: the grammar it uses)
@@ -679,7 +683,10 @@ void App::sync_grammars() {
         // An open file may have been waiting for it (an alias's file too).
         const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
         for_each_doc([&] {
-            if (d.name != grammar_parser(list, file_language()) || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name)) return;
+            const std::string own = grammar_parser(list, file_language());
+            const GrammarSource* g = find_grammar(list, own);
+            const bool along = g && std::ranges::find(g->with, d.name) != g->with.end() && pane_->doc->syntax.active();  // (what it is installed along with: painted again, with it)
+            if (!along && (d.name != own || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name))) return;
             stop_syntax();
             start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(text_ch()));
         });
@@ -2815,7 +2822,7 @@ void App::on_text(const char* text) {
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
-        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return;
+        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return lsp_after_key(SDLK_RIGHT);  // (stepped over a closer: as the cursor moving on, the signature asked again)
         vim_text(text);
         pairs_follow(cursor, size, rev);
         return;
@@ -2836,9 +2843,9 @@ void App::on_text(const char* text) {
     }
     const bool closer = closer_coming(text);
     if (closer) pane_->doc->ed.begin_group();
-    if (pair_text(text)) {  // (a closer stepped over: nothing typed)
+    if (pair_text(text)) {  // (a closer stepped over: nothing typed, the cursor moved on: the signature asked again)
         if (closer) pane_->doc->ed.end_group();
-        return;
+        return lsp_after_key(SDLK_RIGHT);
     }
     const u64 at = ed.sel_min();
     pane_->doc->ed.insert(text);
@@ -2937,6 +2944,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         vim_key(k);
         return;
     }
+    if (!find_open_ && lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands added in appcommands.cpp
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;

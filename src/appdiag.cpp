@@ -860,12 +860,22 @@ std::string App::lsp_servers_text() {
         const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
         if (!bad.empty()) out += "  could not read " + std::to_string(bad.size()) + (bad.size() == 1 ? " file" : " files") + " whole (Show the files the language servers could not read)\n";
     }
-    const std::vector<std::string> failed = lsp_failed();
+    // (This machine's that went, by project: stopped by themselves, or would not start.)
+    bool said = false;
+    for (const Lsp::Down& d : lsp_.downs()) {
+        if (d.crashed && !d.held && d.due) continue;  // (started again)
+        if (!said) out += "\nStopped, or would not start (Restart this file's language server, or the status bar's mark, tries one again):\n";
+        said = true;
+        out += "  " + d.shown + "  " + (!d.crashed ? "would not start" : d.held ? "stopped " + std::to_string(d.at.size()) + " times, held back" : "stopped, starting again") +
+               (d.why.empty() ? "" : " (" + d.why + ")") + "\n  project: " + d.root + "\n  log: " + Lsp::log_path(d.name) + "\n";
+    }
+    std::vector<std::string> failed = lsp_failed();
+    std::erase_if(failed, [](const std::string& f) { return f.find('@') == std::string::npos; });  // (another machine's, by name: this one's are above)
     if (!failed.empty()) {
-        out += "\nWould not start, or stopped working (Restart the language servers tries them again):\n";
+        out += "\nWould not start, or stopped working (Restart the language server tries them again):\n";
         for (const std::string& f : failed) out += "  " + f + "  log: " + Lsp::log_path(f.substr(0, f.find('@'))) + "\n";
     }
-    out += "\nA server's log: Show a language server's log\xE2\x80\xA6  All of them started again: Restart the language servers.\n";
+    out += "\nA server's log: Show a language server's log\xE2\x80\xA6  The file's own started again: Restart this file's language server. All of them: Restart the language server.\n";
     return out;
 }
 
