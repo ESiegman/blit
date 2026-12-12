@@ -1,6 +1,6 @@
 # Getting started
 
-From installing blit to a C++ program built, run and stopped at a breakpoint, in a few minutes. Keys are given as on a Mac: elsewhere, Cmd is Ctrl and Option is Alt.
+From installing blit to a C++ program built, run and stopped at a breakpoint, in a few minutes. Keys are given as on a Mac: on Linux, Cmd is Ctrl and Option is Alt.
 
 ## 1. Install it
 

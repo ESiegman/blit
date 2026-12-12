@@ -1916,7 +1916,7 @@ run.
   machine, and `ssh://box/dev/ttyUSB1` names a port there from anywhere.
 - **"Open the board's serial monitor"** opens the port of the board of
   the run configuration the Run button runs (`serial.port`, else the
-  port of the device with the probe's serial number), at `serial.baud`,
+  port of the device with the probe's serial number), at `blit.opt.serial.baud`,
   in one step; a second time, it shows the tab it opened. On a project on
   another machine the board's port is that machine's.
 

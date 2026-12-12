@@ -4,7 +4,8 @@
 #   - every relative link, and its #anchor, goes somewhere;
 #   - a command named beside its command-menu keys ("**Name** (`\xy`)") is
 #     the command those keys run (src/appleader.cpp);
-#   - every blit.opt.NAME the docs give is a setting (src/config.cpp);
+#   - every blit.opt.NAME the docs give is a setting (src/config.cpp), and a
+#     setting is written that way;
 #   - every `blit --flag` the docs give is one main.cpp takes;
 #   - every picture under docs/media is used by a page.
 # Prints what is wrong and exits 1; nothing wrong, exits 0.
@@ -74,7 +75,7 @@ for m in re.finditer(r'\bcmd\("((?:[^"\\]|\\.)*)",\s*"(?:[^"\\]|\\.)*",\s*"((?:[
 def norm(s):
     s = s.replace("…", "").replace("...", "").strip().rstrip(".:").lower()
     s = re.sub(r"^git: ", "", s)
-    s = re.sub(r"\s*\((?:on or off|or not|or stop)\)$|,? or not$", "", s)
+    s = re.sub(r"\s*\(on or off\)$", "", s)  # (a toggle named without its "(on or off)")
     return re.sub(r"\s+", " ", s)
 
 
@@ -104,6 +105,13 @@ for p, t in list(text.items()) + [("init.example.lua", read("init.example.lua"))
         if any(s.startswith(k + ".") for s in settings):  # (a section: blit.opt.editor)
             continue
         problems.append("%s: blit.opt.%s is not a setting" % (p, k))
+
+# One way to write a setting in the manual's prose: blit.opt.NAME, as
+# init.lua writes it (a bare `editor.tab_width` reads as something else).
+for p, t in text.items():
+    for m in re.finditer(r"(?<![.\w])`([a-z_]+\.[a-z_.0-9]+)(?: = [^`]*)?`", prose(t)):
+        if m.group(1) in settings:
+            problems.append("%s: `%s` is a setting: write it as `blit.opt.%s`" % (p, m.group(1), m.group(1)))
 
 # The command line -----------------------------------------------------------
 main = read("src/main.cpp")

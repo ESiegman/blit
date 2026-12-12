@@ -238,8 +238,8 @@ fi
 # (What the shots before left in the folder, and the session they kept, gone first.)
 want focus && rm -rf "$demo/.cache" "$demo/build" "$demo/body.pdf" "$HOME/.local/share/blit/sessions"
 ANIM_FILE=
-want focus && anim focus 1 "folder:$demo;key:cmd+b;panel;open:$demo/src/body.cpp;frame" "command:Toggle distraction-free mode;frame" \
-    "command:Toggle distraction-free mode;command:Toggle presentation mode;frame" "command:Toggle presentation mode;frame"
+want focus && anim focus 1 "folder:$demo;key:cmd+b;panel;open:$demo/src/body.cpp;frame" "command:Distraction-free mode (on or off);frame" \
+    "command:Distraction-free mode (on or off);command:Presentation mode (on or off);frame" "command:Presentation mode (on or off);frame"
 
 # The tree keeps up with the disk: a file made and one removed by another
 # program, then a file dragged into a folder.

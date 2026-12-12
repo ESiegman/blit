@@ -50,7 +50,7 @@ first has a heavy line under it in its own colour, the second a light,
 quiet one; those two have two blank rows above them, the others one. The
 colours are the theme's: `markup.heading.1` to `markup.heading.4` (the
 last for levels four to six) where it names them. Where it names only
-`markup.heading`, as the built-in themes do, or none, the first level has
+`blit.opt.markup.heading`, as the built-in themes do, or none, the first level has
 that colour and each level under it the first of the theme's other
 colours (its functions', types', keywords', strings') that no level above
 has taken.
@@ -476,7 +476,7 @@ in the session, or kept in memory once tried (its bytes are wiped).
 ### The document library
 
 Datasheets, reference manuals and errata kept as PDFs can be searched
-from blit, and opened where a name is. `docs.pdfs` in Settings names the
+from blit, and opened where a name is. `blit.opt.docs.pdfs` in Settings names the
 folders (or files) they are in:
 
 ```lua
@@ -526,7 +526,7 @@ then the pack, of which only that chip's books and SVD file are kept
 into blit's cache, whose packs folder the document library reads with
 its own folders, and the SVD file becomes that configuration's
 `board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
-`docs.packs` in Settings is another index's address (a mirror's):
+`blit.opt.docs.packs` in Settings is another index's address (a mirror's):
 
 ```lua
 blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
@@ -538,7 +538,7 @@ blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
 BibTeX's), with `texlab` as their language server; `.typ` files are
 Typst's, with `tinymist`. Neither has colours of its own yet (no
 tree-sitter grammar is built in for them); tinymist's semantic colours
-show where `lsp.semantic_colors` is on.
+show where `blit.opt.lsp.semantic_colors` is on.
 
 **Build the document (LaTeX or Typst)** (`\ r d`) saves the file and
 builds the document it is part of in a terminal tab, its problems in the
@@ -557,7 +557,7 @@ open (closing the PDF stops that).
 With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
 `.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
 (`\ r P`) shows the cursor's line in the PDF, a third of the way down
-its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
+its split, and **Cmd+click** (Ctrl+click on Linux) on the PDF goes to
 the line of the source it came from. A Typst PDF has no SyncTeX: Typst
 files are built and shown, not jumped between.
 
@@ -848,7 +848,7 @@ percent format, each code cell's output in a `#>` line under it, so that
 the JSON's lines and execution counts do not show), counted as changed,
 added and taken out (a cell whose output alone changed is not counted
 changed); two PDFs as their text page by page (PDFKit's on a Mac,
-poppler's `pdftotext` elsewhere), the pages counted likewise; two binary
+poppler's `pdftotext` on Linux), the pages counted likewise; two binary
 files as their bytes; and other files as their lines. "Compare the bytes
 with another file…" compares any two as bytes. Git's diff of a notebook,
 a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an

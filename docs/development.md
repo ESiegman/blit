@@ -18,7 +18,7 @@ hold, terminals, pictures, PDFs, tables, waves and profiles, the memory of
 Lua (init.lua and the plugins), the language servers; what is working in
 the background; and the slow operations, newest first: anything on the
 main thread (a key, a click, a worker's news, drawing a frame, a script)
-that took longer than `diag.slow_ms` (100), with what it was and when.
+that took longer than `blit.opt.diag.slow_ms` (100), with what it was and when.
 **Stop a background job…** (`\ xj`) stops one of those that can be
 stopped: a task or run, a debug session, a profile recording, or the
 programs plugins run.
@@ -211,7 +211,7 @@ a colour atlas of their own, the glyph atlas's last rows, so an emoji costs
 no more than a letter. A sequence (a family joined by zero-width joiners,
 an emoji with a skin tone, a flag) draws as the one picture the colour
 font has of it, in its first emoji's two cells: shaped by CoreText on a
-Mac, and by HarfBuzz with the colour font elsewhere. One the font has no
+Mac, and by HarfBuzz with the colour font on Linux. One the font has no
 single picture of, or one that starts with a character one cell wide (as
 the rainbow flag does), draws as its first emoji.
 

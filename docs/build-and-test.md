@@ -50,7 +50,7 @@ When a run fails and its first problem has scrolled off the top of the
 output, the output is scrolled back to show the line that says it, two
 rows below the top. The output's end is a scroll away (or a key typed to
 the terminal). The terminals' split opens at 30% of the space it is put
-under; `terminal.split_height` sets that, as a share (`0.5`) or a number
+under; `blit.opt.terminal.split_height` sets that, as a share (`0.5`) or a number
 of rows (`20`). A height you set by dragging or "Make the split
 taller" is kept for the next runs.
 
@@ -72,7 +72,7 @@ them. A click on the notification brings blit to the front with the run's
 tab (on Linux through the notification's default action, which gdbus
 listens for; on macOS through blit.app's notification centre). A profile
 recording that ends behind another window says so too, once it has run for
-`notify.job_seconds` (10; 0 turns these off).
+`blit.opt.notify.job_seconds` (10; 0 turns these off).
 
 ### Where a file came from
 

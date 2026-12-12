@@ -92,7 +92,7 @@ basedpyright for Python files and their settings, rust-analyzer for
 is made, changed or taken away by another program: a git checkout, a
 build, a script. blit hears of them through the folder watching the side
 panel's file tree does, so only in the folder the tree is rooted at, on
-this machine, with `panel.watch` on in Settings. On Linux that is the
+this machine, with `blit.opt.panel.watch` on in Settings. On Linux that is the
 folders the tree has read (a folder made in one is looked into as it is
 made); on a Mac, every folder under it.
 
@@ -138,7 +138,7 @@ made); on a Mac, every folder under it.
   elsewhere, such as an import, adds it; where the server says where it
   is from (the module an auto-import takes it from), each row says so.
   Where no server completes the file (none for its language, none
-  installed, `lsp.enabled = false`), the list is made of the words of
+  installed, `blit.opt.lsp.enabled = false`), the list is made of the words of
   the file, the nearest to the cursor first, then those of the other open
   files of its language with each file's name, and one's own snippets for
   the language (`blit.snippet`, see Snippets), which go in with their
@@ -185,13 +185,13 @@ made); on a Mac, every folder under it.
   preview, a PDF, a server's link, `gx` on an address) to a documentation
   host's page opens there: cppreference, docs.python.org, NumPy's,
   PyTorch's, ROCm's, Espressif's, Khronos's registry, man7.org, Read the
-  Docs and others, and those `docs.hosts` names in Settings. Such a page
+  Docs and others, and those `blit.opt.docs.hosts` names in Settings. Such a page
   is fetched with curl and kept in blit's cache, so it opens again with no
   network. Enter on a link in the Docs tab follows it there; Shift+Enter,
   and a link to any other site, opens the browser.
 - **Python's library documentation**: `K` on a name of a package whose
   Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
-  pandas, Matplotlib, PyTorch, and those `docs.sphinx` names as
+  pandas, Matplotlib, PyTorch, and those `blit.opt.docs.sphinx` names as
   `"package=address"`) opens the name's page there (the inventory fetched
   once, then kept); in a notebook whose kernel is running, `K` documents
   the value the name has there (pydoc's, from the kernel); else pydoc's.
@@ -200,12 +200,12 @@ made); on a Mac, every folder under it.
   nothing is fetched otherwise). From then on, with no network, its
   entries are in "Search the documentation", `K` in C and C++ finds a
   name (`std::vector`, `printf`) in its C and C++ sets before the man
-  pages, and its pages, links and all, are read from it. `docs.devdocs`
+  pages, and its pages, links and all, are read from it. `blit.opt.docs.devdocs`
   names another place to fetch from (a mirror).
 - **Signature help** appears after `(` and follows the argument being
   typed, through an inner call's `)` and onto the next line of an argument
   list; it closes when the server says the cursor has left the call.
-  Option+Up and Option+Down (Alt elsewhere) go through the overloads.
+  Option+Up and Option+Down (Alt on Linux) go through the overloads.
 
 ### Going to definitions and references
 
@@ -220,7 +220,7 @@ made); on a Mac, every folder under it.
   project searched for the name a click away.
 - **Document links**: where the server marks a stretch of text as a link
   (an `#include`'s file, an address in a comment), Cmd+click on it (Ctrl+click
-  off a Mac) or Vim's `gx` follows it, rather than going to a definition. A
+  on Linux) or Vim's `gx` follows it, rather than going to a definition. A
   file opens in a tab, at the line its link names (`#L12`, `#L12,3`); an
   address goes to the system's opener. One the server fills in only when
   asked is asked for then. With no link of the server's there, Cmd+click
@@ -277,7 +277,7 @@ made); on a Mac, every folder under it.
   `fn:` (or `function:`, `method:`) functions and methods, `type:`
   (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
   `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
-  **Option+D** (Alt+D elsewhere) leaves out symbols from outside the
+  **Option+D** (Alt+D on Linux) leaves out symbols from outside the
   project folder (the standard library, dependencies) or brings them back;
   the footer says which.
 - **The test, header or binding file** with "Go to the test, header or
@@ -331,19 +331,19 @@ made); on a Mac, every folder under it.
   open that file, or wait for the index.
 - **Formatting** with Option+Shift+F: the whole file, or the lines of the
   selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
-  Visual selection). One undo takes it back. With `lsp.format_on_save`
+  Visual selection). One undo takes it back. With `blit.opt.lsp.format_on_save`
   the file is formatted before it is written. The server is told the
   file's own indentation (as the bottom line shows it: 2 spaces, a tab),
   not how wide a tab is drawn.
 - **Organize imports** and **Fix all in file** (in the command palette)
   make the server's action of that kind for the whole file (Ruff's,
-  clangd's unused includes). `lsp.code_actions_on_save` names kinds made
+  clangd's unused includes). `blit.opt.lsp.code_actions_on_save` names kinds made
   before each save, in order, ahead of formatting. A language can have a
   program of its own that formats it instead, reading the file on its
   input and writing it formatted, `{file}` in its words standing for the
   file's path. It formats the whole file, on the file's machine, and
-  `format.on_save` runs it before the file is written (as
-  `lsp.format_on_save` also does):
+  `blit.opt.format.on_save` runs it before the file is written (as
+  `blit.opt.lsp.format_on_save` also does):
 
   ```lua
   blit.opt.format.programs.python = { "ruff", "format", "--stdin-filename", "{file}", "-" }
@@ -360,8 +360,8 @@ made); on a Mac, every folder under it.
   formatter changes for a line is taken where that line was changed, a run
   it makes longer or shorter whole where it touches one. A file with no
   committed version (new, or outside a repository) is all new, and is
-  formatted whole. With `format.changed_lines`, formatting on save
-  (`format.on_save`, `lsp.format_on_save`) does the same, so that a file
+  formatted whole. With `blit.opt.format.changed_lines`, formatting on save
+  (`blit.opt.format.on_save`, `blit.opt.lsp.format_on_save`) does the same, so that a file
   never formatted is not reformatted all over by a one-line fix:
 
   ```lua
@@ -373,10 +373,10 @@ made); on a Mac, every folder under it.
 
 ### Hints, lenses and colours
 
-- **Inlay hints**, with `lsp.inlay_hints`: parameter names before
+- **Inlay hints**, with `blit.opt.lsp.inlay_hints`: parameter names before
   arguments and deduced types after names, in the quiet ink, between the
   characters on every line on show but the cursor's.
-- **Reference counts**, with `lsp.reference_counts`: after each function,
+- **Reference counts**, with `blit.opt.lsp.reference_counts`: after each function,
   method, class and struct on show (as the syntax tree finds them), how
   many references the server finds to it, muted ("3 references", the
   definition itself not counted). They are asked for once typing has
@@ -388,8 +388,8 @@ made); on a Mac, every folder under it.
   those alone), and all come once its index is built; none are asked
   while a server says it is busy (indexing). pyright, basedpyright and
   pylsp search the whole project for each, so they are asked only when
-  the settings set `lsp.reference_counts = true` themselves.
-- **Code lenses**, with `lsp.code_lenses`: what a server says about a
+  the settings set `blit.opt.lsp.reference_counts = true` themselves.
+- **Code lenses**, with `blit.opt.lsp.code_lenses`: what a server says about a
   stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
   count of implementations) after its line, muted, beside the reference
   count. They are asked for once typing has paused, and one the server
@@ -436,7 +436,7 @@ blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" 
 ```
 
 The server's colours use the theme's colour for what tree-sitter calls the
-same thing (`type`, `variable.parameter`, `function.macro`, `module`,
+same thing (`type`, `blit.opt.variable.parameter`, `function.macro`, `module`,
 `constant`, `property`, `function`, `function.method`, `attribute`,
 `comment`), unless
 the theme has one of its own for the kind, as `lsp.KIND`:
@@ -810,11 +810,11 @@ blit.opt.syntax.bracket_colors = false                   -- brackets as punctuat
 blit.opt.themes["rose-pine"].brackets = { "#f6c177", "#c4a7e7", "#9ccfd8" }   -- up to six
 ```
 
-**Expand the selection** (Ctrl+Shift+Cmd+Right; elsewhere Alt+Shift+=) selects the smallest thing
+**Expand the selection** (Ctrl+Shift+Cmd+Right; on Linux Alt+Shift+=) selects the smallest thing
 the tree has around the selection or the cursor (a name, then the
 expression it is in, the statement, the block, the function...), larger at
 each press; in brackets, what is between them comes before the brackets
-with it. **Shrink the selection** (Ctrl+Shift+Cmd+Left; elsewhere Alt+Shift+-) goes back the way it
+with it. **Shrink the selection** (Ctrl+Shift+Cmd+Left; on Linux Alt+Shift+-) goes back the way it
 came. With Vim's modes on it is Visual mode. Without a grammar it is the
 word, then its line, then the whole text.
 
@@ -983,10 +983,10 @@ Search everywhere show the file chosen in a preview, in its colours where
 its language has a grammar, with the line found lit: beside the list when
 the box is 100 columns wide or more, else under it when there is room. A
 binary file, or one on another machine, is named and not shown.
-`search.preview = false` leaves the preview out. Where the box starts
+`blit.opt.search.preview = false` leaves the preview out. Where the box starts
 with a line put there for you (a value to change, the history's last
 search, the branch to rebase onto), it is selected: typing replaces it, an
-arrow key keeps it to type onto, and Cmd+A (Ctrl+A elsewhere) selects all
+arrow key keeps it to type onto, and Cmd+A (Ctrl+A on Linux) selects all
 that is typed in any of the box's fields. (A script's `blit.ui.input`
 default is typed onto, as Neovim's is.) The command search
 lists the commands run lately first, before the rest, with nothing typed;
@@ -997,7 +997,7 @@ the letters scattered, last.
 
 ### Pinned files
 
-**Option+0** (Alt+0 elsewhere) pins the file in front,
+**Option+0** (Alt+0 on Linux) pins the file in front,
 or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
 the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
 four are pinned in each project folder (`blit.opt.pins.max` more: those
@@ -1023,7 +1023,7 @@ says what to type, with none); with only commands and settings found
 there is no file to preview, and the list takes the preview's room. Commands and settings need closer matches than the command
 search asks for: the letters typed together somewhere, or each just after
 the one before or at the start of a word (`lnum` finds
-`editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
+`blit.opt.editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
 goes to the symbol, runs the command, or opens init.lua at the line that
 sets the setting, with its value selected; a setting the file does not set
 yet is added (the template's commented line made a setting, else a new
@@ -1091,7 +1091,7 @@ every file, **the changed files** (those git says are changed, staged or
 new), **the open files** (their text as it is in the tabs, changes not yet
 saved included) and, after the file tree's **Search in this folder** (its
 menu on a folder or a file), that folder. **Option+V** leaves vendored
-code out (`search.vendor`, below) and files that say they were generated
+code out (`blit.opt.search.vendor`, below) and files that say they were generated
 (`@generated`, `DO NOT EDIT`, `Code generated ... DO NOT EDIT` in their
 first lines). The footer says where it looks ("Changed files in ~/proj,
 vendored code left out"), and the command search has each: **Search in
@@ -1101,7 +1101,7 @@ or not**.
 
 ### Vendored and generated code
 
-A file under one of `search.vendor`'s
+A file under one of `blit.opt.search.vendor`'s
 folders (`third_party/`, `vendor/`, `external/`, `_deps/` and the like), or
 one whose first lines say it was generated, opens read only: the status bar
 says "vendored, read only" (or "generated, read only"), and typing in it
@@ -1284,7 +1284,7 @@ open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
 folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
-macOS; elsewhere the file manager's own way of showing a file in its
+macOS; on Linux the file manager's own way of showing a file in its
 folder, else the folder opened), each with its key. "Reveal in the file
 manager" (`\ fr`) in the command search does it for the file in front.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
@@ -1317,13 +1317,13 @@ the language servers and the last build report in it, and a dot on each
 folder with any of those under it, in the colour of the worst. What
 `.gitignore` leaves out is dimmed. The folders down to the file in front
 open as it changes, and the tree scrolls to show it, without moving the
-row picked (`panel.reveal = false` leaves the tree as it is). With the
+row picked (`blit.opt.panel.reveal = false` leaves the tree as it is). With the
 tree in front, typing a name's first letters picks the next row that
 starts so (either case); letters typed within a second of each other make
 one name, and the same letter again goes on to the next row it starts.
 While a name is being typed, `j`, `k` and `g` are letters of it.
 
-Cmd+click (Ctrl+click off a Mac) chooses one row more, or one fewer;
+Cmd+click (Ctrl+click on Linux) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
 go. Move to Trash and dragging act on all of them.
 
@@ -1364,7 +1364,7 @@ on two lines, a name that is not one in the folder (`..`, from `/`), two
 lines made one, a file renamed to a folder or the other way round, a
 name already there, or names that change places (rename one to a free
 name first). Enter on a line in Vim's Normal mode (Cmd+Enter, Ctrl+Enter
-off a Mac, either way) opens it: a file in its tab, a folder in this tab,
+on Linux, either way) opens it: a file in its tab, a folder in this tab,
 or a tab of its own while this one has changes not saved. A folder on
 another machine (`ssh://`) is read and changed there by blit's agent.
 
@@ -1449,7 +1449,7 @@ in the network log. Nothing runs because of it: Claude Code asks, and blit
 shows, opens, saves or answers. "Show Claude Code's connection" (`\as`)
 says where blit listens and who is connected.
 
-`agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
+`blit.opt.agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
 on the PATH, or its `~/.claude` folder there), `true` or `false`:
 
 ```lua

@@ -610,7 +610,7 @@ plotted. A breakpoint without a message counts its hits.
 "Record the program until it fails (rr chaos
 mode)" records the program F5 debugs under rr's chaos mode (threads
 scheduled at random, so a failure that comes once in a hundred runs comes
-within a few), again and again, `test.max_runs` times at most, until a
+within a few), again and again, `blit.opt.test.max_runs` times at most, until a
 run fails; only that run's recording is kept, and "Replay an rr recording"
 replays it (newest first). "Record the test until it fails (rr chaos
 mode)" does the same for a C or C++ test (a test program's, or CTest's:

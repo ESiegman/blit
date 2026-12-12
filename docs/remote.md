@@ -365,7 +365,7 @@ answered, and it fails as it would at a terminal left alone. A question
 left unanswered for `blit.opt.remote.askpass_timeout` seconds (120) is
 given up, and one whose program went meanwhile (ssh gave up, a task was
 stopped) closes its box. A key's passphrase can be kept in the system's
-keychain, as `remote.remember_passwords` keeps ssh's own: Tab in the box
+keychain, as `blit.opt.remote.remember_passwords` keeps ssh's own: Tab in the box
 says so before Enter (with `remember_passwords` on, it starts that way),
 and the next time it is asked it is answered from there; a wrong one is
 taken out and asked for again. Interactive terminals there keep their own
@@ -408,7 +408,7 @@ line says *Submitted batch job 48211*, and the job is a row of a Jobs
 section in the Build tab (its id, its state as squeue writes it short,
 `PD`, `R`, `CD`, and its name), with one word on the status bar while it
 is in the queue (`48211 R`). blit asks `squeue --me --json` every few
-seconds (`slurm.poll`, 5) for a minute after a job was submitted or
+seconds (`blit.opt.slurm.poll`, 5) for a minute after a job was submitted or
 changed, then every 15 s while one runs, and every 30 s, after ten
 minutes every minute, while they only wait; and not at all after: once
 the queue lets a job go, `scontrol show job` says how it ended (*Job

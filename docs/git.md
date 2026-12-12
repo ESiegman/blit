@@ -590,7 +590,7 @@ call are listed as independent parts. Each function says where it is
 called from outside the change (git grep's places that call it, not
 declarations, and how many are in tests) and, after "Run the tests with
 coverage", how many of its changed lines the tests ran. "Git: Mark a
-function of the review as reviewed (or not)…" (`\gGV`) marks one ✓: the
+function of the review as reviewed (on or off)…" (`\gGV`) marks one ✓: the
 marks are kept for the branch, and a function's mark goes once its
 changed lines change again. Calls are found by name (`name(`, or a
 module's instance), so two functions of the same name are taken as one.
@@ -609,7 +609,7 @@ the editor away from what you are reading: a message offers the set, and
 its **Bring Back** button opens it.
 Go to file lists them under **This branch**. "Git: Go to a place in this
 branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
-to this branch's working set (or not)" (`\bWn`) shows only those files
+to this branch's working set (on or off)" (`\bWn`) shows only those files
 and the folders that hold them, and "Git: Forget this branch's working
 set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
@@ -625,7 +625,7 @@ green or red, say it was added or taken away. In two columns, and in a
 merge tab's three, the code that did not change has its colours, and what
 changed (and what a merge takes or leaves) keeps the colours that say so.
 The colours are worked out on a thread of their own and come a moment
-after the text; `syntax.enabled = false` leaves the code plain.
+after the text; `blit.opt.syntax.enabled = false` leaves the code plain.
 
 ## Git LFS
 

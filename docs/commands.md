@@ -5,9 +5,9 @@ Everything blit does is a command with a key. The command menu (`\` in Normal mo
 ## Keys
 
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
-(Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
+(Ctrl+Shift+P on Linux) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
-Cmd+B does, and Option+K (Alt+K elsewhere), then any keys, looks those keys
+Cmd+B does, and Option+K (Alt+K on Linux), then any keys, looks those keys
 up. The scripts' commands are there too.
 
 ![the command search, every command with its keys](media/commands.png)
@@ -20,9 +20,9 @@ all there is to know. With modes on, the table is still true of Insert mode,
 and everything in it that has Cmd in it works in every mode. Without a Cmd
 key (Linux), Vim's own Ctrl keys come first in its modes, and the editor's
 commands they would take are on Ctrl+Shift or Alt there: see [Keys without
-Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
+Cmd](#keys-without-cmd). The Linux column is without modes.
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Move | arrows, Home/End, Page Up/Down | same |
 | By word | Option+Left/Right | Ctrl+Left/Right |
@@ -88,7 +88,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 
 The [side panel](code.md#side-panel):
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Show or hide it | Cmd+B | Ctrl+B (or Alt+B) |
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
@@ -104,13 +104,13 @@ The [side panel](code.md#side-panel):
 
 With a [language server](code.md#language-servers) running:
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Complete here | Ctrl+Space or Option+Esc | Ctrl+Space or Alt+Esc |
 | In the list | Up/Down, Page Up/Down; Enter or Tab accepts; a click picks | same |
 | Describe what is under the cursor | Cmd+I | Ctrl+I (or Ctrl+Shift+I) |
 | Signature of the call being typed | Ctrl+Shift+Space | same |
-| Go to definition (Ctrl+- comes back, Alt+Left elsewhere) | F12 or Cmd+click | F12 or Ctrl+click |
+| Go to definition (Ctrl+- comes back, Alt+Left on Linux) | F12 or Cmd+click | F12 or Ctrl+click |
 | Close popups | Esc | Esc |
 
 ### Back
@@ -120,14 +120,14 @@ language server: Go to file (and its `:120`), Search in files and F4, a
 problem (F8, or a row of the Problems tab), a file opened from the side
 panel, a definition, and Vim's own long moves (`G`, `gg`, a search, `%`,
 a mark). Ctrl+- walks back through it in any mode, and Ctrl+Shift+-
-forward again (Alt+Left and Alt+Right elsewhere); Vim's Ctrl-O and Ctrl-I
+forward again (Alt+Left and Alt+Right on Linux); Vim's Ctrl-O and Ctrl-I
 walk the same list. As in Vim, a
 line is in it once, and walking back from the end first notes where the
 cursor is, for forward to come back to.
 
 In a profile's tab: Up/Down choose a function, Enter opens its source,
 Space zooms the flame graph into it (again: back out), Esc zooms out. In a
-terminal: Cmd+A selects all of it, history included, for Cmd+C (elsewhere
+terminal: Cmd+A selects all of it, history included, for Cmd+C (on Linux
 Ctrl+Shift+A and Ctrl+Shift+C: Ctrl alone is the program's there).
 
 ### Keys without Cmd
@@ -237,7 +237,7 @@ fail for one that is not), and only what can be used where the keyboard
 is: the waves' keys with waves in front, an FPGA's with an FPGA project.
 Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
-`\ :` is the command search. Cmd+; (Ctrl+; off a Mac) opens it in any mode,
+`\ :` is the command search. Cmd+; (Ctrl+; on Linux) opens it in any mode,
 with Vim's modes off too (Vim's own keys are left out of it then), and
 shuts it again; so do the toolbar's menu button and View ▸ Open the
 command menu. Each row is a button as well: a click takes its key, a
@@ -245,7 +245,7 @@ click on a key in its heading goes back up to it, and a click outside it
 shuts it. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
 another key for the menu, or `"none"`; set to the same key as
-`keys.leader`, the menu does not open and the mappings have the key.
+`blit.opt.keys.leader`, the menu does not open and the mappings have the key.
 Vim's own prefixes (`g`, `z`, `[`, `]`, Ctrl-W, `gr` and the operators)
 show the same kind of menu once they have waited a moment, of what can
 follow them; the keys still go to Vim as they always did.

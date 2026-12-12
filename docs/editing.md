@@ -29,7 +29,7 @@ to `9` what was opened lately. The keys start on New project. Each arrow
 (or `h` `j` `k` `l`) goes to what is beside the chosen item that way, as
 the page is laid out; a run of Up and Down keeps to the column it began
 in. Tab and Shift+Tab go in reading order, and Home and End go to the
-first and last item. On a Mac, Ctrl+N and Ctrl+P move too; elsewhere those
+first and last item. On a Mac, Ctrl+N and Ctrl+P move too; on Linux those
 keys are New file and Go to file, as everywhere. The mouse works as well.
 
 Esc leaves an empty file to type into. The page goes once something is
@@ -62,7 +62,7 @@ What comes back:
   language chosen for it from the status bar;
 - the side panel: shown or not, its tab and its width (in a narrower
   window, half the window at most, or two fifths if it is wider than
-  `panel.width`);
+  `blit.opt.panel.width`);
 - the Build tab's task, the Python chosen for the project, and each run
   configuration's last arguments;
 - the breakpoints (with their conditions, hit counts, messages and
@@ -177,7 +177,7 @@ word with an arrow) is the only part that does what it offers: a click
 anywhere else on it does nothing. While the pointer is over the messages
 their time stands still. Esc in Normal mode (or with no modes), or
 **Dismiss the messages**, shuts them all; **Press the message's button**
-(Cmd+Shift+Enter, Ctrl+Shift+Enter elsewhere) presses the newest one's
+(Cmd+Shift+Enter, Ctrl+Shift+Enter on Linux) presses the newest one's
 button. A message whose button was not pressed before it went keeps the
 button in the Messages tool window: choose the message there and press
 its button, or Enter.
@@ -194,7 +194,7 @@ offers "Mute messages like this"; in the Messages tool window, Mute (or
 command search picks from the kinds said lately, and "Unmute messages…"
 takes one back. A kind is the message with its numbers as `#`, its quoted
 words as `"..."` and its paths as `...`, so "Built in 3.2 s" and "Built in
-41 s" are one. The kinds are kept in `notify.muted` in init.lua (a list;
+41 s" are one. The kinds are kept in `blit.opt.notify.muted` in init.lua (a list;
 an entry also mutes every message that starts with it, so `"Git:"` mutes
 all of Git's). A muted message is still kept for Show the messages and
 `:messages`; a message with a button (one that asks something) is never
@@ -993,14 +993,14 @@ undo the later one first.
 The words in the comments and strings on show (as the syntax colours find
 them), in a Markdown file's text (not its code, between backticks or in
 blocks), and in all of a plain text file are checked, in English, by the
-system's checker: NSSpellChecker on a Mac, and elsewhere Hunspell, which
+system's checker: NSSpellChecker on a Mac, and on Linux Hunspell, which
 is compiled into blit, with the system's English dictionary where it has
 one (`en_US`, `en_GB` or `en` in `/usr/share/hunspell` and the other usual
 folders) and otherwise blit's own `en_US` (SCOWL's, installed beside blit
 in `share/blit/hunspell`), read when first wanted. Without any, nothing
 is checked, and nothing is said as files open: Option+Enter on a word
 says what is missing ("there is no English dictionary for Hunspell"), and
-so does the `editor.spell_check` row in Settings. A word that
+so does the `blit.opt.editor.spell_check` row in Settings. A word that
 looks like a name in code (a digit, an underscore, a capital after its
 first letter), one in capitals, and part of an address or a path are left
 out. The check runs on a thread of its own once the text and the view
@@ -1100,7 +1100,7 @@ same from Lua.
 ### A split's own text size
 
 Cmd+Option+= and Cmd+Option+- (Ctrl+Alt+=
-and Ctrl+Alt+- elsewhere; `\ u>` and `\ u<`) make the text of the split
+and Ctrl+Alt+- on Linux; `\ u>` and `\ u<`) make the text of the split
 with the keyboard a point larger or smaller than the rest, and
 Cmd+Option+0 (`\ u=`) gives it the window's size again: a file read from
 across the room in one split while another stays small, a terminal along
@@ -1157,7 +1157,7 @@ character is kept whole, on the next row). Markdown files wrap as they
 open (`blit.opt.editor.soft_wrap_languages = {"markdown"}`, a list of
 languages as the status bar names them, `text` for plain text);
 `blit.opt.editor.soft_wrap = true` wraps every file, and **Option+Z**
-("Soft wrap (on or off)", Alt+Z elsewhere) turns it on or off for the file in
+("Soft wrap (on or off)", Alt+Z on Linux) turns it on or off for the file in
 front, whatever the settings say. A file larger than 16 MB does not wrap.
 While a file wraps, nothing scrolls sideways.
 
@@ -1362,7 +1362,7 @@ or drag it into a split of its own.
   With **Shift** held, the mouse is the terminal's own again: dragging
   selects.
 - The wheel and **Shift+PageUp/PageDown** scroll back through the last
-  10,000 lines (`terminal.scrollback`, for each new terminal; a line of
+  10,000 lines (`blit.opt.terminal.scrollback`, for each new terminal; a line of
   200 columns takes about 3 KB). In a full-screen program the wheel is its
   arrow keys. A change of width wraps the lines again once the size has
   settled (a split being dragged), not at each step.
@@ -1386,7 +1386,7 @@ or drag it into a split of its own.
   `/build/src/main.cpp:12`) that is not there is opened by its place in
   the project: `paths.map` in Settings says which folder stands for which
   (`blit.opt.paths.map["/build/src"] = "src"`, a folder of the project or a
-  whole path), and with `paths.auto` (on by default) a path that is not
+  whole path), and with `blit.opt.paths.auto` (on by default) a path that is not
   mapped is looked for in the project by its last folders
   (`src/main.cpp`), and the folder it was found in is mapped from then on.
   The same mapping serves `gf` and the [debugger](debug-and-profile.md#debugging).
@@ -1397,15 +1397,15 @@ A terminal's shell starts with what your login shell sets, then, each
 over those before:
 
 - the [project's environment](code.md#language-servers) (`.blit/env`, direnv's
-  `.envrc`, mise's), `terminal.env_project`;
+  `.envrc`, mise's), `blit.opt.terminal.env_project`;
 - the active CMake configuration's preset's `environment` (with its
   `inherits`, `$env{}`, `$penv{}` and `${sourceDir}`),
-  `terminal.env_preset`;
+  `blit.opt.terminal.env_preset`;
 - the project folder's `.env` (`NAME=value` lines, `export` before them,
   `#` comments, values in `'...'` as they are and in `"..."` with `\n`
-  and `$NAME`), `terminal.env_file`;
+  and `$NAME`), `blit.opt.terminal.env_file`;
 - the [run configuration](build-and-test.md#run-configurations) the Run button runs: its
-  `env`, with its `envFile`, `terminal.env_run`.
+  `env`, with its `envFile`, `blit.opt.terminal.env_run`.
 
 Each is on, and `= false` in Settings leaves it out. Tasks and runs started
 in a terminal have the project's environment and their own, as before.
@@ -1438,7 +1438,7 @@ be, and loses the underline as the echo comes (as Mosh does). A guess the
 echo contradicts, or one with no echo in time (a password's prompt),
 stops the guessing until Return; Backspace takes back the last guess, and
 any other key leaves the screen to the program. Nothing is guessed in a
-full-screen program. `terminal.predict = "on"` guesses from the first
+full-screen program. `blit.opt.terminal.predict = "on"` guesses from the first
 key, `"off"` never.
 
 ### Pasting, sending and broadcasting
@@ -1446,10 +1446,10 @@ key, `"off"` never.
 - Pasting several lines into a shell that does not ask for pastes
   bracketed (where each line would run as it comes) asks first, "Paste the
   N lines", "Paste them as one line" (the line breaks as spaces) or
-  "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+  "Cancel". `blit.opt.terminal.paste_confirm = false` pastes them as they are.
 - A program in a terminal may set the clipboard (OSC 52, as tmux and Vim
   over ssh do; it may never read it). blit says so each time it does;
-  `terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
+  `blit.opt.terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
   never lets it.
 - What is pasted loses its escape and control characters (tabs and line
   breaks stay). So text copied from a web page, or put on the clipboard by
@@ -1481,7 +1481,7 @@ your `.zshenv`, `.zshrc` and the rest; bash with blit's file as its
 `--init-file`, which reads `/etc/profile` and your `.bash_profile` (or
 `.bash_login`, or `.profile`) as a login shell would; fish through a
 `vendor_conf.d` on `XDG_DATA_DIRS` (fish 4 marks its prompts itself).
-`terminal.shell_integration = false` starts the shell as it was. A shell
+`blit.opt.terminal.shell_integration = false` starts the shell as it was. A shell
 that marks its prompts itself (a prompt theme, iTerm2's or WezTerm's
 integration, tmux passing them on) works the same. With no marks, nothing
 is guessed.
@@ -1508,7 +1508,7 @@ is guessed.
   at most 1 MB.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
-  `terminal.notify = false` keeps them all on the bottom line.
+  `blit.opt.terminal.notify = false` keeps them all on the bottom line.
 - A theme's `ansi` (16 colours, black to white and then the bright ones)
   is what programs' colours are drawn with; without it, blit's own.
 

@@ -27,7 +27,7 @@ Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
 default) and what it does, its keys on its first line. Enter changes the
 one under the cursor: a switch flips, a theme or a setting of a few words
-(`look.reduce_motion`'s "system", "on" and "off") is picked from a list,
+(`blit.opt.look.reduce_motion`'s "system", "on" and "off") is picked from a list,
 anything else is typed (a list's items with commas between). `d` (or
 Delete) puts it back to its default, once you say so, and O opens init.lua
 at its line. Space and Backspace only move, as they do in any text. A change is written into
@@ -104,7 +104,7 @@ A file's `.editorconfig` properties (from the
 `root = true`; the nearest file's last matching section wins, a section
 with no `/` matching its name at any depth) are taken when it is first
 shown: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
-`editor.indent_width` and the guess from its text, as if chosen from the
+`blit.opt.editor.indent_width` and the guess from its text, as if chosen from the
 status bar (which still changes them); `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
 own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
@@ -190,7 +190,7 @@ A dotted name takes whatever it does not set itself from its parent
 (`keyword.return` from `keyword`). `blit.opt.syntax.italic = false` or
 `bold = false` switches one of them off everywhere. The Rosé Pine themes use the styles the
 theme's editor ports use: italic comments, variables, parameters and properties, bold builtins.
-Every built-in theme underlines a link's address (`markup.link.url`) and
+Every built-in theme underlines a link's address (`blit.opt.markup.link.url`) and
 strikes struck-out text (`markup.strikethrough`); the Markdown preview
 underlines its links and strikes `~~text~~`, and a terminal draws SGR 4 and 9
 (underlined, struck) as programs ask.
@@ -245,7 +245,7 @@ defaults and what `blit.opt` sets goes on top.
 `v` or `x`, `o`, `c`; `""` for n, v and o) stands for other keys or calls
 a function. Keys are written in Vim's notation: `<leader>`, `<C-s>`,
 `<M-j>` (Option), `<D-k>` (Cmd), `<S-Tab>`, `<F5>`, `<Space>`, `<CR>`,
-`<Esc>`. The first keys of a mapping wait up to `keys.timeout_ms` for the
+`<Esc>`. The first keys of a mapping wait up to `blit.opt.keys.timeout_ms` for the
 rest, and go through as typed if the rest does not come; while they wait,
 the bottom line shows them on its right (`<Space>f`), as it does the keys
 of a Vim command under way. A count typed
@@ -276,7 +276,7 @@ what you mean to take there. `blit.unmap` takes the same `context`, and
 "Show the key conflicts" (`\ sK`) opens a tab of what
 each mapping takes from another: a mapping made over one of a plugin's (or
 init.lua's), one that is the start of a longer one (and so waits
-`keys.timeout_ms` before it runs), one over a key of blit's own commands,
+`blit.opt.keys.timeout_ms` before it runs), one over a key of blit's own commands,
 one over a key of Vim's own, a plugin's key in the command menu over
 blit's, and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
@@ -598,11 +598,11 @@ in place of the function, for some languages only.
 
 **When a script goes wrong** the editor carries on. An error is shown at
 the bottom right with where it happened, and the traceback is in
-`:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
+`:messages`. A script that runs longer than `blit.opt.script.timeout_ms` (3 s) in
 one go is stopped, and the message names the plugin it was ("stopped: the
 plugin demo ran for longer than script.timeout_ms"). A handler on the way
 of typing (`CursorMoved`, `CursorMovedI`, `TextChanged`, `TextChangedI`)
-and a completion or hover source get `script.input_timeout_ms` (0.2 s)
+and a completion or hover source get `blit.opt.script.input_timeout_ms` (0.2 s)
 instead, so a slow one cannot make every key wait. A handler, a repeating
 timer or a source that fails (an error, or out of time) three times in a
 row is turned off, said once; a plugin whose functions have failed ten
@@ -617,7 +617,7 @@ stopped at that limit, an error saying so; `io.popen`'s handle has the
 command's whole output, and one opened with `"w"` runs it when it is
 closed, with what was written as its input). `io.read` reads nothing:
 blit's own input is not a script's. A script that took
-long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
+long enough to hold up typing (`blit.opt.diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.

@@ -19,7 +19,7 @@ have the details.
   jamo draws part by part ([Characters and emoji](development.md#characters-and-emoji)).
 - Highlighting covers a language inside another only where blit looks for
   one: scripts inside HTML are not coloured. Files over 32 MB
-  (`syntax.max_file_mb`) stay plain unless you ask ("Highlight this large
+  (`blit.opt.syntax.max_file_mb`) stay plain unless you ask ("Highlight this large
   file anyway", `\uh`).
 - A line longer than 4 billion columns does not display correctly.
 
@@ -58,7 +58,7 @@ have the details.
   a time only where `stdbuf` (coreutils) is installed.
 - Profiling: one run at a time. Memory first touched counts pages, not
   allocations ([Profiling](debug-and-profile.md#profiling)).
-- Waves: a dump is read into memory, up to `timeline.max_mb` (2048 MB); an
+- Waves: a dump is read into memory, up to `blit.opt.timeline.max_mb` (2048 MB); an
   FST file only once its simulation has closed it. A bus wider than 64
   bits shows in hex only ([Limits of the wave reader](hdl.md#limits-of-the-wave-reader)).
 

@@ -330,7 +330,7 @@ then shows only the cells' sources.
 Opening a notebook (from the side panel, the finder, the command line or
 a session) shows the notebook itself in a split to the right of its
 script, as Jupyter shows it, read only: the script is what is typed in.
-**Cmd+Shift+V** (Ctrl+Alt+V off a Mac), in the script or the view, closes
+**Cmd+Shift+V** (Ctrl+Alt+V on Linux), in the script or the view, closes
 the view and opens it again; closing the script closes it too. A second
 notebook's view goes beside the first's.
 
