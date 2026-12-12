@@ -371,26 +371,29 @@ it, Delete takes it away), and what the program printed.
   something unexpected.
 - **The debug console.** *Show the debug console* (Cmd+Option+Y) opens a
   tab in the terminals' split (Ctrl+` hides it and brings it back with
-  them): what the program and the debugger print (the program's errors in
-  red, the debugger's own word quieter: what it says of itself before the
-  program runs, as lldb-dap's greeting, is the console's alone, not in the
-  Debug tab's output), and at the bottom a line for the debugger's own
-  command line. Enter sends it, in the frame shown (lldb-dap takes an
-  expression or one of lldb's commands, gdb its commands alone, so an
-  expression goes with `print`, debugpy Python), and the answer comes
-  under it; a value with members is opened a level, and Enter on a member,
-  from the lines above, opens it further or shuts it. Up and Down go
-  through the lines typed before (kept in the folder's session), Tab
-  completes as the debugger would (lldb's commands too), Cmd+F finds in
-  the lines. A line that starts `monitor` goes to the gdb server as it is
-  (OpenOCD's or a probe's own commands: `monitor reset halt`): gdb passes
-  it on, and to lldb-dap it goes as lldb's
-  `process plugin packet monitor`. The function keys stay the debugger's:
-  F10 there steps, the source showing in the split above (and so they do
-  in a terminal tab while a session is under way: F5 to F7, F10, F11,
-  with Shift or Cmd, are the debugger's, not the terminal's). With Vim's keys,
-  Esc leaves the line for the lines above (Vim's keys move over them), and
-  i or a comes back to it.
+  them). It shows what the program and the debugger print: the program's
+  errors in red, the debugger's own words quieter. What the debugger says
+  before the program runs (lldb-dap's greeting) is shown only here, not in
+  the Debug tab's output.
+  - The line at the bottom is the debugger's own command line. Enter
+    sends it, in the frame shown, and the answer comes under it. lldb-dap
+    takes an expression or one of lldb's commands; gdb takes its commands
+    only, so an expression goes with `print`; debugpy takes Python.
+  - A value with members is opened a level. Enter on a member, in the
+    lines above, opens it further or shuts it.
+  - Up and Down go through the lines typed before (kept in the folder's
+    session). Tab completes as the debugger would, lldb's commands too.
+    Cmd+F finds in the lines.
+  - A line that starts with `monitor` goes to the gdb server as it is
+    (OpenOCD's or a probe's own commands: `monitor reset halt`). gdb
+    passes it on; to lldb-dap it goes as lldb's
+    `process plugin packet monitor`.
+  - The function keys stay the debugger's: F10 there steps, with the
+    source showing in the split above. So they do in a terminal tab while
+    a session runs: F5 to F7, F10 and F11, with Shift or Cmd, are the
+    debugger's, not the terminal's.
+  - With Vim's keys, Esc leaves the line for the lines above (Vim's keys
+    move over them), and `i` or `a` comes back to it.
 - **Exceptions.** The Debug tab lists the exceptions the debugger can stop
   at under *Exceptions* (lldb-dap: C++'s, Objective-C's and Swift's throws
   and catches; gdb: Ada's assertions and exceptions, C++'s thrown,

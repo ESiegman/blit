@@ -73,23 +73,30 @@ project's file again too.
 
 ### Trusting a folder
 
-A folder runs none of its own files until you
-trust it, wherever it came from (a clone, a ZIP or tarball unpacked, a
-share, a folder on another machine, which runs as your account there):
-its `.blit/init.lua` and `.blit/local.lua`, the environment of
-`.blit/env`, the tasks and run configurations of `.blit/tasks.json` and
-`.blit/run.json` (as with VS Code's), its `.venv`'s Python (PATH's
-`python3` meanwhile, and no venv first on a terminal's PATH), its
-`.gdbinit` or `.lldbinit`, the compilers its `compile_commands.json`
-names for clangd, and what its own `.git/config` and hooks would run
-(fsmonitor, hooks, a pager, diff and merge drivers, filters, credential
-helpers, its ssh: git runs without them). blit says what is held back
-once a run, in a message whose **Trust…** button opens a box showing what
-would run, with **Trust** and **Not now**; letting the message go is "not
-now", and nothing is run. "Trust this folder" (`\ fT`) trusts it. A
-folder trusted is remembered (in blit's cache, by the work tree's top
-folder; on another machine by its `ssh://` path), with every folder in
-it. A project made with New project is trusted as it is made.
+A folder runs none of its own files until you trust it, wherever it came
+from: a clone, a ZIP or tarball unpacked, a share, or a folder on another
+machine (which runs as your account there). What waits:
+
+- its `.blit/init.lua` and `.blit/local.lua`, and the environment of
+  `.blit/env`;
+- the tasks and run configurations of `.blit/tasks.json` and
+  `.blit/run.json` (as with VS Code's);
+- its `.venv`'s Python (PATH's `python3` is used meanwhile, and no venv
+  goes first on a terminal's PATH);
+- its `.gdbinit` or `.lldbinit`, and the compilers its
+  `compile_commands.json` names for clangd;
+- what its own `.git/config` and hooks would run: fsmonitor, hooks, a
+  pager, diff and merge drivers, filters, credential helpers, its ssh.
+  git runs without them.
+
+blit says what is held back once a run, in a message with a **Trust…**
+button. The button opens a box that shows what would run, with **Trust**
+and **Not now**. Letting the message go is "not now", and nothing is run.
+"Trust this folder" (`\ fT`) trusts it too.
+
+A folder trusted is remembered, with every folder in it: in blit's cache,
+by the work tree's top folder (on another machine, by its `ssh://` path).
+A project made with New project is trusted as it is made.
 
 A trusted folder's `.blit/init.lua` and `.blit/env` are trusted as they
 were: changed since (a pull, a checkout), they wait and blit asks again.
