@@ -2276,7 +2276,7 @@ void App::menu_create() {
         {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},
         {"Compare two folders\xE2\x80\xA6", "Compare"},
         {"Compare the picture with another\xE2\x80\xA6", "Compare"},
-        {"Compare with another image\xE2\x80\xA6", "Compare"},
+        {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
@@ -2319,29 +2319,6 @@ void App::menu_create() {
         return keys;
     };
     auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const CommandLeaf& l) { return l.group && l.keys == keys; }); };
-    // File's items past the everyday ones, in submenus of their kind (not
-    // one long list of fifty).
-    static const std::pair<const char*, const char*> kFileSubs[] = {
-        {"Open the file as hex", "Open As"}, {"Show as a tree", "Open As"}, {"Show the CSV or TSV file as a table, or as text", "Open As"},
-        {"Edit the folder as text", "Open As"}, {"Change the encoding\xE2\x80\xA6", "Open As"}, {"Change the line endings\xE2\x80\xA6", "Open As"},
-        {"Compare with disk", "Compare"}, {"Compare with another file\xE2\x80\xA6", "Compare"}, {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},
-        {"Compare two folders\xE2\x80\xA6", "Compare"}, {"Compare the picture with another\xE2\x80\xA6", "Compare"},
-        {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
-        {"Go to page\xE2\x80\xA6", "This Tab"}, {"Go to an offset in the hex view\xE2\x80\xA6", "This Tab"}, {"Query this database in a buffer", "This Tab"},
-        {"Show the file's local history", "History"}, {"Show the undo tree", "History"},
-        {"Add a folder beside the project\xE2\x80\xA6", "Folders"}, {"Remove a folder added beside the project\xE2\x80\xA6", "Folders"},
-        {"Open a folder in a new window\xE2\x80\xA6", "Folders"}, {"Trust this folder", "Folders"}, {"Open the project's private settings (.blit/local.lua)", "Folders"},
-        {"Reveal in the file manager", "Folders"}, {"Extract the archive chosen in Files to\xE2\x80\xA6", "Folders"},
-        {"Save a copy on this machine\xE2\x80\xA6", "Save a Copy"}, {"Save a copy on another machine\xE2\x80\xA6", "Save a Copy"},
-        {"Open init.lua", "Set Up blit"}, {"Choose a theme\xE2\x80\xA6", "Set Up blit"}, {"Put the blit command on the PATH", "Set Up blit"},
-        {"Install the grammar for this file's language", "Set Up blit"}, {"Install a missing program\xE2\x80\xA6", "Set Up blit"},
-        {"Allow editing this vendored file", "Set Up blit"}, {"Check for updates", "Set Up blit"},
-    };
-    auto file_sub = [&](const std::string& title) -> const char* {
-        for (const auto& [t, sub] : kFileSubs)
-            if (title == t) return sub;
-        return nullptr;
-    };
 
     const auto& all = commands_->all;
     std::vector<char> used(all.size(), 0);
