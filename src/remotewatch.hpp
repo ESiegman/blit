@@ -12,7 +12,7 @@
 #include <string>
 
 #include "common.hpp"
-#include "watch.hpp"
+#include "dirchanges.hpp"
 
 namespace blit {
 
@@ -34,7 +34,7 @@ public:
     void add(const std::string& dir);
     void file(const std::string& path);
     // What changed since last time (as DirWatch's).
-    DirWatch::Changed take();
+    DirChanges take();
     // How it is watched, for the tests: "by the agent", "looked at every N
     // ms", or "" (nothing watched, or no connection yet).
     std::string how() const;

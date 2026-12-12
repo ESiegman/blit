@@ -22,6 +22,7 @@
 
 #include "asm.hpp"
 #include "common.hpp"
+#include "isasamples.hpp"
 
 namespace blit {
 
@@ -118,15 +119,7 @@ enum class InsnKind : u8 { kOther, kSalu, kValu, kSmem, kVmem, kLds, kMfma, kBra
 InsnKind insn_kind(std::string_view mnemonic);
 const char* insn_kind_name(InsnKind k);
 
-// PC samples for the instructions: by source file and line, then the
-// instruction's text (spaces made single), the samples on it, how many of
-// them issued, and each stall reason's count.
-struct InsnSamples {
-    u64 samples = 0, issued = 0;
-    bool issued_known = false;
-    std::map<std::string, u64> stalls;
-};
-using IsaSamples = std::map<std::string, std::map<u32, std::map<std::string, InsnSamples>>>;
+// (InsnSamples, IsaSamples: isasamples.hpp.)
 // An instruction's text as the samples and the tab both give it: words
 // separated by one space, no comment.
 std::string insn_key(std::string_view text);

@@ -1,6 +1,5 @@
 #include "fsio.hpp"
 
-#include <SDL3/SDL.h>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -43,9 +42,10 @@ std::string full_path(const std::string& path) {
     // (only the programs it starts get others), and asking is a few system
     // calls, which the status bar and the breadcrumbs would make every key.
     static const std::string cwd = [] {
-        char* c = SDL_GetCurrentDirectory();
+        // (getcwd with no buffer mallocs one, on Linux and macOS alike.)
+        char* c = ::getcwd(nullptr, 0);
         std::string out = c ? c : "";
-        SDL_free(c);
+        std::free(c);
         if (!out.empty() && out.back() != '/') out += '/';
         return out;
     }();

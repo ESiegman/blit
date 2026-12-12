@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "common.hpp"
-#include "isa.hpp"
+#include "isasamples.hpp"
 
 namespace blit {
 

@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "dirchanges.hpp"
+
 namespace blit {
 
 class DirWatch {
@@ -44,9 +46,7 @@ public:
     // something changed in, and those that it and every folder under it are
     // to be looked at again (the system lost track of what changed there:
     // FSEvents dropped some, inotify's queue overflowed).
-    struct Changed {
-        std::vector<std::string> dirs, trees;
-    };
+    using Changed = DirChanges;  // (dirchanges.hpp)
     Changed take();
     // For the tests: fn run while what is heard is held back (inotify's
     // queue may overflow meanwhile).

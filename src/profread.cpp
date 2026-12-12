@@ -1,4 +1,5 @@
 #include "profread.hpp"
+#include "isa.hpp"
 
 #include <algorithm>
 #include <cmath>
