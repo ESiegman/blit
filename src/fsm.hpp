@@ -51,6 +51,11 @@ std::vector<Fsm> fsm_from_netlist(const NlModule& m, const std::function<std::st
 // such enum is found.
 bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text);
 
+// The same from names known for the state signal's values (each value and
+// its name: the localparams a plain-Verilog `case (state)` is written with,
+// as the design's index has them). False if none of the states is named.
+bool fsm_names_from_values(Fsm* f, const std::vector<std::pair<u64, std::string>>& names);
+
 // As a Mermaid state diagram, a state lit (-1: none) with a fill and an
 // outline ("#rrggbb").
 std::string fsm_mermaid(const Fsm& f, int lit, const std::string& lit_fill, const std::string& lit_stroke);

@@ -102,6 +102,8 @@ std::string module_of_text(const std::string& text) {
     return {};
 }
 
+std::string source_module(std::string module);
+const NlModule* shown_module(const SchView& v);
 }  // namespace
 
 // The design's sources, as yosys is to read them: the project's file list,
@@ -147,11 +149,40 @@ void App::schematic_open(bool fsm, std::string cone, std::string module, std::st
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
     if (hdl_wait_far([this, fsm, cone, module, name] { schematic_open(fsm, cone, module, name); })) return;  // (another machine's design: once it has been read)
+    HdlSources src;
+    if (!hdl_sources(&src)) return;
+    // (A schematic of the design open already, made and not a cone: that one,
+    // the module asked for gone into and the name chosen in it.)
+    if (cone.empty())
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (size_t i = 0; i < p->docs.size(); ++i) {
+                Doc& d = *p->docs[i];
+                if (!d.sch || d.sch->fsm_mode != fsm || d.sch->gate || d.sch->making || !d.sch->nl || d.sch->root != src.root || d.sch->top != src.top) continue;
+                SchView& v = *d.sch;
+                focus_pane(p.get());
+                tab_show(i);
+                const NlModule* shown = shown_module(v);
+                if (!module.empty() && !fsm && shown && source_module(shown->name) != module) {
+                    const auto it = std::ranges::find_if(v.nl->modules, [&](const NlModule& m) { return source_module(m.name) == module; });
+                    if (it == v.nl->modules.end()) return notify(module + " is not in the netlist of " + shown->shown, 1);
+                    v.stack.push_back(it->name);
+                    v.lit = -1;
+                    d.title = "Schematic: " + it->shown;
+                    v.choose_name = std::move(name);  // (chosen once it is laid out: schematic_done)
+                    ++schui_->busy;
+                    schematic_paint(d.id, v, true);
+                    return;
+                }
+                if (!name.empty() && !fsm && v.sch) {
+                    v.choose_name = std::move(name);
+                    schematic_choose(d, v);
+                }
+                dirty_ = true;
+                return;
+            }
     auto v = std::make_shared<SchView>();
     v->cone_at = std::move(cone);
     v->choose_module = std::move(module), v->choose_name = std::move(name);
-    HdlSources src;
-    if (!hdl_sources(&src)) return;
     v->root = std::move(src.root), v->files = std::move(src.files), v->incdirs = std::move(src.incdirs), v->defines = std::move(src.defines), v->top = std::move(src.top);
     v->message = "Making the netlist with yosys\xE2\x80\xA6";
     v->making = true;
@@ -442,7 +473,17 @@ void App::schematic_done() {
                             std::string more;
                             if (hdl_text(other, &more)) all += "\n" + more;
                         }
-                    fsm_names_from_source(&f, decl, all);
+                    if (fsm_names_from_source(&f, decl, all)) continue;
+                    // (A plain-Verilog machine, its states localparams: their
+                    // names as the index has them, from the case on the signal.)
+                    if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now()) {
+                        const std::string mod = source_module(f.module);
+                        std::string sig = f.signal;
+                        if (sig.starts_with('\\')) sig.erase(0, 1);
+                        HdlEnum names;
+                        if (const auto m = ix->modules.find(mod); m != ix->modules.end() && hdl_signal_names(*ix, m->second, sig, &names))
+                            fsm_names_from_values(&f, names);
+                    }
                 }
                 if (v.fsms.empty()) {
                     v.message = "yosys found no state machine in it";
@@ -536,6 +577,23 @@ void App::schematic_done() {
         picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
         if (d->image) ImageTabs::repoint(*d->image, v.picture);
         v.message = v.sch && !v.sch->note.empty() ? v.sch->note : std::string();
+        // (Its bottom row: what is shown and chosen, and its own keys, not a picture's.)
+        if (d->image) {
+            if (v.fsm_mode) {
+                std::string info = std::to_string(v.fsms.size()) + (v.fsms.size() == 1 ? " state machine" : " state machines");
+                if (v.fsm >= 0 && static_cast<size_t>(v.fsm) < v.fsms.size()) info = v.fsms[static_cast<size_t>(v.fsm)].signal + " \xC2\xB7 " + info;
+                ImageTabs::footer(*d->image, info, {{"j k", "state"}, {"Enter", "its source"}, {"g w", "in the waves"}, {"+ - 0", "zoom"}});
+            } else {
+                std::string info;
+                if (const NlModule* m = shown_module(v)) info = std::to_string(m->cells.size()) + (m->cells.size() == 1 ? " cell" : " cells");
+                if (v.sch && v.lit >= 0 && static_cast<size_t>(v.lit) < v.sch->nodes.size()) {
+                    const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+                    info = (n.name.empty() ? n.label : n.label.empty() || n.label == n.name ? n.name : n.label + " " + n.name) + (info.empty() ? "" : " \xC2\xB7 " + info);
+                }
+                ImageTabs::footer(*d->image, info,
+                                  {{"h j k l", "move"}, {"Enter", "into"}, {"Backspace", "up"}, {"g d", "source"}, {"g w", "waves"}, {"v", v.gate ? "RTL" : "gates"}, {"+ - 0", "zoom"}});
+            }
+        }
         if (v.gate)
             if (const NlModule* m = shown_module(v)) {
                 const size_t in = static_cast<size_t>(std::ranges::count(v.cone, true));
@@ -545,23 +603,35 @@ void App::schematic_done() {
                             (v.message.empty() ? "" : " \xC2\xB7 " + v.message);
             }
         pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
-        if (!v.choose_name.empty() && v.sch && !v.gate && !v.fsm_mode) {  // (from the source: the node of its signal or instance, chosen; else the cell that drives its net)
-            const std::string want = std::exchange(v.choose_name, {});
-            int found = -1;
-            for (size_t i = 0; i < v.sch->nodes.size() && found < 0; ++i)
-                if (v.sch->nodes[i].name == want) found = static_cast<int>(i);
-            for (size_t i = 0; i < v.sch->wires.size() && found < 0; ++i)
-                if (v.sch->wires[i].net == want || v.sch->wires[i].net == "\\" + want) found = v.sch->wires[i].from;
-            if (found < 0) {
-                notify(want + " is not drawn in the schematic: yosys optimised it away", 1);
-            } else if (found != v.lit) {
-                v.lit = found;
-                ++schui_->busy;
-                schematic_paint(d->id, v, false);
-            }
-        }
+        if (!v.choose_name.empty() && v.sch && !v.gate && !v.fsm_mode) schematic_choose(*d, v);
     }
     dirty_ = true;
+}
+
+// The node of the name asked for (v.choose_name: a signal's or an
+// instance's, else the cell that drives its net) chosen, and the view
+// zoomed to where it can be read, centred on it.
+void App::schematic_choose(Doc& d, SchView& v) {
+    const std::string want = std::exchange(v.choose_name, {});
+    int found = -1;
+    for (size_t i = 0; i < v.sch->nodes.size() && found < 0; ++i)
+        if (v.sch->nodes[i].name == want) found = static_cast<int>(i);
+    for (size_t i = 0; i < v.sch->wires.size() && found < 0; ++i)
+        if (v.sch->wires[i].net == want || v.sch->wires[i].net == "\\" + want) found = v.sch->wires[i].from;
+    if (found < 0) return notify(want + " is not drawn in the schematic: yosys optimised it away", 1);
+    if (found != v.lit) {
+        v.lit = found;
+        ++schui_->busy;
+        schematic_paint(d.id, v, false);
+    }
+    // (Where it is in the picture, as schematic_draw lays it out: a margin of
+    // twice the text's size around what is drawn.)
+    if (!d.image) return;
+    const TabLooks lk = tab_looks();
+    const float density = std::max(1.0f, lk.density), margin = 2 * lk.font->px() / density;
+    const SchNode& n = v.sch->nodes[static_cast<size_t>(found)];
+    const float W = v.sch->w + 2 * margin, H = v.sch->h + 2 * margin;
+    if (W > 0 && H > 0) ImageTabs::center(*d.image, (n.x + n.w / 2 + margin) / W, (n.y + n.h / 2 + margin) / H, density);
 }
 
 namespace {

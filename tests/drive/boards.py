@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 
@@ -141,6 +142,26 @@ def test_qemu(t):
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
     finally:
         end_qemus(t)
+
+
+def test_qemu_memory_checked(t):
+    # An ELF linked for an STM32's flash (0x08000000), debugged on QEMU's
+    # mps2-an385 (its memory at 0 and 0x20000000): said, with the machines
+    # whose memory has it. (No toolchain: the ELF's header and one segment.)
+    P = t.path("fw")
+    os.makedirs(P + "/.blit")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    head = b"\x7fELF\x01\x01\x01" + b"\x00" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x08000000, 52, 0, 0x05000200, 52, 32, 1, 40, 0, 0)
+    seg = struct.pack("<IIIIIIII", 1, 84, 0x08000000, 0x08000000, 8, 8, 5, 4)
+    with open(P + "/h7.elf", "wb") as f:
+        f.write(head + seg + b"\x00" * 8)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "h7.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu" } } } ] }\n')
+    got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
+    t.check("said: linked for memory the machine has not got, and the machines that have it",
+            "h7.elf is linked for memory QEMU's mps2-an385 has not got (it loads at 0x08000000)" in got and "netduino2 (Cortex-M3)" in got, True)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "h7.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", "machine": "netduinoplus2" } } } ] }\n')
+    got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
+    t.check("a machine whose memory has it: nothing said", "linked for memory" in got, False)
 
 
 def test_qemu_record_and_replay(t):
@@ -406,9 +427,11 @@ def test_flashed_first(t):
     t.write(
         "bin/probe-rs",
         """#!/bin/sh
+# (blit's read-back of what it flashed last: the stand-in chip's, unlogged.)
+[ "$1" = read ] && exec "%s" "%s/drive/fakechip.py" read probe-rs "$@"
 echo "probe-rs $*" >>"$LOG"
 case $1 in
-    download) exec sh "%s/replay.sh" "${SAMPLE:-%s/progress/probe-rs.txt}" ;;
+    download) sh "%s/replay.sh" "${SAMPLE:-%s/progress/probe-rs.txt}" && exec "%s" "%s/drive/fakechip.py" write "$@" ;;
     gdb) while [ $# -gt 1 ]; do [ "$1" = --gdb-connection-string ] && a=$2; shift; done
          [ -z "${SLOW_END:-}" ] && exec qemu-system-arm -M mps2-an385 -nographic -monitor none -serial none -kernel "%s/cm.elf" -S -gdb tcp:$a
          # (SLOW_END: a server that takes a second to end once told to.)
@@ -417,7 +440,7 @@ case $1 in
          wait $q ;;
 esac
 """
-        % (t.here, t.here, P, P),
+        % (sys.executable, t.here, t.here, t.here, sys.executable, t.here, P, P),
         0o755,
     )
     t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"" } ] }\n')
@@ -457,10 +480,34 @@ esac
         end_qemus(t)
 
 
+# The gdb server's port, which blit picks free for each session (probe-rs's,
+# pyOCD's, the J-Link GDB Server's, a Wokwi session's), written as the
+# preset's usual one, with the ports after it, so that the lines compare.
+USUAL_PORT = {"probe-rs": 1337, "pyocd": 3333, "jlink": 2331, "wokwi": 3333, "renode": 3333}
+
+
+def usual_ports(got):
+    out = []
+    for part in got.split(" ;; "):
+        m = re.search(r"127\.0\.0\.1:([0-9]+)", part)
+        usual = USUAL_PORT.get(part.split(" | ")[0].strip())
+        if m and usual and int(m.group(1)) >= 10000:  # (a free port is one of the system's ephemeral ones; a board's debug.port is kept)
+            p = int(m.group(1))
+            for k in (2, 1, 0):
+                part = re.sub(r"(?<![0-9])%d(?![0-9])" % (p + k), str(usual + k), part)
+        out.append(part)
+    return " ;; ".join(out)
+
+
+def run_board(t, json):
+    board(t, json)
+    return run(t, "boardplan")
+
+
 def plan(t, json):
     """What the board's preset starts, F5's and attaching's."""
     board(t, json)
-    return run(t, "boardplan;boardplan:attach")
+    return usual_ports(run(t, "boardplan;boardplan:attach"))
 
 
 def first(got):
@@ -476,6 +523,10 @@ def test_what_each_preset_starts(t):
         plan(t, "{ %s }" % STLINK),
         'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: set mem inaccessible-by-default off; monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: set mem inaccessible-by-default off | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
+    # (A port of the session's own, free when it starts: not probe-rs's 1337,
+    # which a server a crashed session left, or another window's, may hold.)
+    t.check("probe-rs: a port of the session's own", "127.0.0.1:1337" in run(t, "boardplan"), False)
+    t.check("debug.port given: that one", "127.0.0.1:4242" in (run_board(t, '{ %s, "debug": { "port": "4242" } }' % STLINK)), True)
     # Wokwi: wokwi-cli's GDB server, from the project's folder, the simulation paused for gdb; gdb waits a minute for its port.
     got = first(plan(t, '{ "chip": "esp32s3", "debug": "wokwi" }'))
     t.check("wokwi: wokwi-cli's gdb server", re.sub(r"^.*?(server: [^|]*\| target: [^|]*\| gdb: [^|]*\| after: [^|]*\| to \w+).*$", r"\1", got),
@@ -487,7 +538,7 @@ def test_what_each_preset_starts(t):
     t.check(
         "openocd: started by gdb through a pipe",
         plan(t, '{ %s, "debug": "openocd" }' % STLINK),
-        "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }' | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }'\"} ;; openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }' | after:  | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }'\"}",
+        "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }' | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'\"} ;; openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }' | after:  | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'\"}",
     )
     # An ST-LINK V2 (its serial number binary, which OpenOCD reads otherwise):
     # OpenOCD given where it is plugged in, as flashing gives it (flash.py).

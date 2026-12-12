@@ -49,6 +49,7 @@ struct PictureInfo {
     // at in the frame it was last drawn in, and in the frame before that.
     bool vector = false, redrawing = false;
     bool made = false;  // made in memory (a diagram's), not read from a file
+    std::shared_ptr<const std::vector<u8>> pixels;  // (a made one's, w * h RGBA: put on the GPU again if its device is made again)
     std::shared_ptr<const std::string> source;
     u64 shown_frame = 0;
     int shown_w = 0, shown_h = 0, before_w = 0, before_h = 0;
@@ -83,6 +84,12 @@ public:
     void drawn(u64 frame);  // (a frame drawn: no animation on show in it, its timer let go)
     void recheck();         // those whose files have changed read again
     void tidy(std::span<const std::string> keep);  // those not drawn for a minute let go, but `keep`
+    // The GPU's device was made again (Renderer::recover): every picture's
+    // id is of the device gone. Those made in memory go up again now; those
+    // read from files are read again (the old id, drawn as nothing, stays
+    // until then). sync() does this when it sees the device's generation go
+    // up.
+    void device_lost();
     bool busy() const;
     u64 gen() const;  // counts up whenever a picture has been read (or could not be)
 

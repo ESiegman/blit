@@ -327,6 +327,22 @@ def test_system_log(t):
     t.check("what was run", asked, "stream --style ndjson --level info" if mac else "-f -o json -n 200")
 
 
+def test_a_file_as_a_log(t):
+    # A log file read as a log: each line's level from its words, the time it
+    # starts with apart, a line led by spaces with the one before's level;
+    # v the levels shown, f only some text, Enter the line in the file.
+    t.init(INIT)
+    log = t.write("sim.log", "2026-12-03 12:00:01 INFO start\n12:00:02.5 WARN slow clock\nUVM_ERROR tb.sv(12) mismatch\n  at cycle 40\nplain line\n")
+    got = run(t, "command:Read the file as a log;logwait:5;logdump;key:v;key:v;logdump;key:v;key:v;key:f;text:clock;key:Return;logdump;key:shift+F;key:Up;key:Up;key:Return;settle;docdump:0", log)
+    parts = got.split(" ;; ")
+    t.check("a file as a log: line, level, time and text; v the levels; f some text",
+            parts[:3],
+            ["5 kept | 1 info 2026-12-03 12:00:01 INFO start | 2 warning 12:00:02.5 WARN slow clock | 3 error UVM_ERROR tb.sv(12) mismatch | 4 error   at cycle 40 | 5 info plain line",
+             "5 kept | 2 warning 12:00:02.5 WARN slow clock | 3 error UVM_ERROR tb.sv(12) mismatch | 4 error   at cycle 40",
+             "5 kept | 2 warning 12:00:02.5 WARN slow clock"])
+    t.check("Enter: the line in the file", "> |UVM_ERROR tb.sv(12) mismatch" in parts[3:], True)
+
+
 def test_system_log_none(t):
     t.init(INIT)
     if __import__("sys").platform == "darwin":

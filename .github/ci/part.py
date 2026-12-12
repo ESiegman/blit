@@ -2,8 +2,10 @@
 """The tests one CI machine runs: .github/ci/part.py BUILD_DIR PART PARTS
 
 Every test ctest knows in BUILD_DIR goes to exactly one of PARTS parts, the
-longest first, each to the part that would end soonest (by
-.github/ci/test-seconds.txt; a test not there counts as the median). The
+longest first, each to the part that would end soonest (by this kind of
+machine's .github/ci/test-seconds-macos.txt or test-seconds-linux.txt,
+which the test jobs replace with the pass rates workflow's latest before
+they run this; a test not there counts as the median). The
 same on every machine, so the parts together are every test, whatever was
 added since the times were written. Prints the regular expression for
 ctest -R that is part PART (from 1), and writes the times into the build
@@ -27,7 +29,8 @@ def main(argv):
         props = {p["name"]: p["value"] for p in t.get("properties", [])}
         tests.append((t["name"], bool(props.get("RUN_SERIAL"))))
     seconds = {}
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-seconds.txt")) as f:
+    kind = "macos" if sys.platform == "darwin" else "linux"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-seconds-%s.txt" % kind)) as f:
         for line in f:
             if line.strip() and not line.startswith("#"):
                 name, s = line.split()

@@ -240,6 +240,13 @@ W sorry.v:2 sorry: Unpacked structs not supported.
 W sorry.v:10 sorry: Overriding the default variable lifetime is not yet supported.
 W sorry.v:15 sorry: concurrent_assertion_item not supported. Try -gno-assertions or -gsupported-assertions to turn this message off."""
     t.check('Icarus: sorry, a warning (it goes on: a run that passes is not failed by it)', got, expected)
+    # A covergroup Icarus cannot read: its cascade of syntax errors one problem, and why.
+    t.write("proj/cov.sv", "module tb;\n  logic clk, a;\n  covergroup cg @(posedge clk);\n    coverpoint a;\n  endgroup\n  cg c = new;\nendmodule\n")
+    got = scan(t, 'iverilog-cascade')
+    expected = """\
+problems: 1
+E cov.sv:3 syntax error (and 3 more, to line 6). Icarus has no covergroups: guard them with `ifndef __ICARUS__"""
+    t.check('Icarus: a cascade of syntax errors, one problem', got, expected)
     got = scan(t, 'iverilog-miss')
     expected = """\
 problems: 1
@@ -273,8 +280,12 @@ E /work/fpga/src/top.v:12 [Synth 8-439] module 'child' not found
 E /work/fpga/src/top.v:1 [Synth 8-6156] failed synthesizing module 'top'
 W /work/fpga/src/top.v:12 [Synth 8-7071] port 'q' of module 'child' is unconnected for instance 'u0'
 W /work/fpga/constrs/top.xdc:3 [Constraints 18-619] A clock with name 'clk' already exists, overwriting the previous clock with the same name.
-E vivado:1 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"""
+E (no file) [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"""
     t.check('Vivado: its ids, its critical warnings; INFO not', got, expected)
+    t.write("proj/build.tcl", "# The build.\nset part xc7a35tcpg236-1\nread_verilog top.v\nsynth_design -top top -part $part\nwrite_bitstream -force top.bit\n")
+    got = scan(t, 'vivado-echo', "vivado -mode batch -source build.tcl")
+    t.check('Vivado: a message with no file at the line of its script whose command it echoed last', got,
+            "problems: 1\nE build.tcl:4 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details")
     pnr = "nextpnr-ice40 --up5k --package sg48 --json blink.json --pcf blink.pcf --asc blink.asc"
     got = scan(t, 'nextpnr-pcf', pnr)
     expected = """\

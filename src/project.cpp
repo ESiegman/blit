@@ -1146,6 +1146,9 @@ std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
     if (u.vga) sig(4, "vga_r"), sig(4, "vga_g"), sig(4, "vga_b"), sig(1, "vga_hs"), sig(1, "vga_vs");
     if (u.pmod) sig(8, "pmod");
     s += "\n    top #(.HALF(4)) dut (" + conns + ");\n\n    always #5 clk = ~clk;\n\n    initial begin\n";
+    // (Its waves, build/top_tb.vcd, opened in blit as the run ends; xsim's
+    // logged by blit's own script, its run in build/.)
+    s += "`ifndef XILINX_SIMULATOR\n        $dumpfile(\"build/top_tb.vcd\");\n        $dumpvars(0, top_tb);\n`endif\n";
     const size_t L = u.led ? b.led.size() : 0;
     const std::string src = u.sw ? "sw" : u.btn ? "btn" : "";
     const size_t W = u.sw ? b.sw.size() : u.btn ? b.btn.size() : 0;
@@ -1411,10 +1414,13 @@ file mkdir build
 foreach xci [glob -nocomplain ip/*.xci ip/*/*.xci] { read_ip $xci }
 read_xdc @XDC@
 synth_design -top top -part $part
+write_checkpoint -force build/post_synth.dcp
 opt_design
 place_design
 route_design
-report_timing_summary -file build/timing.rpt
+# (the routed design kept: open_checkpoint build/post_route.dcp in the Tcl console, for timing closure)
+write_checkpoint -force build/post_route.dcp
+report_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt
 report_utilization -file build/utilization.rpt
 report_power -file build/power.rpt
 report_methodology -file build/methodology.rpt
@@ -1429,7 +1435,7 @@ write_bitstream -force build/top.bit
     std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + std::string(kMakeVivado) + "SRC := $(wildcard src/*" + ext + ")\n\n";
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
-    else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
+    else if (sim == "Verilator") m += "test:\n\tmkdir -p build\n\tverilator --binary --trace -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
     else if (sim == "Vivado xsim") m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog --sv $(addprefix ../,$(SRC)) ../tb/top_tb.sv && xelab --nolog -debug typical top_tb -s top_tb && xsim --nolog top_tb -R\n\n";
     if (v.on("lint"))
         m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it. Verilator\n"

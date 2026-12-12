@@ -169,6 +169,17 @@ void App::plugin_teardown(const std::string& owner) {
         gone(t.fn);
         return true;
     });
+    // (Its language server requests' answers go nowhere; its problems leave the Problems tab.)
+    std::erase_if(s.lsp_asks, [&](auto& a) {
+        if (a.second.owner != owner) return false;
+        gone(a.second.fn);
+        return true;
+    });
+    std::erase_if(s.diag_sets, [&](const auto& d) {
+        if (d.second != owner) return false;
+        build_forget(ScriptUi::kDiagIds | static_cast<u64>(d.first));
+        return true;
+    });
     // Programs: stopped, and nothing more heard of them.
     for (auto it = s.job_calls.begin(); it != s.job_calls.end();) {
         if (it->second.owner != owner) {
@@ -343,6 +354,7 @@ bool App::plugin_unload(const std::string& name) {
 // everything of it gone, and its modules forgotten. Its state() stays.
 void App::plugin_stop(const std::string& name) {
     ScriptUi& s = *script_;
+    s.plugin_fails.erase(name);  // (loaded again, it starts afresh)
     lua_State* L = s.L;
     script_fire(kEvPluginUnload, 0, {}, name);
     if (!script_ || script_->L != L) return;
@@ -1065,7 +1077,7 @@ bool App::script_sources(bool hover) const {
 
 // Each source for the file in front called with what it is asked about and
 // its `done`; what it gives back (or later to `done`) is shown.
-static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at, const std::string& lang, const std::function<void(lua_State*)>& push_ctx, const std::function<bool(int, int, const char*)>& call) {
+static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at, const std::string& lang, const std::function<void(lua_State*)>& push_ctx, const std::function<bool(int, int, const char*, const std::string&)>& call) {
     lua_State* L = s.L;
     std::vector<App::ScriptUi::Source> list;
     for (const App::ScriptUi::Source& x : s.sources)
@@ -1081,14 +1093,14 @@ static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at,
         lua_rawgeti(L, LUA_REGISTRYINDEX, x.fn);
         push_ctx(L);
         push_done();
-        if (!call(2, 1, ((hover ? "hover " : "complete ") + x.id).c_str())) continue;
+        if (!call(2, 1, ((hover ? "hover " : "complete ") + x.id).c_str(), x.id)) continue;
         if (lua_isnil(L, -1)) {  // (it answers later, if at all)
             lua_pop(L, 1);
             continue;
         }
         push_done();  // (what it gave, given to its done)
         lua_insert(L, -2);
-        call(1, 0, ((hover ? "hover " : "complete ") + x.id).c_str());
+        call(1, 0, ((hover ? "hover " : "complete ") + x.id).c_str(), x.id);
     }
     (void)app;
 }
@@ -1115,7 +1127,25 @@ void App::script_complete_ask(u64 anchor) {
         lua_pushlstring(L, before.data(), before.size());
         lua_setfield(L, -2, "before");
     };
-    ask_sources(*this, *script_, false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+    ask_sources(*this, *script_, false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+}
+
+// A completion or hover source called: on the way of typing, so in the
+// shorter time (script.input_timeout_ms); one that keeps failing is turned
+// off (script_strike).
+bool App::script_source_call(int nargs, int nres, const char* what, const std::string& id) {
+    const bool ok = script_call(nargs, nres, what, cfg_.script_input_timeout_ms);
+    if (!script_ || !script_->L) return ok;
+    ScriptUi& s = *script_;
+    auto it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+    if (it != s.sources.end() && script_strike(ok, it->fails, it->owner, (it->hover ? "its hover source " : "its completion source ") + id)) {
+        it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+        if (it != s.sources.end()) {
+            luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
+            s.sources.erase(it);
+        }
+    }
+    return ok;
 }
 
 void App::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
@@ -1140,7 +1170,7 @@ void App::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
         lua_pushboolean(L, mouse);
         lua_setfield(L, -2, "mouse");
     };
-    ask_sources(*this, *script_, true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+    ask_sources(*this, *script_, true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
 }
 
 // ---------------------------------------------------------------- documents
@@ -1374,14 +1404,45 @@ void App::editor_context(float mx, float my) {
         if (!command_exists(title)) return;
         items.push_back({label.empty() ? title : label, command_keys(title), [this, title] { command_by_title(title); }});
     };
-    own("Cut");
-    own("Copy");
-    own("Paste");
-    items.push_back({});
-    own("Go to the definition");
-    own("Peek the definition");
-    own("Find references");
-    own("Rename the symbol\xE2\x80\xA6");
+    // (What can be done here: a language server's only with one on the
+    // file, the debugger's while it runs, git's on a line it changed.)
+    const bool writable = !d.read_only && !d.vendor_locked();
+    if (writable && hi > lo) own("Cut");
+    if (hi > lo) own("Copy");
+    if (writable) own("Paste");
+    own("Select all");
+    bool server_ready = false;
+    if (lsp_.server_of(d.id, &server_ready) && server_ready) {
+        items.push_back({});
+        own("Show what this is");
+        own("Go to the definition");
+        own("Peek the definition");
+        own("Find references");
+        if (writable) {
+            own("Rename the symbol\xE2\x80\xA6");
+            own("Fixes and refactorings here (code actions)");
+            own("Format the file, or the selected lines");
+        }
+    }
+    if (writable) vim_attach(), vim_language();  // (its comment syntax: the language's)
+    if (writable && !vim_.comment_left.empty()) {
+        if (items.empty() || !items.back().label.empty()) items.push_back({});
+        own("Comment or uncomment the lines");
+    }
+    if (!ed.path.empty()) {
+        items.push_back({});
+        own("Add or remove a breakpoint");
+        if (debug_running()) own("Run to the cursor");
+    }
+    const u64 here = ed.buf.line_of(ed.cursor());
+    if (std::ranges::any_of(d.hunks, [&](const GitHunk& h) {
+            return (h.kind == GitHunk::kDeleted && h.line == here) || (h.kind != GitHunk::kDeleted && here >= h.line && here < u64(h.line) + h.count);
+        })) {
+        items.push_back({});
+        own("Git: Stage the change at the cursor");
+        own("Git: Show the old text of the change at the cursor");
+        if (writable) own("Git: Revert the change at the cursor");
+    }
     std::vector<ContextField> ctx = {{"buf", static_cast<i64>(d.id)}, {"file", ed.path}};
     const u64 at = ed.cursor(), line = ed.buf.line_of(at);
     ctx.push_back({"line", static_cast<i64>(line + 1)});

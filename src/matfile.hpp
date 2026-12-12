@@ -58,7 +58,9 @@ bool mat_is_hdf5(std::string_view head);
 
 // The file in `bytes` read: false, and why, if it is not one this reads
 // (a v7.3 file, damaged). A compressed variable is unpacked to
-// at most `most` bytes.
+// at most `most` bytes, and what is read of the whole file (its numbers,
+// cells and fields) takes at most about as much: a damaged or hostile
+// file's sizes are refused, not allocated.
 bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most = 1ull << 31);
 
 // MATLAB's name for a value's class ("double", "struct", "cell", "char",

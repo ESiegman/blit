@@ -7,6 +7,7 @@ quit.)
 """
 
 import os
+import re
 import shutil
 
 import drive
@@ -197,6 +198,20 @@ def test_what_a_kind_lacks(t):
             "under Kind: ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif)" % t.machine)
     t.check("another row's note: under it", note("key:Down"), "under Name: The name of its folder and targets: letters, digits, '-', '_' and '.'")
     t.check("Create's (Up from Kind: round to it)", note("project:kind=MATLAB;project:name=app;key:Up")[:19], "under Create: Makes")
+
+
+def test_where_a_new_project_goes(t):
+    # The New project tab's Location: the folder the window has open (not
+    # the folder blit was started in, / from Finder), or the folder a
+    # repository open there is in.
+    setup(t)
+    os.makedirs(t.path("home/code"), exist_ok=True)
+    os.makedirs(t.path("home/src/repo/.git"), exist_ok=True)
+    env = {"HOME": t.path("home")}
+    got = lines(t, "workdir:%s;frame;newproject;projectdump" % t.path("home/code"), env=env)
+    t.check("the window's folder", re.search(r" where=\S*/?code ", got[-1] if got else "") is not None, True)
+    got = lines(t, "workdir:%s;frame;newproject;projectdump" % t.path("home/src/repo"), env=env)
+    t.check("a repository's: the folder it is in", re.search(r" where=\S*/?src ", got[-1] if got else "") is not None, True)
 
 
 def test_the_new_project_tab(t):

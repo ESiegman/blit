@@ -79,7 +79,7 @@ struct App::RightUi {
         return best;
     }
     // History.
-    u64 hist_doc = 0, hist_ns = 0;
+    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history_written() as it was then)
     std::vector<HistoryEntry> hist;
     int pv_for = -1;
     std::string pv_text;
@@ -222,7 +222,7 @@ void App::right_outline_take(std::vector<LspSymbol> symbols, bool server) {
 }
 
 // Each frame: the outline asked again when the file in front or its text
-// has changed (a pause after an edit); the history read again now and then.
+// has changed (a pause after an edit); the history read again when a version is written.
 void App::right_tick() {
     if (!right_ || !right_->tool) return;
     RightUi& r = *right_;
@@ -236,13 +236,15 @@ void App::right_tick() {
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
-    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || now >= r.hist_ns + 2'000'000'000ull)) {
+    // (Read again when the file in front changes and when blit has written a
+    // version, which is what changes the folder: not on a timer.)
+    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history_written() != r.hist_written)) {
         const size_t had = r.hist.size();
         r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history_folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
         if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
-        r.hist_ns = now;
+        r.hist_written = history_written();
     }
     if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
         r.seen = script_->messages.size();
@@ -277,7 +279,6 @@ int App::right_wait_ms() const {
         const u64 due = r.change_ns + kAskAfterNs, now = now_ns();
         return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
     }
-    if (r.tool == kRightHistory) return 2000;
     return -1;
 }
 
@@ -557,6 +558,12 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         }
     } else if (r.tool == kRightMessages && script_ && r.sel >= 0 && static_cast<size_t>(r.sel) < script_->messages.size()) {
         const int lh = pt(17);
+        // (An offer its box made and that went untaken: its button, here still.)
+        if (const std::string offer = toast_offer(script_->messages[static_cast<size_t>(r.sel)]); !offer.empty()) {
+            int x = lx;
+            chip(x, y, offer, true, 13, r.sel);
+            y += pt(28);
+        }
         for (const std::string& l : split_lines(script_->messages[static_cast<size_t>(r.sel)])) {
             if (y + lh > y1) break;
             ui.text(lx, y, lh, l, 11.5f, c.text, false, lr - lx);
@@ -642,6 +649,9 @@ void App::right_act(int kind, int arg, int clicks) {
         case 11: script_panel_act(right_script_id_, arg); break;
         case 12:
             if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(arg)]), true);
+            break;
+        case 13:  // (a message's offer, kept: done)
+            if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(arg)]);
             break;
         case 5:
             if (script_) script_->messages.clear(), script_->message_levels.clear(), script_->message_times.clear();
@@ -755,6 +765,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_KP_ENTER:
             if (r.tool == kRightOutline) right_go(at), r.focus = false;
             else if (r.tool == kRightHistory) history_compare(pane_->doc->id, r.hist, at);
+            else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)
             if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(at)]), true);

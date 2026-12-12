@@ -10,13 +10,15 @@
 #include "buildscan.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <format>
 
 namespace blit {
 
 namespace {
 
 constexpr size_t kMaxJoined = 600;  // bytes of a message put together from lines
-constexpr size_t kMaxNotes = 32;    // a problem's, at most
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool upper(char c) { return c >= 'A' && c <= 'Z'; }
@@ -152,6 +154,28 @@ bool BuildScan::tool_line(std::string_view text) {
             }
             return true;
         }
+    if (text.starts_with("# ") && text.size() < 4096) tool_echo_.assign(trim(text.substr(2)));
+    // A simulation's end, its simulated time: Icarus's "tb.v:9: $finish
+    // called at 100 (1ns)", Verilator's "- Verilator: $finish at 105ps;
+    // walltime ...", xsim's "$finish called at time : 100 ns : File ...",
+    // and their $fatal's, $stop's. (The line read on.)
+    if (const size_t d = text.find('$'); d != std::string_view::npos && text.size() < 1024)
+        for (const std::string_view call : {"$finish", "$fatal", "$stop"})
+            if (text.substr(d).starts_with(call)) {
+                std::string_view rest = text.substr(d + call.size());
+                if (rest.starts_with('(')) rest = rest.substr(std::min(rest.find(')'), rest.size() - 1) + 1);  // ($fatal(1))
+                for (const std::string_view at : {" called at time : ", " called at ", " at "})
+                    if (rest.starts_with(at)) {
+                        std::string_view when = rest.substr(at.size());
+                        when = when.substr(0, std::min({when.find(';'), when.find(" : "), when.size()}));
+                        if (!when.empty() && digit(when[0]) && sim_end_.empty()) {
+                            sim_end_ = std::string(call) + " at " + std::string(trim(when));
+                            outcome_changed();
+                        }
+                        break;
+                    }
+                break;
+            }  // (Vivado's echo of a command it sources; the line read on)
     switch (text[0]) {
         case '%':  // Verilator's: "%Warning-WIDTH: a.v:3:5: message", "%Error: a.v:4:1: syntax error"
             if (text.starts_with("%Error") || text.starts_with("%Warning")) {
@@ -305,6 +329,7 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (m.starts_with("Error: ") || m.starts_with("ERROR: ")) sev = 1, m.remove_prefix(7);
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }
+                if (hdl(ext) && !p.col && (m == "syntax error" || m.starts_with("sorry: ") || m == "error: Invalid module item.") && tool_icarus(p.path, p.line, m)) return true;  // Icarus's
                 if (!sev && m == "syntax error") sev = 1;  // Icarus's
                 if (!sev && m.starts_with("sorry: ")) sev = 2;  // (Icarus's "not supported here" note: it goes on, so a passing run is not failed by it; one it cannot go past fails the build by its status)
                 if (!sev && hdl(ext) && p.col) {  // Verible's: "a.sv:4:1-9: syntax error at token ...", "a.sv:2:1: message [Style: tabs] [no-tabs]"
@@ -373,6 +398,59 @@ bool BuildScan::tool_place(std::string_view text) {
     return false;
 }
 
+// Icarus's errors with no more to them than that the parser lost its way:
+// "a.sv:3: syntax error", "a.sv:3: error: Invalid module item.", a line
+// each of the construct it cannot read, and its "sorry: ... not supported".
+// The run of them on lines one after another is one problem ("syntax error,
+// and 5 more to line 8"), led by its "sorry:" where there is one; one that
+// begins at a construct Icarus has not got (a covergroup) says so.
+bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m) {
+    const std::string path = resolve(file);
+    const bool on = tool_icarus_n_ && !found_.empty() && found_.size() == count_ && count_ == tool_icarus_at_ && found_.back().path == path && line >= found_.back().line &&
+                    line <= tool_icarus_to_ + 2;
+    if (!on) {
+        // (A "sorry:" alone a warning: Icarus goes on, so a run that passes
+        // is not failed by it; a syntax error in its run makes it an error.)
+        BuildProblem* added = add(file, std::max(line, 1u), 0, m.starts_with("sorry: ") ? 2 : 1, m.starts_with("error: ") ? m.substr(7) : m);
+        if (!added) return true;
+        tool_icarus_n_ = 1, tool_icarus_to_ = line, tool_icarus_at_ = count_;
+        tool_icarus_sorry_.clear(), tool_icarus_hint_.clear();
+        if (m.starts_with("sorry: ")) tool_icarus_sorry_ = std::string(m);
+        // (What is on its line: a construct Icarus has not got, said.)
+        if (prefix_.empty())
+            if (FILE* f = std::fopen(path.c_str(), "rb")) {
+                char buf[4096];
+                for (u32 at = 1; std::fgets(buf, sizeof buf, f); ++at) {
+                    if (at < line) continue;
+                    const std::string_view t = trim(std::string_view(buf));
+                    for (const auto& [word, hint] : {std::pair<std::string_view, std::string_view>{"covergroup", "Icarus has no covergroups: guard them with `ifndef __ICARUS__"},
+                                                     {"constraint", "Icarus has no constraints (randomize): guard them with `ifndef __ICARUS__"},
+                                                     {"property", "Icarus has no concurrent assertions: guard them with `ifndef __ICARUS__"},
+                                                     {"sequence", "Icarus has no concurrent assertions: guard them with `ifndef __ICARUS__"},
+                                                     {"interface", "Icarus has no interfaces before version 13"}})
+                        if (t.starts_with(word) && (t.size() == word.size() || !std::isalnum(static_cast<unsigned char>(t[word.size()])))) tool_icarus_hint_ = hint;
+                    break;
+                }
+                std::fclose(f);
+            }
+        if (!tool_icarus_hint_.empty()) added->message += ". " + tool_icarus_hint_;
+        return true;
+    }
+    BuildProblem& b = found_.back();
+    if (m == "syntax error" || m == "error: Invalid module item.") {
+        b.severity = 1;
+        if (line > tool_icarus_to_) ++tool_icarus_n_;
+    } else if (tool_icarus_sorry_.empty()) {
+        tool_icarus_sorry_ = std::string(m);
+    }
+    tool_icarus_to_ = std::max(tool_icarus_to_, line);
+    std::string said = tool_icarus_sorry_.empty() ? std::string("syntax error") : tool_icarus_sorry_;
+    if (tool_icarus_n_ > 1) said += std::format(" (and {} more, to line {})", tool_icarus_n_ - 1, tool_icarus_to_);
+    if (!tool_icarus_hint_.empty()) said += ". " + tool_icarus_hint_;
+    b.message = std::move(said);
+    return true;
+}
+
 // A line after "ERROR: ", "WARNING: ", "FATAL: ": Vivado's "[Synth 8-439]
 // message [path:line]", glslang's and vvp's "path:line: message" (qsb's with
 // no path: the file its command named), or Yosys's and nextpnr's with no
@@ -382,8 +460,8 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
         const size_t close = rest.find("] ");
         if (close == std::string_view::npos) return false;
         const std::string_view code = rest.substr(1, close - 1);
-        std::string_view m = trim(rest.substr(close + 2)), path = "vivado";
-        u32 line = 1, col = 0;
+        std::string_view m = trim(rest.substr(close + 2)), path;
+        u32 line = 0, col = 0;
         if (const size_t open = m.rfind('['); m.ends_with(']') && open != std::string_view::npos) {
             std::string_view where = m.substr(open + 1, m.size() - open - 2);
             u32 last = 0;
@@ -396,7 +474,41 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
                 m = trim(m.substr(0, open));
             }
         }
-        if (BuildProblem* added = add(path, std::max(line, 1u), col, sev, m)) added->code = std::string(code);
+        // (No file: the line of the script it sources whose command it echoed
+        // last, where the script is here and has it; else none, as the
+        // Problems tab's "No file".)
+        std::string script;
+        if (path.empty() && !tool_tcl_.empty() && !tool_echo_.empty() && exists_) {
+            const std::string file = resolve(tool_tcl_);
+            if (FILE* f = std::fopen(file.c_str(), "rb")) {
+                std::string text;
+                char buf[8192];
+                for (size_t n; text.size() < (4u << 20) && (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+                std::fclose(f);
+                u32 at = 1;
+                for (size_t k = 0; k <= text.size(); ++at) {
+                    const size_t nl = std::min(text.find('\n', k), text.size());
+                    if (trim(std::string_view(text).substr(k, nl - k)) == tool_echo_) {
+                        script = file, line = at;
+                        break;
+                    }
+                    k = nl + 1;
+                }
+            }
+            if (!script.empty()) path = script;
+        }
+        if (path.empty() && engine_ && !prog_build_) return true;  // (a board being loaded, not a build: its failure said by its progress, buildprogress.cpp)
+        BuildProblem* added = nullptr;
+        if (!path.empty()) {
+            added = add(path, std::max(line, 1u), col, sev, m);
+        } else if (count_ < kMaxProblems && seen_problems_.insert("\0vivado\0" + std::string(code) + std::string(m)).second) {
+            ++count_;
+            added = &found_.emplace_back();
+            added->severity = sev;
+            added->message = std::string(m.substr(0, 600));  // (as add keeps, buildscan.cpp kMaxMessage)
+            added->out_line = lines_;
+        }
+        if (added) added->code = std::string(code);
         return true;
     }
     if (rest.size() > 1 && rest[0] == ':' && digit(rest[1])) {
@@ -677,6 +789,14 @@ void BuildScan::tool_command(std::string_view text) {
             break;
         case 'y':
             if (w == "yosys") tool_run_ = kRunYosys;
+            break;
+        case 'v':
+            if (w == "vivado")  // (the script it sources: -source build.tcl)
+                if (const size_t at = text.find(" -source "); at != std::string_view::npos) {
+                    const std::string_view s = trim(text.substr(at + 9));
+                    tool_tcl_ = std::string(s.substr(0, s.find(' ')));
+                    tool_echo_.clear();
+                }
             break;
         case 'n':
             if (w.starts_with("nextpnr-")) {

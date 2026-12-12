@@ -1,7 +1,9 @@
 #include "job.hpp"
+#include "fsio.hpp"  // (errno_text)
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 
 #if !defined(_WIN32)
@@ -10,6 +12,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -84,7 +89,7 @@ std::vector<JobEvent> Jobs::take() {
     return out;
 }
 
-u64 Jobs::start(JobSpec spec) {
+u64 Jobs::start(JobSpec spec, bool now) {
     auto job = std::make_unique<Job>();
     job->id = next_++;
     Job* j = job.get();
@@ -96,14 +101,43 @@ u64 Jobs::start(JobSpec spec) {
         }
 #endif
     ++running_;
-    j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token) mutable { run(j, std::move(s)); });
+    if (held_ && !now) j->held = std::move(spec);
+    else j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token) mutable { run(j, std::move(s)); });
     jobs_.push_back(std::move(job));
     return j->id;
+}
+
+void Jobs::hold() { held_ = true; }
+
+void Jobs::release() {
+    held_ = false;
+    for (const std::unique_ptr<Job>& job : jobs_) {
+        if (!job->held) continue;
+        Job* j = job.get();
+        if (j->held_stopped) {  // (asked to end before it began: not run at all, and ended as a program SIGTERM ends)
+            JobEvent e;
+            e.id = j->id;
+            e.code = 128 + SIGTERM;
+            std::function<void(JobEvent&&)> sink = std::move(j->held->sink);
+            j->held.reset();
+            --running_;
+            j->done = true;
+            if (sink) sink(std::move(e));
+            else push(std::move(e));
+            continue;
+        }
+        j->thread = std::jthread([this, j, s = std::move(*j->held)](std::stop_token) mutable { run(j, std::move(s)); });
+        j->held.reset();
+    }
 }
 
 bool Jobs::stop(u64 id) {
     for (const std::unique_ptr<Job>& j : jobs_)
         if (j->id == id && !j->done.load()) {
+            if (j->held) {
+                j->held_stopped = true;
+                return true;
+            }
             j->thread.request_stop();
 #if !defined(_WIN32)
             {
@@ -157,16 +191,16 @@ void Jobs::run(Job* job, JobSpec spec) {
     }
     int in[2], out[2], err[2];
     if (pipe(in) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         return finish();
     }
     if (pipe(out) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         close(in[0]), close(in[1]);
         return finish();
     }
     if (pipe(err) != 0) {
-        last.err = std::strerror(errno);
+        last.err = errno_text(errno);
         close(in[0]), close(in[1]), close(out[0]), close(out[1]);
         return finish();
     }
@@ -239,7 +273,7 @@ void Jobs::run(Job* job, JobSpec spec) {
         else if (rc == ENOENT && spec.argv[0].find('/') == std::string::npos)
             last.err = not_installed(spec.argv[0], {});  // (not on the PATH: what runs through here, blit runs as asked)
         else
-            last.err = "cannot run " + spec.argv[0] + ": " + std::strerror(rc);
+            last.err = "cannot run " + spec.argv[0] + ": " + errno_text(rc);
         return finish();
     }
     job->pid = pid;
@@ -310,15 +344,48 @@ void Jobs::run(Job* job, JobSpec spec) {
     if (out_open) close(out[0]);
     if (err_open) close(err[0]);
     int status = 0;
-    // Waited for without letting go of it, so that stop() can still signal it; then reaped, and forgotten, under the lock.
+    // Waited for without letting go of it, so that stop() can still signal
+    // it; then reaped, and forgotten, under the lock. Not in a wait that
+    // blocks: a program that closed its pipes and runs on (it went into the
+    // background, or shut its output) would hold this thread, and quitting,
+    // for ever. So its end is waited for with poll (on Linux its pidfd, which
+    // is readable once it ends; else looked at more and more seldom, up to
+    // 5 times a second), and once it has been asked to stop it gets the same
+    // moment to as above, then is killed; one that even then does not end
+    // (stuck in the kernel) is let go of after a second.
     siginfo_t info{};
-    while (waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+    bool ended = false;
+    int pidfd = -1;
+#if defined(__linux__) && defined(SYS_pidfd_open)
+    pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+#endif
+    for (int nap_ms = 1, stop_ms = 0;;) {
+        info.si_pid = 0;
+        const int r = waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 || info.si_pid != 0) {
+            ended = r == 0 || errno == ECHILD;
+            break;
+        }
+        const bool stopping = stop.stop_requested();
+        if (stopping) {
+            if (stop_ms >= 300 && !killed) kill(-pid, SIGKILL), killed = true, stop_ms = 0;
+            else if (killed && stop_ms >= 1000) break;  // (not reaped: let go of)
+        }
+        pollfd fds[2] = {{pidfd, POLLIN, 0}, {stopping ? -1 : job->wake[0], POLLIN, 0}};
+        const int wait_ms = stopping ? 50 : pidfd >= 0 ? -1 : nap_ms;
+        ::poll(fds, 2, wait_ms);
+        if (stopping) stop_ms += 50;
+        nap_ms = std::min(nap_ms * 2, 200);
+    }
+    if (pidfd >= 0) close(pidfd);
     {
         std::lock_guard lock(job->pid_mu);
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        if (ended)
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         job->pid = 0;
     }
-    last.code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+    last.code = !ended ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
     finish();
 }
 

@@ -876,7 +876,7 @@ def test_new_board_projects(t):
             "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
     if shutil.which("iverilog") and shutil.which("vvp"):
         got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
-        t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+        t.check("and its testbench passes (Icarus), its waves written", (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1], os.path.exists(p + "/blinky/build/top_tb.vcd")), (0, ["PASS"], True))
     if shutil.which("verilator"):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
@@ -903,7 +903,7 @@ def test_new_board_projects(t):
     if shutil.which("iverilog") and shutil.which("vvp"):
         for d in ("nexys", "cmod"):
             got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True)
-            t.check("and its testbench passes (Icarus): " + d, (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+            t.check("and its testbench passes (Icarus): " + d, (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1]), (0, ["PASS"]))
 
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
@@ -1061,6 +1061,12 @@ def test_run_configurations(t):
     t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or "matlab", or a Python "module")')
     t.write("fresh/Makefile", "all:\n\ttrue\n")
     t.check('Edit the run configurations: made, with one to fill in', run(t, t.path("fresh"), "command:Edit the run configurations;frame;lsptext"), '{ /   "configurations": [ /     { /       "name": "fresh", /       "program": "build/fresh", /       "args": [], /       "env": {}, /       "cwd": "." /     } /   ] / } / ')
+    # Firmware (a cross compiler's build): a board to fill in, its chip the linker script's.
+    t.write("fw/Makefile", "all:\n\ttrue\n")
+    t.write("fw/build/CMakeCache.txt", "CMAKE_C_COMPILER:FILEPATH=/opt/arm/bin/arm-none-eabi-gcc\n")
+    t.write("fw/STM32H743ZITX_FLASH.ld", "/* */\n")
+    got = run(t, t.path("fw"), "command:Edit the run configurations;frame;lsptext")
+    t.check('and for firmware, with a board', '"board": { /         "chip": "STM32H743ZITX", /         "elf": "build/fw" /       }' in got, True)
 
 
 SUM_C = "// sums\nint sum(const int* a, int n) {\n    int s = 0;\n    for (int i = 0; i < n; ++i) s += a[i];\n    return s;\n}\n#ifndef STEP\n#error no STEP\n#endif\n"

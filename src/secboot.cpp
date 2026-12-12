@@ -126,6 +126,23 @@ SecReport secboot_check(const SecInputs& in) {
     return r;
 }
 
+std::string secboot_flash_effect(const SecReport& r, const SecInputs& in, bool* for_good) {
+    *for_good = false;
+    std::string out;
+    auto add = [&out](const std::string& s) { out += (out.empty() ? "" : "; and ") + s; };
+    if (r.sb && r.chip_sb != 1) {
+        *for_good = true;
+        add("the bootloader burns secure boot on for good: from then on only images signed with " + (in.key_path.empty() ? std::string("the signing key") : in.key_path) +
+            " boot, and losing that key leaves the board unable to take new firmware");
+    }
+    if (r.fe && r.chip_fe != 1) {
+        if (r.fe_release) *for_good = true;
+        add(r.fe_release ? std::string("the chip encrypts its flash and burns its key in release mode, for good: flashing it over serial stops working")
+                         : std::string("the chip encrypts its flash and burns its key (development mode: it can be turned off again only a few times)"));
+    }
+    return out.empty() ? out : "At its first boot, " + out;
+}
+
 std::string secboot_markdown(const SecReport& r, const SecInputs& in) {
     auto tri = [](int v) { return v < 0 ? std::string("not read") : v ? std::string("**on**") : std::string("off"); };
     std::string md = "# Secure boot and flash encryption\n\n";

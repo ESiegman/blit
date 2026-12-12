@@ -199,6 +199,7 @@ def test_a_views_top(t):
     # file that wraps comes back wider with the same line at the top, and one
     # with blocks folded above its top comes back (its folds open) with that
     # line at the top. A tab not in front keeps its line too.
+    t.grammar("c", "markdown")
     setup(t)
     X = t.path("wraps")
     t.write("wraps/wrapped.md", "".join("Line %d of the file, which goes on with words for long enough that it wraps onto a second row and a third one in a view that is narrow\n" % i for i in range(1, 101)))
@@ -350,6 +351,33 @@ def test_unsaved_snapshots(t):
     t.check("quit with Don't Save: no snapshot kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
 
 
+def test_unsaved_snapshots_there(t):
+    # Another machine's file: its unsaved changes kept here too (the
+    # snapshots are this machine's), put back once the file has come from
+    # there; in a new tab, and said, if it has changed there since.
+    setup(t)
+    t.env["BLIT_SNAPSHOT_MS"] = "100"
+    R = "ssh://box%s/far" % t.path("there")
+
+    def killed(script):
+        b = t.blit()
+        a = b._send({"script": script})
+        if "error" in a:
+            raise drive.Failed(a["error"])
+        b.proc.kill()
+        b.proc.wait(timeout=30)
+
+    killed("folder:%s;open:%s/a.txt;remotewait;frame;key:End;text: more;frame;snapwait;frame" % (R, R))
+    t.check("kept, named in the session", [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, R)).read().split("\n") if l.startswith("snap\t")],
+            ["ssh://box~/there/far/a.txt"])
+    got = run(t, "remotewait;frame;settle;frame;lsptext", R)
+    t.check("brought back once it has come", got, "one more / two / three / ")
+    t.write("there/far/a.txt", "one changed there\ntwo\nthree\n")
+    got = run(t, "remotewait;frame;settle;frame;dump;lsptext", R)
+    t.check("changed there since: said, the file as it is there, the changes in a new tab", got,
+            "blit: a.txt changed on its machine after blit kept its unsaved changes: they are in a new tab ;; >[a.txt untitled*] ;; one more / two / three / ")
+
+
 def test_folds_and_terminals(t):
     # Each file's folds that are closed are kept (by their lines), and the
     # terminals open, as the folder each shell was in: brought back with the
@@ -399,8 +427,12 @@ def test_several_folders(t):
     t.check("brought back with it", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >../other/x.txt"])
     got = lines(t, "folder:%s;folder:%s;panel;treewait;frame;key:cmd+P;text:x.txt;findwait;finddump" % (W, V))
     t.check("another folder opened: its own session's, none", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >x.txt"])
-    got = lines(t, "folder:%s;panel;treewait;command:Remove a folder added beside the project…;key:Return;frame;key:cmd+P;text:x.txt;findwait;finddump;quit" % W)
-    t.check("taken out: its files no longer found", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 0 of 0 :"])
+    # (Taken out: its files no longer listed; x.txt, open since the first
+    # run, is still found as any file open from outside the folder is.)
+    t.write("other/y.txt", "why\n")
+    got = lines(t, "folder:%s;panel;treewait;key:cmd+P;text:y.txt;findwait;finddump;key:Escape;command:Remove a folder added beside the project…;key:Return;frame;key:cmd+P;text:y.txt;findwait;finddump;key:Escape;key:cmd+P;text:x.txt;findwait;finddump;quit" % W)
+    t.check("taken out: its files no longer found", [l for l in got if l.startswith("names [y.txt]")], ["names [y.txt] 1 of 1 : >../other/y.txt", "names [y.txt] 0 of 0 :"])
+    t.check("but a file of it still open is, as one from outside the folder", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >../other/x.txt"])
     t.check("and no longer kept", [l for l in kept_lines(t, W) if l.startswith("root\t")], [])
     got = lines(t, "folder:%s;command:Open a folder in a new window…;text:other;key:Return;key:Return;frame;quit" % W)
     t.check("a folder in a new window: another blit on it", [l for l in got if "new window" in l], ["blit: opens ~/other in a new window"])

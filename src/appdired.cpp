@@ -67,8 +67,9 @@ void App::dired_read(Doc& d) {
     e->busy = true;
     ++dired_busy_;
     const u64 id = d.id;
-    copy_threads_.emplace_back([this, e, id] {
+    copy_thread([this, e, id](std::stop_token stop) {
         std::string text = dired_text(fs_list(e->dir));
+        if (stop.stop_requested()) return;  // (blit is going: nobody to show it to)
         {
             std::lock_guard lock(later_mu_);
             later_.push_back([this, e, id, text = std::move(text)] {
@@ -140,15 +141,38 @@ bool App::dired_apply(Doc& d) {
         if (const std::optional<PyFound> py = py_known(e.dir); py && !py->root.empty()) py_root = py->root;
         else py_root = python_project_root(e.dir);
     }
-    copy_threads_.emplace_back([this, held, id, ops = std::move(ops), py_root] {
+    copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {
         size_t done = 0;
         std::string failed;
         for (const DirOp& op : ops) {
+            if (stop.stop_requested()) {  // (blit is going: the rest not done)
+                failed = "stopped as blit quit";
+                break;
+            }
             if (!dired_do(held->dir, op, &failed)) {
                 failed = dired_said(op) + ": " + failed;
                 break;
             }
             ++done;
+        }
+        {  // (Open files renamed: their tabs go by the new names, before the watcher tells of the old ones gone.)
+            std::vector<std::pair<std::string, std::string>> moved;
+            for (size_t i = 0; i < done; ++i)
+                if (ops[i].kind == DirOp::kRename) {
+                    auto full = [&](std::string name) {
+                        while (!name.empty() && name.back() == '/') name.pop_back();
+                        return held->dir + (held->dir.ends_with('/') ? "" : "/") + name;
+                    };
+                    moved.emplace_back(full(ops[i].from), full(ops[i].to));
+                }
+            if (!moved.empty()) {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, moved] {
+                    for (const auto& [from, to] : moved) renamed_on_disk(from, to);
+                    watch_files();  // (watched by their new names)
+                });
+                post_wake(Wake::kRemote);
+            }
         }
         std::shared_ptr<LspWorkspaceEdit> imports;
         if (failed.empty() && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);

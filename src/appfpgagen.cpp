@@ -508,7 +508,8 @@ bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 // "Run this testbench": the testbench module the cursor is in (or the
 // file's first), simulated in the output terminal by blit.opt.hdl.simulator
 // ("auto": the project's own, else Icarus Verilog where it is installed,
-// else Verilator, else Vivado's xsim), with the design's sources: the file list's where there is
+// else Verilator, else Vivado's xsim; on another machine, as installed
+// there), with the design's sources: the file list's where there is
 // one, else the Verilog sources beside it and in the project's rtl/, src/
 // and hdl/. A simulation's run: what it writes is read for problems, and
 // its dump opens in a wave tab as it ends.
@@ -585,31 +586,56 @@ void App::hdl_run_testbench(const std::string& which) {
             if (vl + iv + xs == 1) sim = vl ? "verilator" : iv ? "icarus" : "xsim";
         }
     }
-    if (sim == "auto") {
-        if (is_remote(root)) sim = "icarus";
-        else sim = !Lsp::find_program("iverilog").empty() ? "icarus" : !Lsp::find_program("verilator").empty() ? "verilator" : !Lsp::find_program("xvlog").empty() ? "xsim" : "icarus";
-    }
+    // (Another machine's: which is installed there asked in the command itself.)
+    if (sim == "auto" && !is_remote(root))
+        sim = !Lsp::find_program("iverilog").empty() ? "icarus" : !Lsp::find_program("verilator").empty() ? "verilator" : !Lsp::find_program("xvlog").empty() ? "xsim" : "icarus";
     const bool sv = std::ranges::any_of(files, [](const std::string& f) { return f.ends_with(".sv"); });
-    std::string srcs, incs;
+    std::string srcs;
     for (const std::string& f : files) srcs += " " + sh_word(from_dir(f, root));
-    for (const std::string& i : incdirs) incs += (sim == "icarus" ? " -I" : sim == "xsim" ? " -i " : " -I") + sh_word(from_dir(i, root));
+    // A testbench that writes no dump of its own ($dumpfile): one written
+    // for it, build/TOP.vcd of the whole design, by a module of blit's
+    // beside it (Icarus's a second top, Verilator's bound into the
+    // testbench), so that its waves open as it ends. (xsim's are logged by
+    // a Tcl script of blit's in any case.)
+    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const bool dumps = text.find("$dumpfile") != std::string::npos || text.find("$dumpvars") != std::string::npos;
+    const std::string vcd = "build/" + top + ".vcd";
+    auto command = [&](const std::string& s) {
+        std::string incs;
+        for (const std::string& i : incdirs) incs += (s == "xsim" ? " -i " : " -I") + sh_word(from_dir(i, root));
+        if (s == "verilator") {
+            std::string dump;
+            if (!dumps)
+                dump = " && printf '%s\\n' " + sh_word("module blit_dump; initial begin $dumpfile(\"" + vcd + "\"); $dumpvars(0); end endmodule") + " " +
+                       sh_word("bind " + top + " blit_dump blit_dump_i();") + " > build/blit_dump.sv";
+            // (--trace: the testbench's $dumpfile written, as Icarus writes
+            // it; the configuration's own options after blit's.)
+            std::string opts;
+            for (const std::string& o : sim_options)
+                if (o != "--trace" && o != "-Wno-fatal") opts += " " + sh_word(o);
+            // (The Verilator blit found, as its checks run it: the terminal's
+            // login shell may put another first on its PATH. Another
+            // machine's: the one on its PATH.)
+            const std::string vl = is_remote(root) ? std::string() : Lsp::find_program("verilator");
+            return "mkdir -p build" + dump + " && " + (vl.empty() ? std::string("verilator") : sh_word(vl)) + " --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP" + opts + " --top-module " + top +
+                   " --Mdir build/" + top + ".obj -o " + top + incs + srcs +
+                   (dumps ? "" : " build/blit_dump.sv") + " && build/" + top + ".obj/" + top;
+        }
+        if (s == "xsim")
+            // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
+            return "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +
+                   xsim_waves_script(vcd, "build/blit_waves.tcl") + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
+        std::string dump;
+        if (!dumps) dump = " && printf '%s\\n' " + sh_word("module blit_dump; initial begin $dumpfile(\"" + vcd + "\"); $dumpvars(0, " + top + "); end endmodule") + " > build/blit_dump.v";
+        return "mkdir -p build" + dump + " && iverilog -g2012" + incs + " -s " + top + (dumps ? "" : " -s blit_dump") + " -o build/" + top + srcs + (dumps ? "" : " build/blit_dump.v") +
+               " && vvp -n build/" + top;
+    };
     std::string cmd;
-    if (sim == "verilator") {
-        // (--trace: the testbench's $dumpfile written, as Icarus writes it;
-        // the configuration's own options after blit's.)
-        std::string opts;
-        for (const std::string& o : sim_options)
-            if (o != "--trace" && o != "-Wno-fatal") opts += " " + sh_word(o);
-        // (The Verilator blit found, as its checks run it: the terminal's
-        // login shell may put another first on its PATH.)
-        const std::string vl = is_remote(root) ? std::string() : Lsp::find_program("verilator");
-        cmd = "mkdir -p build && " + (vl.empty() ? std::string("verilator") : sh_word(vl)) + " --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP" + opts + " --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
-    } else if (sim == "xsim")
-        // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
-        cmd = "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +
-              xsim_waves_script("build/" + top + ".vcd", "build/blit_waves.tcl") + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
+    if (sim == "auto")
+        cmd = "if command -v iverilog >/dev/null 2>&1; then " + command("icarus") + "; elif command -v verilator >/dev/null 2>&1; then " + command("verilator") +
+              "; elif command -v xvlog >/dev/null 2>&1; then " + command("xsim") + "; else " + command("icarus") + "; fi";
     else
-        cmd = "mkdir -p build && iverilog -g2012" + incs + " -s " + top + " -o build/" + top + srcs + " && vvp -n build/" + top;
+        cmd = command(sim);
     BuildTask t;
     t.name = "Testbench " + top;
     t.cmd = cmd;
@@ -784,7 +810,8 @@ namespace {
 // and $PSRCDIR made the project's folder and NAME.srcs in it).
 struct Xpr {
     std::string part, top, sim_top;
-    std::vector<std::string> sources, sim, constraints, ips, other;  // (other: block designs, memory files...: named, not read)
+    std::vector<std::string> sources, sim, constraints, ips, bds, other;  // (bds: block designs; other: memory files...: named, not read)
+    std::vector<std::string> incdirs, defines;  // the design's include folders (VerilogDir) and Verilog defines (VerilogDefine: NAME or NAME=value)
 };
 
 std::string xml_unescape(std::string v) {
@@ -843,6 +870,7 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
             const std::string p = path_of(xml_attr(tag, "Path"));
             const std::string e = p.substr(p.rfind('.') == std::string::npos ? p.size() : p.rfind('.'));
             if (e == ".xci") x.ips.push_back(p);
+            else if (e == ".bd") x.bds.push_back(p);
             else if (set_type == "Constrs" && (e == ".xdc" || e == ".sdc")) x.constraints.push_back(p);
             else if (set_type == "DesignSrcs" && (e == ".v" || e == ".sv" || e == ".vhd" || e == ".vhdl" || e == ".vh" || e == ".svh")) x.sources.push_back(p);
             else if (set_type == "SimulationSrcs" && (e == ".v" || e == ".sv" || e == ".vhd" || e == ".vhdl")) x.sim.push_back(p);
@@ -852,6 +880,23 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
             if (n == "Part" && x.part.empty()) x.part = v;
             else if (n == "TopModule" && set_type == "DesignSrcs" && x.top.empty()) x.top = v;
             else if (n == "TopModule" && set_type == "SimulationSrcs" && x.sim_top.empty()) x.sim_top = v;
+            else if ((n == "VerilogDir" || n == "IncludeDirs") && set_type == "DesignSrcs") {
+                // (each folder: $PPRDIR/../inc, or [file normalize "$PPRDIR/../inc"]; several, space between)
+                std::string w = v;
+                for (const char* drop : {"[file normalize", "]", "\"", "{", "}"})
+                    for (size_t k; (k = w.find(drop)) != std::string::npos;) w.erase(k, std::strlen(drop));
+                for (size_t k = 0; k < w.size();) {
+                    const size_t sp = std::min(w.find(' ', k), w.size());
+                    if (sp > k) x.incdirs.push_back(path_of(w.substr(k, sp - k)));
+                    k = sp + 1;
+                }
+            } else if (n == "VerilogDefine" && set_type == "DesignSrcs") {
+                for (size_t k = 0; k < v.size();) {
+                    const size_t sp = std::min(v.find(' ', k), v.size());
+                    if (sp > k) x.defines.push_back(v.substr(k, sp - k));
+                    k = sp + 1;
+                }
+            }
         }
     }
     return x;
@@ -901,6 +946,8 @@ void App::fpga_import_xpr() {
         };
         // (the file list: Verilog alone, which blit's index and the simulators read)
         std::string list = "// " + base + "'s sources (imported by blit), the simulation's after them.\n";
+        for (const std::string& i : x.incdirs) list += "+incdir+" + rel(i) + "\n";
+        for (const std::string& d : x.defines) list += "+define+" + d + "\n";
         for (const std::string& f : x.sources)
             if (!f.ends_with(".vhd") && !f.ends_with(".vhdl") && !f.ends_with(".vh") && !f.ends_with(".svh")) list += rel(f) + "\n";
         for (const std::string& f : x.sim)
@@ -914,9 +961,30 @@ void App::fpga_import_xpr() {
             tcl += (f.ends_with(".sv") ? "read_verilog -sv " : f.ends_with(".vhd") || f.ends_with(".vhdl") ? "read_vhdl " : "read_verilog ") + brace(rel(f)) + "\n";
         }
         for (const std::string& f : x.ips) tcl += "read_ip " + brace(rel(f)) + "\n";
+        // (a block design: read, its output products made, and its wrapper,
+        // which Vivado makes as design_1_wrapper.v beside it, read where the
+        // project's sources do not have it already)
+        for (const std::string& f : x.bds) {
+            const std::string bd = f.substr(f.rfind('/') + 1, f.size() - f.rfind('/') - 4);
+            tcl += "read_bd " + brace(rel(f)) + "\nset_property synth_checkpoint_mode None [get_files " + brace(rel(f)) + "]\ngenerate_target all [get_files " + brace(rel(f)) + "]\n";
+            if (std::ranges::none_of(x.sources, [&](const std::string& s) { return s.ends_with("/" + bd + "_wrapper.v") || s.ends_with("/" + bd + "_wrapper.vhd"); }))
+                tcl += "make_wrapper -top -files [get_files " + brace(rel(f)) + "]\nread_verilog " + brace(rel(parent_of(f) + "/hdl/" + bd + "_wrapper.v")) + "\n";
+        }
         for (const std::string& f : x.constraints) tcl += "read_xdc " + brace(rel(f)) + "\n";
         for (const std::string& f : x.other) tcl += "# (not read here: " + rel(f) + "; the project's own runs build it)\n";
-        tcl += "synth_design -top " + top + " -part $part\nopt_design\nplace_design\nroute_design\nreport_timing_summary -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\n"
+        std::string opts;  // (its include folders and defines, as synth_design takes them)
+        if (!x.incdirs.empty()) {
+            opts += " -include_dirs {";
+            for (size_t k = 0; k < x.incdirs.size(); ++k) opts += (k ? " " : "") + brace(rel(x.incdirs[k]));
+            opts += "}";
+        }
+        if (!x.defines.empty()) {
+            opts += " -verilog_define {";
+            for (size_t k = 0; k < x.defines.size(); ++k) opts += (k ? " " : "") + x.defines[k];
+            opts += "}";
+        }
+        tcl += "synth_design -top " + top + " -part $part" + opts + "\nwrite_checkpoint -force build/post_synth.dcp\nopt_design\nplace_design\nroute_design\n"
+               "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\n"
                "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
                "write_bitstream -force build/" + top + ".bit\n";
         put("build.tcl", tcl);
@@ -936,7 +1004,8 @@ void App::fpga_import_xpr() {
         put(".blit/xpr_runs.tcl", "# " + base + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project {" + base + "}\nreset_run synth_1\n"
                                   "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n");
         std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +
-                           (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
+                           (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") +
+                           (x.bds.empty() ? "" : ", " + std::to_string(x.bds.size()) + " block design" + (x.bds.size() == 1 ? "" : "s")) + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
         if (!kept.empty()) {
             said += "; kept as they were:";
             for (const std::string& k : kept) said += " " + k;

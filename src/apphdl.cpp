@@ -18,6 +18,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -43,9 +44,25 @@ struct App::HdlUi {
     std::vector<std::pair<std::string, i64>> stamps;
     std::shared_ptr<const FileList> fl;
     i64 root_stamp = -1;
-    // The hierarchy index, and each source's change time when it was made.
+    // The hierarchy index, of the sources `index_files`; and what each
+    // source declares, as of its change time (an open one's: its tab's
+    // revision), kept while it is unchanged, so that a save reads the one
+    // file again. A large design's is put together again on a worker, the
+    // index before it served meanwhile.
+    struct Part {
+        i64 stamp = 0;
+        u64 rev = 0;
+        bool open = false;
+        std::shared_ptr<const HdlFileIndex> part;
+    };
     std::shared_ptr<const HdlIndex> index;
-    std::vector<std::pair<std::string, i64>> index_stamps;
+    std::vector<std::string> index_files;
+    std::map<std::string, Part> parts;
+    bool index_busy = false;  // (main thread) a worker making it
+    std::map<std::string, Part> index_new;           // (under mu: the worker's, as it left them)
+    std::shared_ptr<const HdlIndex> index_new_ix;    // (under mu)
+    std::vector<std::string> index_new_files;        // (under mu)
+    std::jthread index_worker;
     // "Show the design hierarchy": its rows as shown, each instance's level
     // made when it is opened (from slang-server's elaborated scopes where it
     // runs for the file, else from the index).
@@ -332,10 +349,26 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
     return have;
 }
 
-// (Wake::kHdl) another machine's design has been read: what waited for it.
+// (Wake::kHdl) a design's index made again on a worker (this machine's), or
+// another machine's design read: what waited for it.
 void App::hdl_far_done() {
     if (!hdl_) return;
     HdlUi& h = *hdl_;
+    bool came = false;
+    {  // (or this machine's design's index made again, on a worker)
+        std::lock_guard l(h.mu);
+        if (h.index_new_ix) {
+            h.parts = std::move(h.index_new);
+            h.index = std::move(h.index_new_ix);
+            h.index_files = std::move(h.index_new_files);
+            h.index_new_ix = nullptr;
+            h.index_busy = false;
+            dirty_ = true;
+            came = true;
+        }
+    }
+    if (came) wave_names_again();  // (a state machine new in it: its waves' states named)
+    if (!h.far_busy) return;
     h.far_busy = false;
     std::string why;
     {
@@ -496,26 +529,70 @@ std::shared_ptr<const HdlIndex> App::hdl_index_now() {
                 if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
     }
     if (files.empty()) return nullptr;
-    bool fresh = h.index && h.index_stamps.size() == files.size();
-    for (size_t i = 0; fresh && i < files.size(); ++i) fresh = h.index_stamps[i].first == files[i] && h.index_stamps[i].second == stamp_of(files[i]);
-    if (fresh) return h.index;
-    std::vector<std::pair<std::string, std::string>> texts;
-    h.index_stamps.clear();
+    if (h.index_busy) return h.index;  // (being made again: the one before it meanwhile)
+    // Each source as it is now: an open one's text as it is in its tab
+    // (what is not saved yet too), by its revision; the others' by their
+    // change time.
+    std::map<std::string, const Doc*> open;
+    for (Doc* d : open_docs())
+        if (!d->loading && !d->ed.path.empty()) open.try_emplace(d->ed.path, d);
+    std::vector<std::pair<std::string, std::string>> texts;  // (those to read again)
+    std::map<std::string, HdlUi::Part> now;
+    size_t bytes = 0;
     for (const std::string& f : files) {
-        std::string text;
-        // (an open file's text as it is in its tab: what is not saved yet too)
-        bool open = false;
-        for (Doc* d : open_docs())
-            if (d->ed.path == f && !d->loading) {
-                text = d->ed.buf.text(0, d->ed.buf.size());
-                open = true;
-                break;
-            }
-        if (!open && !fs_read(f, &text, 16u << 20)) continue;
-        texts.push_back({f, std::move(text)});
-        h.index_stamps.push_back({f, stamp_of(f)});
+        HdlUi::Part p;
+        const auto d = open.find(f);
+        p.open = d != open.end();
+        if (p.open) p.rev = d->second->ed.revision();
+        else p.stamp = stamp_of(f);
+        const auto had = h.parts.find(f);
+        if (had != h.parts.end() && had->second.open == p.open && had->second.rev == p.rev && had->second.stamp == p.stamp) {
+            p.part = had->second.part;
+        } else if (!now.contains(f)) {
+            std::string text;
+            if (p.open) text = d->second->ed.buf.text(0, d->second->ed.buf.size());
+            else if (!fs_read(f, &text, 16u << 20)) continue;
+            bytes += text.size();
+            texts.push_back({f, std::move(text)});
+        }
+        now.try_emplace(f, std::move(p));
     }
-    h.index = std::make_shared<const HdlIndex>(hdl_index(texts));
+    if (h.index && texts.empty() && files == h.index_files) return h.index;
+    // (The parts read again, and the index from all of them.)
+    auto make = [](std::map<std::string, HdlUi::Part> got, std::vector<std::pair<std::string, std::string>> read, const std::vector<std::string>& order, std::stop_token stop) {
+        for (auto& [f, text] : read) {
+            if (stop.stop_requested()) return std::pair{std::move(got), std::shared_ptr<const HdlIndex>()};
+            got[f].part = std::make_shared<const HdlFileIndex>(hdl_index_file(f, text));
+        }
+        std::vector<const HdlFileIndex*> all;
+        for (const std::string& f : order)
+            if (const auto p = got.find(f); p != got.end() && p->second.part) all.push_back(p->second.part.get());
+        auto ix = std::make_shared<const HdlIndex>(hdl_index_merge(all));
+        return std::pair{std::move(got), ix};
+    };
+    // A small change, or the first index: made here. A large design's
+    // again: on a worker, the index before it served till it is done.
+    if (!h.index || (bytes < (1u << 20) && h.parts.size() < 200)) {
+        auto [parts, ix] = make(std::move(now), std::move(texts), files, {});
+        h.parts = std::move(parts);
+        h.index = std::move(ix);
+        h.index_files = std::move(files);
+        return h.index;
+    }
+    h.index_busy = true;
+    if (h.index_worker.joinable()) h.index_worker.join();
+    std::shared_ptr<HdlUi> keep = hdl_;
+    h.index_worker = std::jthread([keep, make, got = std::move(now), read = std::move(texts), order = std::move(files)](std::stop_token stop) mutable {
+        auto [parts, ix] = make(std::move(got), std::move(read), order, stop);
+        if (!ix) return;
+        {
+            std::lock_guard l(keep->mu);
+            keep->index_new = std::move(parts);
+            keep->index_new_ix = std::move(ix);
+            keep->index_new_files = std::move(order);
+        }
+        post_wake(Wake::kHdl);
+    });
     return h.index;
 }
 
@@ -723,11 +800,32 @@ bool App::hdl_hier_side(int index, bool right) {
     return true;
 }
 
-void App::hdl_go_path(const std::string& path) {
-    if (hdl_wait_far([this, path] { hdl_go_path(path); })) return;
+void App::hdl_go_path(const std::string& path, const std::string& file, u32 line) {
+    if (hdl_wait_far([this, path, file, line] { hdl_go_path(path, file, line); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     HdlPlace at;
     std::string what;
+    // (Not in the design's index, or no index: where the dump says, an FST's
+    // source stem, its path as the simulator had it, else beside the dump
+    // or the working folder.)
+    if ((!ix || !hdl_path_place(*ix, path, &at, &what)) && !file.empty()) {
+        std::string f = file;
+        if (f[0] != '/') {
+            const std::string* root = panel_root();
+            std::string dump;
+            if (pane_ && pane_->doc && pane_->doc->wave) dump = WaveTabs::path(*pane_->doc->wave);
+            for (const std::string& dir : {dump.substr(0, dump.rfind('/') == std::string::npos ? 0 : dump.rfind('/')), root ? *root : std::string()})
+                if (!dir.empty() && fs_kind(dir + "/" + f) == 1) {
+                    f = dir + "/" + f;
+                    break;
+                }
+        }
+        if (is_remote(f) || fs_kind(f) == 1) {
+            go_to_place(f, std::max<u32>(line, 1), 1);
+            return;
+        }
+        return notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
+    }
     if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog sources found (a file list, files.f, in the working folder)"), 1);
     go_to_place(at.file, at.line, at.col);
     if (what.find("not declared") != std::string::npos) notify(what, 1);

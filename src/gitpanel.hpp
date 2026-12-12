@@ -79,6 +79,11 @@ enum : u32 {
     kActBisectRun,    // git bisect run with a command (none: which is asked, Host::bisect_pick)
     kActBisectReset,  // the bisect ended, back where it started
     kActIgnore,       // a file git does not know (a build's output) added to the repository's .gitignore
+    kActMoreHistory,  // History: more of it (a hundred commits more)
+    kActForcePush,    // the branch pushed over what the server has (--force-with-lease --force-if-includes), asked first
+    kActStashAll,     // a stash of the changes and the files git does not know yet (stash -u)
+    kActStashKeep,    // a stash of the changes that leaves what is staged staged (stash --keep-index)
+    kActUnstageAll,   // nothing staged any more (the changes kept in the files)
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is
@@ -135,6 +140,7 @@ struct GitModel {
     std::vector<GitCommit> log;
     std::string log_of;  // the branch History shows (empty: the one checked out; "--all": every one)
     std::string log_find;  // what History is searched for (empty: none)
+    bool log_more = false;  // History has more commits than it lists (kActMoreHistory)
     std::vector<GitGraphRow> graph;  // History's lanes, a row a commit (none while searched: what is found is not one line of descent)
     std::vector<std::string> tags;
     std::vector<GitStash> stashes;
@@ -149,8 +155,14 @@ struct GitModel {
     std::string note;   // how the last one went
     std::string said;   // all git said when it failed (Enter or a click on the note shows it), when the note is less
     std::string new_tree;  // the working tree New worktree is making (opened once it is made)
+    std::string ignoring;  // the file Ignore just added to .gitignore: checked in the next status (still listed: the pattern did not take)
+    // A change of branch asked for here (not in a terminal): when it was,
+    // so that the working set of the branch comes back without asking
+    // (appworkset.cpp). 0: none.
+    u64 switching_ns = 0;
     std::string merging;   // the branch the last merge was of (offered again with --autostash when changes were in its way)
     bool note_bad = false;
+    bool scanning = false;     // a commit's changes being looked at for secrets (the commit made when they have been)
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
 };
 
@@ -166,8 +178,14 @@ public:
         virtual bool mouse_at(int* px, int* py) = 0;  // where the mouse is over the window, in pixels (false: not over it)
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual bool confirm(const std::string& question, const char* yes) = 0;
-        // What a commit would take, looked at for keys and tokens (git.secret_scan): the first found, said ("": none, or not looked).
-        virtual std::string secret_in_commit(const std::string& root, bool staged) { (void)root, (void)staged; return {}; }
+        // What a commit would take, looked at for keys and tokens
+        // (git.secret_scan), off the main thread: then is called on it
+        // with the first found, said ("": none, or not looked). False: not
+        // looked at all (then is not called).
+        virtual bool secret_in_commit(const std::string& root, bool staged, std::function<void(const std::string&)> then) {
+            (void)root, (void)staged, (void)then;
+            return false;
+        }
         virtual bool open_path(const std::string& path) = 0;
         // The document in front (its id, and whether it is only to read: a
         // diff tab's, nobody's project), the folder worked in ("": none),
@@ -188,6 +206,7 @@ public:
         virtual void merge_open(const std::string& full) = 0;
         virtual void stage_here(bool stage) = 0;
         virtual void blame_toggle() = 0;  // (the file in front's blame, shown or not)
+        virtual std::string blame_keys() { return "Cmd+Option+B"; }  // (its key as the command has it now, "Cmd+Option+B" written: "" if none)
         virtual void bisect_pick() = 0;   // (what git bisect run runs, asked: a task, its exit status or its benchmark results deciding)
         // A row's right-click menu: what it can do, by name, one chosen (-1: none).
         virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
@@ -208,6 +227,7 @@ public:
     bool take_status(Git::Result& r);
     std::string take_action(Git::Result& r);
     bool take_busy(const std::string& busy);  // (whether it changed)
+    bool scanning() const;                     // (a commit waits for its changes to be looked at for secrets)
 
     void git_follow();
     void git_do(u32 action, const std::string& arg = {});

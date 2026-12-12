@@ -187,6 +187,15 @@ def test_state_machine(t):
         t.check("the state machine: " + what, what in got, True)
     got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;key:j;key:j;schematicwait;key:Return;frame;statusdump" % p, p + "/uart_rx.sv", cwd=p)
     t.check("j j from IDLE is START (yosys's order: IDLE BITS START STOP); Enter: its case item", "Ln 14, Col 13" in got.split(" ;; ")[-1], True)
+    # The same machine in plain Verilog, its states localparams: named from
+    # the case on state, as the design's index has them.
+    t.write("v/uart_rx.sv", UART.replace("    typedef enum logic [1:0] {IDLE, START, BITS, STOP} state_t;\n    state_t state, next;\n",
+                                         "    localparam IDLE = 2'd0, START = 2'd1, BITS = 2'd2, STOP = 2'd3;\n    logic [1:0] state, next;\n"))
+    t.write("v/files.f", "uart_rx.sv\n")
+    q = t.path("v")
+    got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;schematicdump" % q, q + "/uart_rx.sv", cwd=q)
+    for what in ("[*] --> IDLE : rst", "IDLE --> START : !rx", "BITS --> STOP : n == 3'd7"):
+        t.check("localparam states named: " + what, what in got, True)
 
 
 
@@ -254,6 +263,7 @@ def test_gate_cone(t):
 
 
 def test_structure(t):
+    t.grammar("systemverilog")
     t.write("u/uart_rx.sv", UART)
     t.init(INIT + "blit.opt.editor.modal = true\n")
     p = t.path("u") + "/uart_rx.sv"
@@ -663,8 +673,8 @@ def test_results(t):
         ("a methodology rule", "| TIMING-18 | Warning | Missing input or output delay | 2 | |"),
     ):
         t.check("the Results page: " + what, line in page, True)
-    got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)
-    t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)
+    got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump;tabsdump" % P, cwd=P)
+    t.check("none run in this session: the reports the builds left in the project", ("No FPGA build's results yet" in got, "Docs: Results: fpga" in got), (False, True))
 
 
 BLINK = """module blink (input wire clk, output wire led);
@@ -713,34 +723,36 @@ def test_timing(t):
     got = run(t, show + "timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     for what, part in (
         ("its tab, named by the report", "Timing: timing.rpt | "),
+        ("a heading over the columns, the bar's legend", "|   Slack        Logic/Route Levels     From          To           Clock    (\u2588 logic \u2591 routing) | "),
         ("setup's paths, then hold's", "| Setup \u00b7 1 path | "),
         ("a path: its slack, logic against routing, levels, start and end, clock",
-         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591  7 levels  n_reg[1]/C \u2192 n_reg[25]/D  sys_clk"),
+         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591   7 levels  n_reg[1]/C  \u2192 n_reg[25]/D  sys_clk"),
         ("hold's", "| Hold \u00b7 1 path | \u25b8   +0.280 ns  "),
     ):
         t.check("the Timing tab: " + what, part in got, True)
-    got = run(t, show + "vim:2G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    got = run(t, show + "vim:3G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     t.check("Enter on a path: its hops, each its delay, the time after it, the pin and the cell's type", "| \u25be   +7.416 ns" in got and "|       +0.456  5.616  n_reg[1]/Q  FDRE (Prop_fdre_C_Q) | " in got and "|       +0.550  6.166  n_reg[1]  net (fo=2, routed) | " in got, True)
-    got = run(t, show + "vim:2G;key:Return;frame;vim:3G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    got = run(t, show + "vim:3G;key:Return;frame;vim:4G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     t.check("Enter on a hop: the register's declaration in the sources", "blink.v | Ln 2," in got, True)
-    got = run(t, show + "timingdump;vim:2G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
-    t.check("nextpnr's: the slack from the clock's constraint", "Timing: report.json | Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591  1 level  n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
+    got = run(t, show + "timingdump;vim:3G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
+    t.check("nextpnr's: the slack from the clock's constraint", "| Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591   1 level   n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
     t.check("gd on its path: where the net into its end is made (yosys's src)", "blink.v | Ln 3, Col 32" in got[-1], True)
-    got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:2G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
+    got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:3G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
     t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)
     got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;toastdump" % p, p + "/blink.v", cwd=p)
     t.check("none in front and no build yet: said", "No timing paths" in got, True)
     # Right opens a path's hops and Left closes them; F8 goes to the next path that fails (hold's, here made to).
-    got = run(t, show + "vim:2G;key:Right;frame;timingdump;key:Left;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")
+    got = run(t, show + "vim:3G;key:Right;frame;timingdump;key:Left;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")
     t.check("Right on a path: its hops", "| \u25be   +7.416 ns" in got[-2] and "n_reg[1]/Q  FDRE" in got[-2], True)
     t.check("Left: closed again", "| \u25b8   +7.416 ns" in got[-1] and "n_reg[1]/Q  FDRE" not in got[-1], True)
     t.write("b/failing.rpt", open(p + "/timing.rpt").read().replace("Slack (MET) :             0.280ns", "Slack (VIOLATED) :        -0.280ns"))
-    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;statusdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
-    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and "Ln 5," in got[-1], True)
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;vimdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
+    # (The cursor's place by Vim's: the Timing tab, a view, has none in the status bar.)
+    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and re.search(r"\| 6:\d+ \|", got[-1]) is not None, True)
     got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
     t.check("F8 with none failing: said", "No path fails timing" in got, True)
     if shutil.which("yosys"):
-        got = run(t, show + "vim:2G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
+        got = run(t, show + "vim:3G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
         t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)
 
 
@@ -803,6 +815,15 @@ def test_pins(t):
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+    t.check("the grid's legend", "\u00b7 free I/O (by bank)" in dump, True)
+    # A ball another port is on: asked first, to swap them or put it there anyway (a package with A3 beside A2).
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV.replace("E19,", "A3,15,,,IO_L1N_T0_15\nE19,"))
+    clash = show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;vim:4G;key:a;frame;key:l;frame;key:l;frame;key:Return;frame;vim:4G;key:a;frame;key:h;frame;key:Return;frame;"
+    got = run(t, clash + "finddump", p + "/top.sv", cwd=p)
+    t.check("a ball another port is on: asked", "Swap them: led[3] to A3 Put sw[1] on A2 anyway (both on it) Leave it" in got, True)
+    got = run(t, clash + "key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
+    dump = next((l for l in got if l.startswith("Pins: ")), "")
+    t.check("a ball another port is on: swapped", re.search(r"\| sw\[1\] +in +A2 .*\| led\[3\] +out +A3 ", dump) is not None, True)
 
 
 
@@ -894,6 +915,20 @@ def test_tcl_console(t):
     ):
         t.check("the Tcl console: " + what, line in dump, True)
     t.check("Tab: the command's name completed", parts[-1], "> twice ")
+    # A command that takes a while: its lines as they come, the time it has
+    # run in the prompt's place, each line once when it ends.
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:foreach x {first wait second} {if {$x eq \"wait\"} {if {[flush stdout] eq \"\"} {after 2500}} else {puts $x}};key:Return;"
+                 "wait:1500;frame;tcldump;tclwait;frame;tcldump" % P, cwd=P)
+    during, after = got.split(" ;; ")[-2], got.split(" ;; ")[-1]
+    t.check("while it runs: its first line, and for how long", (" | first | " in during, during.split(" | ")[-1].startswith("running 0:0")), (True, True))
+    t.check("as it ends: each line once, the prompt back", (after.count(" | first | "), " | second | " in after, after.split(" | ")[-1]), (1, True, "> "))
+    # A command that writes a timing report (a build script's report_timing_summary -file): named, Enter opens it, its paths in the Timing tab.
+    with open(os.path.join(t.here, "reports", "timing.rpt")) as f:
+        t.write("tcl/timing_src.txt", f.read())
+    t.write("tcl/rep.tcl", "file mkdir build\nfile copy -force timing_src.txt build/post_route_timing.rpt\n")
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:source rep.tcl;key:Return;tclwait;frame;tcldump;timingdump" % P, cwd=P)
+    t.check("a report a command wrote: named", "@wrote build/post_route_timing.rpt (its paths in the Timing tab)" in got, True)
+    t.check("and its paths in the Timing tab", "Timing" in got.split(" ;; ")[-1] and "no paths" not in got.split(" ;; ")[-1], True)
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
     t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
     # (Its first line: the folder in the home folder as "~", as it is shown elsewhere.)
@@ -1156,6 +1191,19 @@ def test_wave_names_from_the_source_and_search(t):
     t.check("f with a localparam's name: the next time", re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)[-1], "40 ns")
 
 
+def test_wave_names_once_the_design_comes(t):
+    # The design's names asked again once its index comes after the dump
+    # (another machine's, read on a worker): not lost while the dump's load
+    # has the dump locked, but given at the next frame that finds it free.
+    t.write("n/sim.vcd", VCD_LP)
+    t.write("n/blink.txt", LP_FSM)
+    t.init(INIT)
+    q = t.path("n")
+    got = run(t, "workdir:%s;frame;wavewait;wavedump;lua:os.execute('cp %s/blink.txt %s/blink.v');wavenamesagain:held;frame;wavedump" % (q, q, q), q + "/sim.vcd", cwd=q)
+    dumps = got.split("sim.vcd: read")[1:]
+    t.check("no source yet: not named; asked while the dump is locked, then a frame: named", ["blink.state[1:0] = S_OFF" in d for d in dumps], [False, True])
+
+
 CHECKS = """module chk (input logic clk, input logic a, input logic b, output logic y, output logic z, output logic w);
     logic q, r;
     always @(posedge clk) begin
@@ -1185,6 +1233,38 @@ module top (input logic clk, input logic a);
 endmodule
 """
 
+FULL = """typedef enum logic [1:0] {IDLE, RUN, STOP, DONE} st_t;
+module full (input logic [1:0] sel, input st_t st, output logic m, output logic e, output logic u, output logic p);
+    always @* begin
+        case (sel)
+            2'b00: m = 1'b0;
+            2'b01: m = 1'b1;
+            2'b10: m = 1'b0;
+            2'b11: m = 1'b1;
+        endcase
+    end
+    always_comb begin
+        case (st)
+            IDLE: e = 1'b0;
+            RUN, STOP: e = 1'b1;
+            DONE: e = 1'b0;
+        endcase
+    end
+    always_comb begin
+        unique case (sel)
+            2'b00: u = 1'b1;
+            2'b01: u = 1'b0;
+        endcase
+    end
+    always_comb begin
+        case (sel)
+            2'b00: p = 1'b1;
+            2'b01: p = 1'b0;
+        endcase
+    end
+endmodule
+"""
+
 
 def test_checks_and_instances(t):
     # A source's own checks as it is opened (a latch from an if with no
@@ -1209,6 +1289,12 @@ def test_checks_and_instances(t):
                  "W chk.sv:2:15 [UNUSEDSIGNAL] Signal is not used: 'r'"):
         t.check("a problem: " + what, what in got, True)
     t.check("no latch for z (given a value first) or w", "to z" in got or "Latch: z" in got or "Latch: w" in got, False)
+    # Full cases: no latch (every value of a 2-bit select, every name of an
+    # enum, a unique case); one that leaves values out, a latch.
+    t.write("c/full.sv", FULL)
+    got = run(t, "workdir:%s;problemswait:Checks full.sv;scandump" % p, p + "/full.sv", cwd=p, env=env)
+    t.check("no latch for a full case: every value of a 2-bit select, every name of an enum, unique", ("Latch: m" in got, "Latch: e" in got, "Latch: u" in got), (False, False, False))
+    t.check("a latch for a case that leaves values out", "Latch: p keeps its value where this case has no default" in got, True)
     got = run(t, "workdir:%s;vim:23G;command:Connect the instance's ports to same-named signals;frame;vim:Gk;command:Insert an instance of a module…;frame;text:chk;key:Return;frame;vim::w<CR>;frame" % p, p + "/chk.sv", cwd=p, env=env)
     text = open(p + "/chk.sv").read()
     t.check("connected: each left-out port by its signal, after the last", "        .foo(b),\n        .b(b),\n        .y(y),\n        .z(z),\n        .w(w)\n    );" in text, True)
@@ -1342,6 +1428,11 @@ def test_xdc_and_the_rtl(t):
     got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
     for what in ("W 2 led[0] has no I/O standard (IOSTANDARD): write_bitstream stops", "E 3 sws[0] is not a port of top", "W 1:40 btn has no pin"):
         t.check("XDC: the check " + what, what in got, True)
+    t.check("XDC: clk, a clock's input, has no create_clock", "clk looks like a clock but has no create_clock: Vivado checks no timing on it (Timing 38-313)" in got, True)
+    t.write("x/clocks.xdc", "create_clock -period 10.000 -name sys_clk [get_ports clk]\n")
+    got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: with one in another XDC, not said", "has no create_clock" in got, False)
+    os.remove(p + "/clocks.xdc")
     got = run(t, "workdir:%s;frame;vim:2G$F{l;vim:K;frame;hoverdump:text" % p, p + "/top.xdc", cwd=p)
     t.check("XDC: the hover on a port: its declaration", got.split(" ;; ")[-1], "output [3:0] led  (a port of top) / module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led); / top.sv:1")
     got = run(t, "workdir:%s;frame;vim:1G$Fc;vim:gd;frame;statusdump" % p, p + "/top.xdc", cwd=p)
@@ -1404,9 +1495,12 @@ XPR = """<?xml version="1.0" encoding="UTF-8"?>
           <Attr Name="UsedIn" Val="synthesis"/>
         </FileInfo>
       </File>
+      <File Path="$PSRCDIR/sources_1/bd/design_1/design_1.bd"/>
       <Config>
         <Option Name="DesignMode" Val="RTL"/>
         <Option Name="TopModule" Val="top"/>
+        <Option Name="VerilogDir" Val="[file normalize &quot;$PPRDIR/../inc&quot;]"/>
+        <Option Name="VerilogDefine" Val="SYNTH=1 FAST"/>
       </Config>
     </FileSet>
     <FileSet Name="constrs_1" Type="Constrs" RelSrcDir="$PSRCDIR/constrs_1">
@@ -1442,11 +1536,18 @@ def test_import_xpr(t):
     t.init(INIT)
     p = t.path("v/proj")
     got = run(t, "workdir:%s;command:Import a Vivado project (.xpr)…;frame;toastdump" % p, cwd=p)
-    t.check("said", "Imported blinky.xpr (2 sources, 1 constraint files, 1 IP; part xc7a35tcpg236-1, top top)" in got, True)
-    t.check("the file list", open(p + "/files.f").read().splitlines()[1:], ["../rtl/blink.sv", "blinky.srcs/sources_1/new/top.v", "blinky.srcs/sim_1/new/top_tb.sv", "--top top"])
-    t.check("build.tcl", [l for l in open(p + "/build.tcl").read().splitlines() if not l.startswith(("#", "file", "report", "opt", "place", "route"))],
+    t.check("said", "Imported blinky.xpr (2 sources, 1 constraint files, 1 IP, 1 block design; part xc7a35tcpg236-1, top top)" in got, True)
+    t.check("the file list: its include folders and defines first", open(p + "/files.f").read().splitlines()[1:],
+            ["+incdir+../inc", "+define+SYNTH=1", "+define+FAST", "../rtl/blink.sv", "blinky.srcs/sources_1/new/top.v", "blinky.srcs/sim_1/new/top_tb.sv", "--top top"])
+    bd = "blinky.srcs/sources_1/bd/design_1/design_1.bd"
+    t.check("build.tcl: the block design built and wrapped, the include folders and defines given, the checkpoints kept",
+            [l for l in open(p + "/build.tcl").read().splitlines() if not l.startswith(("#", "file", "report", "opt", "place", "route"))],
             ["set part xc7a35tcpg236-1", "read_verilog -sv ../rtl/blink.sv", "read_verilog blinky.srcs/sources_1/new/top.v", "read_ip blinky.srcs/sources_1/ip/clk_wiz_0/clk_wiz_0.xci",
-             "read_xdc blinky.srcs/constrs_1/new/basys3.xdc", "synth_design -top top -part $part", "write_bitstream -force build/top.bit"])
+             "read_bd " + bd, "set_property synth_checkpoint_mode None [get_files " + bd + "]", "generate_target all [get_files " + bd + "]",
+             "make_wrapper -top -files [get_files " + bd + "]", "read_verilog blinky.srcs/sources_1/bd/design_1/hdl/design_1_wrapper.v",
+             "read_xdc blinky.srcs/constrs_1/new/basys3.xdc", "synth_design -top top -part $part -include_dirs {../inc} -verilog_define {SYNTH=1 FAST}",
+             "write_checkpoint -force build/post_synth.dcp", "write_checkpoint -force build/post_route.dcp", "write_bitstream -force build/top.bit"])
+    t.check("the timing report: twenty paths a group, unconstrained ones too", "report_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt" in open(p + "/build.tcl").read(), True)
     got = run(t, "workdir:%s;buildsettle;builddump" % p, cwd=p)
     t.check("the Build tab's tasks", "Tasks: >Vivado build Vivado project's runs Simulate top_tb" in got, True)
     t.check("the project's own runs", "open_project {blinky.xpr}" in open(p + "/.blit/xpr_runs.tcl").read(), True)

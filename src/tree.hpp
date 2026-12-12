@@ -104,7 +104,8 @@ public:
     bool move(Node* node, Node* folder, std::string* err);
     // Moves to the system's Trash where there is one (macOS, Linux), else
     // deletes (files and empty folders only).
-    bool trash(Node* node, std::string* err);
+    // (forever: deleted, not put in the Trash: asked for where the Trash would not take it.)
+    bool trash(Node* node, std::string* err, bool forever = false);
     // True if trash() moves things to a Trash they can be got back from.
     static bool has_trash();
 
@@ -114,12 +115,14 @@ public:
         u8 kind = kCreated;
         std::string path, to;  // what was made, renamed (to: its new path) or put in the Trash
         std::string error;     // empty: it was done
+        bool forever = false;  // kTrashed: deleted, not put in the Trash
     };
     std::vector<Change> take_changes() { return std::exchange(changes_, {}); }
     // Folders being read, or changes being made, on the reader's thread.
     bool busy() const;
 
 private:
+    bool rename_to(Node* node, const std::string& rel, std::string* err);  // (a rename with a path in it: a move)
     struct Reader;
     struct Op;
     void request(Node* folder);

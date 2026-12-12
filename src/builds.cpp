@@ -362,6 +362,11 @@ struct Builds::State {
     // failed with exit code 2: no problem found in its output"; "" when not so).
     static std::string state_of(const Run& r);
     static std::string failure_of(const Run& r);
+    // A simulation that said errors ($error, an ERROR: line, xsim's licence
+    // failing) but exited 0, as Icarus does after $error and $finish: failed,
+    // not done (its compile's errors end it with an exit code of their own).
+    static bool sim_failed(const Run& r) { return r.kind == "simulation" && r.status == 0 && !r.running && !r.stopped && r.errors > 0; }
+    static std::string sim_failed_words(u32 errors) { return "failed: " + std::to_string(errors) + (errors == 1 ? " error" : " errors") + " in its output"; }
     // The Problems tab's groups (build_groups), as last made, and when.
     std::vector<BuildGroup> group_list;
     u64 groups_gen = 0;
@@ -609,7 +614,7 @@ void Builds::build_follow() {
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
-        // (A cloned folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
+        // (A folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
         if (!f.tasks.empty() && folder_held_back(root))
             for (BuildTask& t : f.tasks) t.foreign = true;
         // (Another editor's tasks and launch configurations: .vscode's, run only in a trusted folder.)
@@ -856,9 +861,12 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
         // (A preset's or another folder's build is named "Build (debug)",
         // "Build (build-asan)": a build all the same. The default one first,
-        // else the one the Run button would run: a run or a test that skipped it ran the last binary.)
+        // else the one the Run button would run: a run or a test that skipped it ran the last binary.
+        // Not one that is a simulation: an HDL folder's make that runs its
+        // testbench, whose traced run is no build of what Record or Debug
+        // runs, as the Tests tab leaves it out too: apptest.cpp.)
         auto building = [](const BuildTask& b) {
-            return !b.config && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+            return !b.config && b.kind != "simulation" && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
         };
         for (const BuildTask& b : u.tasks)
             if (building(b) && b.def) {
@@ -953,6 +961,55 @@ std::vector<std::string> split_args(std::string_view line) {
     return out;
 }
 
+// Whether a program is firmware (an ELF for a microcontroller: ARM,
+// RISC-V, Xtensa or AVR, with no interpreter to load it; else, one not
+// built yet, a cross compiler in CMake's cache): its chip as the project
+// names it (a CubeMX .ioc's, a linker script's STM32 name, sdkconfig's ESP
+// target), "?" for firmware whose chip is not found, "" for none.
+std::string firmware_chip(const std::string& root, const std::string& program) {
+    if (is_remote(root)) return {};
+    bool firmware = false;
+    if (std::string head; fs_kind(program) == 1 && fs_read(program, &head, 64u << 10) && head.size() >= 52 && head.starts_with("\x7f" "ELF")) {
+        const bool little = head[5] == 1, wide = head[4] == 2;
+        auto get = [&](size_t at, int n) {
+            u64 v = 0;
+            for (int i = 0; i < n && at + i < head.size(); ++i) v |= static_cast<u64>(static_cast<u8>(head[at + (little ? i : n - 1 - i)])) << (8 * i);
+            return v;
+        };
+        const u64 machine = get(18, 2);
+        const u64 phoff = wide ? get(32, 8) : get(28, 4), phentsize = get(wide ? 54 : 42, 2), phnum = get(wide ? 56 : 44, 2);
+        bool interp = false;
+        for (u64 i = 0; i < phnum && phoff + (i + 1) * phentsize <= head.size(); ++i) interp |= get(phoff + i * phentsize, 4) == 3;  // (PT_INTERP)
+        firmware = !interp && (machine == 40 || machine == 243 || machine == 94 || machine == 83);
+    } else if (std::string cache; fs_read(root + "/build/CMakeCache.txt", &cache, 4u << 20)) {
+        const size_t at = cache.find("CMAKE_C_COMPILER:");
+        const std::string cc = at == std::string::npos ? std::string() : cache.substr(at, cache.find('\n', at) - at);
+        firmware = cc.find("-none-eabi-") != std::string::npos || cc.find("-elf-gcc") != std::string::npos || cc.find("xtensa-") != std::string::npos ||
+                   cc.find("avr-gcc") != std::string::npos;
+    }
+    if (!firmware) return {};
+    auto upper = [](std::string t) {
+        for (char& c : t) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return t;
+    };
+    for (const std::string& f : files_under(root, {".ioc", ".ld", "sdkconfig"}, 2, 200)) {
+        const std::string base = f.substr(f.rfind('/') + 1);
+        std::string text;
+        if (base.ends_with(".ioc") && fs_read(f, &text, 1u << 20)) {
+            for (const char* key : {"Mcu.UserName=", "Mcu.Name="})
+                if (const size_t at = text.find(key); at != std::string::npos) {
+                    std::string v = text.substr(at + std::strlen(key), text.find_first_of("\r\n", at) - at - std::strlen(key));
+                    if (!v.empty()) return v;
+                }
+        } else if (base.ends_with(".ld") && upper(base).starts_with("STM32")) {
+            return base.substr(0, base.find_first_of("_.-"));
+        } else if (base == "sdkconfig" && fs_read(f, &text, 1u << 20)) {
+            if (const size_t at = text.find("CONFIG_IDF_TARGET=\""); at != std::string::npos) return text.substr(at + 19, text.find('"', at + 19) - at - 19);
+        }
+    }
+    return "?";
+}
+
 }  // namespace
 
 void Builds::run_config_edit() {
@@ -976,10 +1033,18 @@ void Builds::run_config_edit() {
         std::string build;
         for (const BuildTask& t : s_->tasks)
             if (!t.config && (t.name == "Build" || t.name.starts_with("Build (")) && (build.empty() || t.def)) build = t.name;
+        // (Firmware, a cross compiler's: a board to fill in, its chip as the
+        // project names it, its ELF the program; its probe then chosen.)
+        const std::string chip = firmware_chip(root, program.empty() ? root + "/" + rel : program);
+        const bool board = !chip.empty();
         const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
-                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) + "\n    }\n  ]\n}\n";
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) +
+                                 (board ? ",\n      \"board\": {\n        \"chip\": " + json_quote(chip == "?" ? std::string() : chip) + ",\n        \"elf\": " + json_quote(rel) + "\n      }"
+                                        : std::string()) +
+                                 "\n    }\n  ]\n}\n";
         std::string why;
         if (!fs_mkdirs(root + "/.blit", &why) || !fs_write(path, text, &why)) return host_.notify("Cannot write " + path + ": " + why);
+        if (board) host_.notify(std::string(chip == "?" ? "A board for firmware: its chip to fill in" : "A board for " + chip) + "; \"Choose the probe\" gives it the one plugged in");
     }
     host_.open_path(path);
 }
@@ -1280,7 +1345,7 @@ void Builds::build_run(int index, const std::string& chosen) {
         for (const State::Run& r : u.runs)
             if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
-                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run Again"))
+                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
                     return;
                 was = r.doc;
             }
@@ -1427,7 +1492,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     State& u = *s_;
     ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
-    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed));
+    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed), r->kind);
     host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)
     // How it went: for init.lua's BuildDone, and, behind another window, in
     // a notification of the system's.
@@ -1451,7 +1516,8 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
-            std::string body = status == 0       ? std::string("Done in ") + secs
+            std::string body = status == 0 && r->kind == "simulation" && r->errors > 0 ? std::string("Failed after ") + secs
+                               : status == 0      ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
                                                   : ended_words(status).starts_with("exit ") ? "Failed with exit code " + std::to_string(status) + " after " + secs
                                                                                   : "Failed (" + ended_words(status) + ") after " + secs;
@@ -1515,7 +1581,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
 void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
-        host_.flash_ended(doc, false);
+        host_.flash_ended(doc, false, r->kind);
         host_.firmware_ended(doc);
         r->running = false;
         r->stopped = true;
@@ -1670,6 +1736,7 @@ bool Builds::State::drop(Held& h, u32* errors, u32* warnings) {
 std::string Builds::State::state_of(const Run& r) {
     if (r.running) return r.stopped ? "stopping\xE2\x80\xA6" : "running\xE2\x80\xA6";
     if (r.stopped) return "stopped";
+    if (sim_failed(r)) return "failed (" + std::to_string(r.errors) + (r.errors == 1 ? " error" : " errors") + " in its output)";
     if (r.status == 0) return "done";
     if (r.status > 0) return "failed (" + (r.missing.empty() ? ended_words(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
     return {};
@@ -2118,6 +2185,8 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
                 }
             } else if (run && run->stopped) {
                 after = "stopped";
+            } else if (status == 0 && run && State::sim_failed(*run)) {
+                after = State::sim_failed_words(run->errors), in = ink::kError;
             } else if (status == 0) {
                 after = "done";
             } else if (status > 0) {
@@ -2502,6 +2571,8 @@ std::string Builds::build_label(int window_w) const {
 std::string Builds::build_activity(int window_w) const {
     const State& u = *s_;
     const State::Run* r = u.run_of(u.doc);
+    // (A build run first, for something that waits on it: said so, "make, then Record".)
+    if (u.running && u.first && !u.first->ended && u.doc == u.first->doc) return "\xE2\x96\xA0 " + fit_text(u.first->task, 24) + ", then " + u.first->what;
     if (u.running || !r || r->running) return build_label(window_w);
     // (The task that ran, not the one chosen now: a Test run is not "Build".)
     std::string label = "\xE2\x96\xB6 " + fit_text(r->name, 24);
@@ -2638,6 +2709,7 @@ std::string Builds::build_progress_dump(int window_w) {
     const State::Run* run = u.run_of(u.doc);
     std::string row = u.running                 ? "running\xE2\x80\xA6"
                       : run && run->stopped     ? "stopped"
+                      : run && State::sim_failed(*run) ? State::sim_failed_words(run->errors)
                       : u.last_status == 0      ? "done"
                       : !u.last_missing.empty() ? u.last_missing.substr(0, u.last_missing.find(" on "))
                       : u.last_status > 0       ? "failed: exited with code " + std::to_string(u.last_status)

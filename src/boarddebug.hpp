@@ -42,6 +42,13 @@ struct BoardDebug {
 // when nothing says.
 std::string board_preset(const Board& b);
 
+// The QEMU machine a board's firmware runs on (qemu-system-arm -M): its
+// debug.machine, else the one QEMU has for its chip (an STM32F405's
+// netduinoplus2, an STM32L475's b-l475e-iot01a, an nRF51's microbit; an
+// ESP32's own, in Espressif's QEMU, is the chip's name). "" with why
+// when QEMU emulates none for it (an STM32H7: debug.machine names one).
+std::string qemu_machine(const Board& b, std::string* why);
+
 // What a board's preset starts: `elf` the ELF's path as the debugger's
 // machine has it; `attach`, the running board as it is (no reset, no
 // flash, no run to main); `load`, gdb loads the image itself, for a board
@@ -58,5 +65,12 @@ void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d);
 // first of those looked for, then the others), as words: "a is not
 // installed on lab (nor b, c)".
 std::string board_missing(std::string_view names, std::string_view host);
+
+// Whether an ELF here runs on a QEMU machine (its name, or a chip QEMU has
+// a machine for): "" when it does, or the machine is not one known; else
+// what is wrong, its loaded parts (PT_LOAD, where they are run and where
+// they are loaded from) outside the machine's flash and RAM, and the
+// machines whose memory has them.
+std::string qemu_map_check(const std::string& machine, const std::string& elf);
 
 }  // namespace blit

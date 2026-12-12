@@ -8,9 +8,21 @@ How to install blit on a Mac or on Linux, how it keeps itself up to date with si
 curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
 ```
 
+The installer is signed with the same key. To check it before it runs:
+
+```bash
+curl -fsSLO https://github.com/ESiegman/blit/releases/latest/download/install.sh
+curl -fsSLO https://github.com/ESiegman/blit/releases/latest/download/install.sh.minisig2
+minisign -V -m install.sh -P "$(tail -1 packaging/release-key.pub)"   # (the key from blit's sources)
+sh install.sh
+```
+
 It fetches the latest release, checks its SHA-256 against the `.sha256`
-published beside it, and puts it where you alone can write, so that blit
-can update itself there (see Updates below):
+published beside it and, where minisign 2.0 or later is installed, its
+signature against the release key (key ID `0ACB72C84297816A`; without
+minisign it says the signature was not checked, and `--verify` refuses
+to go on), and puts it where you alone can write, so that blit can
+update itself there (see Updates below):
 
 - macOS: blit.app in `/Applications` (or `~/Applications` when
   `/Applications` cannot be written to). Fetched by curl, it carries no
@@ -29,7 +41,11 @@ over what is there; `sh -s -- --version v0.2.0` installs that release,
 `--dir` and `--bin` choose other folders, `--no-menu` leaves out the
 Linux menu entry, and `--system` (as root, Linux) installs for everyone
 in `/opt/blit` and `/usr/local` (blit cannot update itself there; run the
-installer again for a new release).
+installer again for a new release). On Linux `--dir` names a folder of
+blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each update replaces
+it whole, so the installer refuses a folder that has other things in it,
+and marks the one it fills (`share/blit/installed-by-blit`) so that
+updates and `--uninstall` only ever replace or remove that folder.
 
 **Uninstalling.** `blit --uninstall` takes out what the installer put in:
 blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
@@ -99,18 +115,27 @@ started, `=0` never.
 **From the Releases page.** Each version tag (`v0.2.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
-- `blit-VERSION-macos-arm64.zip`: blit.app, with the libraries Homebrew
-  gave the build copied inside it, so it runs on a Mac without them. It is
-  signed ad hoc, so macOS stops the first start of a downloaded copy:
-  right-click it and choose Open, or `xattr -dr com.apple.quarantine
-  /Applications/blit.app`.
+- `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
+  SDL3 and FreeType (built from their sources for macOS 14) copied inside
+  it, so it runs on a Mac without them. It is signed ad hoc (not
+  notarized), so macOS stops the first start of a downloaded copy:
+  right-click it and choose Open, or
+  `xattr -dr com.apple.quarantine /Applications/blit.app`. install.sh
+  does this for you.
 - `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
-  the same files for any Linux as new as the glibc they need (2.38: Ubuntu
-  24.04, Fedora 39, Debian 13 and newer). They carry SDL3, Lua 5.5 and
-  tree-sitter beside the program and take glibc, the Vulkan loader,
-  fontconfig and FreeType from the system; the workflow starts both on
-  stock Ubuntu and Fedora before it releases them. Unpack the tarball
+  the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
+  Debian 12, Fedora 36 and newer) and for RHEL 9 and its rebuilds (Rocky,
+  Alma). They carry SDL3 and the picture readers beside the program, and
+  take glibc, the Vulkan loader, fontconfig and FreeType from the system;
+  the workflow starts both on Ubuntu 22.04 and 24.04, Debian 12, Fedora,
+  Rocky Linux 9 and Arch before it releases them. Unpack the tarball
   anywhere and run `bin/blit` (`bin/`, `lib/` and `share/` stay together).
+
+Both carry the grammars for syntax colours, built at the revisions blit
+pins (`share/blit/parsers`, `blit.app/Contents/Resources/parsers`), so a
+fresh install has colours without a C compiler; `blit --grammars` lists
+them. A grammar installed with `blit --install-grammar` is used before
+the one the release carries.
 
 A release can also be made by hand, `gh workflow run release.yml -f
 tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
@@ -149,7 +174,11 @@ file (its name, with its version, in the signature's trusted comment, so
 an older release's file cannot pass for a newer one); a release without a
 signature is not even fetched, and one whose signature is not good is
 deleted, each said. `blit --verify-release FILE NAME` makes the same
-check by hand. A build without the key (`packaging/release-key.pub`
+check by hand. `packaging/release-key.pub` may hold backup keys after
+the first, kept offline: a release signed by any key built in is taken,
+so losing one key does not strand an installed blit. Updates are fetched
+over https only (`file:` too only where `BLIT_UPDATES_URL` names where to
+look, as the tests do). A build without the key (`packaging/release-key.pub`
 taken out) goes by the SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
 workflow leaves the release a draft until it is). The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
@@ -177,7 +206,9 @@ blit running if there is one. The command
 `/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
 to. Each program file has its own: a build being worked on never hands its
 files to the blit in Applications. (A socket in the user's temporary
-folder, `blit-UID-HASH.sock`, readable by that user alone.)
+folder on macOS, and on Linux in `$XDG_RUNTIME_DIR` or else a `blit-UID`
+folder of the user's own in `/tmp`: `blit-UID-HASH.sock`, readable by that
+user alone, and each end checks that the other is the same user.)
 
 **Scripts asking a running blit.** `blit --remote-query state` prints the
 running blit's state as a line of JSON: the working folder, every tab
@@ -301,10 +332,32 @@ start. When lavapipe is not installed either, blit says which package has
 it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
 Arch). Drawing with the CPU is slower but everything works.
 
+**Laptops with two GPUs.** blit draws with the integrated GPU, which
+uses less power, unless `blit.opt.window.gpu = "discrete"` says the other
+(read when blit starts); `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` in the
+environment choose it instead, as for other programs. When the GPU stops
+working (a suspend, a driver's reset or update, an external GPU taken
+away), blit starts it again, falling back to lavapipe if it must, and
+says so on the bottom line; nothing is lost.
+
+**Window decorations on Wayland.** GNOME's compositor draws no title bar
+for other programs: SDL draws one with libdecor (`libdecor-0-0` on Debian
+and Ubuntu, `libdecor` on Fedora and Arch). Without it blit opens its
+window through XWayland instead, which has a title bar, and says so
+(`SDL_VIDEO_DRIVER=wayland` keeps Wayland, with no title bar or borders).
+`blit --doctor` says who draws the frame and whether libdecor is installed.
+
 **`blit --doctor`** prints what blit sees of this machine and stops: the
 video driver (Wayland or X11) and each display's size, scale and refresh
-rate, the input method, whether it draws with the GPU or the CPU, the
+rate, the input method, whether it draws with the GPU or the CPU (and
+which GPU, the window's pixel format and how many images are under way),
+who draws the window's decorations, the
 monospace font fontconfig gives, the inotify limits, the folders above,
 what the login shell's PATH has that blit's lacks, whether motion is
 reduced, how Save with sudo would ask, and whether the desktop portal is
 running. Paste it into a bug report.
+
+**`blit --clean`** starts blit with no init.lua, no plugins and no
+project scripts (`.blit/init.lua`), as a blit of its own: the way out
+when a script breaks blit as it starts. blit offers it by itself after a
+start that stopped while they loaded.

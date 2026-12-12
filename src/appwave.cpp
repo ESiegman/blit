@@ -28,6 +28,7 @@ struct App::Waves final : WaveTabs::Host {
 
     TabLooks looks() override { return app.tab_looks(); }
     void source_of(const std::string& path) override { app.hdl_go_path(path); }
+    void source_at(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
     void drivers_of(const std::string& path) override { app.hdl_drivers_path(path); }
     void why_of(const std::string& path) override { app.sv_why(path); }
     WaveTabs::Settings settings() override {
@@ -52,6 +53,16 @@ struct App::Waves final : WaveTabs::Host {
             if (d && d->wave && i >= 0) answer(*d->wave, i);
         });
         if (!swatches.empty()) app.find_swatches(swatches);
+    }
+    void ask_choices(u64 doc, const std::string& title, std::vector<std::string> items, std::function<void(WaveView&, std::vector<int>)> answer) override {
+        app.find_choose_item(title, std::move(items), [this, doc, answer](int i) {
+            Doc* d = app.find_doc(doc);
+            if (d && d->wave && i >= 0) answer(*d->wave, {i});
+        });
+        app.find_on_mark([this, doc, answer](std::vector<int> marked) {
+            Doc* d = app.find_doc(doc);
+            if (d && d->wave && !marked.empty()) answer(*d->wave, std::move(marked));
+        });
     }
     // A signal's names for its values from the design's sources (the HDL
     // index, as the path map has it): its enum type's, or the localparams a

@@ -7,7 +7,11 @@ Git is built in: changed lines in the gutter, blame, the Git tab for staging, hi
 blit shows what git knows about the files it has open, and does the
 everyday things from the side panel. It runs the `git` program for all of
 it, so whatever your git does in a terminal (credential helpers, ssh keys,
-hooks, your settings) it does here. Nothing git does ever holds up the
+hooks, your settings) it does here. In a folder you have not trusted
+(see *Trusting a folder* in [Plugins](plugins.md)) git runs none of what
+the folder's own `.git/config` and hooks name: no fsmonitor or hooks, and
+its pager, editor, ssh, diff and merge drivers, filters and credential
+helpers set back to your own settings' (or none). Nothing git does ever holds up the
 editor: a push that takes ten seconds takes them on a thread of its own.
 What git would ask at a terminal (an HTTPS server's name and password, a
 key's passphrase for the ssh it runs, whether to trust a new host) is
@@ -75,6 +79,17 @@ else `origin`. The notice says when the file has changes not committed
 link does not work until it is). In a blame tab the link is to that
 commit's file.
 
+**Which kind of server.** blit tells GitHub, GitLab, Bitbucket, Gitea,
+Forgejo, Codeberg and sourcehut by the host's name; any other host (a
+school's or a company's own, `git.example.edu`) is taken for GitHub's,
+the commonest form, and the link's notice says so. Say which it is in
+init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
+host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
+default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
+`sourcehut`). Links to lines, "Git: Pull requests…" and "Show the CI runs"
+go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
+say that blit has no pull requests or CI runs for them.
+
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
 shows (with several folders in the session, see Sessions, the one the file
@@ -110,13 +125,24 @@ from outside that repository gets no marks and no blame. From the top:
   field empty, its own message; with nothing staged and the field empty it
   puts the last commit's message in the field to change first (then Amend
   again). A commit already on the branch it follows is asked about first,
-  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all,
-  Stash, New branch…, New tag…** and **Blame**, each a row that Up and Down
-  reach. **Stash**
+  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all
+  (with new files), Stash, New branch…, New tag…** and **Blame**, each a row
+  that Up and Down reach. **Stash**
   puts the changes to files git knows away (files it does not know stay);
-  a new tag is made on the commit checked out. While one runs its name
-  shows there, with Cancel. A branch that follows nothing yet is pushed to
-  `origin` under its own name and follows that from then on. Pull, Push
+  a right click on it also has **Stash, with the new files too** (`stash
+  -u`) and **Stash, keeping what is staged** (`--keep-index`), and on Stage
+  all, **Unstage all**. A new tag is made on the commit checked out. While
+  one runs its name shows there, with Cancel; the marks beside the lines,
+  blame and the rest go on meanwhile (a push waiting on the network or on
+  a password runs on a thread of its own). A branch that follows nothing
+  yet is pushed under its own name to `remote.pushDefault`, the only
+  remote, or `origin` (the row says which; with several and none of
+  those, which is asked), and follows that from then on. A push the server
+  turns down because its branch has commits this one has not (after an
+  amend, a fixup or a rebase here) offers a **force push with a lease**
+  (`--force-with-lease --force-if-includes`: it stops if the server has
+  commits not fetched here), or a pull first; a right click on Push, and
+  "Git: Force push (with lease)", ask for one directly. Pull, Push
   and Fetch are offered only where there is a remote, and Amend, Stash and
   New tag… only once there is a commit; until then the branch is listed as
   having "no commits yet". How it went
@@ -159,7 +185,8 @@ from outside that repository gets no marks and no blame. From the top:
   `U` in a conflict) and its commit. Enter opens one that is checked out as
   the folder worked in; `u` (and "Git: Update the submodules") checks them
   all out at the commits the repository wants, the ones in them too.
-- **History**: the last hundred commits, as a graph: before each, the
+- **History**: the last hundred commits (scrolled to its end, the next
+  hundred, and so on: **More history…**), as a graph: before each, the
   lanes of the lines of descent it is on, worked out from the commits'
   parents (a branch meeting the line it started from, a merge's other
   parent joining), each in a colour of its own; beside it, the branches
@@ -203,7 +230,16 @@ file's history", "Git: The history of the lines chosen", "Git: History of
 all branches", "Git: Search the history…", "Git: Rebase interactively
 onto…", "Git: Merge the file's conflicts", "Git: Resolve the simple
 conflicts", "Git: Compare the file with…", "Git: New worktree…", "Git:
-Update the submodules" and "Git: Pull requests…".
+Update the submodules" and "Git: Pull requests…"; and the Git tab's own,
+on the file or branch in front or asked for: "Git: Abort the merge,
+rebase or cherry-pick", "Git: Delete a branch…", "Git: Discard the file's
+changes", "Git: Unstage all", "Git: Apply a stash…", "Git: Pop a stash…",
+"Git: Drop a stash…", "Git: Show a stash…", "Git: Stash including new
+files", "Git: Stash, keeping what is staged" and "Git: Force push (with
+lease)" (in the menu under `\g$`, the stashes, and `\g-`, force /
+undo). "Git: Rebase interactively onto…" lists the branch it follows, the
+other branches and the last few commits (`HEAD~5`); anything else can be
+typed.
 
 **Comparing with any revision**: "Git: Compare the file with…" lists the
 branches (but the one checked out), the tags, History's commits and
@@ -277,14 +313,18 @@ module's instance), so two functions of the same name are taken as one.
 **A working set per branch.** The files and the places in them you visit
 while a branch is checked out are kept for that branch (up to 40 files
 and four places in each, in the project's state folder). Checking out
-another branch brings its set back: its files open again, the one you
-were last in comes to the front at the place you left it, and the status
-bar says so ("On feature (from main): its working set back, 2 files").
+another branch from blit (the Git tab, a command, a pull request checked
+out) brings its set back: its files open again, the one you were last in
+comes to the front at the place you left it, and the status bar says so
+("On feature (from main): its working set back, 2 files"). A branch
+checked out elsewhere (`git switch` in a terminal, a script) does not take
+the editor away from what you are reading: a message offers the set, and
+its **Bring Back** button opens it.
 Go to file lists them under **This branch**. "Git: Go to a place in this
-branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
-to this branch's working set (or not)" (`\gKn`) shows only those files
+branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\bWn`) shows only those files
 and the folders that hold them, and "Git: Forget this branch's working
-set" (`\gKf`) starts it again. `blit.opt.git.working_set = false` keeps
+set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
@@ -346,7 +386,7 @@ and a pull request is checked out there by git (its head fetched as the
 branch `pr-N`, then switched to). One whose origin is not on GitHub is
 said to be.
 
-**CI runs** go through `gh` too. "Show the CI runs" lists the repository's
+**CI runs** go through `gh` too. "CI: Show the runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
 running, ○ waiting, with the workflow and its number, the commit's title,
 the branch, what started it and when. The one chosen opens a tab of its
@@ -358,7 +398,7 @@ read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
 repository here, so that a compiler's error on CI is a row of the Problems
 tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
-run's failed jobs again" and "Cancel the CI run" do that, each asked first.
+run's failed jobs again" and "CI: Cancel the run" do that, each asked first.
 
 **Workflows written here.** "CI: Check the workflows (actionlint)" (`\ g G w`)
 runs `actionlint` over `.github/workflows` in the output terminal, and
@@ -399,8 +439,9 @@ a job opens its log in a tab of its own, read as a build's output is, its
 runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
 here, so a compiler's error on CI is a problem in the file here; r runs
 its failed jobs again and x cancels it, each asked first. Where origin is
-on a host named `gitlab` (gitlab.com, gitlab.example.edu), "Git: Pull
-requests" and "Show the CI runs" come here by themselves.
+on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
+`git.forges` says is GitLab's, "Git: Pull requests" and "CI: Show the
+runs" come here by themselves.
 
 **CI on the status bar.** On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in

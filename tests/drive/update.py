@@ -315,6 +315,13 @@ def test_signed_post_quantum(t):
     t.check("an Ed25519 signature for an SLH-DSA key: not put in place", cat(t, "apps/blit.AppImage"), "old")
     t.check("an Ed25519 signature: said",
             "blit: blit 99.0.7's signature is not good (an Ed25519 signature, but this blit's key is an SLH-DSA one): not installed" in got, True)
+    # A backup key built in after the release key: a release signed with it is taken.
+    t.env["BLIT_RELEASE_KEY"] = KEY_SL + "," + KEY
+    release(t, "99.0.7")
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    t.write("apps/blit.AppImage", "old\n")
+    run(t, "command:Check for updates")
+    t.check("signed with the backup key: put in place", cat(t, "apps/blit.AppImage"), "new 99.0.7")
 
 
 def test_the_installers_folder(t):
@@ -322,7 +329,7 @@ def test_the_installers_folder(t):
     # the new one unpacked beside it and the two swapped, nothing left beside.
     setup(t)
     release(t, "99.0.0")
-    t.write("apps/blit/bin/blit", "old\n")
+    t.write("apps/blit/bin/blit", "old\n", 0o755)  # (a program, as the installer leaves it)
     t.write("apps/blit/share/blit/install.sh", "#!/bin/sh\n")
     t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit")
     got = run(t, "command:Check for updates")
@@ -336,6 +343,30 @@ def test_the_installers_folder(t):
     got = run(t, "command:Check for updates")
     t.check("the installer's folder, the wrong SHA-256: kept", cat(t, "apps/blit/bin/blit"), "new 99.0.0")
     t.check("the installer's folder, the wrong SHA-256: nothing beside it", beside(t, "blit"), [])
+    # The new one marked as blit's own (what lets the installer and the next update replace it).
+    t.check("the installer's folder: marked as blit's own", os.path.isfile(t.path("apps/blit/share/blit/installed-by-blit")), True)
+
+
+def test_a_folder_not_blits_own(t):
+    # A folder that blit is in with others' files (an older installer's
+    # --dir ~/.local): never replaced, the others' files kept.
+    setup(t)
+    release(t, "99.0.0")
+    t.write("apps/local/bin/blit", "old\n")
+    t.write("apps/local/share/blit/install.sh", "#!/bin/sh\n")
+    t.write("apps/local/share/othertool/data", "keep me\n")
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/local")
+    got = run(t, "command:Check for updates")
+    t.check("not blit's own: others' files kept", cat(t, "apps/local/share/othertool/data"), "keep me")
+    t.check("not blit's own: not replaced", cat(t, "apps/local/bin/blit"), "old")
+    t.check("not blit's own: said", "is not a folder of blit's own" in got, True)
+    t.check("not blit's own: nothing left beside it", beside(t, "local"), [])
+    # With the marker (installed into a folder of its own, then renamed): replaced.
+    t.write("apps/local/share/blit/installed-by-blit", "blit's own\n")
+    os.remove(t.path("apps/local/share/othertool/data"))
+    os.rmdir(t.path("apps/local/share/othertool"))
+    got = run(t, "command:Check for updates")
+    t.check("marked as blit's own: replaced", cat(t, "apps/local/bin/blit"), "new 99.0.0")
 
 
 def test_at_the_start(t):

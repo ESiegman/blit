@@ -316,7 +316,8 @@ program started from then on. The remote log says what a connection was
 given (*the agent kept in /scratch/$USER/blit*, *programs started under
 apptainer exec … with 1 variable*).
 
-Two more: `color` (above) and `forward_agent = true`, which has ssh
+Three more: `control_master = true` (below, under what it needs),
+`color` (above) and `forward_agent = true`, which has ssh
 forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
 and pulls over ssh, and signs, with the keys on this computer, which
 never leave it. Only for machines you trust: whoever is root there can
@@ -370,13 +371,15 @@ the agent runs where srun puts it, with the job's GPUs and its
 --jobid=48211 --overlap*. A notebook's kernel can go there alone with
 `blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
 
-**Batch jobs.** "Submit the file as a Slurm job" runs `sbatch --parsable`
+**Batch jobs.** "Slurm: Submit the file as a job" runs `sbatch --parsable`
 on the file in front (saved), in its folder, on its machine: the bottom
 line says *Submitted batch job 48211*, and the job is a row of a Jobs
 section in the Build tab (its id, its state as squeue writes it short,
 `PD`, `R`, `CD`, and its name), with one word on the status bar while it
 is in the queue (`48211 R`). blit asks `squeue --me --json` every few
-seconds while one of its jobs is in the queue, and not at all after: once
+seconds (`slurm.poll`, 5) for a minute after a job was submitted or
+changed, then every 15 s while one runs, and every 30 s, after ten
+minutes every minute, while they only wait; and not at all after: once
 the queue lets a job go, `scontrol show job` says how it ended (*Job
 48211 (train): done*, or its state). Enter on a job's row opens its log
 (scontrol's `StdOut=`), which is read again as it grows; Delete cancels
@@ -406,13 +409,24 @@ What it needs:
   typed there is kept in the system's keychain (the login keychain on a
   Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
   KWallet, with `secret-tool`) and answered from it the next time without
-  asking; one that turns out wrong is taken out and asked for again.
-  (A `ControlMaster` in `~/.ssh/config` makes connecting again quicker.)
-- A Linux machine (x86-64 or ARM64) or a Mac of the same kind as this one.
-  The Linux agents are built with GCC 16 in Docker by `src/agent/build.sh`
-  and kept in `src/agent/bin/`; blit carries them inside itself (`#embed`).
-  The Mac's own is built with blit.
-- `/bin/sh`, `uname`, `head` and `mkdir` there, which every such machine has.
+  asking; one that turns out wrong is taken out and asked for again. A
+  one-time code (a verification code, Duo's, an OTP or a token) is never
+  kept.
+  A `ControlMaster` in `~/.ssh/config` is not used: after a change of
+  network a master kept from before holds its dead connection, and
+  connecting again would wait on it (blit keeps one ssh, and its agent
+  outlives it, so connecting again is quick without one).
+  `blit.opt.remote.hosts.NAME.control_master = true` uses it all the same.
+- A Linux machine (x86-64, ARM64, 32-bit ARM, armv7, as a Raspberry Pi's
+  32-bit system is, or RISC-V, riscv64) or a Mac of the same kind as this
+  one. The Linux agents are built with GCC 16 in Docker by
+  `src/agent/build.sh` and kept in `src/agent/bin/`; blit carries them
+  inside itself (`#embed`). The Mac's own is built with blit.
+- `/bin/sh`, `uname`, `head`, `mkdir` and `cksum` there, which every such
+  machine has (without `cksum`, only the copied agent's size is checked).
+- A home there that programs may be run from. Where it is mounted
+  `noexec`, `blit.opt.remote.hosts.NAME.agent_dir` (above) puts the agent
+  in a folder that is not, such as `/scratch/$USER/blit`.
 
 ### Dev containers
 

@@ -3,7 +3,9 @@
 // tab stops. Tab goes to the next stop, Shift+Tab to the one before; a stop
 // that is in more than one place has a caret in each (what is typed goes in
 // at all of them); the stops still to come are marked. The last stop, or Esc,
-// or Tab with the cursor gone from the snippet, ends it.
+// or Tab with the cursor gone from the snippet, ends it. A snippet put in at
+// a stop of another (a call's arguments filled in with another call) is
+// filled in first; at its last stop the outer one goes on from that stop.
 #include <ctime>
 
 #include "app.hpp"
@@ -19,7 +21,9 @@ struct App::SnippetRun {
     std::vector<std::vector<size_t>> stops;  // each stop's places: indices into Editor::spans
     std::vector<std::vector<std::string>> choices;
     size_t at = 0;
-    size_t spans = 0;  // how many spans it made (fewer: an undo dropped them, and it is over)
+    size_t spans = 0;  // how many spans there are with its own (fewer: an undo dropped them, and it is over)
+    size_t base = 0;   // where its own start in Editor::spans (those before are the outer snippet's)
+    std::shared_ptr<SnippetRun> outer;  // the snippet it was put in at a stop of, to go back to
 };
 
 namespace {
@@ -48,13 +52,33 @@ void App::snippet_end() {
     dirty_ = true;
 }
 
+// The snippet in front done: the one it was put in goes on, at the stop it
+// was put in at (its places have moved with the text), or, with none,
+// that is the end.
+void App::snippet_pop() {
+    if (!snippet_ || !snippet_->outer) return snippet_end();
+    Doc* d = find_doc(snippet_->doc);
+    if (!d || d->ed.spans.size() < snippet_->base) return snippet_end();
+    d->ed.spans.resize(snippet_->base);
+    snippet_ = snippet_->outer;
+    for (Editor::Span& s : d->ed.spans) s.sticky = false;
+    for (const size_t i : snippet_->stops[snippet_->at]) d->ed.spans[i].sticky = true;  // (what is typed at its edges still its)
+    dirty_ = true;
+}
+
 // A snippet in place of [from, to): its variables filled in (`selected`:
 // what TM_SELECTED_TEXT is), indented as the line is, then the cursor to its
 // first stop.
 void App::snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected) {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    snippet_end();
+    // Inside the stop of a snippet under way (not its last): that one is
+    // kept, to go on with once this one is done.
+    std::shared_ptr<SnippetRun> outer;
+    if (snippet_live() && snippet_->at + 1 < snippet_->stops.size())
+        for (const size_t i : snippet_->stops[snippet_->at])
+            if (from >= ed.spans[i].a && to <= ed.spans[i].b) outer = snippet_;
+    if (!outer) snippet_end();
     const u64 line = ed.buf.line_of(from), start = ed.buf.line_start(line);
     const std::string line_text = ed.buf.text(start, ed.line_end(line) - start);
     std::string lead;
@@ -108,7 +132,9 @@ void App::snippet_expand(std::string_view body, u64 from, u64 to, const std::str
     snippet_ = std::make_shared<SnippetRun>();
     SnippetRun& r = *snippet_;
     r.doc = d.id;
-    ed.spans.clear();
+    r.outer = outer;
+    if (!outer) ed.spans.clear();
+    r.base = ed.spans.size();
     for (const Snippet::Stop& st : s.stops) {
         std::vector<size_t> places;
         for (const Snippet::Span& sp : st.spans) {
@@ -131,7 +157,7 @@ void App::snippet_go(size_t k) {
     Editor& ed = pane_->doc->ed;
     k = std::min(k, r.stops.size() - 1);
     r.at = k;
-    for (Editor::Span& s : ed.spans) s.sticky = false;
+    for (size_t i = r.base; i < ed.spans.size(); ++i) ed.spans[i].sticky = false;  // (an outer snippet's stop keeps growing with what is typed in this one)
     for (const size_t i : r.stops[k]) ed.spans[i].sticky = true;
     if (cfg_.modal) {
         vim_attach();
@@ -148,7 +174,7 @@ void App::snippet_go(size_t k) {
     }
     const bool last = k + 1 == r.stops.size();
     std::vector<std::string> choices = r.choices[k];
-    if (last) snippet_end();
+    if (last) snippet_pop();
     scroll_to_cursor();
     dirty_ = true;
     if (!last && choices.size() > 1)

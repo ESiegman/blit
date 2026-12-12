@@ -16,6 +16,7 @@ void Wrap::detach() {
     doc_ = 0;
     count_.clear();
     starts_.clear();
+    fit_.clear();
     fen_.clear();
     notes_.clear();
     hints_key_ = ~0ull;
@@ -108,19 +109,51 @@ void Wrap::set(Editor* ed, u64 doc, const Folds* folds, u64 folds_gen, u32 width
         ed_ = ed;
         if (ed_) ed_->listen(this);
     }
+    // (Only the width changed, as each frame of a window or split being
+    // dragged does: a line known to fit in one row at the new width is
+    // not looked at again; only those that may not are measured.)
+    const bool only_width = ed == ed_ && doc == doc_ && tab == tab_ && folds_gen == folds_gen_ && folds == folds_ && ed_ && count_.size() == ed_->buf.line_count() &&
+                            fit_.size() == count_.size();
     doc_ = doc, folds_ = folds, folds_gen_ = folds_gen, width_ = width, tab_ = tab;
     if (folds_ && ed_) folds_->sync(ed_->buf, ed_->revision());  // (what is hidden, as the text is now)
     const u64 lines = ed_ ? ed_->buf.line_count() : 0;
+    if (only_width) {
+        for (u64 l = 0; l < lines; ++l) {
+            if (count_[l] != 0 && fit_[l] <= width) {
+                count_[l] = 1;
+                starts_[l].clear();
+            } else if (count_[l] != 0) {
+                measure(l);
+            }
+        }
+        tree();
+        return;
+    }
     count_.assign(lines, 1);
     starts_.assign(lines, {});
+    fit_.assign(lines, ~0u);
     for (u64 l = 0; l < lines; ++l) measure(l);
     tree();
+}
+
+u32 Wrap::fits_in(u64 line) const {
+    const Buffer& b = ed_->buf;
+    const u64 s = b.line_start(line), e = ed_->line_end(line);
+    if (e - s <= 512) {  // (plain ASCII with no tab: as many columns as bytes)
+        char buf[512];
+        const u64 n = b.read(s, buf, e - s);
+        bool plain = n == e - s;
+        for (u64 i = 0; plain && i < n; ++i) plain = static_cast<u8>(buf[i]) >= 0x20 && static_cast<u8>(buf[i]) < 0x7F;
+        if (plain) return static_cast<u32>(n);
+    }
+    return width_;
 }
 
 void Wrap::measure(u64 line) {
     if (folds_ && folds_->hidden(line)) {
         count_[line] = 0;
         starts_[line].clear();
+        if (line < fit_.size()) fit_[line] = ~0u;
         return;
     }
     std::span<const Hint> notes;
@@ -130,6 +163,7 @@ void Wrap::measure(u64 line) {
         notes = line_hints_;
     }
     count_[line] = line_rows(*ed_, line, width_, tab_, &starts_[line], notes);
+    if (line < fit_.size()) fit_[line] = count_[line] == 1 ? (notes.empty() ? fits_in(line) : width_) : ~0u;
 }
 
 u32 Wrap::line_rows(const Editor& ed, u64 line, u32 width, u32 tab, std::vector<u32>* starts, std::span<const Hint> notes) {
@@ -235,6 +269,26 @@ void Wrap::tree() {
     }
 }
 
+// The Fenwick tree made again from `line` on: each node there is its own
+// count, then given those of the nodes under it, which for the nodes before
+// `line` (unchanged) are added as they are.
+void Wrap::tree_from(u64 line) {
+    const size_t n = count_.size();
+    if (line == 0 || fen_.size() > n + 1 + 4096 || fen_.size() + 4096 < n + 1) return tree();  // (most of it anyway, or grown far)
+    const size_t keep = std::min<size_t>(line, n);
+    fen_.resize(n + 1);
+    for (size_t i = keep + 1; i <= n; ++i) fen_[i] = count_[i - 1];
+    // (The nodes before it whose parents are after it: their sums go up.)
+    for (size_t i = 1; i <= keep; ++i) {
+        const size_t up = i + (i & (~i + 1));
+        if (up > keep && up <= n) fen_[up] += fen_[i];
+    }
+    for (size_t i = keep + 1; i <= n; ++i) {
+        const size_t up = i + (i & (~i + 1));
+        if (up <= n) fen_[up] += fen_[i];
+    }
+}
+
 void Wrap::add(u64 line, i64 by) {
     for (size_t i = line + 1; i < fen_.size(); i += i & (~i + 1)) fen_[i] = static_cast<u64>(static_cast<i64>(fen_[i]) + by);
 }
@@ -327,12 +381,14 @@ void Wrap::on_edit(const TextEdit& e) {
         if (new_last > old_last) {
             count_.insert(count_.begin() + static_cast<std::ptrdiff_t>(old_last + 1), new_last - old_last, 1);
             starts_.insert(starts_.begin() + static_cast<std::ptrdiff_t>(old_last + 1), new_last - old_last, {});
+            if (fit_.size() >= old_last + 1) fit_.insert(fit_.begin() + static_cast<std::ptrdiff_t>(old_last + 1), new_last - old_last, ~0u);
         } else {
             count_.erase(count_.begin() + static_cast<std::ptrdiff_t>(new_last + 1), count_.begin() + static_cast<std::ptrdiff_t>(old_last + 1));
             starts_.erase(starts_.begin() + static_cast<std::ptrdiff_t>(new_last + 1), starts_.begin() + static_cast<std::ptrdiff_t>(old_last + 1));
+            if (fit_.size() >= old_last + 1) fit_.erase(fit_.begin() + static_cast<std::ptrdiff_t>(new_last + 1), fit_.begin() + static_cast<std::ptrdiff_t>(old_last + 1));
         }
         for (u64 l = first; l <= new_last && l < count_.size(); ++l) measure(l);
-        tree();
+        tree_from(first);  // (the sums before the edit's first line are as they were)
         return;
     }
     for (u64 l = first; l <= new_last && l < count_.size(); ++l) {

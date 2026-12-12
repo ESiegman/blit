@@ -97,6 +97,10 @@ def test_rocgdb_read(t):
     t.check("info threads: its waves grouped, the program's threads not among them", got[:5],
             ["6|7 GPU waves in 1 dispatch · stopped: wave (0,0,0)/0 at k.hip:8 (thread 6)", "0|", "6|Dispatch 1:1:1 · vadd · 7 waves", "6|  k.hip:8 · 7 waves", "6|  ▶ (0,0,0)/0         thread 6"])
     t.check("each wave a line, with its thread", got[-1], "12|    (3,0,0)/0         thread 12")
+    with open(rocgdb(t, "info-threads.txt")) as f:
+        t.write("whole.txt", f.read().replace(" at k.hip:", " at /work/proj/src/k.hip:"))
+    got = run_tool(b, "waves", t.path("whole.txt"), "", "/work/proj").splitlines()
+    t.check("a whole path: shown from the project's folder", got[0], "6|7 GPU waves in 1 dispatch · stopped: wave (0,0,0)/0 at src/k.hip:8 (thread 6)")
     lanes = run_tool(b, "lanes", rocgdb(t, "info-lanes-partial.txt")).splitlines()
     t.check("info lanes: active and not, the current one", [lanes[0], lanes[7], lanes[8], len(lanes)], ["*0 A [0,0,0]", "7 A [7,0,0]", "8 I [8,0,0]", 32])
     t.check("exec as the lane row: eight to a group", run_tool(b, "lanecells", "0xff", "32").splitlines()[0], "████████ ········ ········ ········")

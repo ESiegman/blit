@@ -38,8 +38,18 @@ u32 TraceIndex::name(std::string_view text) {
 
 u32 TraceIndex::detail(std::string text) {
     if (text.empty()) return 0;
+    if (const auto it = detail_ids_.find(text); it != detail_ids_.end()) return it->second;
     details_.push_back(std::move(text));
-    return static_cast<u32>(details_.size() - 1);
+    const u32 id = static_cast<u32>(details_.size() - 1);
+    detail_ids_.emplace(details_.back(), id);
+    return id;
+}
+
+void TraceIndex::span_with(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, u32 det) {
+    if (track >= tracks_.size()) return;
+    TraceSpan s;
+    s.t0 = t0, s.t1 = std::max(t0, t1), s.track = track, s.name = name(nm), s.corr = corr, s.detail = det < details_.size() ? det : 0;
+    spans_.push_back(s);
 }
 
 void TraceIndex::span(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, std::string det, std::string_view place) {

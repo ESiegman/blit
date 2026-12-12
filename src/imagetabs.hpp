@@ -75,6 +75,14 @@ public:
     static void repoint(ImageView& v, const std::string& full);
     static u64 source(const ImageView& v);
     static void name(ImageView& v, std::string name);  // what its bottom row calls it (else its file's name)
+    // The view centred on a point of the picture (fx, fy: 0 to 1 across it),
+    // zoomed in to `zoom` (pixels of the window to one of the picture) if it
+    // is further out than that.
+    static void center(ImageView& v, double fx, double fy, double zoom);
+    // A view's own bottom row (a schematic's, the treemap's): what it says of
+    // what is shown, and the view's keys ({"h j k l", "move"}), in place of a
+    // picture's size and its zoom's keys. Nothing given: a picture's.
+    static void footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints);
 
     // The views on show, each where its tab is, drawn in frame `frame`.
     struct Placed {

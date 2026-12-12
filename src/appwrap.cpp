@@ -1,6 +1,6 @@
 // Soft wrap in the window: whether a split's file wraps (editor.soft_wrap,
 // or its language in editor.soft_wrap_languages, or the file's own choice
-// with "Toggle soft wrap"), and the split's map (wrap.hpp), kept for the
+// with "Soft wrap (on or off)"), and the split's map (wrap.hpp), kept for the
 // split's width, which what goes by rows asks: the view, the cursor, a
 // click, the moves up and down, the line numbers.
 #include <algorithm>
@@ -134,7 +134,7 @@ const Wrap* App::wrap_on() const {
     return p && p->wrap && p->doc && p->wrap->doc() == p->doc->id ? p->wrap.get() : nullptr;
 }
 
-// "Toggle soft wrap": the file in front wraps, or not, whatever the settings say.
+// "Soft wrap (on or off)": the file in front wraps, or not, whatever the settings say.
 void App::wrap_toggle() {
     Doc& d = *pane_->doc;
     d.wrap_choice = wrap_on() ? 0 : 1;
