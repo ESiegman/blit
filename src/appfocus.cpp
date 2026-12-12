@@ -22,6 +22,19 @@ void App::focus_toggle(u8 mode) {
     // The text's size: larger for showing, as it was otherwise.
     const float want = focus_mode_ == kFocusShow ? (cfg_.presentation_size > 0 ? cfg_.presentation_size : std::round(focus_pt_ * 1.6f)) : focus_pt_;
     if (focus_mode_ == kFocusShow || was == kFocusShow) zoom(want - pt_);
+    // (Presenting, the terminals' split goes: with no tab bar or divider, the
+    // build's output read as part of the file. Back as it was after.)
+    if (focus_mode_ == kFocusShow && was != kFocusShow) {
+        focus_dock_ = dock_pane() != nullptr;
+        if (focus_dock_) dock_hide();
+        md_present();  // (a Markdown file: presented as its preview, slide by slide)
+    } else if (was == kFocusShow && focus_mode_ != kFocusShow) {
+        if (std::exchange(focus_dock_, false)) dock_show(pane_);
+        // (The Markdown file's own tab in front again, where it is in this split.)
+        if (const u64 src = std::exchange(focus_md_source_, 0); src && pane_)
+            for (size_t i = 0; i < pane_->docs.size(); ++i)
+                if (pane_->docs[i]->id == src) tab_show(i);
+    }
     if (focus_mode_ == kFocusNone) {
         if (win_ && !focus_full_) SDL_SetWindowFullscreen(win_, false);
     }

@@ -113,7 +113,24 @@ struct Line {
     bool rule = false;  // a horizontal line instead of text
     // A stretch to draw differently (the argument being typed).
     u32 mark0 = 0, mark1 = 0, mark_ink = 0, mark_style = 0;
+    // Or runs of their own (code in its colours): each one's end in bytes, ink and style.
+    std::vector<std::array<u32, 3>> runs = {};
 };
+
+// A line's runs from byte `from` for `len` bytes, after `pre` bytes of the
+// line's own ink (a wrapped line's piece, indented).
+std::vector<std::array<u32, 3>> runs_of(const Line& l, size_t pre, size_t from, size_t len) {
+    std::vector<std::array<u32, 3>> out;
+    if (l.runs.empty()) return out;
+    if (pre) out.push_back({static_cast<u32>(pre), l.ink, l.style});
+    u32 at = 0;
+    for (const auto& r : l.runs) {
+        const size_t a = std::max<size_t>(at, from), b = std::min<size_t>(r[0], from + len);
+        if (b > a) out.push_back({static_cast<u32>(pre + b - from), r[1], r[2]});
+        at = r[0];
+    }
+    return out;
+}
 
 // Breaks lines that are wider than `width`, at spaces where there are any.
 // At most max_rows lines come back; a last line of "…" says there was more.
@@ -147,6 +164,7 @@ std::vector<Line> wrap(const std::vector<Line>& in, u32 width, size_t max_rows) 
             Line piece = l;
             piece.mark0 = piece.mark1 = 0;
             piece.text = (first ? std::string() : std::string(indent, ' ')) + std::string(rest.substr(0, fit));
+            piece.runs = runs_of(l, first ? 0 : indent, static_cast<size_t>(rest.data() - l.text.data()), fit);
             out.push_back(std::move(piece));
             rest.remove_prefix(fit);
             while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
@@ -169,6 +187,14 @@ void set_lines(TextBox& box, Font& font, const std::vector<Line>& lines, u32 min
         const Line& l = lines[r];
         if (l.rule) {
             for (u32 c = 0; c < box.cols; ++c) box.put(font, r, c, "\xE2\x94\x80", kInkMuted);  // a box-drawing dash
+        } else if (!l.runs.empty()) {
+            u32 at = 0, c = 0;
+            for (const auto& run : l.runs) {
+                if (run[0] <= at || run[0] > l.text.size()) continue;
+                c = box.put(font, r, c, std::string_view(l.text).substr(at, run[0] - at), run[1], run[2]);
+                at = run[0];
+            }
+            if (at < l.text.size()) box.put(font, r, c, std::string_view(l.text).substr(at), l.ink, l.style);
         } else if (l.mark1 > l.mark0 && l.mark1 <= l.text.size()) {
             u32 c = box.put(font, r, 0, std::string_view(l.text).substr(0, l.mark0), l.ink, l.style);
             c = box.put(font, r, c, std::string_view(l.text).substr(l.mark0, l.mark1 - l.mark0), l.mark_ink, l.mark_style);
@@ -814,18 +840,94 @@ void App::sync_lsp() {
     } else if (news & Lsp::kCompletion) {
         dirty_ = true;  // (an item's documentation filled in)
     }
+    if (news & Lsp::kInspect) lab_inspected();  // (the Inspector's answers: apptargets.cpp)
     if ((news & Lsp::kHover) && a.hover_pending && lsp_.hover_offset() == a.hover_off) {
         a.hover_pending = false;
         const std::vector<InfoLine>& lines = lsp_.hover_lines();
         if (!lines.empty()) {
             if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+            // Drawn to be read at a glance: the heading's kind quiet and its
+            // name bold in the colour the editor gives that kind of name; the
+            // declaration, types and parameters in the code's colours; the
+            // labels of the rest ("Type:", "provided by") quiet.
+            const Doc& doc = *pane_->doc;
+            const std::string lang = doc.syntax.language();
+            const ThemeColors tc = cfg_.theme(dark());
+            auto ink_of = [&](std::string_view cap) -> std::array<u32, 2> {
+                const std::vector<std::string>& names = doc.syntax.style_names();
+                for (std::string_view c = cap; !c.empty(); c = c.substr(0, c.rfind('.') == std::string_view::npos ? 0 : c.rfind('.'))) {
+                    for (size_t k = 1; k < names.size() && k < 256; ++k)
+                        if (names[k] == c && doc.style_bits[k]) return {(doc.style_bits[k] >> kCellInkShift) & 31u, (doc.style_bits[k] >> Font::kStyleShift) & (Font::kStyles - 1)};
+                    if (c.find('.') == std::string_view::npos) break;
+                }
+                const Rgb want = tc.syntax_color(cap);
+                for (u32 k = 1; k < kInkSyntaxEnd; ++k)
+                    if (theme_.palette[k][0] == want.r && theme_.palette[k][1] == want.g && theme_.palette[k][2] == want.b) return {k, 0};
+                return {0, 0};
+            };
+            auto code_runs = [&](std::string_view code, size_t at, std::vector<std::array<u32, 3>>* runs) {
+                const auto caps = code_captures(lang, code);
+                if (caps.empty()) {
+                    runs->push_back({static_cast<u32>(at + code.size()), 0, 0});
+                    return;
+                }
+                for (const auto& [end, cap] : caps) {
+                    const std::array<u32, 2> k = cap.empty() ? std::array<u32, 2>{0, 0} : ink_of(cap);
+                    runs->push_back({static_cast<u32>(at + end), k[0], k[1]});
+                }
+            };
+            bool headed = false, in_params = false;
             for (const InfoLine& l : lines) {
                 Line out;
                 out.text = l.text;
                 out.rule = l.kind == InfoLine::kRule;
+                const std::string_view t = l.text;
                 if (l.kind == InfoLine::kHeading) {
                     out.ink = ink::kHeading.ink;
                     out.style = ink::kHeading.style;
+                    // ("function step", "field mass", "class Body": the kind, then the name.)
+                    if (const size_t sp = t.find(' '); !headed && sp != std::string_view::npos && sp < 24 && t.find(' ', sp + 1) == std::string_view::npos) {
+                        static const std::pair<std::string_view, std::string_view> kKinds[] = {
+                            {"function", "function"}, {"method", "function.method"}, {"constructor", "constructor"}, {"destructor", "function.method"}, {"field", "property"},
+                            {"property", "property"}, {"variable", "variable"}, {"param", "variable.parameter"}, {"parameter", "variable.parameter"}, {"class", "type"},
+                            {"struct", "type"}, {"union", "type"}, {"enum", "type"}, {"type-alias", "type"}, {"typedef", "type"}, {"type", "type"}, {"concept", "type"},
+                            {"macro", "function.macro"}, {"namespace", "module"}, {"enumerator", "constant"}, {"constant", "constant"}, {"template", "type"}};
+                        std::string_view cap = "variable";
+                        for (const auto& [k, c] : kKinds)
+                            if (t.substr(0, sp) == k) cap = c;
+                        std::array<u32, 2> k = ink_of(cap);
+                        out.runs = {{static_cast<u32>(sp + 1), kInkMuted, 0}, {static_cast<u32>(t.size()), k[0], k[1] | Font::kBold}};
+                    }
+                    headed = true;
+                } else if (l.kind == InfoLine::kCode) {
+                    code_runs(t, 0, &out.runs);
+                } else if (l.kind == InfoLine::kProse) {
+                    // (clangd's facts, a label and a value; a parameter of the list after "Parameters:".)
+                    static const std::string_view kCodeAfter[] = {"Type: ", "\xE2\x86\x92 ", "Value = ", "Value: "};
+                    static const std::string_view kQuiet[] = {"provided by ", "Provided by ", "Parameters", "Template parameters", "Size: ", "Offset: ", "Passed ", "// In "};
+                    bool done = false;
+                    for (const std::string_view lead : kCodeAfter)
+                        if (!done && t.starts_with(lead) && t.size() > lead.size()) {
+                            out.runs.push_back({static_cast<u32>(lead.size()), kInkMuted, 0});
+                            code_runs(t.substr(lead.size()), lead.size(), &out.runs);
+                            done = true;
+                        }
+                    if (!done && in_params && t.starts_with("- ")) {
+                        out.runs.push_back({2, kInkMuted, 0});
+                        code_runs(t.substr(2), 2, &out.runs);
+                        done = true;
+                    }
+                    for (const std::string_view lead : kQuiet)
+                        if (!done && t.starts_with(lead)) {
+                            const size_t colon = t.find(": ");
+                            if (lead.ends_with(": ") && colon != std::string_view::npos) out.runs = {{static_cast<u32>(colon + 2), kInkMuted, 0}, {static_cast<u32>(t.size()), 0, 0}};
+                            else out.ink = kInkMuted;
+                            done = true;
+                        }
+                    if (t.starts_with("Parameters") || t.starts_with("Template parameters")) in_params = true;
+                    else if (!t.starts_with("- ")) in_params = false;
+                } else {
+                    in_params = false;
                 }
                 a.hover_lines.push_back(std::move(out));
             }
@@ -2650,6 +2752,54 @@ void App::show_hover(u64 off, bool at_cursor) {
     }
     a.hover_open = !a.hover_lines.empty();
     if (periph_hover(off)) a.hover_pending = true;
+    // Stopped in the debugger: the value of what the name is (with the
+    // members before it: p->pos.x), first, as the debugger has it now.
+    if (w1 > w0 && debug_stopped()) {
+        const Buffer& tb = pane_->doc->ed.buf;
+        const u64 ls = tb.line_start(tb.line_of(w0));
+        const std::string before = tb.text(ls, w0 - ls);
+        size_t e0 = before.size();
+        for (;;) {  // (back over ".name" and "->name")
+            size_t k = e0;
+            if (k >= 1 && before[k - 1] == '.') k -= 1;
+            else if (k >= 2 && before[k - 2] == '-' && before[k - 1] == '>') k -= 2;
+            else break;
+            size_t n = k;
+            while (n > 0 && word_byte(static_cast<u8>(before[n - 1]))) --n;
+            if (n == k) break;
+            e0 = n;
+        }
+        const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
+        const u64 asked = off;
+        if (!expr.empty() && !std::isdigit(static_cast<unsigned char>(expr[0])))
+            if (debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
+                    Assist& h = *assist_;
+                    if (h.hover_off != asked) return;
+                    std::vector<Line> lines;
+                    for (char& ch : value)
+                        if (ch == '\n' || ch == '\r') ch = ' ';
+                    if (value.size() > 400) value = value.substr(0, 400) + "\xE2\x80\xA6";
+                    Line l;
+                    l.text = expr + " = " + value;
+                    l.ink = ink::kStrong.ink, l.style = ink::kStrong.style;
+                    // (the value in its kind's colour, the name bold before it)
+                    const Ink vin = value_ink_in_editor(tab_looks(), value);
+                    l.mark0 = static_cast<u32>(expr.size() + 3), l.mark1 = static_cast<u32>(l.text.size());
+                    l.mark_ink = vin.ink, l.mark_style = vin.style;
+                    lines.push_back(std::move(l));
+                    if (!type.empty()) {
+                        Line t;
+                        t.text = type + "  \xC2\xB7  the debugger's value now";
+                        t.ink = kInkMuted;
+                        lines.push_back(std::move(t));
+                    }
+                    if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+                    h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+                    h.hover_open = true;
+                    dirty_ = true;
+                }))
+                a.hover_pending = true;
+    }
     if (lsp_.can_hover() && w1 > w0) {
         lsp_.hover(off);
         a.hover_pending = true;
@@ -2711,7 +2861,7 @@ void App::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_.ready() && !script_sources(true)) || a.comp_open || dragging_ || a.mouse_line < 0) return;
+    if ((!lsp_.ready() && !script_sources(true) && !debug_stopped()) || a.comp_open || dragging_ || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= pane_->doc->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = pane_->doc->ed.buf.line_start(line), end = pane_->doc->ed.line_end(line);
@@ -2733,7 +2883,7 @@ void App::hover_quiet() {
 
 void App::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_.ready() && !script_sources(true)) return;
+    if (!lsp_.ready() && !script_sources(true) && !debug_stopped()) return;
     a.mouse_x = x;
     a.mouse_y = y;
     const int cw = text_cw(), ch = text_ch();
@@ -4032,21 +4182,25 @@ void App::lens_run(size_t i) {
             lsp_.references(h.k, false);  // (those counted: not the definition itself)
             return;
         }
-        const std::vector<CodeLens>* list = lsp_.lenses(pane_->doc->id);
-        if (!list || h.k >= list->size()) return;
-        const CodeLens& l = (*list)[h.k];
-        if (l.name.empty()) return;  // (says something, does nothing)
-        if (lsp_.runs_command(l.name)) {
-            LspAction x;
-            x.title = l.title;
-            x.command = l.command;
-            lsp_.execute(x);
-        } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
-            a.refs_pending = true;
-            lsp_.references(l.off, false);
-        } else if (!client_command(l.command, 0)) {
-            notify(l.name + " is a command of another editor's, which blit does not have", 1);
-        }
+        lens_do(pane_->doc->id, h.k);
+    }
+}
+
+void App::lens_do(u64 doc, size_t k) {
+    const std::vector<CodeLens>* list = lsp_.lenses(doc);
+    if (!list || k >= list->size()) return;
+    const CodeLens& l = (*list)[k];
+    if (l.name.empty()) return;  // (says something, does nothing)
+    if (lsp_.runs_command(l.name)) {
+        LspAction x;
+        x.title = l.title;
+        x.command = l.command;
+        lsp_.execute(x);
+    } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
+        assist_->refs_pending = true;
+        lsp_.references(l.off, false);
+    } else if (!client_command(l.command, 0)) {
+        notify(l.name + " is a command of another editor's, which blit does not have", 1);
     }
 }
 

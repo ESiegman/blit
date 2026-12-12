@@ -155,6 +155,7 @@ public:
 
     bool debug_running() const;
     bool debug_stopped() const;  // (stopped at a breakpoint, a step's end, a fault)
+    u64 debug_stops() const;     // (how many times it has stopped: one stop told from the next)
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
@@ -225,6 +226,7 @@ public:
     void debug_fault_look();
     void debug_fault_cm(u64 gen);
     void debug_fault_done(u64 gen);
+    void debug_fault_task(u64 gen, size_t i);  // (the RTOS task that was running, by its kernel's current-task pointer)
     void debug_fault_take();
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
@@ -239,6 +241,8 @@ public:
     void debug_periph_stopped();
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
+    bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);  // (a name's value under the mouse, while stopped)
+    bool debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then);  // (the Inspector's: told whether it could be)
     std::string debug_periph_dump();  // (the tests: the tab's lines)
     // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
     void debug_live_open();                   // "Show the live watch"
@@ -260,6 +264,13 @@ public:
     std::string debug_probe_words(size_t i) const;
     void debug_probe_marks(std::span<const View> views);
     std::string debug_probe_dump();
+    // The probes' notes in view vi as last drawn: each one's line, column and words ("â " first, as put).
+    struct ProbeNote {
+        u64 line;
+        u32 col;
+        std::string text;
+    };
+    std::vector<ProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
     void debug_live_trigger();         // "Set the live watch's trigger..."
     void debug_live_rearm();           // (a single capture's: armed again)
@@ -267,6 +278,7 @@ public:
     // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
+    std::string debug_fault_title() const;  // (the fault stopped at, in a few words; "" for none)
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
     // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
     void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
@@ -310,6 +322,7 @@ public:
     // (the Python frames where the interpreter's frames run them, between
     // the C and C++ frames), the keys going to whichever side has stopped.
     void debug_mixed_start();
+    void debug_mixed_arm();  // (the next Python session, a test's too, gets the native debugger beside it)
     std::string debug_mixed_dump();  // (the tests: that stack, inner first)
     // The debugger's signals (gdb's `info signals`, lldb's `process handle`)
     // in a tab: each stops the program, is said, is passed to it or not.
@@ -395,6 +408,7 @@ public:
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
+    void debug_watch_add(const std::string& expr);  // (an expression watched, not watched yet; the Debug tab shown)
     void debug_expand(u32 i);
     void debug_sync();
     void debug_evaluate(const std::string& start = {});
@@ -482,5 +496,10 @@ private:
     bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
     bool nan_traps_ = false;  // "Stop at the first NaN": each native session's floating-point exceptions trapped, a Python one's NumPy made to raise
 };
+
+// A value's ink among an editor's or a popup's (the theme's palette, whose
+// syntax inks are given out as the documents on show use them): its kind's
+// syntax colour where the palette has it, an address quiet, the rest plain.
+Ink value_ink_in_editor(const TabLooks& looks, std::string_view value);
 
 }  // namespace blit

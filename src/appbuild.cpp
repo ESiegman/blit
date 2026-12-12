@@ -216,7 +216,29 @@ std::string App::path_mapped(const std::string& path) {
 
 void App::run_args_pick() {
     const BuildTask* rc = run_config();
-    if (!rc) return notify("No run configuration is chosen: the Build tab's Run button runs one (.blit/run.json)", 1);
+    if (!rc) {
+        // (None chosen, and the build made one program: a configuration for
+        // it, chosen, then its arguments asked.)
+        std::vector<std::string> progs = build_programs();
+        if (progs.empty() && !build_program().empty()) progs.push_back(build_program());
+        const std::string root = build_root();
+        if (progs.size() != 1 || root.empty()) return notify(progs.empty() ? "Nothing to run yet: build the project first" : "Choose the program to run first: the Build tab's Run button lists them", 1);
+        const std::string rel = progs[0].starts_with(root + "/") ? progs[0].substr(root.size() + 1) : progs[0];
+        const std::string leaf = rel.substr(rel.rfind('/') + 1);
+        auto json_quote = [](const std::string& v) {
+            std::string o = "\"";
+            for (const char c : v) o += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+            return o + "\"";
+        };
+        std::string why;
+        if (!run_json_add(root + "/" + kRunConfigs, "{ \"name\": " + json_quote(leaf) + ", \"program\": " + json_quote(rel) + ", \"args\": [], \"cwd\": \".\" }", &why))
+            return notify("Cannot add a configuration to " + std::string(kRunConfigs) + ": " + why, 1);
+        build_changed();
+        build_when_ready([this, leaf] {
+            if (run_config_choose(leaf)) run_args_pick();
+        });
+        return;
+    }
     const std::string name = rc->name;
     std::vector<std::string> past = run_args_[name];
     if (std::ranges::find(past, rc->args) == past.end() && !rc->args.empty()) past.push_back(rc->args);  // (its own, last)
@@ -360,6 +382,7 @@ bool App::build_has_matlab() const { return buildui_->builds.build_has_matlab();
 u64 App::build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) { return buildui_->builds.build_run_on(row, dir, task); }
 void App::build_note(const std::string& row, const std::string& words) { buildui_->builds.build_note(row, words); }
 void App::build_run(int index, const std::string& chosen) { buildui_->builds.build_run(index, chosen); }
+void App::build_default() { buildui_->builds.build_default(); }
 bool App::build_run_named(const std::string& name, bool choose) { return buildui_->builds.build_run_named(name, choose); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
@@ -367,6 +390,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
+    test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     pio_programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
@@ -376,6 +400,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
         then(status);
     }
 }
+std::string App::build_run_command(u64 doc) const { return buildui_ ? buildui_->builds.run_command(doc) : std::string(); }
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }

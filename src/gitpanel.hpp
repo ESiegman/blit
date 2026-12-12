@@ -149,6 +149,7 @@ struct GitModel {
     std::string note;   // how the last one went
     std::string said;   // all git said when it failed (Enter or a click on the note shows it), when the note is less
     std::string new_tree;  // the working tree New worktree is making (opened once it is made)
+    std::string merging;   // the branch the last merge was of (offered again with --autostash when changes were in its way)
     bool note_bad = false;
     bool scanning = false;     // a commit's changes being looked at for secrets (the commit made when they have been)
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
