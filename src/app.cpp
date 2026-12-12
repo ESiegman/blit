@@ -278,7 +278,8 @@ bool App::init(std::string* err) {
 #else
     const std::string mine = std::to_string(::getpid());
 #endif
-    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored)) fs_write(loading, mine, &ignored);
+    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored))
+        (void)fs_write(loading, mine, &ignored);  // (not marked: a stop while loading goes unnoticed next time, nothing worse)
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (std::string now; !loading.empty() && fs_read(loading, &now) && now == mine) std::remove(loading.c_str());  // (not another blit's, started since)
     if (stopped_loading)
