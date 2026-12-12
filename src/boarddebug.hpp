@@ -42,6 +42,13 @@ struct BoardDebug {
 // when nothing says.
 std::string board_preset(const Board& b);
 
+// The QEMU machine a board's firmware runs on (qemu-system-arm -M): its
+// debug.machine, else the one QEMU has for its chip (an STM32F405's
+// netduinoplus2, an STM32L475's b-l475e-iot01a, an nRF51's microbit; an
+// ESP32's own, in Espressif's QEMU, is the chip's name). "" with why
+// when QEMU emulates none for it (an STM32H7: debug.machine names one).
+std::string qemu_machine(const Board& b, std::string* why);
+
 // What a board's preset starts: `elf` the ELF's path as the debugger's
 // machine has it; `attach`, the running board as it is (no reset, no
 // flash, no run to main); `load`, gdb loads the image itself, for a board

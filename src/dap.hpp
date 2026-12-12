@@ -32,7 +32,7 @@ public:
         std::string name;      // the command or the event
         i64 seq = 0, request_seq = 0;
         bool success = true;
-        std::string message;   // why a request failed (its message, else its body.error's format filled in)
+        std::string message;   // why a request failed (its message, else its body.error's format filled in; one whose answer was not JSON: so said)
         std::shared_ptr<json::Doc> doc;
         json::Value body() const { return doc ? doc->root()["body"] : json::Value(); }
     };
@@ -67,6 +67,14 @@ public:
     // given up (DAP's cancel, for an adapter that supportsCancelRequest): how many.
     size_t cancel_open();
     size_t open_count() const { return open_.size(); }
+    // Requests not answered after a while (a hung stackTrace, variables or
+    // evaluate): with a deadline set, the client is woken (notify) that long
+    // after each is sent, and overdue() names the oldest such request
+    // unanswered that long (not a pause, a step or an ending's, which are
+    // waited for otherwise). False: none.
+    void set_deadline(u64 ns) { deadline_ns_ = ns; }
+    void deadlines_from_now();  // (those unanswered counted from now: the program has stopped, and they are answered now)
+    bool overdue(std::string* command, i64* seq);
     // The adapter is let go of, on a thread of its own that holds what it
     // needs (the main thread waits for none of it): given up to grace_ms first
     // to end of itself (after a disconnect, so that it can let go of the
@@ -82,7 +90,14 @@ public:
 private:
     std::shared_ptr<Link> link_;
     std::vector<std::pair<i64, Done>> waiting_;  // (main thread only)
-    std::vector<std::pair<i64, std::string>> open_;  // every request unanswered, and its command
+    struct Open {
+        i64 seq = 0;
+        std::string command;
+        u64 sent_ns = 0;  // (a steady clock's)
+    };
+    std::vector<Open> open_;  // every request unanswered, its command and when it was sent
+    u64 deadline_ns_ = 0;
+    void wake_for(const Open& o);
     std::deque<std::string> log_;
     u64 log_count_ = 0;
     void log_line(std::string line);

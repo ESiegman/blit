@@ -748,8 +748,9 @@ debugger blit has not, says so on its row and is not run.
 They are not yours, so none runs before the folder is trusted: the first
 time one is run (or F5 debugs one), blit asks, showing what it runs, and
 remembers the answer for that folder (and those in it) on that machine,
-in its cache (`trusted-folders`). Your own `.blit/` files run without
-asking.
+in its cache (`trusted-folders`). A folder's `.blit/tasks.json` and
+`.blit/run.json` wait the same way until the folder is trusted (see
+Trusting a folder in plugins.md).
 
 ## Tests
 
@@ -832,6 +833,19 @@ values are each on a line, under each other, the part where they differ
 lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
+
+**In the tab.** Up and Down go through the tests and their headings
+(a build folder, a file, a class): Enter on a heading runs every test
+under it, Left shuts it and Right opens it again. / shows only the
+tests whose name has what is typed, Shift+F only those that failed,
+Shift+N only those not run; Esc shows them all again. s stops a run
+under way (again: kills it), and one run is had at a time. CTest runs
+its tests at once, as many as the machine has cores
+(`CTEST_PARALLEL_LEVEL` where it is set; `blit.opt.test.jobs = 1` runs
+them one at a time). A run of several runners (CTest and pytest, say)
+fails if any of them failed, not only the last. A CTest test is debugged
+in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
+(valgrind, env, timeout) in front of its program.
 
 **Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
 runs the test at the cursor (or the one chosen in the tab) again and

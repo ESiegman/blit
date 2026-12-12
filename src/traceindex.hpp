@@ -11,6 +11,7 @@
 //
 // Nothing here knows of windows or of the app (the standard library and
 // common.hpp only), so that blit's agent can carry it too.
+#include <deque>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -48,11 +49,17 @@ struct TraceCell {
 
 class TraceIndex {
 public:
+    TraceIndex() = default;
+    TraceIndex(const TraceIndex&) = delete;  // (detail_ids_ points into its own details_)
+    TraceIndex& operator=(const TraceIndex&) = delete;
+    TraceIndex(TraceIndex&&) = default;
+    TraceIndex& operator=(TraceIndex&&) = default;
     // --- Building (then finish()).
     u32 track(const std::string& name, i32 parent, TraceKind kind, u32 order = 0);
     u32 name(std::string_view text);  // its id (0 is "")
     u32 detail(std::string text);     // its id (0 is none)
     void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
+    void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail);  // (its detail's id, from detail())
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.
@@ -93,7 +100,8 @@ private:
     std::vector<TraceSpan> spans_;
     std::vector<std::string> names_{""};
     std::unordered_map<std::string, u32> name_ids_;
-    std::vector<std::string> details_{""};
+    std::deque<std::string> details_{""};  // (a deque: each stays where it is, for detail_ids_)
+    std::unordered_map<std::string_view, u32> detail_ids_;  // (the same text is kept once: a trace's spans often say the same)
     std::vector<std::vector<std::pair<u64, double>>> counters_;
     std::vector<std::vector<std::pair<u64, u32>>> instants_;
     std::unordered_multimap<u64, u32> by_corr_;

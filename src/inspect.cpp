@@ -432,6 +432,10 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
     (void)diffs;
 
     InspectTiles& ts = *tiles_;
+    if (ts.device_gen != gpu.device_generation()) {  // (the GPU's device made again: the tiles made again on it)
+        ts.device_gen = gpu.device_generation();
+        ts.drop(gpu);
+    }
     if (part_new_) {  // (a part fetched: the last one's tiles let go of)
         for (InspectTiles::Tile& tl : ts.tiles)
             if (tl.which == 4 && tl.image) gpu.image_drop(tl.image), tl.image = 0;

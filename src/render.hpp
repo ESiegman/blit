@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -165,7 +166,9 @@ struct FrameStats {
 
 class Renderer {
 public:
-    enum Result { kDrawn, kSkipped, kFailed };
+    // kLost: the GPU device (or the window's surface) is gone; recover()
+    // makes it again.
+    enum Result { kDrawn, kSkipped, kFailed, kLost };
     enum PresentMode { kVsync, kImmediate, kMailbox };
 
     Renderer() = default;
@@ -176,6 +179,19 @@ public:
     // win may be null for offscreen-only use (benchmarks, screenshots).
     // frames_in_flight: how many frames may be under way at once (0: 2).
     bool init(SDL_Window* win, int frames_in_flight, bool debug, std::string* err);
+    // After kLost: the device destroyed and made again (with the CPU's
+    // driver, lavapipe, where the GPU's will not start again), for every
+    // window, with the atlas, its pages and its glyphs sent again. Pictures
+    // are not: those made before are gone (drawn as nothing; dropping or
+    // updating one does nothing), and their owners make them again, as
+    // device_generation() going up tells them. False if no device can be
+    // made (then try again later: the window can still be drawn into once
+    // one can).
+    bool recover(std::string* err);
+    // How many times the device has been made again (0 at first).
+    u32 device_generation() const { return device_gen_; }
+    // For the tests: the device taken as lost (the next frame is kLost).
+    void test_lose();
     // The frame's font: the atlas is its alone (any pages go: set them
     // again).
     bool set_font(Font& font, std::string* err);
@@ -212,7 +228,8 @@ public:
     void release();  // a frame acquired and not to be drawn after all
 
     // A picture (RGBA, colours multiplied by alpha) for PictureDraw: its id,
-    // or 0 if it could not be made. Dropped when it is not wanted any more.
+    // or 0 if it could not be made. Ids are never given twice, across a
+    // device made again too. Dropped when it is not wanted any more.
     // mips false: no smaller copies of it, for one changed often and drawn
     // no smaller than it is (the inspector's tiles).
     u32 image_add(const u8* rgba, int w, int h, bool mips = true);
@@ -237,6 +254,9 @@ public:
     }
 
     const char* driver() const;
+    // How it draws (the window's format, how many images are under way):
+    // a line for --doctor.
+    const char* draw_info() const;
     // Drawing with the CPU (Vulkan's lavapipe): asked for (--software,
     // BLIT_SOFTWARE=1), or as the GPU could not be used (then why not).
     bool software() const { return software_; }
@@ -277,16 +297,43 @@ private:
     std::vector<u32> kept_;
     u32 kept_cols_ = 0;
     SDL_Window* win_ = nullptr;  // the window drawn into now
-    void* view_ = nullptr;  // the window's Metal view (Apple), made by SDL; Vulkan has none
+#if defined(__APPLE__)
+    void* view_ = nullptr;  // the window's Metal view, made by SDL (Vulkan has none)
+#endif
     SDL_Window* first_ = nullptr;  // init()'s
     struct Extra {
-        int id = 0;
+        int id = 0;        // the id add_window() gave
+        int gpu = 0;       // the device's for it (made again with the device)
         SDL_Window* win = nullptr;
         void* view = nullptr;
+        void* surface = nullptr;  // (what the device was given for it)
     };
+    int next_extra_ = 0;
     std::vector<Extra> extra_;
     int using_ = 0;
     BlitGpu* gpu_ = nullptr;
+    // What recover() needs to make the device again as it was: how it was
+    // made, and what has been set on it since.
+    void* surface_ = nullptr;  // (init()'s view: the window, or its Metal layer)
+    int frames_in_flight_ = 0;
+    bool debug_ = false;
+    int present_ = -1;  // (the last mode set: BLIT_PRESENT_*)
+    u32 device_gen_ = 0;
+    // Picture ids: the GPU's own, plus pict_base_ (the highest id given out
+    // when the device was last made: ids at or below it are of a device
+    // gone). pict_top_: the highest given out.
+    u32 pict_base_ = 0, pict_top_ = 0;
+    u32 pict_gpu(u32 id) const { return id > pict_base_ ? id - pict_base_ : 0; }
+    u32 pict_ours(u32 gpu_id);
+    BlitGpu* make_gpu(void* surface, std::string* why);
+    // The frame description, kept from frame to frame (it is 390 KB, most
+    // of it 4096 pictures: made afresh each frame, writing it cost more than
+    // the layout), and of each array how much the last frame used, which is
+    // all that is set back to as it starts before the next layout.
+    std::unique_ptr<FrameDesc> fd_ = std::make_unique<FrameDesc>();
+    u32 fd_views_ = kMaxViews, fd_popups_ = kMaxPopups, fd_pictures_ = kMaxPictures;
+    void fd_reset();
+    std::vector<PictureDraw> sorted_;  // (the frame's pictures, in the order of the popups they go after)
     bool software_ = false;
     std::string gpu_failed_;
     int off_w_ = 0, off_h_ = 0;

@@ -132,6 +132,9 @@ def test_mcuboot(t):
     t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\n')
     t.write("proj/main/main.c", "void app_main(void) {}\n")
     t.write("proj/build/.keep", "")
+    # (The slot's size and the header's, from the build: a Zephyr one's devicetree and .config.)
+    t.write("proj/build/zephyr/zephyr.dts", "/ {\n\tslot0_partition: partition@10000 {\n\t\tlabel = \"image-0\";\n\t\treg = < 0x10000 0x60000 >;\n\t};\n};\n")
+    t.write("proj/build/zephyr/.config", "CONFIG_ROM_START_OFFSET=0x200\n")
     t.write("proj/keys/root-ec-p256.pem", "-----BEGIN EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n")
     with open(t.path("signed.bin"), "wb") as f:
         f.write(mcuboot_image())

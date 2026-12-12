@@ -22,10 +22,22 @@ struct Tok {
 
 // The text as words and marks: comments, strings and compiler directives'
 // lines (`define ... ) left out, escaped identifiers (\a.b ) as one word.
+// Of an `ifdef's arms, one alone: the first, unless a `define earlier in
+// the file says otherwise (an `ifndef of a name defined, an `elsif of one),
+// so that a model and the real IP it stands for under `ifdef SIM are not
+// both in the hierarchy.
 std::vector<Tok> tokens(std::string_view s) {
     std::vector<Tok> out;
     u32 line = 1, col = 1;
     size_t i = 0;
+    std::set<std::string, std::less<>> defined;
+    struct Arm {
+        bool on = true;     // this arm is read
+        bool taken = false; // one of its arms has been
+        bool outer = true;  // the `ifdef it is in is read
+    };
+    std::vector<Arm> arms;
+    auto reading = [&] { return arms.empty() || (arms.back().on && arms.back().outer); };
     auto step = [&] {
         if (s[i] == '\n') ++line, col = 1;
         else ++col;
@@ -61,12 +73,51 @@ std::vector<Tok> tokens(std::string_view s) {
             step();
             while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_')) step();
             const std::string_view word = s.substr(start + 1, i - start - 1);
+            // (The name after it, on its line.)
+            auto name_after = [&] {
+                size_t k = i;
+                while (k < s.size() && (s[k] == ' ' || s[k] == '\t')) ++k;
+                const size_t b = k;
+                while (k < s.size() && (std::isalnum(static_cast<unsigned char>(s[k])) || s[k] == '_')) ++k;
+                return s.substr(b, k - b);
+            };
+            if (word == "ifdef" || word == "ifndef") {
+                const bool known = defined.contains(name_after());
+                const bool on = word == "ifdef" || !known;
+                arms.push_back({on, on, reading()});
+            } else if (word == "elsif" && !arms.empty()) {
+                Arm& a = arms.back();
+                a.on = !a.taken && defined.contains(name_after());
+                a.taken = a.taken || a.on;
+            } else if (word == "else" && !arms.empty()) {
+                Arm& a = arms.back();
+                a.on = !a.taken;
+                a.taken = true;
+            } else if (word == "endif" && !arms.empty()) {
+                arms.pop_back();
+            } else if (word == "define" && reading()) {
+                defined.insert(std::string(name_after()));
+            } else if (word == "undef" && reading()) {
+                const auto it = defined.find(name_after());
+                if (it != defined.end()) defined.erase(it);
+            }
             if (word == "define" || word == "include" || word == "timescale" || word == "ifdef" || word == "ifndef" || word == "elsif" || word == "undef" ||
                 word == "default_nettype" || word == "resetall" || word == "celldefine" || word == "endcelldefine")
                 while (i < s.size() && s[i] != '\n') {
                     if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') step();
                     step();
                 }
+            continue;
+        }
+        if (!reading()) {  // (an arm not read: its words passed over)
+            if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$' || c == '\\') {
+                if (c == '\\')
+                    while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) step();
+                else
+                    while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_' || s[i] == '$' || s[i] == '\'')) step();
+            } else {
+                step();
+            }
             continue;
         }
         Tok t;

@@ -40,7 +40,10 @@
 #include <sys/file.h>
 #if defined(__linux__)
 #include <sys/inotify.h>
+#include <sys/syscall.h>
+#include <sys/vfs.h>
 #endif
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -67,9 +70,11 @@
 #include <ctime>
 #include <deque>
 #include <format>
+#include <functional>
 #include <map>
 #include <set>
 #include <memory>
+#include <optional>
 #include <span>
 #include <mutex>
 #include <string>
@@ -83,11 +88,21 @@
 #include "protocol.hpp"
 #include "pty.hpp"
 #include "pump.hpp"
+#include "safewrite.hpp"
 #include "sample.hpp"
 #include "table.hpp"
 #include "usb.hpp"
 #include "wave.hpp"
 #include "wavewire.hpp"
+
+// The hash of the sources this agent was built from (src/agent/check.sh
+// --hash, which src/agent/build.sh passes), kept in the binary as a string
+// so that check.sh can read it without running it: the agents kept in
+// src/agent/bin are checked against the sources they are kept with.
+#ifndef BLIT_AGENT_SOURCE
+#define BLIT_AGENT_SOURCE "unknown"
+#endif
+[[gnu::used]] static const char kAgentSource[] = "blit-agent-source " BLIT_AGENT_SOURCE;
 
 extern char** environ;
 
@@ -111,6 +126,9 @@ void wake_loop() {
 }
 
 struct Session;
+struct Serial;
+struct Writes;
+struct Polled;
 
 // A blit at the other end: through blit-agent --attach, on the socket; or,
 // for the agent of one connection, on this process's input and output.
@@ -129,6 +147,10 @@ struct Client {
         std::set<std::string> heard;
         bool all = false, lost = false;
         Clock::time_point since{};
+        // Those on a network or FUSE file system (NFS, Lustre, GPFS, sshfs),
+        // where inotify hears only this machine's changes: looked at every
+        // few seconds instead, by a thread of their own.
+        std::shared_ptr<Polled> polled;
     };
     std::map<uint32_t, Watching> watches;
     // Tables read for it (kTable), by their numbers: each worked on by one
@@ -159,6 +181,15 @@ struct Client {
     std::mutex waves_mu;
     std::map<uint32_t, std::shared_ptr<WaveOpen>> waves;
     uint32_t next_wave = 1;
+    // Files it is writing (kWrite, kWritePart), in the order asked, on a
+    // thread of their own (made on the main loop when first wanted).
+    std::shared_ptr<Writes> writes;
+    // Its searches (kGrep, kWalk): no more than kSearchesMost at once, each
+    // waiting its turn; a search it no longer wants (kCancel) stops.
+    std::mutex search_mu;
+    std::condition_variable search_cv;
+    int searches = 0;
+    std::map<uint32_t, std::shared_ptr<std::atomic<bool>>> cancels;
     // What is to go to it, from any thread: a frame goes out whole. What
     // cannot go now waits here, for the main loop to send as it can.
     std::mutex mu;
@@ -244,6 +275,67 @@ void on_its_own(F&& f) {
     std::jthread([f = std::forward<F>(f)] {
         f();
         --working_threads;
+    }).detach();
+}
+
+// File work that may wait on its file system (a stat, a listing, a
+// folder made, a rename, the trash, `which` along the PATH): done by a few
+// threads kept for it, never on the main loop, so that a hung NFS or Lustre
+// mount, or a slow folder on the PATH, holds up no terminal, program or
+// ping. At most kPoolMost at once; what comes past that waits its turn.
+// Each thread ends once it has had nothing to do for a while.
+constexpr int kPoolMost = 4;
+std::mutex pool_mu;
+std::condition_variable pool_cv;
+std::deque<std::function<void()>> pool_jobs;
+int pool_threads = 0, pool_idle = 0;
+
+void in_pool(std::function<void()> f) {
+    std::lock_guard lock(pool_mu);
+    pool_jobs.push_back(std::move(f));
+    if (pool_idle > 0) return pool_cv.notify_one();
+    if (pool_threads >= kPoolMost) return;
+    ++pool_threads;
+    std::thread([] {
+        std::unique_lock lock(pool_mu);
+        for (;;) {
+            ++pool_idle;
+            const bool some = pool_cv.wait_for(lock, std::chrono::seconds(30), [] { return !pool_jobs.empty(); });
+            --pool_idle;
+            if (!some) break;
+            std::function<void()> job = std::move(pool_jobs.front());
+            pool_jobs.pop_front();
+            lock.unlock();
+            job();
+            lock.lock();
+        }
+        --pool_threads;
+    }).detach();
+}
+
+// Work done in the order it came, on a thread of its own while there is
+// some (a blit's files written: kWrite, and kWritePart's parts, which must
+// go in order), so that a large save to a slow disk holds up nothing else.
+struct Serial {
+    std::mutex mu;
+    std::deque<std::function<void()>> jobs;
+    bool running = false;
+};
+
+void in_order(const std::shared_ptr<Serial>& q, std::function<void()> f) {
+    std::lock_guard lock(q->mu);
+    q->jobs.push_back(std::move(f));
+    if (std::exchange(q->running, true)) return;
+    std::thread([q] {
+        std::unique_lock lock(q->mu);
+        while (!q->jobs.empty()) {
+            std::function<void()> job = std::move(q->jobs.front());
+            q->jobs.pop_front();
+            lock.unlock();
+            job();
+            lock.lock();
+        }
+        q->running = false;
     }).detach();
 }
 
@@ -691,54 +783,37 @@ uint8_t read_part(const std::string& path, uint64_t offset, uint64_t length, std
     return failed ? 4 : 0;
 }
 
-// A file being written: through a temporary file beside it, so that it is
-// never seen half written; through a link to the file it names; keeping its
-// mode. Its text comes whole (kWrite) or a part at a time (kWritePart).
+// A file being written as safewrite.hpp says: through a new file beside it
+// (made under a random name with O_EXCL and O_NOFOLLOW, readable only by its
+// owner until it has the file's owner and mode), so that it is never seen
+// half written and nobody can plant a link that makes the save write
+// somewhere else; through a link to the file it names; where it is when
+// that keeps what a new file would lose (hard links, another owner's file, a
+// folder that cannot be written in). A read-only file is written all the
+// same, as a save from blit asks for (blit asks first on this machine).
+// Its text comes whole (kWrite) or a part at a time (kWritePart).
 struct Writing {
-    std::string path, tmp, err;  // (err: why it failed, once it has: what comes after is dropped)
-    int fd = -1;
+    blit::SafeWrite file;
+    std::string path, err;  // (err: why it failed, once it has: what comes after is dropped)
 
     bool begin(std::string p) {
-        char real[PATH_MAX];
-        path = ::realpath(p.c_str(), real) ? std::string(real) : std::move(p);
-        tmp = path + ".blit-tmp";
-        struct stat st{};
-        const bool had = ::stat(path.c_str(), &st) == 0;
-        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, had ? 0600 : 0644);
-        if (fd < 0) {
-            err = std::format("cannot write {}: {}", tmp, std::strerror(errno));
+        path = std::move(p);
+        err.clear();
+        if (file.begin(path, blit::SafeWrite::kForce) != blit::SafeWrite::kOpen) {
+            err = std::format("cannot save {}: {}", path, file.why());
             return false;
         }
-        if (had) ::fchmod(fd, st.st_mode & 07777);  // (the mode it is to have, before any of its text is in it)
         return true;
     }
     void add(std::string_view data) {
-        for (size_t done = 0; fd >= 0 && done < data.size();) {
-            const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-            if (n > 0) done += static_cast<size_t>(n);
-            else if (n < 0 && errno == EINTR) continue;
-            else fail();
-        }
-    }
-    void fail() {
-        err = std::format("cannot save {}: {}", path, std::strerror(errno));
-        ::close(fd);
-        fd = -1;
-        ::unlink(tmp.c_str());
+        if (err.empty() && !file.add(data)) err = std::format("cannot save {}: {}", path, file.why());
     }
     bool finish(std::string* why, int64_t* modified) {
-        if (fd >= 0 && ::close(fd) != 0) {
-            fd = -1;
-            fail();
-        }
-        fd = -1;
-        if (err.empty() && ::rename(tmp.c_str(), path.c_str()) != 0) {
-            err = std::format("cannot save {}: {}", path, std::strerror(errno));
-            ::unlink(tmp.c_str());
-        }
+        if (err.empty() && !file.commit()) err = std::format("cannot save {}: {}", path, file.why());
+        file.abort();
         if (!err.empty()) return *why = err, false;
         struct stat st{};
-        if (::stat(path.c_str(), &st) == 0) *modified = mtime_ns(st);
+        if (::stat(file.path().c_str(), &st) == 0) *modified = mtime_ns(st);
         return true;
     }
 };
@@ -748,6 +823,12 @@ bool write_file(std::string path, std::string_view data, std::string* err, int64
     if (w.begin(std::move(path))) w.add(data);
     return w.finish(err, modified);
 }
+
+// A blit's files being written a part at a time (kWritePart), by their
+// numbers: only ever touched by its writing thread (in_order).
+struct Writes : Serial {
+    std::map<uint32_t, Writing> open;
+};
 
 bool make_dirs(const std::string& path, bool parents, std::string* err) {
     if (parents)
@@ -762,31 +843,79 @@ std::string home() {
     return h ? h : "";
 }
 
-// Into the freedesktop trash (~/.local/share/Trash), as file managers do,
-// with a note of where it came from.
-bool trash(const std::string& path, std::string* err) {
-    const char* data = std::getenv("XDG_DATA_HOME");
-    const std::string base = (data && *data ? std::string(data) : home() + "/.local/share") + "/Trash";
-    const std::string files = base + "/files", info = base + "/info";
-    make_dirs(files, true, err);
-    make_dirs(info, true, err);
-    const std::string name = path.substr(path.find_last_of('/') + 1);
-    std::string target = name;
-    for (int k = 2; ::access((files + "/" + target).c_str(), F_OK) == 0; ++k) target = std::format("{} {}", name, k);
-    if (::rename(path.c_str(), (files + "/" + target).c_str()) != 0) {
-        *err = std::format("cannot move {} to the trash: {}", path, std::strerror(errno));
-        return false;
+// A path as a URL writes it (the trash's Path=): each byte but the
+// unreserved ones and '/' as %XX.
+std::string url_escaped(std::string_view p) {
+    std::string out;
+    for (const char ch : p) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
+        else out += std::format("%{:02X}", c);
     }
-    if (FILE* f = std::fopen((info + "/" + target + ".trashinfo").c_str(), "wb")) {
+    return out;
+}
+
+// Into a trash folder (its files/ and info/, made if need be with `mode`)
+// under a name not taken in either, with a note of where it came from
+// (`noted`: its path as the note has it). 0, or errno's reason it could not
+// be moved there (EXDEV: another file system).
+int trash_into(const std::string& base, const std::string& path, const std::string& noted, mode_t mode) {
+    const std::string files = base + "/files", info = base + "/info";
+    ::mkdir(base.c_str(), mode), ::mkdir(files.c_str(), mode), ::mkdir(info.c_str(), mode);
+    const std::string leaf = path.substr(path.find_last_of('/') + 1);
+    const size_t dot = leaf.rfind('.');
+    const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot), ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
+    std::string target = leaf, note;
+    int fd = -1;
+    for (int k = 1; k < 10000; target = std::format("{} {}{}", stem, ++k, ext)) {
+        if (::access((files + "/" + target).c_str(), F_OK) == 0) continue;
+        note = info + "/" + target + ".trashinfo";
+        fd = ::open(note.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);  // (made first, to keep the name, as the desktop's own trash does)
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd >= 0) {
         char when[32];
         const time_t now = ::time(nullptr);
         struct tm t;
         ::localtime_r(&now, &t);
         std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
-        std::fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", path.c_str(), when);
-        std::fclose(f);
+        const std::string text = std::format("[Trash Info]\nPath={}\nDeletionDate={}\n", url_escaped(noted), when);
+        [[maybe_unused]] const ssize_t put = ::write(fd, text.data(), text.size());
+        ::close(fd);
     }
-    return true;
+    if (::rename(path.c_str(), (files + "/" + target).c_str()) == 0) return 0;
+    const int why = errno;
+    if (fd >= 0) ::unlink(note.c_str());
+    return why;
+}
+
+// Into the freedesktop trash (~/.local/share/Trash), as file managers do,
+// with a note of where it came from. What is on another file system than
+// home's (/tmp, /scratch, a second disk) goes into that one's own trash,
+// .Trash-UID at its top, as the desktop's file managers do.
+bool trash(const std::string& path, std::string* err) {
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const std::string base = (data && *data ? std::string(data) : home() + "/.local/share") + "/Trash";
+    make_dirs(base, true, err);
+    int why = trash_into(base, path, path, 0700);
+    if (why == 0) return true;
+    std::string also;
+    struct stat at{}, up{};
+    if (why == EXDEV && ::lstat(path.c_str(), &at) == 0) {
+        std::string top = path.substr(0, path.find_last_of('/'));
+        while (!top.empty()) {
+            const std::string parent = top.substr(0, top.find_last_of('/'));
+            if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
+            top = parent;
+        }
+        const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
+        // (Its path from the top, as the trash spec has it for a volume's trash.)
+        const int vwhy = trash_into(vol, path, path.substr(std::min(path.size(), top.size() + 1)), 0700);
+        if (vwhy == 0) return true;
+        also = std::format(" (nor to {}: {}; delete it from a terminal to delete it for good)", vol, std::strerror(vwhy));
+    }
+    *err = std::format("cannot move {} to the trash: {}{}", path, std::strerror(why), also);
+    return false;
 }
 
 std::string which(const std::string& program, const char* path) {
@@ -802,6 +931,41 @@ std::string which(const std::string& program, const char* path) {
         at = colon + 1;
     }
     return {};
+}
+
+// A blit's searches (kWalk, kGrep): no more than kSearchesMost at once
+// (typing a query starts one for each refinement; those it no longer wants
+// it cancels, kCancel), and each thread they run on at a lower priority, so
+// that a shared login node and its file servers are not taken over.
+constexpr int kSearchesMost = 2;
+
+std::shared_ptr<std::atomic<bool>> search_ask(Client& c, uint32_t id) {
+    auto stop = std::make_shared<std::atomic<bool>>(false);
+    std::lock_guard lock(c.search_mu);
+    c.cancels[id] = stop;
+    return stop;
+}
+
+// (On its thread) its turn: false if it was cancelled while it waited.
+bool search_begin(Client& c, const std::atomic<bool>& stop) {
+    std::unique_lock lock(c.search_mu);
+    c.search_cv.wait(lock, [&] { return c.searches < kSearchesMost || stop.load(); });
+    if (stop.load()) return false;
+    ++c.searches;
+    return true;
+}
+
+void search_end(Client& c, uint32_t id, bool began) {
+    std::lock_guard lock(c.search_mu);
+    if (began) --c.searches;
+    c.cancels.erase(id);
+    c.search_cv.notify_all();
+}
+
+void search_priority() {
+#if defined(__linux__)
+    ::setpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid)), 10);  // (Linux's nice is the thread's own)
+#endif
 }
 
 // The latest few folders walked, by number, for searches in them.
@@ -883,8 +1047,7 @@ struct Child {
     }
 };
 
-// A blit, by the name it gives itself: what it started, and what it is
-// writing a part at a time. One with no name (an older blit, or the agent of
+// A blit, by the name it gives itself: what it started. One with no name (an older blit, or the agent of
 // one connection) does not outlast its connection.
 struct Session {
     std::string name;
@@ -893,7 +1056,6 @@ struct Session {
     std::shared_ptr<Client> client;
     uint32_t level = 0;  // (what blit says of itself in kHello: 3 understands kInFlow, 4 kWorking, 6 kEdit)
     std::map<uint32_t, Child> children;
-    std::map<uint32_t, Writing> writings;
     std::vector<std::string> env;  // the connection's environment (PATH, SSH_AUTH_SOCK), for what is started on it
 
     // A variable of that environment (or this process's).
@@ -1129,9 +1291,6 @@ void detach(Session& s) {
         if (c.keep && !s.name.empty()) c.behind = true;
         else end_child(c);
     }
-    for (auto& [n, w] : s.writings)
-        if (w.fd >= 0) w.fail();  // (half written: let go of)
-    s.writings.clear();
 }
 
 void end_session(Session& s) {
@@ -1793,10 +1952,129 @@ int pinentry() {
 // what else changed meanwhile (a build writes many files at once).
 constexpr auto kWatchGather = std::chrono::milliseconds(100);
 
+// Folders and files looked at every kPollEvery rather than watched (on a
+// network or FUSE file system: inotify there hears only this machine's
+// changes, not a compute node's or another login node's), by a thread of
+// their own, which wakes the main loop with what changed; and those to be
+// said to be polled (kChangedPolled), once.
+constexpr auto kPollEvery = std::chrono::seconds(2);
+struct Polled {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::map<std::string, std::pair<uint64_t, bool>> items;  // (path: its signature as last seen, a file's)
+    std::set<std::string> heard, newly;
+    bool stop = false;
+};
+
+#if defined(__linux__)
+// A file system whose changes inotify does not hear when another machine
+// makes them (as watch.cpp has them, by statfs's f_type).
+bool network_fs(const std::string& path) {
+    struct statfs s;
+    if (::statfs(path.c_str(), &s) != 0) return false;
+    switch (static_cast<unsigned>(s.f_type)) {
+        case 0x6969u:      // NFS
+        case 0x517Bu:      // SMB
+        case 0xFF534D42u:  // CIFS
+        case 0xFE534D42u:  // SMB2
+        case 0x65735546u:  // FUSE: sshfs and the like
+        case 0x01021997u:  // 9p
+        case 0x6B414653u:  // AFS
+        case 0x564Cu:      // NCP
+        case 0x73757245u:  // Coda
+        case 0x47504653u:  // GPFS
+        case 0x00C36400u:  // Ceph
+        case 0x0BD00BD0u:  // Lustre
+        case 0x786F4256u:  // VirtualBox's shared folders
+            return true;
+        default:
+            return false;
+    }
+}
+
+// What a folder holds, as one number: each entry's name, kind, size and
+// time (a file in it written changes it); a file's own; 0 for none there.
+uint64_t signature(const std::string& path, bool file) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto mix = [&](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 0x100000001b3ull;
+    };
+    auto stamp = [&](const struct stat& st) {
+        mix(&st.st_mtim, sizeof st.st_mtim);
+        mix(&st.st_size, sizeof st.st_size);
+        mix(&st.st_mode, sizeof st.st_mode);
+        mix(&st.st_ino, sizeof st.st_ino);
+    };
+    struct stat st;
+    if (file) {
+        if (::stat(path.c_str(), &st) != 0) return 0;
+        stamp(st);
+        return h | 1;
+    }
+    DIR* d = ::opendir(path.c_str());
+    if (!d) return 0;
+    std::vector<std::string> names;
+    while (const dirent* e = ::readdir(d))
+        if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) names.emplace_back(e->d_name);
+    ::closedir(d);
+    std::ranges::sort(names);
+    for (const std::string& n : names) {
+        mix(n.data(), n.size() + 1);
+        if (::lstat((path + "/" + n).c_str(), &st) == 0) stamp(st);
+    }
+    return h | 1;
+}
+
+std::string parent_of(const std::string& p) {
+    const size_t slash = p.rfind('/');
+    return slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
+}
+
+// One more folder or file polled (its thread started with the first).
+void poll_add(Client::Watching& w, const std::string& path, bool file) {
+    if (!w.polled) {
+        w.polled = std::make_shared<Polled>();
+        std::thread([p = w.polled] {
+            std::unique_lock lock(p->mu);
+            while (!p->stop) {
+                p->cv.wait_for(lock, kPollEvery, [&] { return p->stop; });
+                if (p->stop) break;
+                std::vector<std::pair<std::string, bool>> todo;
+                for (const auto& [path, it] : p->items) todo.emplace_back(path, it.second);
+                lock.unlock();
+                std::vector<uint64_t> now;
+                for (const auto& [path, f] : todo) now.push_back(signature(path, f));
+                lock.lock();
+                bool any = false;
+                for (size_t i = 0; i < todo.size(); ++i) {
+                    const auto it = p->items.find(todo[i].first);
+                    if (it == p->items.end() || it->second.first == now[i]) continue;
+                    it->second.first = now[i];
+                    p->heard.insert(it->second.second ? parent_of(it->first) : it->first);
+                    any = true;
+                }
+                if (any) wake_loop();
+            }
+        }).detach();
+    }
+    const uint64_t sig = signature(path, file);  // (the first look)
+    std::lock_guard lock(w.polled->mu);
+    if (w.polled->items.emplace(path, std::make_pair(sig, file)).second) w.polled->newly.insert(file ? parent_of(path) : path);
+}
+#endif
+
 void watch_end(Client::Watching& w) {
     if (w.fd >= 0) ::close(w.fd);
     w.fd = -1;
     w.wds.clear();
+    if (w.polled) {
+        {
+            std::lock_guard lock(w.polled->mu);
+            w.polled->stop = true;
+        }
+        w.polled->cv.notify_all();
+        w.polled.reset();
+    }
 }
 
 // It cannot watch (no inotify here, or too many folders): told so, and
@@ -1835,6 +2113,7 @@ void watch_op(Client& cl, uint32_t watch, uint8_t what, const std::string& path)
     for (const auto& [wd, it] : w.wds)
         if (it.first == path) return;  // (watched already)
     const bool file = what == kWatchFile;
+    if (network_fs(path)) return poll_add(w, path, file);  // (inotify would hear only this machine's changes there)
     const uint32_t mask = file ? IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
                                : IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
     const int wd = ::inotify_add_watch(w.fd, path.c_str(), mask);
@@ -1884,6 +2163,21 @@ void watch_read([[maybe_unused]] Client::Watching& w) {
 void watch_tell(Client& cl) {
     const Clock::time_point now = Clock::now();
     for (auto& [id, w] : cl.watches) {
+        if (w.polled) {  // (what the polling found, as though inotify had heard it; and what is polled, said once)
+            std::set<std::string> heard, newly;
+            {
+                std::lock_guard lock(w.polled->mu);
+                heard.swap(w.polled->heard);
+                newly.swap(w.polled->newly);
+            }
+            for (const std::string& d : heard) watch_heard(w, d);
+            if (!newly.empty() && cl.level.load() >= 8) {
+                Writer m;
+                m.u32(id).u8(kChangedPolled).u32(static_cast<uint32_t>(newly.size()));
+                for (const std::string& d : newly) m.str(d);
+                send_frame(cl, kChanged, 0, m.b);
+            }
+        }
         if (w.heard.empty() && !w.all && !(w.lost && w.since != Clock::time_point{})) continue;
         if (now - w.since < kWatchGather) continue;
         Writer m;
@@ -1940,12 +2234,34 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         cl->session->client = cl;
     }
     Session& s = *cl->session;
+    // (File work that may wait on its file system: on the pool's threads,
+    // answered from there. `job` fills the answer.)
+    auto pooled = [&](auto job) {
+        in_pool([cl, id, job = std::move(job)] {
+            Writer out;
+            job(out);
+            reply(*cl, id, out, true);
+        });
+    };
     switch (op) {
+        case kPing:
+            return reply(*cl, id, w);  // (on the loop, touching no file system: the link's round trip alone)
+        case kCancel: {
+            const uint32_t which = r.u32();
+            std::lock_guard lock(cl->search_mu);
+            if (const auto it = cl->cancels.find(which); it != cl->cancels.end()) it->second->store(true);
+            cl->search_cv.notify_all();
+            return;
+        }
         case kStat: {
-            const std::string path = r.str();
-            struct stat st;
-            if (::stat(path.c_str(), &st) != 0) w.u8(0).u64(0).i64(0).u32(0);
-            else w.u8(S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3).u64(static_cast<uint64_t>(st.st_size)).i64(mtime_ns(st)).u32(st.st_mode);
+            std::string path = r.str();
+            auto look = [path](Writer& out) {
+                struct stat st;
+                if (::stat(path.c_str(), &st) != 0) out.u8(0).u64(0).i64(0).u32(0);
+                else out.u8(S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3).u64(static_cast<uint64_t>(st.st_size)).i64(mtime_ns(st)).u32(st.st_mode);
+            };
+            if (path != "/") return pooled(std::move(look));
+            look(w);  // (an older blit's ping: "/" looked at on the loop, as it always was)
             return reply(*cl, id, w);
         }
         case kRead: {
@@ -2037,86 +2353,101 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             });
         }
         case kWrite: {
-            const std::string path = r.str(), data = r.str();
-            std::string err;
-            int64_t m = 0;
-            const bool ok = write_file(path, data, &err, &m);
-            w.u8(ok).str(err).i64(m);
-            return reply(*cl, id, w);
+            // (Files are written in the order asked, on the client's own
+            // writing thread: a large save to a slow disk holds up nothing else.)
+            std::string path = r.str(), data = r.str();
+            if (!cl->writes) cl->writes = std::make_shared<Writes>();
+            in_order(cl->writes, [cl, id, path = std::move(path), data = std::move(data)] {
+                std::string err;
+                int64_t m = 0;
+                const bool ok = write_file(path, data, &err, &m);
+                Writer out;
+                out.u8(ok).str(err).i64(m);
+                reply(*cl, id, out);
+            });
+            return;
         }
         case kWritePart: {
             const uint32_t number = r.u32();
             const uint8_t part = r.u8();
             std::string path = r.str();
             const uint32_t k = r.u32();
-            const std::string_view data(r.p, std::min<size_t>(k, r.n));  // (as it is in the frame: not copied)
-            Writing& f = s.writings[number];
-            if (part & kFirst) f.begin(std::move(path));
-            f.add(data);
-            if (!(part & kLast)) return;
-            std::string err;
-            int64_t m = 0;
-            const bool ok = f.finish(&err, &m);
-            s.writings.erase(number);
-            w.u8(ok).str(err).i64(m);
-            return reply(*cl, id, w);
+            std::string data(r.p, std::min<size_t>(k, r.n));
+            if (!cl->writes) cl->writes = std::make_shared<Writes>();
+            in_order(cl->writes, [cl, q = cl->writes, id, number, part, path = std::move(path), data = std::move(data)]() mutable {
+                Writing& f = q->open[number];
+                if (part & kFirst) f.begin(std::move(path));
+                f.add(data);
+                if (!(part & kLast)) return;
+                std::string err;
+                int64_t m = 0;
+                const bool ok = f.finish(&err, &m);
+                q->open.erase(number);
+                Writer out;
+                out.u8(ok).str(err).i64(m);
+                reply(*cl, id, out);
+            });
+            return;
         }
         case kList: {
-            const std::string path = r.str();
-            DIR* d = ::opendir(path.c_str());
-            if (!d) {
-                w.u8(0).u32(0);
-                return reply(*cl, id, w);
-            }
-            std::vector<std::pair<std::string, uint8_t>> items;
-            while (const dirent* e = ::readdir(d)) {
-                const std::string_view name = e->d_name;
-                if (name == "." || name == "..") continue;
-                uint8_t kind = e->d_type == DT_DIR ? 2 : e->d_type == DT_REG ? 1 : 0;
-                if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
-                    struct stat st;
-                    if (::stat(std::format("{}/{}", path, name).c_str(), &st) == 0) kind = S_ISDIR(st.st_mode) ? 2 : S_ISREG(st.st_mode) ? 1 : 0;
+            return pooled([path = r.str()](Writer& out) {
+                DIR* d = ::opendir(path.c_str());
+                if (!d) {
+                    out.u8(0).u32(0);
+                    return;
                 }
-                if (kind) items.emplace_back(name, kind);
-            }
-            ::closedir(d);
-            w.u8(1).u32(static_cast<uint32_t>(items.size()));
-            for (const auto& [name, kind] : items) w.str(name).u8(kind);
-            return reply(*cl, id, w);
+                std::vector<std::pair<std::string, uint8_t>> items;
+                while (const dirent* e = ::readdir(d)) {
+                    const std::string_view name = e->d_name;
+                    if (name == "." || name == "..") continue;
+                    uint8_t kind = e->d_type == DT_DIR ? 2 : e->d_type == DT_REG ? 1 : 0;
+                    if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
+                        struct stat st;
+                        if (::stat(std::format("{}/{}", path, name).c_str(), &st) == 0) kind = S_ISDIR(st.st_mode) ? 2 : S_ISREG(st.st_mode) ? 1 : 0;
+                    }
+                    if (kind) items.emplace_back(name, kind);
+                }
+                ::closedir(d);
+                out.u8(1).u32(static_cast<uint32_t>(items.size()));
+                for (const auto& [name, kind] : items) out.str(name).u8(kind);
+            });
         }
         case kMkdir: {
-            const std::string path = r.str();
+            std::string path = r.str();
             const bool parents = r.u8() != 0;
-            std::string err;
-            const bool ok = make_dirs(path, parents, &err);
-            w.u8(ok).str(err);
-            return reply(*cl, id, w);
+            return pooled([path = std::move(path), parents](Writer& out) {
+                std::string err;
+                const bool ok = make_dirs(path, parents, &err);
+                out.u8(ok).str(err);
+            });
         }
         case kCreate: {
-            const std::string path = r.str();
-            const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-            if (fd >= 0) ::close(fd);
-            w.u8(fd >= 0).str(fd >= 0 ? std::string() : std::format("cannot make {}: {}", path, std::strerror(errno)));
-            return reply(*cl, id, w);
+            return pooled([path = r.str()](Writer& out) {
+                const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+                if (fd >= 0) ::close(fd);
+                out.u8(fd >= 0).str(fd >= 0 ? std::string() : std::format("cannot make {}: {}", path, std::strerror(errno)));
+            });
         }
         case kRename: {
-            const std::string from = r.str(), to = r.str();
-            const bool ok = ::rename(from.c_str(), to.c_str()) == 0;
-            w.u8(ok).str(ok ? std::string() : std::format("cannot rename {}: {}", from, std::strerror(errno)));
-            return reply(*cl, id, w);
+            std::string from = r.str(), to = r.str();
+            return pooled([from = std::move(from), to = std::move(to)](Writer& out) {
+                const bool ok = ::rename(from.c_str(), to.c_str()) == 0;
+                out.u8(ok).str(ok ? std::string() : std::format("cannot rename {}: {}", from, std::strerror(errno)));
+            });
         }
         case kTrash: {
-            std::string err;
-            const bool ok = trash(r.str(), &err);
-            w.u8(ok).str(err);
-            return reply(*cl, id, w);
+            return pooled([path = r.str()](Writer& out) {
+                std::string err;
+                const bool ok = trash(path, &err);
+                out.u8(ok).str(err);
+            });
         }
         case kRealpath: {
-            const std::string path = r.str();
-            char real[PATH_MAX];
-            const bool ok = ::realpath(path.c_str(), real) != nullptr;
-            w.u8(ok).str(ok ? std::string(real) : path);
-            return reply(*cl, id, w);
+            return pooled([path = r.str()](Writer& out) {
+                char real[PATH_MAX];
+                const bool ok = ::realpath(path.c_str(), real) != nullptr;
+                out.u8(ok).str(ok ? std::string(real) : path);
+            });
         }
         case kWatch: {
             const uint32_t watch = r.u32();
@@ -2125,9 +2456,53 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             if (r.ok) watch_op(*cl, watch, what, path);
             return;
         }
+        case kSnapshot: {
+            std::string root = r.str();
+            const bool deep = r.u8() != 0;
+            const uint32_t most = r.u32();
+            std::vector<std::string> skip(std::min<uint32_t>(r.u32(), 256));
+            for (std::string& k : skip) k = r.str();
+            return pooled([root = std::move(root), deep, most, skip = std::move(skip)](Writer& out) {
+                // (Each folder's entries, from the root down while deep: as filewatch.cpp's own seed does.)
+                Writer folders;
+                uint32_t count = 0;
+                size_t seen = 0;
+                std::vector<std::string> todo{root};
+                bool any = false;
+                while (!todo.empty() && seen < most) {
+                    const std::string dir = std::move(todo.back());
+                    todo.pop_back();
+                    DIR* d = ::opendir(dir.c_str());
+                    if (!d) continue;
+                    any = true;
+                    Writer entries;
+                    uint32_t n = 0;
+                    while (const dirent* e = ::readdir(d)) {
+                        const std::string name = e->d_name;
+                        if (name == "." || name == "..") continue;
+                        struct stat st{};
+                        if (::lstat((dir + "/" + name).c_str(), &st) != 0) continue;
+                        const bool folder = S_ISDIR(st.st_mode);
+                        entries.str(name).u8(folder).i64(mtime_ns(st)).i64(static_cast<int64_t>(st.st_size));
+                        ++n;
+                        if (deep && folder && name != ".git" && std::ranges::find(skip, name) == skip.end()) todo.push_back(dir + "/" + name);
+                    }
+                    ::closedir(d);
+                    seen += n;
+                    folders.str(dir).u32(n);
+                    folders.b += entries.b;
+                    ++count;
+                }
+                out.u8(any).u32(count);
+                out.b += folders.b;
+            });
+        }
         case kWhich: {
-            w.str(which(r.str(), s.var("PATH")));
-            return reply(*cl, id, w);
+            std::string program = r.str();
+            const char* path = s.var("PATH");
+            return pooled([program = std::move(program), path = path ? std::optional<std::string>(path) : std::nullopt](Writer& out) {
+                out.str(which(program, path ? path->c_str() : nullptr));  // (a stat in each folder of the PATH: one may be slow)
+            });
         }
         case kWalk: {
             std::string root = r.str();
@@ -2137,8 +2512,11 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             o.max_files = r.u32();
             o.ignore.resize(r.u32());
             for (std::string& rule : o.ignore) rule = r.str();
-            return on_its_own([cl, id, root = std::move(root), o = std::move(o)] {
+            return on_its_own([cl, id, root = std::move(root), o = std::move(o), stop = search_ask(*cl, id)] {
+                search_priority();
+                const bool began = search_begin(*cl, *stop);
                 std::shared_ptr<const blit::FileIndex> ix = blit::Finder::walk(root, o);
+                search_end(*cl, id, began);
                 uint32_t number;
                 {
                     std::lock_guard lock(walks_mu);
@@ -2167,12 +2545,14 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 std::lock_guard lock(walks_mu);
                 if (auto it = walks.find(number); it != walks.end()) ix = it->second;
             }
-            return on_its_own([cl, id, ix, only = std::move(only), typed, most_bytes, most_lines] {
+            return on_its_own([cl, id, ix, only = std::move(only), typed, most_bytes, most_lines, stop = search_ask(*cl, id)] {
+                search_priority();
+                const bool began = search_begin(*cl, *stop);
                 const std::vector<blit::FuzzyTerm> terms = blit::fuzzy_terms(typed);
                 std::vector<blit::FindHit> hits;
                 std::vector<uint32_t> hit_files;
                 std::atomic<bool> full{false};
-                if (ix && !terms.empty()) {
+                if (began && ix && !terms.empty()) {
                     // Several threads, each taking the next file (as the finder does).
                     const size_t count = only.empty() ? ix->size() : only.size();
                     std::atomic<size_t> next{0};
@@ -2180,7 +2560,8 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                     auto work = [&] {
                         std::string text;
                         std::vector<blit::FindHit> found;
-                        for (size_t k; !full.load() && (k = next.fetch_add(1)) < count;) {
+                        search_priority();
+                        for (size_t k; !full.load() && !stop->load() && (k = next.fetch_add(1)) < count;) {  // (a search no longer wanted stops between files)
                             const uint32_t file = only.empty() ? static_cast<uint32_t>(k) : only[k];
                             if (file >= ix->size()) continue;
                             int64_t mt = 0;
@@ -2194,12 +2575,14 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                         }
                     };
                     {
+                        // (Half the machine's threads, at most 8: a login node is shared.)
                         std::vector<std::jthread> helpers;
-                        const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+                        const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
                         for (unsigned t = 1; t < threads; ++t) helpers.emplace_back(work);
                         work();
                     }
                 }
+                search_end(*cl, id, began);
                 std::ranges::sort(hits, [](const blit::FindHit& a, const blit::FindHit& b) { return a.file != b.file ? a.file < b.file : a.line < b.line; });
                 if (hits.size() > most_lines) hits.resize(most_lines);
                 std::ranges::sort(hit_files);
@@ -2338,6 +2721,10 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
 
 // ---------------------------------------------------------------- the loop
 
+// How often what each kept terminal has in front of it is looked at (what
+// holds the agent, and what blit is told: kWorking), while there are any.
+constexpr auto kLookEvery = std::chrono::seconds(1);
+
 // Told to end (SIGTERM; and SIGHUP for the agent of one connection, which
 // is what ssh here is sent): as when blit goes.
 volatile std::sig_atomic_t told_to_end = 0;
@@ -2347,6 +2734,19 @@ volatile std::sig_atomic_t told_to_end = 0;
 // when that does.
 void run(std::shared_ptr<Client> first) {
     listening = listen_fd >= 0;
+    {
+        // A program's end wakes the loop (it waits for ever when nothing
+        // has a time: one that closed its pipes before it ended is seen to end).
+        struct sigaction a{};
+        a.sa_handler = [](int) {
+            const int was = errno;
+            wake_loop();
+            errno = was;
+        };
+        a.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+        sigemptyset(&a.sa_mask);
+        ::sigaction(SIGCHLD, &a, nullptr);
+    }
     std::vector<std::shared_ptr<Client>> clients;
     if (first) clients.push_back(first);
     char buf[65536];
@@ -2374,6 +2774,11 @@ void run(std::shared_ptr<Client> first) {
             c.session.reset();
             for (auto& [wid, w] : c.watches) watch_end(w);
             c.watches.clear();
+            if (c.writes)  // (what it was writing a part at a time, half written: let go of, after what its thread has yet to do)
+                in_order(c.writes, [q = c.writes] {
+                    for (auto& [n, f] : q->open) f.file.abort();
+                    q->open.clear();
+                });
             if (c.in >= 0) ::close(c.in);
             if (c.out >= 0 && c.out != c.in) ::close(c.out);
             c.in = c.out = -1;
@@ -2382,7 +2787,7 @@ void run(std::shared_ptr<Client> first) {
         if (!listening && clients.empty()) end_all();  // (the agent of one connection: its blit has gone)
         // What holds the agent: a blit attached, or something working.
         bool working = false;
-        const bool look = now - looked >= std::chrono::milliseconds(500);  // (each terminal's front program, now and then)
+        const bool look = now - looked >= kLookEvery;  // (each terminal's front program, now and then)
         if (look) looked = now;
         for (const std::shared_ptr<Session>& s : sessions) {
             hurry_children(*s);
@@ -2447,7 +2852,29 @@ void run(std::shared_ptr<Client> first) {
         const size_t asks_at = fds.size();
         std::vector<uint32_t> asked;
         for (const auto& [id, a] : asking) fds.push_back({a.fd, POLLIN, 0}), asked.push_back(id);
-        if (::poll(fds.data(), fds.size(), 50) < 0 && errno != EINTR) return;
+        // How long to wait: for ever (what comes wakes it: a blit, a
+        // program's output or end, a thread's answer through the wake pipe),
+        // but while something has a time of its own: programs ending, what
+        // a watch heard gathering, a kept terminal looked at, the agent's own
+        // end with nobody attached.
+        Clock::time_point until = Clock::time_point::max();
+        auto by = [&](Clock::time_point t) { until = std::min(until, t); };
+        if (ending_all) by(now + std::chrono::milliseconds(50));
+        for (const std::shared_ptr<Session>& s : sessions)
+            for (const auto& [id, c] : s->children) {
+                if (c.ending) by(now + std::chrono::milliseconds(100));
+                if (c.keep && !c.exited) by(looked + kLookEvery);
+            }
+        for (const std::shared_ptr<Client>& c : clients)
+            for (const auto& [wid, w] : c->watches)
+                if (!w.heard.empty() || w.all || (w.lost && w.since != Clock::time_point{})) by(w.since + kWatchGather);
+        if (listening && !ending_all && clients.empty()) {
+            by(quick ? now : idle_since + idle_for);
+            by(alone_since + keep_for);
+        }
+        const int wait_ms = until == Clock::time_point::max() ? -1
+                            : static_cast<int>(std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(until - now).count() + 1, 0, 60'000));
+        if (::poll(fds.data(), fds.size(), wait_ms) < 0 && errno != EINTR) return;
         if (fds[0].revents & POLLIN)
             while (::read(wake_r, buf, sizeof buf) > 0) {}
         edit_hand_on();
@@ -2655,7 +3082,12 @@ void make_wake_pipe() {
 
 // The agent of one connection: on this process's input and output.
 int serve_here() {
-    for (const int sig : {SIGTERM, SIGHUP}) std::signal(sig, [](int) { told_to_end = 1; });
+    for (const int sig : {SIGTERM, SIGHUP}) std::signal(sig, [](int) {
+        told_to_end = 1;
+        const int was = errno;
+        wake_loop();
+        errno = was;
+    });
     make_wake_pipe();
     auto cl = std::make_shared<Client>();
     cl->in = 0, cl->out = 1;
@@ -2674,7 +3106,12 @@ int serve_here() {
 // The lasting agent: blits come to it by its socket.
 int serve(const std::string& path) {
     std::signal(SIGHUP, SIG_IGN);  // (a hangup is a connection's end, not its)
-    std::signal(SIGTERM, [](int) { told_to_end = 1; });
+    std::signal(SIGTERM, [](int) {
+        told_to_end = 1;
+        const int was = errno;
+        wake_loop();
+        errno = was;
+    });
     const std::string lock_path = path + ".lock";
     const int lock = ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (lock < 0 || ::flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;  // (one is running: it serves)

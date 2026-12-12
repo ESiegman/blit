@@ -408,6 +408,7 @@ struct WaveView {
     };
     std::unordered_map<u64, Tile> tiles;
     size_t tile_bytes = 0;
+    u32 device_gen = 0;  // (the renderer's device its tiles are on)
     u64 frames = 0;
     // For the tests: tiles painted, and in the last frame drawn sharp, stretched, still to come.
     u64 painted = 0, paint_ns = 0;
@@ -487,6 +488,7 @@ struct WaveTabs::Impl {
     std::unique_ptr<WavePainter> painter;
     std::shared_ptr<const WaveLooks> looks;
     std::map<u32, u32> dots;
+    u32 device_gen = 0;  // (the renderer's device the dots are on)
     // The rows' colours as the theme has them (as of theme_gen), and the
     // tabs' palette: the theme's, with them in place of its first inks.
     u64 theme_gen = ~0ull;
@@ -714,21 +716,31 @@ WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
         const std::string file = remote ? there : path;
         const std::string dir = path.substr(0, path.find_last_of('/') + 1);
         const std::string name = "blit-wlf-" + std::to_string(::getpid()) + "-" + std::to_string(seq++) + ".vcd";
-        const std::string out = remote ? "/tmp/" + name : scratch_dir() + "/" + name;
-        std::string said;
-        const bool made = fs_run(dir, "command -v wlf2vcd >/dev/null || { echo 'no wlf2vcd'; exit 3; }; wlf2vcd " + sh_word(file) + " -o " + sh_word(out) + " 2>&1", &said, 600'000);
+        // (There: in a folder of its own that mktemp makes, not a name in a
+        // /tmp of everyone's, which another account could put a file at first.)
+        std::string out = remote ? std::string() : scratch_dir() + "/" + name, said;
+        const std::string to = remote ? "\"$d\"/" + name : sh_word(out);
+        const bool made = fs_run(dir, "command -v wlf2vcd >/dev/null || { echo 'no wlf2vcd'; exit 3; }; " + std::string(remote ? "d=$(mktemp -d) || exit 4; " : "") +
+                                          "wlf2vcd " + sh_word(file) + " -o " + to + " 2>&1" + (remote ? " || { s=$?; rm -rf \"$d\"; exit $s; }; echo \"@@blit-out $d\"" : ""),
+                                 &said, 600'000);
+        if (made && remote) {
+            const size_t at = said.rfind("@@blit-out ");
+            std::string d = at == std::string::npos ? std::string() : said.substr(at + 11);
+            while (!d.empty() && (d.back() == '\n' || d.back() == '\r')) d.pop_back();
+            out = d.empty() ? std::string() : d + "/" + name;
+        }
         const std::string got = remote ? path.substr(0, path.size() - there.size()) + out : out;
-        if (!made) {
+        if (!made || out.empty()) {
             *why = said.find("no wlf2vcd") != std::string::npos
                        ? "a WLF is Questa's own format, read through Questa's wlf2vcd, which is not on the PATH " + std::string(remote ? "there" : "here") +
                              " (or write a VCD: vcd file waves.vcd; vcd add -r /*)"
                        : "wlf2vcd could not make it a VCD: " + said.substr(0, said.find('\n'));
-            fs_run(dir, "rm -f " + sh_word(out), &said);
+            if (!remote) fs_run(dir, "rm -f " + sh_word(out), &said);
             return false;
         }
         std::string err;
         const bool read = fs_read_range(got, 0, ~0ull, fetch_most, bytes, &err, stop);
-        fs_run(dir, "rm -f " + sh_word(out), &said);
+        fs_run(dir, remote ? "rm -rf " + sh_word(out.substr(0, out.rfind('/'))) : "rm -f " + sh_word(out), &said);
         if (!read) *why = err.starts_with("the file is too big") ? "its VCD is larger than " + std::to_string(fetch_most >> 20) + " MB (wave.remote_fetch_mb)" : err;
         return read;
     };
@@ -1597,6 +1609,16 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
 
 void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     Impl& m = *impl_;
+    if (m.device_gen != m.gpu.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        m.device_gen = m.gpu.device_generation();
+        m.dots.clear();
+    }
+    for (const Placed& p : on_show)
+        if (p.view->device_gen != m.gpu.device_generation()) {  // (its tiles painted again, for the new device)
+            p.view->device_gen = m.gpu.device_generation();
+            for (auto& [k, t] : p.view->tiles) p.view->drop(t);
+            p.view->tiles.clear();
+        }
     const TabLooks lk = m.host.looks();
     Font& font = *lk.font;
     const Theme& theme = *lk.theme;

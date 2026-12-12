@@ -317,8 +317,14 @@ def test_command_window(t):
         "matlab: ready (blit's)"])
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
     t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
-    # (Opened while MATLAB starts, the first line says so, until it is ready.)
-    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION))
+    # (Opened while MATLAB starts, the first line says so, until it is ready.
+    # Its start takes a second, as a real one's takes longer: blit looks for
+    # its ready as soon as it says anything, so one that starts at once is
+    # ready by the first frame. A sanitizer's blit is slow enough to its
+    # first frame that MATLAB is ready by then even so: not checked there.)
+    if t.sanitized:
+        t.skip("a sanitizer's build: MATLAB is ready before the first frame")
+    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_START="1"))
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [
         "~MATLAB R2099a, in @/MATLAB/R2099a (starting: what is typed runs once it is ready)", "~MATLAB R2099a, in @/MATLAB/R2099a"])
@@ -593,7 +599,7 @@ def test_failure_values(t):
     # (matlab.unittest's JUnit report of a function test whose verifyEqual failed, as MATLAB wrote it.)
     t.write("p/tests/testMain.m", "function tests = testMain\n  tests = functiontests(localfunctions);\nend\n\nfunction testValues(tc)\n  verifyEqual(tc, [1 5 3], [1 3 3])\nend\n")
     t.write("p/tests/junit.xml", real("test-fail.junit.xml", ("@P@/p-fn", os.path.realpath(P))))
-    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:v;frame;dump" % P, P + "/main.m", n=2)
     t.check("failed; v: its values, in a tab", (got.split(" ;; ")[0], "testMain.testValues.txt" in got), ("MATLAB in tests: xtestMain.testValues", True))
     f = t.path("cache/matlab/failures/testMain.testValues.txt")
     text = open(f).read() if os.path.exists(f) else ""
@@ -611,7 +617,7 @@ def test_a_test_that_errored(t):
     P = project(t)
     t.write("p/tests/testMain.m", "% A test.\nverifyEqual([1 5 3], [1 3 3])\n")
     t.write("p/tests/junit.xml", real("test-error.junit.xml"))
-    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:v;frame;dump" % P, P + "/main.m", n=2)
     t.check("errored: failed; v: what MATLAB said of it, in a tab (no values to compare)", got.split(" ;; ")[:2],
             ["MATLAB in tests: xtestMain", "V(>[main.m Failure: testMain*] / [testMain*])0.70"])
 

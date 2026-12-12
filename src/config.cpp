@@ -366,6 +366,7 @@ struct Parser {
         if (key == "editor.leader") return text(key, v, &c.leader);
         if (key == "font.size") return number(key, v, 4, 200, &c.font_size);
         if (key == "font.line_height") return number(key, v, 0.5, 4, &c.line_height);
+        if (key == "font.contrast") return number(key, v, 0, 2, &c.font_contrast);
         if (key == "font.ligatures") {
             if (!as_bool(v, &c.ligatures)) warn("font.ligatures should be true or false");
             return;
@@ -384,6 +385,14 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "editor.undo_levels") return number(key, v, 1, 1'000'000, &c.undo_levels);
+        if (key == "editor.clipboard") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "" && s != "unnamed" && s != "unnamedplus" && s != "unnamed,unnamedplus" && s != "unnamedplus,unnamed"))
+                return warn("editor.clipboard should be \"unnamedplus\", \"unnamed\", \"unnamed,unnamedplus\" or \"\"");
+            c.clipboard = s;
+            return;
+        }
         if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
@@ -392,6 +401,7 @@ struct Parser {
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
         if (key == "slurm.salloc") return text(key, v, &c.slurm_salloc);
+        if (key == "slurm.poll") return number(key, v, 1, 3600, &c.slurm_poll);
         if (key == "remote.remember_passwords") {
             if (!as_bool(v, &c.remember_passwords)) warn(std::string(key) + " should be true or false");
             return;
@@ -429,13 +439,14 @@ struct Parser {
             if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
             else if (rest.ends_with(".color")) name = rest.substr(0, rest.size() - 6), field = "color";
             else if (rest.ends_with(".forward_agent")) name = rest.substr(0, rest.size() - 14), field = "forward_agent";
+            else if (rest.ends_with(".control_master")) name = rest.substr(0, rest.size() - 15), field = "control_master";
             else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
             else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
             else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
-            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color and forward_agent");
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color, forward_agent and control_master");
             HostSettings& h = c.remote_hosts[std::string(name)];
-            if (field == "forward_agent") {
-                if (!as_bool(v, &h.forward_agent)) warn(std::string(key) + " should be true or false");
+            if (field == "forward_agent" || field == "control_master") {
+                if (!as_bool(v, field == "forward_agent" ? &h.forward_agent : &h.control_master)) warn(std::string(key) + " should be true or false");
                 return;
             }
             if (field == "color") {
@@ -554,6 +565,15 @@ struct Parser {
             c.term_predict = m;
             return;
         }
+        if (key == "terminal.osc52") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "allow" : "off";
+            else if (!as_string(v, &m) || (m != "allow" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"allow\", \"ask\" or \"off\"");
+            c.term_osc52 = m;
+            return;
+        }
+        if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -608,6 +628,11 @@ struct Parser {
                         : key == "lsp.code_lenses"    ? &c.lsp_code_lenses
                                                       : &c.lsp_inline;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
+            return;
+        }
+        if (key == "lsp.code_actions_on_save") {  // lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }
+            if (!as_string_array(v, &c.lsp_actions_on_save)) warn("lsp.code_actions_on_save should be a list like {\"source.organizeImports\", \"source.fixAll\"}");
             return;
         }
         if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }
@@ -815,6 +840,7 @@ struct Parser {
             return;
         }
         if (key == "test.max_runs") return number(key, v, 2, 100000, &c.test_repeat);
+        if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
         if (key == "test.hypothesis_stats") {
             if (!as_bool(v, &c.test_hypothesis)) warn(std::string(key) + " should be true or false");
             return;
@@ -891,6 +917,12 @@ struct Parser {
         if (key == "look.dim_inactive") return number(key, v, 0, 0.6, &c.look_dim_inactive);
         if (key == "window.width") return number(key, v, 200, 16000, &c.window_width);
         if (key == "window.height") return number(key, v, 100, 16000, &c.window_height);
+        if (key == "window.gpu") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"integrated\" or \"discrete\"");
+            c.window_gpu = w;
+            return;
+        }
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
@@ -1311,6 +1343,7 @@ const Getter kGetters[] = {
     BLIT_GET("font.style", str(c.font_style)),
     BLIT_GET("font.size", num(c.font_size)),
     BLIT_GET("font.line_height", num(c.line_height)),
+    BLIT_GET("font.contrast", num(c.font_contrast)),
     BLIT_GET("font.ligatures", flag(c.ligatures)),
     BLIT_GET("font.features", list(c.font_features)),
     BLIT_GET("theme.dark", str(c.theme_dark)),
@@ -1318,6 +1351,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("editor.undo_levels", num(c.undo_levels)),
+    BLIT_GET("editor.clipboard", str(c.clipboard)),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
@@ -1331,6 +1366,7 @@ const Getter kGetters[] = {
     BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
     BLIT_GET("remote.askpass_timeout", num(c.askpass_timeout)),
     BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
+    BLIT_GET("slurm.poll", num(c.slurm_poll)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
@@ -1391,6 +1427,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
+    BLIT_GET("lsp.code_actions_on_save", list(c.lsp_actions_on_save)),
     BLIT_GET("git.enabled", flag(c.git)),
     BLIT_GET("git.working_set", flag(c.working_set)),
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),
@@ -1402,6 +1439,8 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("terminal.osc52", str(c.term_osc52)),
+    BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
@@ -1416,6 +1455,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("debug.debuginfod", flag(c.debug_debuginfod)),
     BLIT_GET("test.max_runs", num(c.test_repeat)),
+    BLIT_GET("test.jobs", num(c.test_jobs)),
     BLIT_GET("test.hypothesis_stats", flag(c.test_hypothesis)),
     BLIT_GET("python.pytest_args", str(c.python_pytest_args)),
     BLIT_GET("python.strip_outputs", flag(c.python_strip_outputs)),
@@ -1463,6 +1503,7 @@ const Getter kGetters[] = {
     BLIT_GET("look.dim_inactive", num(c.look_dim_inactive)),
     BLIT_GET("window.width", num(c.window_width)),
     BLIT_GET("window.height", num(c.window_height)),
+    BLIT_GET("window.gpu", str(c.window_gpu)),
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),

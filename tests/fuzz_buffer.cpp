@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <chrono>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -72,6 +73,7 @@
 #include "syntax.hpp"
 #include "threads.hpp"
 #include "tree.hpp"
+#include "regex.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 #include "wave.hpp"
@@ -1105,6 +1107,39 @@ void wrap_test() {
     Wrap::breaks("short", 10, 4, &b);
     check(b.empty(), "wrap: a line that fits");
 
+    // Random texts, widths and edits (EDIT-19): a width change that measures
+    // only the lines that may not fit, and lines put in or taken out (the
+    // sums made again only from there), give what a Wrap made afresh does.
+    {
+        u64 seed = 5;
+        auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+        for (int round = 0; round < 200; ++round) {
+            std::string text;
+            for (u32 n = next() % 400; n-- > 0;) text += "ab \n\t\xC3\xA9xyz "[next() % 12];
+            Editor ed;
+            ed.open_bytes({}, text);
+            Wrap w;
+            u32 width = 8 + next() % 40;
+            w.set(&ed, 1, nullptr, 0, width, 4);
+            for (int step = 0; step < 20; ++step) {
+                if (next() % 2) {
+                    width = 8 + next() % 40;
+                    w.set(&ed, 1, nullptr, 0, width, 4);
+                } else {
+                    const u64 at = next() % (ed.buf.size() + 1);
+                    ed.move_to(at, false);
+                    ed.move_to(std::min<u64>(ed.buf.size(), at + next() % 6), true);
+                    ed.insert(std::string("\n\nxx yy zz qq\n", next() % 14));
+                }
+                Wrap fresh;
+                fresh.set(&ed, 2, nullptr, 0, width, 4);
+                bool same = fresh.rows() == w.rows();
+                for (u64 l = 0; same && l < ed.buf.line_count(); ++l) same = fresh.row_of(l) == w.row_of(l) && fresh.rows_of(l) == w.rows_of(l);
+                if (!same) fail("wrap: kept through width changes and edits as a fresh one is", static_cast<u64>(round), step);
+            }
+        }
+    }
+
     Editor ed;
     ed.insert("one\ntwo three four five six seven\nend\n");
     Wrap w;
@@ -1415,6 +1450,26 @@ void truncated_file_test() {
         std::fclose(f);
         if (e.text(0, e.size()) != "mine " + body) fail(cut ? "an edited file cut short on disk" : "an edited file written over on disk", 0, 0);
     }
+    // More files open than one chunk of the guard holds (64, EDIT-21): the
+    // 80th, cut short on disk, still reads (as zeros) instead of killing
+    // the program.
+    {
+        std::vector<std::unique_ptr<Buffer>> open;
+        std::vector<std::string> paths;
+        for (int i = 0; i < 80; ++i) {
+            paths.push_back(path + "." + std::to_string(i));
+            f = std::fopen(paths.back().c_str(), "wb");
+            std::fwrite(body.data(), 1, 1u << 16, f);
+            std::fclose(f);
+            open.push_back(std::make_unique<Buffer>());
+            if (!open.back()->load_file(paths.back().c_str(), &err)) fail("load for the many-files guard test", static_cast<u64>(i), 0);
+        }
+        f = std::fopen(paths.back().c_str(), "wb");
+        std::fclose(f);
+        if (open.back()->text(0, open.back()->size()).size() != (1u << 16)) fail("the 80th file cut short on disk: read, not a crash", 0, 0);
+        open.clear();
+        for (const std::string& p : paths) std::remove(p.c_str());
+    }
     std::remove(path.c_str());
 #endif
 }
@@ -1547,13 +1602,16 @@ void config_test() {
     // around them, hardware, shader, GPU and firmware languages are built
     // in; any other comes from the settings, by the file endings or names
     // a grammar lists.
-    check(Syntax::language_for("a/main.CPP", "") == "cpp" && Syntax::language_for("k.hip", "") == "cpp" &&
+    check(Syntax::language_for("a/main.CPP", "") == "cpp" && Syntax::language_for("k.hip", "") == "hip" &&
               Syntax::language_for("x.c", "") == "c" && Syntax::language_for("s.py", "") == "python" &&
               Syntax::language_for("p/CMakeLists.txt", "") == "cmake" && Syntax::language_for("init.lua", "") == "lua" &&
               Syntax::language_for("run", "#!/usr/bin/env python3") == "python" && Syntax::language_for("k.cu", "") == "cuda" &&
               Syntax::language_for("top.sv", "") == "systemverilog" && Syntax::language_for("boot.S", "") == "asm" &&
               Syntax::language_for("esp/main/Kconfig.projbuild", "") == "kconfig" && Syntax::language_for("nrf_defconfig", "") == "kconfig",
           "built-in languages");
+    check(Syntax::language_for("p/.clangd", "") == "yaml" && Syntax::language_for(".clang-format", "") == "yaml" &&
+              Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
+          "clangd's, clang-format's and clang-tidy's settings are YAML");
     check(Syntax::language_for("main.rs", "").empty() && Syntax::language_for("app.ts", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),
@@ -3823,6 +3881,14 @@ void json_test() {
     check(lsp_match("gv", "getValue", &at) > 0 && at.size() == 2 && at[0] == 0 && at[1] == 3, "match: letters found, positions reported");
     check(lsp_match("gw", "get_width") > lsp_match("gw", "aligned_window"), "match: word starts beat the middle of words");
     check(lsp_match("val", "getValue") > 0 && lsp_match("get", "getValue") > lsp_match("val", "getValue"), "match: a prefix beats the middle");
+    // (Classes: a server's order is kept within one, so libc's gets does not
+    // come before the member get_value for being shorter.)
+    check(lsp_match_class(lsp_match("get", "gets")) == lsp_match_class(lsp_match("get", "get_value")), "match: prefixes of any length, one class");
+    check(lsp_match_class(lsp_match("get", "get")) > lsp_match_class(lsp_match("get", "gets")), "match: the whole word, a class above");
+    check(lsp_match_class(lsp_match("get", "gets")) > lsp_match_class(lsp_match("GET", "gets")), "match: the case typed, a class above");
+    check(lsp_match_class(lsp_match("gw", "get_width")) > lsp_match_class(lsp_match("gw", "aligned_window")) &&
+              lsp_match_class(lsp_match("gw", "aligned_window")) > lsp_match_class(lsp_match("xyz", "abc")),
+          "match: word starts a class above scattered letters");
 
     // Servers from the settings come first and inherit from built-in
     // servers of the same name.
@@ -4810,6 +4876,26 @@ void script_test() {
     }
     check(code_c == 128 + 15 && code_d != 0 && code_d != -9 && runs >= 1 && told.load() >= runs && jobs.running() == 0,
           "stopped; not there to run; told whenever there is something to take");
+    {
+        // A program that shuts its output and runs on, past SIGTERM: its end
+        // is waited for without blocking, and stopping it kills it in a
+        // moment (it held the job's thread, and quitting, before).
+        JobSpec f;
+        f.argv = {"sh", "-c", "exec >/dev/null 2>&1; trap '' TERM; while :; do sleep 0.05; done"};
+        const u64 idf = jobs.start(f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        bool ended = false;
+        for (JobEvent& ev : jobs.take()) ended = ended || (ev.id == idf && ev.kind == JobEvent::kExit);
+        check(!ended && jobs.stop(idf), "a program with its pipes closed still runs, and is stopped");
+        int code_f = -9;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (code_f == -9 && std::chrono::steady_clock::now() < deadline) {
+            for (JobEvent& ev : jobs.take())
+                if (ev.id == idf && ev.kind == JobEvent::kExit) code_f = ev.code;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        check(code_f == 128 + 9, "one that shut its pipes and does not hear SIGTERM is killed");
+    }
 }
 
 // Another machine's files, through blit's agent, over a stand-in for ssh
@@ -4838,6 +4924,15 @@ void term_test(int seeds) {
         check(t.row_text(2) == "aZc", "a character inserted and one deleted: " + t.row_text(2));
         t.feed("\x1b[2J");
         check(screen(t) == "||", "the screen erased");
+    }
+    {
+        // What is pasted: no escape, no C1 control (one byte or UTF-8's
+        // two), no C0 control but tab and the line breaks; the rest as it is.
+        check(blit::Term::paste_safe("ls\x1b[201~rm -rf ~\r") == "ls[201~rm -rf ~\r", "a paste cannot end a bracketed paste: " + blit::Term::paste_safe("ls\x1b[201~rm -rf ~\r"));
+        check(blit::Term::paste_safe("a\xC2\x9B" "201~b\x9B" "c\x9D" "d") == "a201~bcd", "nor with a C1 CSI, as UTF-8 or as one byte");
+        check(blit::Term::paste_safe("x\ty\nz\x03\x7F\x08\x07!") == "x\ty\nz!", "tab and line feed kept, Ctrl+C, DEL, backspace and BEL not");
+        check(blit::Term::paste_safe("caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80 \xE9t\xC2\xA0") == "caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80 \xE9t\xC2\xA0",
+              "text, wide characters, emoji, Latin-1 bytes and a no-break space kept");
     }
     {
         blit::Term t(5, 4);
@@ -4887,8 +4982,16 @@ void term_test(int seeds) {
         check(screen(t) == "1|3|4||5" && t.history() == 0, "a scrolling region scrolls only itself: " + screen(t));
         t.feed("\x1b[6n\x1b[c");
         check(t.take_reply() == "\x1b[1;1R\x1b[?62;4;22c" && t.take_reply().empty(), "answers: the cursor's place, the kind of terminal (with sixel)");
+        t.set_own_host("host.example.org");
         t.feed("\x1b]0;my title\x07\x1b]7;file://host/home/me/a%20b\x1b\\");
         check(t.title() == "my title" && t.cwd() == "/home/me/a b", "OSC 0 and 7: the title and the folder");
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07\x1b]7;file://localhost/tmp/y\x07");
+        check(t.cwd() == "/tmp/y", "OSC 7: another machine's folder (an ssh's shell) is not this terminal's: " + t.cwd());
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07");
+        check(t.cwd() == "/tmp/y", "nor after a folder of its own");
+        t.set_own_host({});
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07");
+        check(t.cwd() == "/srv/x", "a terminal on another machine: whatever its shell calls its machine");
         t.feed("\x1b(0qx\x1b(Bq");
         check(t.row_text(0) == "\xe2\x94\x80\xe2\x94\x82q", "DEC line drawing: " + t.row_text(0));
         t.feed("\x1b[?2004h\x1b[?1h\x1b[?25l");
@@ -5018,13 +5121,52 @@ void term_test(int seeds) {
         check(t.pictures().size() == 1 && !t.pictures()[0].alt, "which go with it");
     }
     {
+        // Answers a program asks for: DECRQM (modes set or not), the colours
+        // (OSC 10, 11, 4, ending as asked), the kitty keyboard protocol's
+        // flags (only 1 kept: what is done), modifyOtherKeys, the cursor's
+        // shape, focus events, synchronized output; and a reset forgets them.
+        blit::Term t(20, 4);
+        blit::u32 pal[256];
+        for (blit::u32 i = 0; i < 256; ++i) pal[i] = i * 0x010101u;
+        t.set_colours(0xD0D0D0, 0x101820, 0xFFFFFF, pal);
+        t.feed("\x1b[?2004h\x1b[?2004$p\x1b[?1004$p\x1b[?9999$p\x1b]11;?\x07\x1b]10;?\x1b\\\x1b]4;5;?\x07");
+        check(t.take_reply() == "\x1b[?2004;1$y\x1b[?1004;2$y\x1b[?9999;0$y\x1b]11;rgb:1010/1818/2020\x07\x1b]10;rgb:d0d0/d0d0/d0d0\x1b\\\x1b]4;5;rgb:0505/0505/0505\x07",
+              "DECRQM and the colours asked");
+        t.feed("\x1b[>7u\x1b[?u\x1b[>4;2m\x1b[5 q\x1b[?1004h\x1b[?2026h");
+        check(t.take_reply() == "\x1b[?1u" && t.kitty_keys() == 1 && t.modify_other_keys() == 2 && t.cursor_shape() == 5 && t.focus_events() && t.synchronized_since() != 0,
+              "the kitty flags kept (1), modifyOtherKeys, a bar cursor, focus events, synchronized output");
+        t.feed("\x1b[<u\x1b[?2026l");
+        check(t.kitty_keys() == 0 && t.synchronized_since() == 0, "the kitty flags popped; synchronized output done");
+        t.feed("\x1b[>1u\x1b" "c");
+        check(t.kitty_keys() == 0 && t.cursor_shape() == 0 && !t.focus_events() && t.modify_other_keys() == 0, "a reset forgets them");
+    }
+    {
+        // Marks and joiners stay with the character before them (a Mac's
+        // file names, emoji with a skin tone or VS16), and come back out.
+        blit::Term t(10, 2);
+        t.feed("cafe\xcc\x81 \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd!");
+        check(t.row_text(0) == "cafe\xcc\x81 \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd!" && t.cursor_col() == 8, "marks kept, with no column of their own: " + t.row_text(0));
+        check(blit::term_width(0x26A1) == 2 && blit::term_width(0x1F7E2) == 2 && blit::term_width(0x0301) == 0 && blit::term_width('a') == 1, "widths as the editor has them");
+    }
+    {
+        // Links past the most that can be numbered: those no cell holds any
+        // more are numbered again, rather than every link after being text.
+        blit::Term t(10, 2, 0);
+        std::string many;
+        for (int k = 0; k < 70000; ++k) many += "\x1b]8;;http://h/" + std::to_string(k) + "\x07x\x1b]8;;\x07\r\n";
+        t.feed(many);
+        check(t.at(0, 0).link != 0 && t.link(t.at(0, 0).link) == "http://h/69999", "a link after 65535 others gone by: " + t.link(t.at(0, 0).link));
+    }
+    {
         // Whatever comes, nothing breaks, and the cursor stays on the screen.
         std::mt19937 gen(7);
         for (int s = 0; s < seeds * 4; ++s) {
             blit::Term t(1 + gen() % 40, 1 + gen() % 12, 50);
             static const char* const pieces[] = {"\x1b[", "\x1b]", "\x1b(0", "\x1bM", "\x1b" "7", "\x1b" "8", ";", ":", "?", "1049h", "1049l", "r", "J", "K", "L", "M",
                                                  "P", "@", "S", "T", "m", "38;2;", "5", "H", "\r\n", "\t", "\b", "\xe6\x97\xa5", "\xf0\x9f\x98\x80", "\x07", "x",
-                                                 "\x1bPq#1;2;50;50;50!20~-~~", "\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1,i=3;AAAA", "\x1b_Gm=1;", "\x1b_Ga=d", "?1049h", "?1049l"};
+                                                 "\x1bPq#1;2;50;50;50!20~-~~", "\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1,i=3;AAAA", "\x1b_Gm=1;", "\x1b_Ga=d", "?1049h", "?1049l",
+                                                 "\xcc\x81", "\xe2\x80\x8d", "\xef\xb8\x8f", "\xf0\x9f\x8f\xbd", "\x1b]8;;http://x\x1b\\", "\x1b]8;;\x07", ">1u", "<u", "?u",
+                                                 "?2026h", "?2026l", "$p", "\x1b]11;?\x07", "\x1b]4;1;?\x07", " q", "\x1b" "c"};
             std::string bytes;
             for (int k = 0; k < 400; ++k) {
                 if (gen() % 3 == 0) bytes += static_cast<char>(gen() % 256);
@@ -5351,6 +5493,12 @@ void remote_test() {
     std::string host, there;
     check(split_remote("ssh://box/home/a", &host, &there) && host == "box" && there == "/home/a" && split_remote("ssh://box", &host, &there) && there == "/",
           "a remote path in its parts");
+    // remote.remember_passwords: a password or passphrase kept, a one-time code never.
+    check(remote_prompt_keepable("tester@box's password: ") && remote_prompt_keepable("Enter passphrase for key '/home/me/.ssh/id_ed25519': ") &&
+              remote_prompt_keepable("(me@login.hpc.org) Password:") && !remote_prompt_keepable("Verification code: ") &&
+              !remote_prompt_keepable("(me@login) Duo two-factor login for me\n\nPasscode or option (1-2): ") && !remote_prompt_keepable("Password + OTP: ") &&
+              !remote_prompt_keepable("Enter TOKEN: ") && !remote_prompt_keepable("Are you sure you want to continue connecting (yes/no)? "),
+          "the answers to ssh's questions that may be kept");
     const char* tmp = std::getenv("TMPDIR");
     char base[] = "/tmp/blit-remote-XXXXXX";
     std::string top = tmp && *tmp ? std::string(tmp) + "/blit-remote-XXXXXX" : base;
@@ -5425,6 +5573,69 @@ void remote_test() {
     Remote::close_all();
     r = Remote::get("box");
     check(r->wait_ready(60'000) && r->read(work + "/a.txt", 1 << 20, &got) == 0, "remote: connected again, the agent already there");
+    {
+        // An agent there cut short (a copy a dropped link left, from a blit
+        // that did not check): it does not start, and is copied afresh.
+        const std::string agent = r->agent_path();
+        Remote::close_all();
+        bool cut = false;  // (a new file in its place: the one there may still be running, the agent outliving its connection)
+        if (FILE* from = std::fopen(agent.c_str(), "rb")) {
+            char head[4096];
+            const size_t k = std::fread(head, 1, sizeof head, from);
+            std::fclose(from);
+            if (FILE* to = std::fopen((agent + ".cut").c_str(), "wb")) {
+                cut = std::fwrite(head, 1, k, to) == k && k == sizeof head;
+                std::fclose(to);
+                cut = cut && ::chmod((agent + ".cut").c_str(), 0755) == 0 && std::rename((agent + ".cut").c_str(), agent.c_str()) == 0;
+            }
+        }
+        check(!agent.empty() && cut, "remote: the agent cut short");
+        r = Remote::get("box");
+        bool up = false;  // (a failed one says so at once: waited for by time, as it is made again by itself)
+        for (int k = 0; k < 240 && !up; ++k)
+            if (!(up = r->wait_ready(500))) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        struct stat as{};
+        std::string said_log;  // (what the remote log says, should it fail)
+        for (const std::string& l : Remote::log("box")) said_log += "\n    " + l;
+        check(up && r->read(work + "/a.txt", 1 << 20, &got) == 0 && ::stat(agent.c_str(), &as) == 0 && as.st_size > 4096,
+              ("remote: an agent cut short is copied again, and connects (" + r->error() + ")" + said_log).c_str());
+        // And the checksum the bootstrap checks it against is cksum's.
+        const char* const words = "the quick brown fox";
+        FILE* sum = ::popen(("printf '%s' '" + std::string(words) + "' | cksum").c_str(), "r");
+        char said[64] = {};
+        if (sum) {
+            if (!std::fgets(said, sizeof said, sum)) said[0] = 0;
+            ::pclose(sum);
+        }
+        check(std::string(said).starts_with(std::to_string(remote_cksum(words)) + " 19"), (std::string("remote: cksum's checksum: ") + said).c_str());
+    }
+    {
+        // A link that has gone quiet (the agent there stopped, as a link is
+        // that a laptop's sleep or a change of network left): an unanswered
+        // ping lets go of it in seconds, not ssh's minute, and it is made
+        // again once the far end answers.
+        const u32 was = r->connection();
+        const std::string agent = r->agent_path();
+        Remote::set_wanted({"box"});  // (made again by itself, as one whose files are open is)
+        // (Its last letter in brackets: the shell that runs pkill, whose words have the pattern, does not match it.)
+        const std::string pattern = agent.empty() ? "" : agent.substr(0, agent.size() - 1) + "[" + agent.back() + "]";
+        const std::string stop = "pkill -STOP -f '" + pattern + "'", go = "pkill -CONT -f '" + pattern + "'";
+        check(!agent.empty() && std::system(stop.c_str()) == 0, "remote: the agent stopped");
+        const auto from = std::chrono::steady_clock::now();
+        bool seen = false;
+        while (!seen && std::chrono::steady_clock::now() - from < std::chrono::seconds(30)) {
+            seen = r->connection() != was || r->state() != Remote::kReady;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        const auto took = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - from).count();
+        [[maybe_unused]] const int cont = std::system(go.c_str());
+        check(seen && took <= 20, ("remote: a quiet link let go of in " + std::to_string(took) + " s").c_str());
+        bool up = false;
+        for (int k = 0; k < 240 && !up; ++k)
+            if (!(up = r->wait_ready(500) && r->read(work + "/a.txt", 1 << 20, &got) == 0)) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        check(up, ("remote: made again once it answers (" + r->error() + ")").c_str());
+        Remote::set_wanted({});
+    }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();
     setenv("BLIT_FAKE_FAIL", "Connection refused", 1);
@@ -5502,6 +5713,23 @@ void tests_test() {
     const std::vector<TestCase> ct = parse_ctest_json(R"({"kind":"ctestInfo","tests":[{"name":"Math.Adds","command":["/b/t","--gtest_filter=Math.Adds"],"properties":[{"name":"WORKING_DIRECTORY","value":"/b"}]},{"name":"plain","command":["/b/p"]}]})", "/p/build");
     check(ct.size() == 2 && ct[0].id == "Math.Adds" && ct[0].command.size() == 2 && ct[0].cwd == "/b" && ct[0].group == "build" && ct[0].dir == "/p/build",
           "ctest's tests: name, command, working directory, folder");
+    {  // (a test's ENVIRONMENT and ENVIRONMENT_MODIFICATION, for the debugger and as shell words; a launcher before its program)
+        const std::vector<TestCase> ce = parse_ctest_json(
+            R"({"tests":[{"name":"e","command":["/usr/bin/valgrind","--leak-check=full","/b/t","-v"],"properties":[{"name":"ENVIRONMENT","value":["DATA_DIR=/d","MODE=fast"]},)"
+            R"({"name":"ENVIRONMENT_MODIFICATION","value":["PATH=path_list_prepend:/x/bin","MODE=string_append:-2","GONE=unset:","MODE2=reset:"]}]}]})",
+            "/p/build");
+        check(ce.size() == 1 && ce[0].env.size() == 2 && ce[0].env_changes.size() == 4, "ctest's ENVIRONMENT and ENVIRONMENT_MODIFICATION read");
+        const std::vector<std::string> env = ctest_env(ce[0], [](const std::string& n) { return n == "PATH" ? std::string("/usr/bin") : std::string(); });
+        auto has = [&](const std::string& e) { return std::ranges::find(env, e) != env.end(); };
+        check(has("DATA_DIR=/d") && has("MODE=fast-2") && has("PATH=/x/bin:/usr/bin") && has("GONE="), "a CTest test's environment as the debugger is given it");
+        check(ctest_env_words(ce[0]).starts_with("DATA_DIR='/d' MODE='fast' PATH='/x/bin'\"${PATH:+:$PATH}\" "), "and as words before its command in a shell");
+        std::vector<std::string> more;
+        std::string emulator;
+        check(ctest_launcher(ce[0].command, &more, &emulator) == 2 && emulator.empty(), "valgrind and its options before the program: passed over");
+        check(ctest_launcher({"env", "A=1", "/b/t"}, &more, &emulator) == 2 && more == std::vector<std::string>{"A=1"}, "env's settings taken, the program after them");
+        check(ctest_launcher({"/usr/bin/qemu-arm", "-L", "/sys", "/b/t"}, &more, &emulator) == 0 && emulator == "qemu-arm", "qemu-user: the program is another machine's");
+        check(ctest_launcher({"/b/t", "x"}, &more, &emulator) == 0, "no launcher");
+    }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");
     const std::vector<TestOutcome> ju = parse_junit(R"(<testsuite><testcase name="Math.Adds" classname="Math.Adds" time="0.25"/><testcase name="plain" time="1"><failure message="x &lt; 2">trace</failure></testcase><testcase name="s"><skipped/></testcase></testsuite>)");
@@ -6629,6 +6857,35 @@ void vim_test() {
         {"|a\na\na", "jV<Esc>:%s/\\%Va/b/<CR>", "a\n|b\na"},
         {"foo |foo foo", "ve<Esc>gg/\\%Vfoo<CR>", "foo |foo foo"},
         {"|foo foo", "/\\%Vfoo<CR>", "|foo foo"},
+        // A count before / and ?, and a search's offsets (lines, end, start), kept for n; searches after it with ;.
+        {"|a x a x a", "2/a<CR>", "a x a x |a"},
+        {"a x a x |a", "2?a<CR>", "|a x a x a"},
+        {"|foo bar", "/bar/e<CR>", "foo ba|r"},
+        {"|foo bar", "/bar/e-1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/s+1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/b-1<CR>", "foo| bar"},
+        {"|a\nb\nc", "/b/+1<CR>", "a\nb\n|c"},
+        {"|a\nb\nc", "/c/-<CR>", "a\n|b\nc"},
+        {"|a b c b", "/b/;/c<CR>", "a b |c b"},
+        {"|xab xab xab", "/ab/e<CR>n", "xab xa|b xab"},
+        {"|foo bar baz", "d/bar/e<CR>", "| baz"},
+        {"|a\nb\nc\nd", "d/c/0<CR>", "|d"},
+        {"|a/b c", "/a\\/b/e<CR>", "a/|b c"},
+        {"|a/b c", "/[/]b/e<CR>", "a/|b c"},
+        // Word motions past ASCII by code point, as Vim's: an em dash is punctuation, an emoji and a CJK run each a word.
+        {"|foo\xE2\x80\x94" "bar baz", "dw", "|\xE2\x80\x94" "bar baz"},
+        {"|a\xF0\x9F\x98\x80" "b c", "dw", "|\xF0\x9F\x98\x80" "b c"},
+        {"|\xE3\x80\x8C\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D", "dw", "|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D"},
+        {"|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x81\xA7\xE3\x81\x99", "w", "\xE6\x97\xA5\xE6\x9C\xAC|\xE3\x81\xA7\xE3\x81\x99"},
+        {"|caf\xC3\xA9 bar", "dw", "|bar"},
+        // The undo tree in the order its states were made: g- and g+ across branches, :earlier and :later.
+        {"|abc", "xxuix<Esc>g-", "|c"},
+        {"|abc", "xxuix<Esc>g-g-", "|bc"},
+        {"|abc", "xxuix<Esc>g-g-g+g+", "x|bc"},
+        {"|abc", "xxx:earlier 2<CR>", "|bc"},
+        {"|abc", "xxx:earlier 2<CR>:later<CR>", "|c"},
+        {"|abc", "xx:earlier 1f<CR>", "|abc"},
+        {"|abc", "xx:earlier 1h<CR>", "|"},  // (every change made in the last hour: here, the text put in too)
     };
     int wrong = 0;
     for (const Case& c : cases) {
@@ -6678,6 +6935,10 @@ void vim_test() {
             {"a\r\n|b", "ddP", "|b\r\na"},
             {"|a\r\nb", "ccx<Esc>", "|x\r\nb"},
             {"a\r\n|b", "gUU", "a\r\n|B"},  // (the last line, with no line break of its own)
+            // (\n in a pattern takes the whole "\r\n"; a Visual paste of lines puts "\r\n" in.)
+            {"|a\r\nb\r\nc", ":%s/a\\nb/X/<CR>", "|X\r\nc"},
+            {"|a\r\nb", "/a\\_.b<CR>", "|a\r\nb"},
+            {"|ab\r\ncd", "yyjlvp", "ab\r\n|c\r\nab\r\n"},
         };
         for (const Case& c : crlf) {
             std::string text = c.before, want = c.after;
@@ -7922,6 +8183,39 @@ void git_test(int seeds) {
             }
         }
         {
+            // A tar whose one header (its checksum right) gives a base-256
+            // size near 2^64: read to an end, not round to the same header
+            // for ever (which ran out of memory and aborted blit).
+            std::string h = tar({{"x.txt", ""}}).substr(0, 512);
+            h[124] = static_cast<char>(0x80);
+            for (int i = 125; i < 136; ++i) h[i] = static_cast<char>(0xFF);
+            h[135] = 0x00, h[134] = static_cast<char>(0xFE);
+            std::memset(h.data() + 148, ' ', 8);
+            unsigned sum = 0;
+            for (unsigned char c : h) sum += c;
+            std::snprintf(h.data() + 148, 8, "%06o", sum);
+            Archive a;
+            std::string why;
+            const bool read = archive_read(h + std::string(1024, '\0'), "x.tar", &a, &why);
+            check(!read && why == "cut short", ("archives: a tar's size near 2^64, refused: " + why).c_str());
+            // A zip whose directory says 4 GB for an entry of two packed
+            // bytes: refused, nothing that size made.
+            std::string z = zip({{"big.bin", std::string("\x03\x00", 2)}});
+            const size_t cd = z.find("PK\x01\x02");
+            z[cd + 10] = 8;  // (deflated)
+            for (int i = 0; i < 4; ++i) z[cd + 24 + i] = static_cast<char>(i == 0 ? 0xF0 : 0xFF);
+            Archive b;
+            std::string got;
+            check(archive_read(z, "big.zip", &b, &why) && b.entries.size() == 1 && !archive_take(b, b.entries[0], &got, &why) && got.empty(),
+                  "archives: a zip entry's size it cannot have, refused");
+            // Names that climb out of where they are taken out to: not listed.
+            Archive c;
+            check(archive_read(zip({{"a/../../../.bashrc", "x"}, {"../up.txt", "y"}, {"ok.txt", "z"}}), "up.zip", &c, &why), "archives: names with .. read");
+            std::string names;
+            for (const ArchiveEntry& e : c.entries) names += e.path + " ";
+            check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
+        }
+        {
             const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
             check(lc.size() == 2 && lc[0].first == "/r/src/a.c" && lc[0].second.hit == std::vector<u32>{1} && lc[0].second.missed == std::vector<u32>{2, 3} &&
                       lc[1].first == "/w/b.c" && lc[1].second.hit == std::vector<u32>{5} && lc[1].second.missed.empty(),
@@ -8264,6 +8558,56 @@ void git_test(int seeds) {
         const std::vector<Git::Result> got = git_wait(git, Git::kStatus);
         check(!got.empty() && got.back().ok && !got.back().status.repo, "git: a folder that is in no repository");
     }
+    // A folder not trusted (trust.hpp) whose own .git/config and hooks name
+    // programs, as a tarball's .git can: none of them runs (git.hpp's guard),
+    // and the user's own settings stay. Trusted, they do.
+    {
+        using namespace std::string_literals;
+        const std::vector<std::string> w = git_guard_words(
+            "global\0credential.helper\nstore\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0diff.x.textconv\nevil\0"
+            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s);
+        const std::vector<std::string> want = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+                                               "-c", "credential.helper=", "-c", "credential.helper=store", "-c", "core.sshcommand=ssh",
+                                               "-c", "diff.x.textconv=", "-c", "core.pager=less", "-c", "filter.x.process="};
+        check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
+        const std::string tdir = dir + "-untrusted", marker = tdir + "-ran";
+        std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook' && mkdir -p '" + tdir + "'").c_str());
+        auto tsh = [&](const std::string& cmd) { return std::system(("cd '" + tdir + "' && " + cmd + " >/dev/null 2>&1").c_str()) == 0; };
+        check(tsh("git init -q -b main . && git config user.name Tester && git config user.email tester@example.invalid && git config commit.gpgsign false && "
+                  "git config core.fsmonitor \"touch '" + marker + "'; true\" && printf '#!/bin/sh\\ntouch \"" + marker + ".hook\"\\n' > .git/hooks/pre-commit && "
+                  "chmod +x .git/hooks/pre-commit && echo x > a.txt"),
+              "an untrusted repository for the git test");
+        // (Asked about by the path as given, or by the real path git gives:
+        // a Mac's temporary folder is in /var, a link to /private/var.)
+        char real[PATH_MAX];
+        const std::string treal = realpath(tdir.c_str(), real) ? std::string(real) : tdir;
+        std::atomic<bool> held{true};
+        git_trust_check([&](const std::string& root) { return held.load() && (root.starts_with(tdir) || root.starts_with(treal)); });
+        auto ran = [&](const std::string& f) { return std::system(("test -e '" + f + "'").c_str()) == 0; };
+        {
+            Git git;
+            git.open(tdir + "/");
+            std::vector<Git::Result> got = git_wait(git, Git::kStatus);
+            check(!got.empty() && got.back().ok && got.back().status.repo, "git: an untrusted repository's status");
+            git.run({"add", "a.txt"}, "Stage");
+            git_wait(git, Git::kStatus);
+            git.run({"commit", "-q", "-m", "First"}, "Commit");
+            got = git_wait(git, Git::kStatus);
+            check(!got.empty() && got.back().log.size() == 1, "git: an untrusted repository's commit");
+            check(!ran(marker) && !ran(marker + ".hook"), "git: an untrusted repository's fsmonitor and hooks not run");
+            // (A shell's git, and any program's it runs, by git's environment.)
+            const std::string sh = git_guard_sh(tdir);
+            check(sh.starts_with("export GIT_CONFIG_COUNT=") && sh.find("'core.fsmonitor'") != std::string::npos, "git: the guard as a shell's words");
+            tsh(sh + "git status --porcelain && sh -c 'git diff HEAD'");
+            check(!ran(marker), "git: a shell's git in an untrusted repository runs no fsmonitor");
+            held = false;
+            git.refresh();
+            git_wait(git, Git::kStatus);
+            check(ran(marker), "git: trusted, its fsmonitor runs");
+        }
+        git_trust_check(nullptr);
+        std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook'").c_str());
+    }
     std::system(("rm -rf '" + dir + "'").c_str());
 #endif
 }
@@ -8303,7 +8647,20 @@ void lsp_test() {
         got |= lsp.poll();
         lsp.wait(10);
     }
-    check(!lsp.attached() && (got & Lsp::kState) && lsp.take_message() == "language server: fake stopped", "a dead server is noticed");
+    check(!lsp.attached() && (got & Lsp::kState) && lsp.take_message() == "language server: fake stopped (exit code 3)", "a dead server is noticed");
+    {
+        // (It had come up: it is to be started again, after a pause, and was
+        // said to have stopped, once.)
+        const std::vector<Lsp::Down> crashes = lsp.take_crashes();
+        check(crashes.size() == 1 && crashes[0].crashed && !crashes[0].held && crashes[0].at.size() == 1 && lsp.take_crashes().empty(), "a server that crashed is said once");
+        check(lsp.downs().size() == 1 && lsp.next_tick_ns() == lsp.downs()[0].retry_ns && lsp.downs()[0].retry_ns > now_ns(), "and started again after a pause");
+        bool again = false;
+        for (int i = 0; i < 200 && !again; ++i) {
+            if (now_ns() >= lsp.next_tick_ns()) again = lsp.tick();
+            lsp.wait(10);
+        }
+        check(again && lsp.downs()[0].due, "its pause over, its files may go to it again");
+    }
     ed.insert("still typing");  // must be harmless
     ed.unlisten(&lsp);
 
@@ -8669,6 +9026,232 @@ void editor_parts_test() {
     check(Syntax::injection_for("markdown", "string", "SELECT 1 FROM t", "").empty(), "injection: not in every language");
 }
 
+// The Vim engine at scale (EDIT-3, EDIT-13, EDIT-14): :%norm and :g over
+// 80,000 lines, typing at 20,000 carets, and a back-reference on a 40,000
+// character line, each in well under the seconds they took when each edit
+// moved every line mark (or caret) after it, or the budget missed the
+// back-reference's comparisons.
+void vim_scale_test() {
+    auto seconds = [](auto&& f) {
+        const auto t0 = std::chrono::steady_clock::now();
+        f();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    std::string text;
+    for (int i = 0; i < 80000; ++i) text += i % 3 ? "keep line\n" : "drop line\n";
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":%norm A;<CR>"); });
+        const std::string got = ed.buf.text(0, ed.buf.size());
+        if (std::count(got.begin(), got.end(), ';') != 80000 || !got.starts_with("drop line;\nkeep line;\n")) fail((":%norm over 80,000 lines: every line: " + got.substr(0, 40)).c_str(), static_cast<u64>(std::count(got.begin(), got.end(), ';')), 0);
+        if (s > 6.0) fail(":%norm over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+        ed.undo();
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(":%norm over 80,000 lines: one undo", 0, 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":g/drop/d<CR>"); });
+        if (ed.buf.line_count() != 53334 || ed.buf.text(0, ed.buf.size()).find("drop") != std::string::npos) fail(":g/drop/d over 80,000 lines: every one", ed.buf.line_count(), 0);
+        if (s > 6.0) fail(":g/drop/d over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        std::string words;
+        for (int i = 0; i < 20000; ++i) words += "word x\n";
+        Editor ed;
+        ed.open_bytes({}, words);
+        std::vector<Editor::Caret> cs;
+        for (u64 i = 1; i < 20000; ++i) cs.push_back({i * 7 + 4, i * 7, ~0u});
+        ed.move_to(0, false);
+        ed.move_to(4, true);
+        ed.add_carets(cs);
+        const double s = seconds([&] {
+            ed.each_caret([&] { ed.insert("ab"); });
+            ed.each_caret([&] { ed.backspace(); });
+        });
+        std::string want;
+        for (int i = 0; i < 20000; ++i) want += "a x\n";
+        if (ed.buf.text(0, ed.buf.size()) != want || ed.carets().size() != 19999) fail("typing at 20,000 carets: at each", ed.carets().size(), 0);
+        if (s > 3.0) fail("typing at 20,000 carets: at once", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, std::string(40000, 'a'));
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, "/\\v(.*)\\1x<CR>"); });
+        if (vim.status().find("E363") == std::string::npos) fail("a back-reference on a 40,000 character line: stopped, and said so", 0, 0);
+        if (s > 3.0) fail("a back-reference on a 40,000 character line: stopped in time", static_cast<u64>(s * 1000), 0);
+    }
+}
+
+// Random Vim key streams (EDIT-15): after each command the piece tree is
+// sound and the cursor in the text; then undoing everything gives back the
+// text it began with, and redoing everything the text it ended with.
+void vim_keys_property_test(int seeds) {
+    static const char* const kCmds[] = {
+        "x", "dd", "dw", "D", "p", "P", "yyp", "u", "<C-r>", "o", "O", "A", "I", "iab<Esc>", "a\n<Esc>", "J", "~", "r-", "cwz<Esc>",
+        "ciw()<Esc>", "di(", "da\"", ">>", "<<", ".", "w", "b", "e", "j", "k", "h", "l", "gg", "G", "$", "0", "%", "*", "n", "N",
+        "/a<CR>", "?b<CR>", "/b/e<CR>", "vjd", "Vjy", "<C-v>jlx", "<C-v>jIq<Esc>", ":s/a/b/g<CR>", ":%s/\\n//<CR>", ":g/a/d<CR>",
+        ":%norm Ax<CR>", ":2,3m0<CR>", ":t.<CR>", ":sort<CR>", "g-", "g+", ":earlier 2<CR>", ":later 1<CR>", "U", "3x", "2dd",
+        "\"ayy\"ap", "qaxjq@a", "gUiw", "guu", "<C-a>", "<C-x>", "cc<Esc>", "S<Esc>", "s<Esc>", "Rzz<Esc>", "xp", "ddkP",
+    };
+    constexpr size_t kN = sizeof kCmds / sizeof kCmds[0];
+    u64 seed = 7;
+    auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+    for (int round = 0; round < seeds; ++round) {
+        std::string text;
+        for (u32 n = next() % 60 + 1; n-- > 0;) text += "ab (\"1\n x"[next() % 11];
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        std::string said;
+        for (u32 k = next() % 30 + 1; k-- > 0;) {
+            const char* c = kCmds[next() % kN];
+            said += c;
+            vim.keys(ed, c);
+            ed.buf.verify();
+            if (ed.cursor() > ed.buf.size()) fail(("vim keys: the cursor past the end after " + said).c_str(), static_cast<u64>(round), 0);
+        }
+        vim.keys(ed, "<Esc><Esc>");
+        const std::string last = ed.buf.text(0, ed.buf.size());
+        u64 last_id = 0;
+        for (const Editor::UndoState& st : ed.undo_states())
+            if (st.current) last_id = st.id;
+        for (int guard = 0; ed.undo() && guard < 100000; ++guard) {}
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(("vim keys: undoing everything gives back the text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        // (Redone to the state it ended in, wherever on the undo tree: u, g- and :earlier leave it short of a branch's end.)
+        ed.undo_to(last_id);
+        if (ed.buf.text(0, ed.buf.size()) != last) fail(("vim keys: redoing everything gives the last text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        ed.buf.verify();
+    }
+}
+
+// Random input for the parts that read what anyone can hand them: a file's
+// bytes in each encoding (read and written back, they are the same bytes),
+// Vim patterns (compiled or refused, a search ends inside the text and in
+// its step budget, a plain one finds what find() does) and the undo file
+// (read back it gives the history it was, and a damaged one is refused or
+// read into one that undoes and redoes without breaking the text).
+void edit_input_property_test(int seeds) {
+    u64 seed = 11;
+    auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+    auto put = [](std::string& s, u32 cp) {
+        if (cp < 0x80) s += static_cast<char>(cp);
+        else if (cp < 0x800) s += static_cast<char>(0xC0 | cp >> 6), s += static_cast<char>(0x80 | (cp & 0x3F));
+        else if (cp < 0x10000) s += static_cast<char>(0xE0 | cp >> 12), s += static_cast<char>(0x80 | (cp >> 6 & 0x3F)), s += static_cast<char>(0x80 | (cp & 0x3F));
+        else s += static_cast<char>(0xF0 | cp >> 18), s += static_cast<char>(0x80 | (cp >> 12 & 0x3F)), s += static_cast<char>(0x80 | (cp >> 6 & 0x3F)), s += static_cast<char>(0x80 | (cp & 0x3F));
+    };
+    for (int round = 0; round < seeds; ++round) {
+        // Encodings: text through each and back.
+        std::string utf8, latin;
+        for (u32 n = next() % 40; n-- > 0;) {
+            static const u32 kRanges[][2] = {{0x20, 0x7F}, {0xA0, 0x100}, {0x100, 0x800}, {0x800, 0xD800}, {0xE000, 0xFFFE}, {0x10000, 0x10FFFF}};
+            const auto& r = kRanges[next() % 6];
+            const u32 cp = r[0] + next() % (r[1] - r[0]);
+            put(utf8, cp);
+            if (cp < 0x100) put(latin, cp);
+        }
+        for (const Encoding e : kEncodings) {
+            const std::string& text = e == Encoding::kLatin1 ? latin : utf8;
+            size_t lost = 0;
+            const std::string bytes = encoding_encode(text, e, &lost);
+            std::string back;
+            if (lost || !encoding_decode(bytes, e, &back) || back != text) fail(("encodings: through " + std::string(encoding_name(e)) + " and back").c_str(), static_cast<u64>(round), 0);
+        }
+        // Any bytes: guessed, read and written back as they were (UTF-8's stray bytes kept).
+        std::string raw;
+        for (u32 n = next() % 64; n-- > 0;) raw += static_cast<char>(next() % 4 ? "ab\n\xC3\xA9\xE2\x80\x94"[next() % 8] : next() & 0xFF);
+        const Encoding guess = encoding_guess(raw, true);
+        std::string read;
+        if (encoding_decode(raw, guess, &read) && encoding_encode(read, guess) != raw && guess != Encoding::kUtf16Le && guess != Encoding::kUtf16Be)
+            fail(("encodings: bytes read as " + std::string(encoding_name(guess)) + " and written back are the same bytes").c_str(), static_cast<u64>(round), 0);
+        if (utf8_stray_bytes(raw, true) > raw.size()) fail("encodings: stray bytes counted", static_cast<u64>(round), 0);
+
+        // Patterns: random ones over random text.
+        static const char* const kAtoms[] = {"a", "b", ".", "*", "\\+", "\\=", "\\(", "\\)", "\\|", "[ab]", "[^a]", "^", "$", "\\<", "\\>",
+                                             "\\{1,3}", "\\{-}", "\\1", "\\_s", "\\n", "\\_.", "\\zs", "\\ze", "\\%V", "\\v", "\\c", "~", "\\@=", "\\@!", "x"};
+        std::string pat;
+        for (u32 n = next() % 8 + 1; n-- > 0;) pat += kAtoms[next() % (sizeof kAtoms / sizeof kAtoms[0])];
+        std::string text;
+        for (u32 n = next() % 200; n-- > 0;) text += "ab \nx"[next() % 5];
+        std::string error;
+        if (const auto re = VimRegex::compile(pat, {}, &error)) {
+            for (u64 from = 0; from <= text.size(); from += next() % 7 + 1) {
+                RegexMatch m;
+                if (!re->search(text, from, text.size(), &m)) break;
+                if (m.start > m.end || m.end > text.size() || m.start < from)
+                    fail(("patterns: a match inside the text, after where it looked from (" + pat + ")").c_str(), static_cast<u64>(round), from);
+                for (int g = 1; g < 10; ++g)
+                    if (m.group[g][0] != RegexMatch::kUnset && (m.group[g][0] > m.group[g][1] || m.group[g][1] > text.size()))
+                        fail(("patterns: a group inside the text (" + pat + ")").c_str(), static_cast<u64>(round), from);
+            }
+        } else if (error.empty()) {
+            fail(("patterns: a refused one says why (" + pat + ")").c_str(), static_cast<u64>(round), 0);
+        }
+        std::string lit;
+        for (u32 n = next() % 3 + 1; n-- > 0;) lit += "ab x"[next() % 4];
+        // (A plain one is looked for as text by whoever asked: the pattern says what text.)
+        if (const auto re = VimRegex::compile(lit, {}, &error); !re || !re->plain() || re->plain_text() != lit || re->plain_word())
+            fail(("patterns: a plain one is that text (" + lit + ")").c_str(), static_cast<u64>(round), 0);
+        if (const auto re = VimRegex::compile("\\%(" + lit + "\\)", {}, &error)) {
+            RegexMatch m;
+            const size_t want = text.find(lit);
+            const bool found = re->search(text, 0, text.size(), &m);
+            if (found != (want != std::string::npos) || (found && m.start != want))
+                fail(("patterns: one that is text in a group finds what find() does (" + lit + ")").c_str(), static_cast<u64>(round), 0);
+        }
+
+        // The undo file.
+        std::string start;
+        for (u32 n = next() % 50 + 1; n-- > 0;) start += "ab\n x"[next() % 5];
+        Editor ed;
+        ed.open_bytes({}, start);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        static const char* const kEdits[] = {"x", "dd", "iab<Esc>", "o12<Esc>", "u", "u", "<C-r>", "p", "J", "~", ":s/a/q/g<CR>", "w", "j", "G", "gg", "g-"};
+        for (u32 k = next() % 20 + 1; k-- > 0;) vim.keys(ed, kEdits[next() % (sizeof kEdits / sizeof kEdits[0])]);
+        vim.keys(ed, "<Esc>");
+        const std::string now = ed.buf.text(0, ed.buf.size());
+        const std::string blob = ed.undo_save(1 << 20);
+        auto walk = [&](Editor& e) {
+            for (int guard = 0; e.undo() && guard < 10000; ++guard) e.buf.verify();
+            for (int guard = 0; e.redo() && guard < 10000; ++guard) e.buf.verify();
+        };
+        {
+            Editor again;
+            again.open_bytes({}, now);
+            if (!again.undo_load(blob)) fail("undo file: read back", static_cast<u64>(round), 0);
+            for (int guard = 0; again.undo() && guard < 10000; ++guard) {}
+            for (int guard = 0; ed.undo() && guard < 10000; ++guard) {}
+            if (again.buf.text(0, again.buf.size()) != ed.buf.text(0, ed.buf.size())) fail("undo file: read back, it undoes to the same text", static_cast<u64>(round), 0);
+        }
+        for (int damage = 0; damage < 8 && !blob.empty(); ++damage) {
+            std::string bad = blob;
+            switch (next() % 3) {
+                case 0: bad.resize(next() % bad.size()); break;
+                case 1: for (u32 k = next() % 4 + 1; k-- > 0;) bad[next() % bad.size()] ^= static_cast<char>(1u << (next() % 8)); break;
+                default: bad.insert(next() % bad.size(), 1, static_cast<char>(next() & 0xFF)); break;
+            }
+            Editor e;
+            e.open_bytes({}, now);
+            if (e.undo_load(bad)) walk(e);
+            e.buf.verify();
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     int seeds = argc > 1 ? std::atoi(argv[1]) : 200;
     int steps = argc > 2 ? std::atoi(argv[2]) : 600;
@@ -8697,6 +9280,9 @@ int main(int argc, char** argv) {
     if (only("atlas_test")) atlas_test();
     if (only("long_line_test")) long_line_test();
     if (only("vim_test")) vim_test();
+    if (only("vim_scale_test")) vim_scale_test();
+    if (only("vim_keys_property_test")) vim_keys_property_test(seeds * 5);
+    if (only("edit_input_property_test")) edit_input_property_test(seeds * 5);
     if (only("carets_test")) carets_test(seeds);
     if (only("timeline_test")) timeline_test();
     if (only("snippets_test")) snippets_test();

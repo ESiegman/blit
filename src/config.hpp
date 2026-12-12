@@ -84,6 +84,10 @@ struct GrammarSource {
     // has none: "owner/name@commit:folder" on GitHub, the folder holding
     // highlights.scm (built-in grammars only).
     std::string queries{};
+    // Grammars installed along with it: the languages its files have inside
+    // them that it cannot do without (Markdown's inline text: emphasis,
+    // code spans, links). They are no language a file is in.
+    std::vector<std::string> with{};
     bool operator==(const GrammarSource&) const = default;
 };
 
@@ -101,6 +105,7 @@ struct HostSettings {
     std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
     std::string color;              // its tabs' and the status bar's colour ("#RRGGBB"; "": one made from its name; "none": none)
     bool forward_agent = false;     // ssh's agent forwarded there (ssh -A), for git's pushes and signing with the keys here
+    bool control_master = false;    // ~/.ssh/config's ControlMaster used (else not: a stale master would hold up reconnecting)
     bool operator==(const HostSettings&) const = default;
 };
 
@@ -149,6 +154,7 @@ struct Config {
     std::string font_style = "Regular";
     float font_size = 13;      // points
     float line_height = 1.0f;  // multiplies the font's own line spacing
+    float font_contrast = 1.0f;  // how much heavier the code's glyph edges are drawn, as the UI's text is (0: as FreeType draws them)
     bool ligatures = false;
     std::vector<std::string> font_features;  // OpenType features: "ss01", "zero", "-calt"
 
@@ -167,11 +173,18 @@ struct Config {
     bool indent_guides = true;  // a coloured line down each level of indentation
     u32 indent_width = 0;       // columns per level for those lines; 0 = worked out from each file
     u32 scrolloff = 0;          // lines kept in view above and below the cursor (Vim's 'scrolloff')
+    // Vim's 'clipboard': "unnamedplus" (y, d, c and p with no register use
+    // the system clipboard, as "+ does), "unnamed" (the same with "*: on
+    // Linux the PRIMARY selection), "unnamed,unnamedplus" (both), "" (only
+    // "+ and "* do).
+    std::string clipboard;
+    u32 undo_levels = 1000;  // the most undo steps a file keeps (Vim's 'undolevels'); the oldest go, and with them the text only they held
     // blit's agent on another machine: minutes it waits with nothing working
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
     std::string slurm_salloc = "--nodes=1 --time=1:00:00";  // what "Slurm: An interactive allocation…" offers salloc at first (slurm.salloc)
+    float slurm_poll = 5;  // seconds: the quickest the queue is asked while a job of blit's is in it (less often the longer nothing changes)
     bool remember_passwords = false;  // what ssh asks for (a password, a key's passphrase) kept in the system's keychain once typed, and answered from it (remote.remember_passwords)
     std::string share_name;  // the name the others in a shared session see you by; empty: your user name (share.name)
     // Programs blit runs asking in its box for a password or passphrase (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS, here and
@@ -255,6 +268,10 @@ struct Config {
     // underlined until the machine's echo says it; "auto" once an echo has
     // taken 30 ms or more, "on", "off". Never for a full-screen program.
     std::string term_predict = "auto";
+    // What a terminal's program may do to the clipboard (OSC 52, as tmux
+    // and Vim over ssh set it): "allow" (and say so), "ask" first, "off".
+    std::string term_osc52 = "allow";
+    int term_scrollback = 10000;  // lines a terminal keeps above its screen (terminal.scrollback)
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,
@@ -291,13 +308,18 @@ struct Config {
     float clipboard_history = 50;    // copies and yanks kept for the clipboard history's list (0: none)
     bool keep_scratch = true;        // the untitled tabs kept through a quit and back at the next start (appscratch.cpp)
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
+    bool lsp_ref_counts_set = false; // (set in the settings: then asked of servers that search the whole project for each, as pyright, too)
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
+    // The kinds of code action made before a file is written, in order
+    // ("source.organizeImports", "source.fixAll"): none unless set.
+    std::vector<std::string> lsp_actions_on_save;
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones
 
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
+    int test_jobs = 0;                // CTest's tests run at once (ctest -j): 0, as many as the machine has cores; 1, one at a time (tests that share state)
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
@@ -356,6 +378,7 @@ struct Config {
 
     // [window]
     int window_width = 1100, window_height = 760;
+    std::string window_gpu = "integrated";  // the GPU that draws, where there are two: "integrated" (less power) or "discrete"
 
     // [keys] and [script]: for init.lua and the plugins (applua.cpp).
     float key_timeout_ms = 1000;      // how long the first keys of a mapping wait for the rest (Vim's 'timeoutlen')
@@ -366,7 +389,7 @@ struct Config {
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()
     float notify_job_seconds = 10;    // a test run, task or job longer than this that ends behind another window says so in a system notification
     bool layout_debug = true;         // the "debug" layout (or else the debugger's tabs) switched in while a debug session runs, and back after
-    bool trust_projects = true;       // a cloned folder's own files (.blit/init.lua, .blit/env, .blit/run.json ...) wait until the folder is trusted
+    bool trust_projects = true;       // a folder's own files (.blit/init.lua, .blit/env, .blit/run.json, its .venv, its git hooks ...) wait until the user trusts it (trust.hpp)
     float slow_ms = 100;              // a turn of the main loop longer than this is noted in the slow-operation log
 
     std::string warnings;  // one per line; empty when every setting was right

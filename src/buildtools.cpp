@@ -17,7 +17,6 @@ namespace blit {
 namespace {
 
 constexpr size_t kMaxJoined = 600;  // bytes of a message put together from lines
-constexpr size_t kMaxNotes = 32;    // a problem's, at most
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool upper(char c) { return c >= 'A' && c <= 'Z'; }

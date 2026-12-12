@@ -5,7 +5,12 @@ suites, all off a display, never do. Driven from outside through the
 running blit's socket (--remote-command): a tab moved to a window of its
 own and back, each way of closing a window, blit alive after each.
 
-Skipped (77) where there is no Xvfb.
+Then the same on Wayland, SDL's Wayland driver against a Weston of its own
+(headless, drawing with pixman), at a scale of 1 and of 2 (a HiDPI
+display's): the surfaces, their scale and their closing, which an X server
+never exercises, and which is how blit runs on most Linux desktops.
+
+Each skipped where its server is not installed; 77 where neither is.
 
     python3 tests/xwindows.py build/blit
 """
@@ -18,15 +23,9 @@ import tempfile
 import time
 
 
-def main():
-    blit = os.path.abspath(sys.argv[1])
-    xvfb = shutil.which("Xvfb")
-    if not xvfb:
-        print("xwindows: skipped (no Xvfb)")
-        return 77
-    top = tempfile.mkdtemp(prefix="blit-xwindows-")
+def setup_env(top):
     env = dict(os.environ)
-    for k in ("WAYLAND_DISPLAY", "BLIT_APPEARANCE"):
+    for k in ("WAYLAND_DISPLAY", "DISPLAY", "BLIT_APPEARANCE"):
         env.pop(k, None)
     env.update({
         "HOME": top,
@@ -35,15 +34,20 @@ def main():
         "XDG_DATA_HOME": os.path.join(top, "data"),
         "XDG_STATE_HOME": os.path.join(top, "state"),
         "XDG_CACHE_HOME": os.path.join(top, "cache"),
-        "SDL_VIDEO_DRIVER": "x11",
     })
     for d in ("run", "config", "data", "state", "cache"):
         os.makedirs(os.path.join(top, d), mode=0o700)
     for name in ("a.txt", "b.txt", "c.txt"):
         with open(os.path.join(top, name), "w") as f:
             f.write(name + "\n")
+    return env
 
-    # The X server on a display it picks (-displayfd: it writes the number).
+
+def start_xvfb(env):
+    """An X server on a display it picks (-displayfd: it writes the number), or None."""
+    xvfb = shutil.which("Xvfb")
+    if not xvfb:
+        return None, "no Xvfb"
     r, w = os.pipe()
     x = subprocess.Popen([xvfb, "-displayfd", str(w), "-screen", "0", "1600x1000x24", "-nolisten", "tcp"],
                          pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -58,12 +62,41 @@ def main():
     os.close(r)
     if not display.strip():
         x.kill()
-        print("xwindows: skipped (Xvfb did not start)")
-        return 77
+        x.wait()
+        return None, "Xvfb did not start"
     env["DISPLAY"] = ":" + display.decode().strip()
+    env["SDL_VIDEO_DRIVER"] = "x11"
+    return x, None
 
+
+def start_weston(env, scale):
+    """A headless Weston (pixman: no GPU), its socket in XDG_RUNTIME_DIR, or None."""
+    weston = shutil.which("weston")
+    if not weston:
+        return None, "no weston"
+    sock = "blit-wayland-%d" % scale
+    log = open(os.path.join(env["HOME"], "weston-%d.log" % scale), "w")
+    w = subprocess.Popen([weston, "--backend=headless", "--renderer=pixman", "--socket=" + sock, "--width=1600", "--height=1000",
+                          "--scale=%d" % scale, "--idle-time=0", "--no-config"], env=env, stdout=log, stderr=subprocess.STDOUT)
+    path = os.path.join(env["XDG_RUNTIME_DIR"], sock)
+    deadline = time.time() + 15
+    while not os.path.exists(path) and time.time() < deadline and w.poll() is None:
+        time.sleep(0.1)
+    if not os.path.exists(path):
+        w.kill()
+        w.wait()
+        return None, "weston did not start"
+    env["WAYLAND_DISPLAY"] = sock
+    env["SDL_VIDEO_DRIVER"] = "wayland"
+    return w, None
+
+
+def windows(blit, top, env, what):
+    """The windows' steps, on the display env names: what failed."""
     failed = []
-    log = open(os.path.join(top, "blit.log"), "w")
+    log = open(os.path.join(top, "blit.log"), "a")
+    log.write("== %s\n" % what)
+    log.flush()
     b = subprocess.Popen([blit, "a.txt", "b.txt", "c.txt"], cwd=top, env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
         # Up once its socket answers.
@@ -76,16 +109,16 @@ def main():
                 break
             time.sleep(0.3)
 
-        def step(what, command):
+        def step(name, command):
             if b.poll() is not None:
                 return
             subprocess.run([blit, "--remote-command", command], cwd=top, env=env, capture_output=True, timeout=15)
             time.sleep(1.0)  # (the move, and the frames after it)
             if b.poll() is not None:
-                failed.append("%s: blit ended (%d)" % (what, b.returncode))
+                failed.append("%s: %s: blit ended (%d)" % (what, name, b.returncode))
 
         if b.poll() is not None:
-            failed.append("blit did not start (%d)" % b.returncode)
+            failed.append("%s: blit did not start (%d)" % (what, b.returncode))
         # A window whose only tab goes back: closed, from the frame after.
         step("a tab moved to a new window", "Move the tab to a new window")
         step("its window closed, the tab moved back", "Move the tab to the first window")
@@ -103,22 +136,49 @@ def main():
             try:
                 b.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                pass
+                failed.append("%s: Quit: blit did not end" % what)
     finally:
         if b.poll() is None:
             b.kill()
             b.wait()
-        x.kill()
-        x.wait()
         log.close()
+    return failed
+
+
+def main():
+    blit = os.path.abspath(sys.argv[1])
+    top = tempfile.mkdtemp(prefix="blit-xwindows-")
+    failed = []
+    ran = 0
+    displays = (("x11", "X11 (Xvfb)", start_xvfb), ("wayland1", "Wayland (Weston, scale 1)", lambda e: start_weston(e, 1)),
+                ("wayland2", "Wayland (Weston, scale 2)", lambda e: start_weston(e, 2)))
+    for name, what, start in displays:
+        home = os.path.join(top, name)  # (a home of its own for each: blit's socket and state apart)
+        os.makedirs(home)
+        env = setup_env(home)
+        server, why = start(env)
+        if server is None:
+            print("xwindows: %s skipped (%s)" % (what, why))
+            continue
+        ran += 1
+        try:
+            got = windows(blit, home, env, what)
+        finally:
+            server.kill()
+            server.wait()
+        if got:
+            failed += got
+            with open(os.path.join(home, "blit.log")) as f:
+                print("blit's output (%s):\n%s" % (what, f.read()[-3000:]))
     if failed:
         for f in failed:
             print("FAIL: " + f)
-        with open(os.path.join(top, "blit.log")) as f:
-            print("blit's output:\n" + f.read()[-3000:])
         return 1
     shutil.rmtree(top, ignore_errors=True)
-    print("xwindows: all passed")
+    if not ran:
+        print("xwindows: skipped (no Xvfb, no weston)")
+        return 77
+    print("xwindows: all passed (%d displays)" % ran)
     return 0
 
 

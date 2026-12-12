@@ -14,6 +14,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "archmodel.hpp"
 #include "buildscan.hpp"
 #include "diagram.hpp"
@@ -88,7 +89,7 @@ void App::arch_history(std::function<void(App&)> then) {
     const u64 gen = git_gen_;
     cpp_job([r, gen](std::stop_token) -> std::function<void(App&)> {
         std::string out;
-        const bool ok = fs_run(r, "git log --relative --no-merges --name-only --format=@@%H -n 3000", &out, 30'000);
+        const bool ok = fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H -n 3000", &out, 30'000);
         auto commits = std::make_shared<std::vector<std::vector<std::string>>>(ok ? arch_commits(out) : std::vector<std::vector<std::string>>{});
         return [r, gen, commits](App& app) {
             ArchUi& a = app.arch_ui();
@@ -322,7 +323,7 @@ void App::arch_hotspots_show() {
     const std::string r = *root;
     cpp_job([r](std::stop_token) -> std::function<void(App&)> {
         std::string out;
-        fs_run(r, "git log --relative --no-merges --name-only --format=@@%H --since=12.months", &out, 30'000);
+        fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H --since=12.months", &out, 30'000);
         auto churn = std::make_shared<std::map<std::string, u32>>(arch_churn(arch_commits(out, 200)));
         auto files = std::make_shared<std::vector<ArchFile>>(arch_files(r));
         return [r, churn, files](App& app) { app.arch_hotspots_draw(r, *files, *churn); };

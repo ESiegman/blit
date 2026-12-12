@@ -79,7 +79,7 @@ struct App::RightUi {
         return best;
     }
     // History.
-    u64 hist_doc = 0, hist_ns = 0;
+    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history_written() as it was then)
     std::vector<HistoryEntry> hist;
     int pv_for = -1;
     std::string pv_text;
@@ -222,7 +222,7 @@ void App::right_outline_take(std::vector<LspSymbol> symbols, bool server) {
 }
 
 // Each frame: the outline asked again when the file in front or its text
-// has changed (a pause after an edit); the history read again now and then.
+// has changed (a pause after an edit); the history read again when a version is written.
 void App::right_tick() {
     if (!right_ || !right_->tool) return;
     RightUi& r = *right_;
@@ -236,13 +236,15 @@ void App::right_tick() {
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
-    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || now >= r.hist_ns + 2'000'000'000ull)) {
+    // (Read again when the file in front changes and when blit has written a
+    // version, which is what changes the folder: not on a timer.)
+    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history_written() != r.hist_written)) {
         const size_t had = r.hist.size();
         r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history_folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
         if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
-        r.hist_ns = now;
+        r.hist_written = history_written();
     }
     if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
         r.seen = script_->messages.size();
@@ -277,7 +279,6 @@ int App::right_wait_ms() const {
         const u64 due = r.change_ns + kAskAfterNs, now = now_ns();
         return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
     }
-    if (r.tool == kRightHistory) return 2000;
     return -1;
 }
 

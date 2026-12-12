@@ -110,7 +110,9 @@ def test_option_bytes(t):
         "Option bytes of blinky's board (STM32F103C8)|Enter writes one · r reads them again|Read Out Protection|  RDP         0xA5  Level 0, no protection|User Configuration|  WDG_SW      0x1   Software watchdog|  nRST_STOP   0x1   No reset generated when entering Stop mode|  nRST_STDBY  0x1   No reset generated when entering Standby mode|  Data0       0xFF  User data 0|  Data1       0xFF  User data 1|Write Protection|  WRP0        0xFF  Write protection not active on sectors 0-3",
     )
     t.check("through the board's probe", logged(t), ["STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
-    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;findwait;text:0x0;key:Return;boardtablewait;boardtabledump")
+    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;findwait;text:0x0;key:Return;finddump;key:Down;key:Return;boardtablewait;boardtabledump")
+    t.check("asked first, what it does in words and the command under", [l for l in got if l.startswith("pick")][-1],
+            "pick [] (Runs: STM32_Programmer_CLI -c port=SWD sn=066D -ob 'WDG_SW=0x0') 2 : >Don't The watchdog's start: started by hardware, firmware that does not feed it resets the chip over and over. Write it.")
     t.check("one written, then all read again", (got[-1].split("|")[5], [l for l in got if l.startswith("blit: ")][-1]), ("  WDG_SW      0x0   Software watchdog", "blit: Option byte written"))
     t.check("written as -ob NAME=VALUE", logged(t)[-2:], ["STM32_Programmer_CLI -c port=SWD sn=066D -ob WDG_SW=0x0", "STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
     got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return;findwait;text:0xCC;key:Return")

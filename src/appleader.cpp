@@ -163,6 +163,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
     cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
+    cmd("EF", "undo change to files", "Undo the last change to files (Replace in files, a rename)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
@@ -326,6 +327,9 @@ std::vector<Leaf> leader_tree() {
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
+    cmd("cS", "restart this file's server", "Restart this file's language server");
+    cmd("cO", "organize imports", "Organize imports");
+    cmd("cu", "fix all in file", "Fix all in file");
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
@@ -485,6 +489,10 @@ std::vector<Leaf> leader_tree() {
     cmd("db", "breakpoint", "Add or remove a breakpoint");
     cmd("dB", "condition\xE2\x80\xA6", "Set a breakpoint's condition and hit count\xE2\x80\xA6");
     cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
+    cmd("dh", "conditional bp\xE2\x80\xA6", "Add a conditional breakpoint\xE2\x80\xA6");
+    cmd("de", "logpoint\xE2\x80\xA6", "Add a logpoint\xE2\x80\xA6");
+    cmd("dH", "disable / enable all", "Disable every breakpoint (or enable them)");
+    cmd("dZ", "remove all bps", "Remove every breakpoint");
     cmd("df", "break at function", "Break at a function\xE2\x80\xA6");
     cmd("dn", "step over", "Step over");
     cmd("di", "step into", "Step into");
@@ -537,6 +545,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
+    cmd("dH", "debug under reset", "Debug the board, connecting under reset");
     cmd("dO", "another session", "Start another debugging session");
     cmd("dL", "debugger's log", "Show the debugger's log");
     group("dM", "memory");
@@ -1439,7 +1448,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         else if (u.prefix == "]") list = kHintsBracket, title = "Next";
         else if (u.prefix == "^W") list = kHintsWindow, title = "Window";
         else list = kHintsOperator, title = "Motions and text objects";
-        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+")});
+        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+"), {}});
         for (Row& r : rows)
             if (r.group) r.label.erase(0, 1);
         trail.push_back(u.prefix == "^W" ? "C-w" : u.prefix);

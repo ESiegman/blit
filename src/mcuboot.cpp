@@ -2,8 +2,11 @@
 
 #include "mcuboot.hpp"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "sign.hpp"
 
@@ -198,6 +201,89 @@ std::string mcuboot_markdown(const McubootImage& img, const std::string& name) {
         md += "| " + mcuboot_tlv_name(t.type) + " | " + std::to_string(t.length) + " | " + (t.is_protected ? "yes" : "") + " | `" + value + "` |\n";
     }
     return md;
+}
+
+McubootLayout mcuboot_layout(std::string_view dts, std::string_view config, std::string_view pm_config) {
+    McubootLayout l;
+    // ("NAME=VALUE" lines: Kconfig's .config, the partition manager's pm.config.)
+    auto value = [](std::string_view text, std::string_view name) {
+        for (size_t at = 0; at < text.size();) {
+            const size_t nl = std::min(text.find('\n', at), text.size());
+            std::string_view line = text.substr(at, nl - at);
+            at = nl + 1;
+            if (line.starts_with(name) && line.size() > name.size() && line[name.size()] == '=') {
+                line.remove_prefix(name.size() + 1);
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '"')) line.remove_suffix(1);
+                while (!line.empty() && line.front() == '"') line.remove_prefix(1);
+                return std::string(line);
+            }
+        }
+        return std::string();
+    };
+    auto hex = [](unsigned long long v) {
+        char b[24];
+        std::snprintf(b, sizeof b, "0x%llx", v);
+        return std::string(b);
+    };
+    auto number = [](const std::string& t, unsigned long long* v) {
+        if (t.empty()) return false;
+        char* end = nullptr;
+        *v = std::strtoull(t.c_str(), &end, 0);
+        return end && *end == '\0';
+    };
+    unsigned long long v = 0;
+    if (number(value(pm_config, "PM_MCUBOOT_PRIMARY_SIZE"), &v) && v) l.slot_size = hex(v), l.from = "pm.config";
+    if (number(value(pm_config, "PM_MCUBOOT_PAD_SIZE"), &v) && v) l.header_size = hex(v);
+    // (zephyr.dts: "slot0_partition: partition@c000 { label = "image-0"; reg = < 0xc000 0x76000 >; };")
+    if (l.slot_size.empty())
+        if (size_t at = dts.find("slot0_partition:"); at != std::string_view::npos) {
+            const size_t reg = dts.find("reg = <", at), end = dts.find('}', at);
+            if (reg != std::string_view::npos && reg < end) {
+                const size_t close = dts.find('>', reg);
+                std::string_view cells = dts.substr(reg + 7, close == std::string_view::npos ? 0 : close - reg - 7);
+                std::vector<std::string> words;
+                for (size_t i = 0; i < cells.size();) {
+                    while (i < cells.size() && cells[i] == ' ') ++i;
+                    const size_t s0 = i;
+                    while (i < cells.size() && cells[i] != ' ') ++i;
+                    if (i > s0) words.emplace_back(cells.substr(s0, i - s0));
+                }
+                if (words.size() == 2 && number(words[1], &v) && v) l.slot_size = hex(v), l.from = "zephyr.dts";
+            }
+        }
+    if (l.header_size.empty() && number(value(config, "CONFIG_ROM_START_OFFSET"), &v) && v) l.header_size = hex(v);
+    // (The flash's write-block-size: the trailer's fields are aligned to it.)
+    if (const size_t at = dts.find("write-block-size = <"); at != std::string_view::npos) {
+        const size_t close = dts.find('>', at);
+        std::string w(dts.substr(at + 20, close == std::string_view::npos ? 0 : close - at - 20));
+        while (!w.empty() && w.back() == ' ') w.pop_back();
+        while (!w.empty() && w.front() == ' ') w.erase(0, 1);
+        if (number(w, &v) && (v == 1 || v == 2 || v == 4 || v == 8 || v == 16 || v == 32)) l.align = std::to_string(v);
+    }
+    return l;
+}
+
+std::string mcuboot_sample_key(std::string_view pem) {
+    // (Characters 20 to 51 of each key's base64 body: past the ASN.1 header
+    // every key of a kind shares, into the key's own bits; mcu-tools/mcuboot
+    // at main, December 2026.)
+    static constexpr std::pair<std::string_view, std::string_view> kSample[] = {
+        {"01QrflXtTHRhGQCw+VBagk/h6OwGO8/x", "root-ec-p256.pem"},  {"aLQJ9DJNKMyPoUoFcqGluXGu13Zf526R", "root-ec-p384.pem"},
+        {"ICjJcMmhqKi8d3hoYtLnbQ1DCitXyHz8", "root-ed25519.pem"},  {"GhhELBjo+/33DaNPH7vuXvmq0ksY01rp", "root-rsa-2048.pem"},
+        {"mFgQpKdYmXwB3QgqKDQz+JYaNCBdRchx", "root-rsa-3072.pem"},
+    };
+    std::string body;
+    for (size_t at = 0; at < pem.size();) {
+        const size_t nl = std::min(pem.find('\n', at), pem.size());
+        std::string_view line = pem.substr(at, nl - at);
+        at = nl + 1;
+        if (line.starts_with("-----")) continue;
+        for (const char c : line)
+            if (c != '\r' && c != ' ' && c != '\t') body += c;
+    }
+    for (const auto& [piece, name] : kSample)
+        if (body.find(piece) != std::string::npos) return std::string(name);
+    return {};
 }
 
 }  // namespace blit

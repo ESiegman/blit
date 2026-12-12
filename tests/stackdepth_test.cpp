@@ -83,6 +83,17 @@ int main() {
     g.add_su("a.c:7:5:main\t999\tstatic\n", "/b");
     check("the call graph's frame kept", std::to_string(g.fns()[main_fn].frame), "32");
 
+    // Main's worst path, the deepest handler and a frame on top, against the stack's size.
+    {
+        StackGraph b;
+        b.add_su("m.c:1:5:main\t40\tstatic\nm.c:9:6:SysTick_Handler\t16\tstatic\nm.c:12:6:USART2_IRQHandler\t120\tstatic\n", "/b");
+        b.solve();
+        check("budget", stack_budget_words(stack_budget(b, 1024, false)),
+              "main 40 B + interrupts 152 B (the deepest handler, USART2_IRQHandler, and a 32 B frame; 200 B if both nest) of 1 KB");
+        check("budget: too small, with the FPU's frames", stack_budget_words(stack_budget(b, 256, true)),
+              "main 40 B + interrupts 224 B (the deepest handler, USART2_IRQHandler, and a 104 B frame; 344 B if both nest) of 256 B: too small by 8 B");
+        check("budget: no size", stack_budget_words(stack_budget(b, 0, false)).ends_with(", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)") ? "yes" : "no", "yes");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("stackdepth: all passed\n");
     return failed ? 1 : 0;

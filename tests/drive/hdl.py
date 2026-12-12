@@ -263,6 +263,7 @@ def test_gate_cone(t):
 
 
 def test_structure(t):
+    t.grammar("systemverilog")
     t.write("u/uart_rx.sv", UART)
     t.init(INIT + "blit.opt.editor.modal = true\n")
     p = t.path("u") + "/uart_rx.sv"

@@ -388,28 +388,44 @@ void App::caret_add_match(bool every, bool skip) {
     const std::string what = ed.selection_text();
     if (what.empty()) return;
     const bool whole = what == caret_word_;
-    const std::string text = ed.buf.text(0, ed.buf.size());
+    // (Looked for in the buffer where it is, not a copy of all of it.)
+    const u64 size = ed.buf.size();
+    const Vim::Pattern pat{what, false, false, nullptr, {}};
+    auto byte_at = [&](u64 at) {
+        char c = 0;
+        ed.buf.read(at, &c, 1);
+        return c;
+    };
     auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
     // (A whole word's edges only where it has a word's letter: "->" taken
     // from the cursor is found after "r", as Vim's * finds it.)
-    auto fits = [&](size_t at) {
+    auto fits = [&](u64 at) {
         if (!whole) return true;
-        return (at == 0 || !word_char(what.front()) || !word_char(text[at - 1])) &&
-               (at + what.size() >= text.size() || !word_char(what.back()) || !word_char(text[at + what.size()]));
+        return (at == 0 || !word_char(what.front()) || !word_char(byte_at(at - 1))) &&
+               (at + what.size() >= size || !word_char(what.back()) || !word_char(byte_at(at + what.size())));
     };
-    auto next = [&](size_t from) {
-        size_t at = text.find(what, from);
-        while (at != std::string::npos && !fits(at)) at = text.find(what, at + 1);
-        return at;
+    constexpr size_t npos = std::string::npos;
+    auto next = [&](u64 from) -> size_t {
+        if (from >= size) return npos;
+        const u64 at = Vim::each_match(ed.buf, pat, from, size, [&](u64 a) { return fits(a); });
+        return at == ~0ull ? npos : static_cast<size_t>(at);
     };
-    auto taken = [&](u64 at) {
-        for (const Editor::Caret& c : ed.all_carets())
-            if (std::min(c.cursor, c.anchor) == at) return true;
-        return false;
-    };
+    // (The carets there are, by where each starts: looked up by halving.)
+    std::vector<u64> starts;
+    for (const Editor::Caret& c : ed.all_carets()) starts.push_back(std::min(c.cursor, c.anchor));
+    std::ranges::sort(starts);
+    auto taken = [&](u64 at) { return std::ranges::binary_search(starts, at); };
     if (every) {
-        for (size_t at = next(0); at != std::string::npos; at = next(at + what.size()))
-            if (!taken(at)) ed.add_caret({at + what.size(), at, ~0u});
+        // (Every one found first, then added at once: carets merged once.)
+        std::vector<Editor::Caret> made;
+        u64 free_from = 0;
+        Vim::each_match(ed.buf, pat, 0, size, [&](u64 at) {
+            if (at < free_from || !fits(at)) return false;
+            free_from = at + what.size();
+            if (!taken(at)) made.push_back({at + what.size(), at, ~0u});
+            return false;
+        });
+        ed.add_carets(made);
     } else {
         u64 last = 0;
         for (const Editor::Caret& c : ed.all_carets()) last = std::max(last, std::max(c.cursor, c.anchor));

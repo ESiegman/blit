@@ -37,6 +37,13 @@ inline constexpr u32 kTermDefault = 0;
 inline constexpr u32 kTermIndexed = 1u << 24;  // | index (0-255)
 inline constexpr u32 kTermRgb = 2u << 24;      // | 0xRRGGBB
 
+// A cell's character is the low 21 bits of its cp; above them, the number
+// of the cluster it heads (term_cluster), 0 for none: the marks and joiners
+// of no width that came after it (an accent, as a Mac's file names have
+// them; a variation selector; a skin tone; a zero width joiner).
+inline constexpr u32 kTermCpMask = 0x1FFFFF;
+inline constexpr u32 kTermClusterShift = 21;
+
 struct TermCell {
     u32 cp = ' ';
     u32 fg = kTermDefault, bg = kTermDefault;
@@ -106,6 +113,8 @@ public:
     using PictureReader = bool (*)(std::string_view bytes, std::vector<u8>* rgba, u32* w, u32* h);
     static void set_picture_reader(PictureReader r);
     explicit Term(u32 cols = 80, u32 rows = 24, size_t scrollback = 10000);
+    // How many lines the history keeps (the oldest beyond that go now).
+    void set_scrollback(size_t lines);
 
     void resize(u32 cols, u32 rows);
     // A cell's size in pixels, as it is drawn: what a picture's size is
@@ -145,6 +154,23 @@ public:
     // every move. And whether it is told in SGR's form (1006) or X10's.
     u32 mouse_mode() const { return mouse_mode_; }
     bool mouse_sgr() const { return mouse_sgr_; }
+    // Focus events asked for (1004): told CSI I and CSI O as the keyboard
+    // comes and goes. Synchronized output (2026): while it is set the screen
+    // is mid-change, and not drawn (for no more than a moment: whoever draws
+    // it decides); since when, in now_ns()'s time (0: not set).
+    bool focus_events() const { return focus_events_; }
+    u64 synchronized_since() const { return sync_since_ns_; }
+    // The cursor's shape asked for (DECSCUSR): 0 or 1 a blinking block, 2 a
+    // block, 3 and 4 an underline, 5 and 6 a bar.
+    u32 cursor_shape() const { return cursor_shape_; }
+    // How keys are to be told (what the program asked for): the kitty
+    // keyboard protocol's flags (of them only 1, disambiguate, is done; its
+    // stack, the screen's own), and xterm's modifyOtherKeys (0, 1, 2).
+    u32 kitty_keys() const { return kitty_keys_[alt_ ? 1 : 0].empty() ? 0 : kitty_keys_[alt_ ? 1 : 0].back(); }
+    u32 modify_other_keys() const { return modify_other_keys_; }
+    // The colours it is drawn with, for a program that asks (OSC 10, 11, 12
+    // and 4: a light or dark theme told): 0xRRGGBB each, the 256 too.
+    void set_colours(u32 fg, u32 bg, u32 cursor, const u32 (&palette)[256]);
     // The pen the program writes with (its colours and attributes) as it is
     // now, and set: text of blit's own put among the program's (a serial
     // tab's times) is written with a pen of its own, and the program's put back.
@@ -152,6 +178,10 @@ public:
     void set_pen(const TermCell& p) { pen_ = p; }
     const std::string& title() const { return title_; }
     const std::string& cwd() const { return cwd_; }  // from OSC 7, a path
+    // The machine its shell runs on, by name (this one's, at first; ""
+    // for a terminal on another machine: whatever its shell says). An OSC 7
+    // naming another host (the shell of an ssh run in it) is not its folder.
+    void set_own_host(std::string host) { own_host_ = std::move(host); }
     u64 bells() const { return bells_; }
     u64 generation() const { return generation_; }  // counts up with every change
 
@@ -169,6 +199,12 @@ public:
     // there is any. And its notifications, taken once.
     bool take_clipboard(std::string* text);
     std::vector<TermNote> take_notes();
+
+    // Text made safe to paste: no escape character, no C1 control (as one
+    // byte or in UTF-8) and no C0 control but tab and the line breaks. So a
+    // paste cannot end a bracketed paste early (ESC [ 2 0 1 ~) and run what
+    // follows it, nor send keys or sequences of its own.
+    static std::string paste_safe(std::string_view text);
 
     // A row as text (trailing blanks dropped): of the screen, and of the history.
     std::string row_text(u32 row) const;
@@ -232,6 +268,14 @@ private:
     bool cursor_visible_ = true, app_cursor_ = false, bracketed_paste_ = false;
     u32 mouse_mode_ = 0;
     bool mouse_sgr_ = false;
+    bool focus_events_ = false;
+    u64 sync_since_ns_ = 0;
+    u32 cursor_shape_ = 0;
+    std::vector<u32> kitty_keys_[2];  // (the main screen's stack, the alternate's)
+    u32 modify_other_keys_ = 0;
+    u32 colour_fg_ = 0xD4D4D4, colour_bg_ = 0x1E1E1E, colour_cursor_ = 0xD4D4D4;
+    u32 palette_[256] = {};
+    bool osc_bel_ = false;  // (the OSC under way ended with BEL, not ST: an answer ends the same way)
 
     // Pictures, and kitty's images (sent once, put on the screen as often as wanted), by number.
     std::vector<TermPicture> pictures_;
@@ -258,7 +302,7 @@ private:
     u32 utf8_cp_ = 0;
     int utf8_left_ = 0;
 
-    std::string reply_, title_, cwd_;
+    std::string reply_, title_, cwd_, own_host_;
     u64 bells_ = 0, generation_ = 0;
 
     // What a shell says of its commands; links; the clipboard and notifications, until taken.
@@ -267,14 +311,21 @@ private:
     bool marked_ = false;
     std::vector<std::string> links_;       // [n - 1]: link n's address
     std::map<std::string, u16> link_ids_;  // (an address with its id= parameter, to its number)
+    std::vector<u16> links_free_;          // (numbers no cell holds any more: links_collect)
+    void links_collect();
     std::string clipboard_;
     bool clipboard_set_ = false;
     std::vector<TermNote> notes_;
     bool osc_over_ = false;  // (the string under way grew past what is kept: dropped when it ends)
 };
 
-// How many columns a character takes: 2 for East Asian wide ones and most
-// emoji, 0 for combining marks, 1 for the rest.
+// How many columns a character takes, as the editor has it (utf8.hpp's
+// cp_width, Unicode 18's data): 2 for East Asian wide ones and emoji, 0 for
+// combining marks, joiners and selectors, 1 for the rest.
 int term_width(u32 cp);
+// The characters a cell's cp stands for: its own, then those of no width
+// that go with it (term.hpp's kTermCpMask); and the same as UTF-8, appended.
+std::u32string term_cluster(u32 cp);
+void term_append_utf8(std::string* out, u32 cp);
 
 }  // namespace blit
