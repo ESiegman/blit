@@ -30,7 +30,10 @@ struct ArchFile {
 // The project's source files under root (not .git, build folders,
 // node_modules, .blit or the like; at most `most` files, each at most
 // 1 MB): C, C++, Python, MATLAB, Verilog and SystemVerilog.
-std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000);
+// every_language: also the languages arch_deps reads only the imports of
+// (Rust, Go, JavaScript and TypeScript, Java, Kotlin, Scala, Ruby, Lua,
+// Zig, Haskell, Julia, Dart, PHP), not drawn as the architecture.
+std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000, bool every_language = false);
 
 struct ArchDep {
     std::string from, to;  // files, relative

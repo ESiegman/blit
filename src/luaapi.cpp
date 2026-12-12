@@ -906,6 +906,13 @@ struct ScriptApi {
         c.range = field_bool(L, 3, "range", false);
         c.title = field_str(L, 3, "title");
         c.owner = owner(L);
+        // (A title blit's own command has: the plugin's said apart, and why,
+        // rather than one of the two run without a word.)
+        if (!c.title.empty() && app(L).command_builtin(c.title)) {
+            const std::string was = c.title;
+            c.title += " (" + (c.owner.empty() ? std::string("plugin") : c.owner) + ")";
+            app(L).notify("blit.command: \"" + was + "\" is blit's own command's title: the plugin's is \"" + c.title + "\"", 1);
+        }
         for (App::ScriptUi::Command& have : s.commands)
             if (have.name == c.name) {
                 s.unref(have.fn);
@@ -1087,6 +1094,7 @@ struct ScriptApi {
             }
             if (*late) return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
             if (*code < 0 && !why->empty()) err->append(*why).push_back('\n');
+            a.script_system_done(calls.owner, program, calls.show, *code, *out, *err);
             lua_createtable(L, 0, 3);
             lua_pushinteger(L, *code);
             lua_setfield(L, -2, "code");
@@ -1238,6 +1246,8 @@ struct ScriptApi {
         const std::string program = spec.argv.front();
         App::ScriptUi::JobCalls calls;
         calls.owner = owner(L);
+        calls.program = program;
+        calls.show = field_bool(L, 2, "show", false);
         if (field(L, 2, "stdout") == LUA_TFUNCTION) calls.out = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_out = true;
         else lua_pop(L, 1);
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
@@ -1278,6 +1288,7 @@ struct ScriptApi {
             }
             SDL_Delay(1);
         }
+        a.script_system_done(calls.owner, program, calls.show, done.code, done.out, done.err);
         lua_createtable(L, 0, 3);
         lua_pushinteger(L, done.code);
         lua_setfield(L, -2, "code");
@@ -2071,13 +2082,17 @@ struct ScriptApi {
 
     // ------------------------------------------------ blit.project
 
-    // blit.project.add(name, {description =, fields = {...}, create = function(dir, values)})
+    // blit.project.add(name, {description =, fields = {...}, create = function(dir, values), build =, test =})
+    // (build and test: the commands it builds and tests with, put in the
+    // project's .blit/tasks.json as its Build and Test tasks.)
     static int project_add(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.project.add: a name and a table are wanted");
         App::ScriptUi& s = ui(L);
         App::ScriptUi::ProjectHook h;
         h.name = std::string(str_at(L, 1));
         h.description = field_str(L, 2, "description");
+        h.build = field_str(L, 2, "build");
+        h.test = field_str(L, 2, "test");
         if (field(L, 2, "fields") == LUA_TTABLE) {
             const int t = lua_gettop(L);
             const lua_Unsigned n = lua_rawlen(L, t);
@@ -3724,15 +3739,40 @@ std::string lua_meta_text() {
     // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
-    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
-                                                              {"serial", script::kSerial}, {"debug", script::kDebug}, {"vivado", script::kVivado}, {"pane", script::kPane}, {"share", script::kShare}};
+    // (Every table the API has, as open_table makes them: blit.status and
+    // blit.panel too, not only some.)
+    const std::pair<const char*, const luaL_Reg*> tables[] = {
+        {"ui", script::kUi},           {"fs", script::kFs},         {"build", script::kBuild},       {"project", script::kProject}, {"tests", script::kTests},
+        {"panel", script::kPanel},     {"toolbar", script::kToolbar}, {"status", script::kStatus},   {"menu", script::kMenu},       {"theme", script::kTheme},
+        {"plugin", script::kPlugin},   {"tree", script::kTree},     {"doc", script::kDoc},           {"complete", script::kComplete}, {"hover", script::kHover},
+        {"layout", script::kLayout},   {"quickfix", script::kQuickfix}, {"secret", script::kSecret}, {"serial", script::kSerial},   {"debug", script::kDebug},
+        {"vivado", script::kVivado},   {"pane", script::kPane},     {"share", script::kShare}};
+    // The functions whose arguments are worth spelling out (as docs/plugins.md
+    // gives them); the rest take anything.
+    static const std::map<std::string, std::string, std::less<>> kSigs = {
+        {"command", "fun(name: string, run: string|fun(args: { args: string, fargs: string[], bang: boolean, line1: integer, line2: integer }), opts?: { nargs?: string|integer, bang?: boolean, range?: boolean, desc?: string, title?: string })"},
+        {"notify", "fun(text: string, level?: \"info\"|\"warn\"|\"error\")"},
+        {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: number, stdout?: fun(text: string), stderr?: fun(text: string), show?: boolean }, on_exit?: fun(r: { code: integer, stdout: string, stderr: string })): { code: integer, stdout: string, stderr: string }|integer"},
+        {"run", "fun(name: string): boolean"},
+        {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
+        {"project.remove", "fun(name: string)"},
+        {"status.add", "fun(id: string, item: string|{ text: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
+        {"status.set", "fun(id: string, item: string|{ text?: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
+        {"status.remove", "fun(id: string)"},
+        {"ui.status", "fun(text: string)"},
+    };
+    auto sig = [&](const std::string& name) {
+        const auto it = kSigs.find(name);
+        return it == kSigs.end() ? std::string("fun(...): any") : it->second;
+    };
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
-        if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";
+        if (r->name[0] != '_') out += std::string("---@field ") + r->name + " " + sig(r->name) + "\n";
     out += "blit = {}\n\n";
     for (const auto& [name, funcs] : tables) {
         out += std::string("---@class blit.") + name + "\n";
-        for (const luaL_Reg* r = funcs; r->name; ++r) out += std::string("---@field ") + r->name + " fun(...): any\n";
+        for (const luaL_Reg* r = funcs; r->name; ++r)
+            if (r->name[0] != '_') out += std::string("---@field ") + r->name + " " + sig(std::string(name) + "." + r->name) + "\n";
         out += "\n";
     }
     return out;

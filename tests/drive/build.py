@@ -830,11 +830,11 @@ def test_new_projects(t):
     none = t.path("none")
     p = t.path("projects")
     t.write("projects/taken/x", "")
-    t.check('the New project tab: C++ first, with its fields', run(t, none, "newproject;startdump"), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
-    t.check('keys: down to Builds, a choice along', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Right;key:Right;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Shared library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
-    t.check('a field shown only for some values: Install rules, for a library', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Left;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Header-only library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
-    t.check('no name', run(t, none, "newproject;projectcreate;projectwait;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: It needs a name first.')
-    t.check('a folder that is there', run(t, none, "newproject;project:where=%s;project:name=taken;projectcreate;projectwait;startdump" % p), 'new project: kind=C++ name=taken where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: ~/projects/taken is there already.')
+    t.check('the New project tab: C++ first, with its fields', run(t, none, "newproject;startdump"), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check('keys: down to Builds, a choice along', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Right;key:Right;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Shared library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
+    t.check('a field shown only for some values: Install rules, for a library', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Left;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Header-only library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
+    t.check('no name', run(t, none, "newproject;projectcreate;projectwait;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: It needs a name first.')
+    t.check('a folder that is there', run(t, none, "newproject;project:where=%s;project:name=taken;projectcreate;projectwait;startdump" % p), 'new project: kind=C++ name=taken where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: ~/projects/taken is there already.')
     t.check('made: the start screen goes, its main file is open', run(t, none, "newproject;project:where=%s;project:libraries=fmt zlib;project:configure=false;project:git=false;project:name=app;projectcreate;projectwait;frame;statusdump" % p), 'NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 4 LF C++')
     t.check(
         "New project again after one is made: its name not offered again, the form at its kind",
@@ -851,10 +851,10 @@ def test_new_projects(t):
     run(t, none, "newproject;project:where=%s;project:kind=HIP;project:configure=false;project:git=false;project:name=stencil;projectcreate;projectwait" % p)
     got = run(t, p + "/stencil", "builddump")
     db = re.search(r"(?m)^ *CompilationDatabase: (.*)$", read(p + "/stencil/.clangd"))
-    t.check('HIP: the Run button builds release, the preset it configures and .clangd reads', "%s | %s" % (got, db.group(1) if db else ""), 'CMake: Configure (release) Configure (debug) Configure (ci) >Build (release) Build (debug) Build (ci) Test (release) Test (debug) Test (ci) | build/release')
+    t.check('HIP: the Run button builds debug (no ASan: its locals readable under rocgdb), the preset it configures and .clangd reads', "%s | %s" % (got, db.group(1) if db else ""), 'CMake: Configure (debug) Configure (release) Configure (ci) >Build (debug) Build (release) Build (ci) Test (debug) Test (release) Test (ci) | build/debug')
 
     t.write("notes.txt", "notes\n")
-    t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
     t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start n:New file >p:New project…')
 
 
@@ -870,7 +870,7 @@ def test_new_board_projects(t):
         return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
 
     t.check("FPGA: made, its top open", make("FPGA", "blinky"), "src/top.sv")
-    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
+    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.sv ./tb/top_tb.sv ")
     t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
     t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
             "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
@@ -881,7 +881,7 @@ def test_new_board_projects(t):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
-    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
+    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.v ")
 
     # Another board, every peripheral it has: its part and pins, the top's
     # ports for them, its testbench; and one with a 12 MHz clock, no
@@ -906,7 +906,7 @@ def test_new_board_projects(t):
             t.check("and its testbench passes (Icarus): " + d, (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
 
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
-    t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
+    t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
     if shutil.which("iverilog") and shutil.which("vvp"):
         t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
@@ -914,7 +914,7 @@ def test_new_board_projects(t):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/counter", capture_output=True, text=True)
         t.check("Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     make("Verilog", "plainv", ";project:hdl=Verilog;project:sim=Verilator;project:waves=false")
-    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
+    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/sim.json ./.blit/sim/verilator/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
     t.check("built by verilator --binary, failures found in its output", [l.strip() for l in read(p + "/plainv/Makefile").splitlines() if l.startswith("\t")][:3],
             ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "build/obj/counter_tb | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log"])
 
@@ -924,6 +924,10 @@ def test_new_board_projects(t):
     t.check("DFU: dfu-util from the flash's start", run(t, p + "/fw", "buildwait;flashdump"), "fw: tool dfu-util | board  | cable  | interface  | target  | device  | address 0x08000000 | bitstream ")
     make("STM32", "fw2", ";project:configure=false;project:flash=ST-LINK (probe-rs)")
     t.check("ST-LINK: probe-rs", run(t, p + "/fw2", "buildwait;flashdump"), "fw2: tool probe-rs | board  | cable  | interface  | target  | device  | address  | bitstream ")
+
+    t.check("FreeRTOS on QEMU: made, main.c open", make("FreeRTOS", "rtos", ";project:configure=false"), "src/main.c")
+    t.check("its files", files_in(p + "/rtos"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./include/FreeRTOSConfig.h ./mps2-an385.ld ./src/main.c ./src/startup.c ")
+    t.check("QEMU's machine, and the syscall priority its Cortex-M3 can hold", ('"chip": "mps2-an385"' in read(p + "/rtos/.blit/run.json"), "#define configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << (8 - configPRIO_BITS))" in read(p + "/rtos/include/FreeRTOSConfig.h")), (True, True))
 
     t.check("ESP-IDF: made, main.c open", make("ESP-IDF", "hello", ";project:chip=esp32c3"), "main/main.c")
     t.check("its files", files_in(p + "/hello"), "./.clangd ./CMakeLists.txt ./README.md ./main/CMakeLists.txt ./main/main.c ./sdkconfig.defaults ")
@@ -974,13 +978,15 @@ blit.project.add("Notes", {description = "Markdown notes",
   create = function(dir, v)
     blit.fs.write(dir .. "/notes.md", "# " .. v.title .. (v.toc and "\\n\\n[TOC]\\n" or "\\n"))
     return "notes.md"
-  end})
+  end,
+  build = "make", test = "make check"})
 blit.project.remove("Python")
 """,
     )
-    t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
     t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Spaces: 4 LF Markdown')
     t.check('with the values set', read(p + "/notes/notes.md").replace("\n", "|"), '# Ideas||[TOC]|')
+    t.check("the kind's build and test commands: the project's own tasks", read(p + "/notes/.blit/tasks.json"), '{ "tasks": [\n  { "label": "Build", "command": "make" },\n  { "label": "Test", "command": "make check" }\n] }\n')
 
 
 def test_run_configurations(t):

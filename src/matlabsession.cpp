@@ -345,6 +345,28 @@ switch varargin{1}
         rng('default');
         diary([s.run '.out']);
         out = strjoin(lines(3:end), newline);
+        % (Its figures drawn into the Plots tab as it goes, from a timer that
+        % runs at its drawnow and pause calls: an animation plays there, not
+        % only its last frame.)
+        if ~isempty(lines{2})
+            try
+                t = timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
+                    'TimerFcn', @(~, ~) live_figures());
+                start(t);
+            catch
+            end
+        end
+        % (A statement that ends MATLAB, as a -batch run's exit(STATUS) does:
+        % the run ends there with that status, and this MATLAB stays. It ended
+        % the MATLAB kept here, and a passing test was said to have failed.)
+        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*\(', '$1blit_session(''exit'', ');
+        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*(?=$|[;,])', '$1blit_session(''exit'', 0)');
+    case 'exit'
+        status = 0;
+        if nargin > 1 && ~isempty(varargin{2}) && (isnumeric(varargin{2}) || islogical(varargin{2}))
+            status = double(varargin{2}(1));
+        end
+        error('blit:exit', '%d', status);
     case {'ran', 'interrupted'}
         if isempty(s.run)
             return
@@ -352,9 +374,21 @@ switch varargin{1}
         failed = 130;
         if strcmp(varargin{1}, 'ran')
             failed = double(isa(varargin{2}, 'MException'));
-            if failed
+            if failed && strcmp(varargin{2}.identifier, 'blit:exit')  % (exit(STATUS): its status, nothing to report)
+                failed = str2double(varargin{2}.message);
+            elseif failed
                 fprintf(2, '%s\n', getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
             end
+        end
+        try
+            delete(timerfindall('Name', 'blit_live'));
+            figs = findall(groot, 'Type', 'figure');  % (a figure kept open: the next run's picture its own)
+            for k = 1:numel(figs)
+                if isappdata(figs(k), 'blit_live')
+                    rmappdata(figs(k), 'blit_live');
+                end
+            end
+        catch
         end
         diary off
         evalin('base', 'clear');
@@ -626,6 +660,56 @@ switch what
     case 'publish'
         p = publish(args{1}, 'format', args{2}, 'outputDir', args{3});
         write_text(answer, jsonencode(struct('path', p)));
+    case 'codegen'
+        % (FILE, ITS -ARGS as MATLAB, KIND: lib, ert (Embedded Coder's) or
+        % mex, FOLDER) MATLAB Coder's C for the function, its messages and files
+        [folder, fn] = fileparts(args{1});
+        old = cd(folder);
+        back = onCleanup(@() cd(old));
+        switch args{3}
+            case 'ert'
+                cfg = coder.config('lib', 'ecoder', true);
+            case 'mex'
+                cfg = coder.config('mex');
+            otherwise
+                cfg = coder.config('lib');
+        end
+        if ~strcmp(args{3}, 'mex')
+            cfg.TargetLang = 'C';
+            cfg.GenCodeOnly = true;
+            try
+                cfg.GenerateExampleMain = 'DoNotGenerate';
+            catch
+            end
+        end
+        cfg.GenerateReport = true;
+        inputs = eval(args{2});
+        [info, failed] = codegen_info(cfg, fn, inputs, args{4});
+        msgs = {};
+        try
+            for m = info.Messages(:)'
+                r = struct('text', '', 'severity', '', 'file', '', 'line', 0);
+                r.text = char(m.Text);
+                r.severity = char(m.Severity);
+                try
+                    r.file = char(m.File.Path);
+                catch
+                end
+                try
+                    r.line = double(m.StartLine);
+                catch
+                end
+                msgs{end + 1} = r; %#ok<AGROW>
+            end
+        catch
+        end
+        report = '';
+        try
+            report = char(info.Summary.ReportPath);
+        catch
+        end
+        listed = [dir(fullfile(args{4}, '*.c')); dir(fullfile(args{4}, '*.h'))];
+        write_text(answer, jsonencode(struct('folder', args{4}, 'error', failed, 'messages', {msgs}, 'files', {{listed.name}}, 'report', report)));
     case 'depends'
         % (FILE) the files and products it needs, the Dependency Analyzer's
         [files, prods] = matlab.codetools.requiredFilesAndProducts(args{1});
@@ -785,6 +869,16 @@ for k = 1:numel(objs)
 end
 end
 
+% The run's figures drawn into the Plots tab as it goes (its timer's).
+function live_figures()
+try
+    if exist('blit_figures', 'file')
+        blit_figures('live');
+    end
+catch
+end
+end
+
 % Each figure drawn on or made since `marks`, exported (in place of what it was).
 function export_figures(s, id, marks)
 figs = findall(groot, 'Type', 'figure');
@@ -830,6 +924,7 @@ try
     w = str2double(said{1}); h = str2double(said{2}); scale = str2double(said{3});
 catch
 end
+h = min(h, round(w * 3 / 4));  % (a tall tab's: landscape, not the tab's shape)
 name = getappdata(f, 'blit_name');
 if isempty(name) || ~strcmp(getappdata(f, 'blit_folder'), folder)
     name = sprintf('%d-%d-%d', round(posixtime(datetime('now', 'TimeZone', 'UTC')) * 1000), feature('getpid'), double(f.Number));
@@ -921,6 +1016,18 @@ end
 write_text(fullfile(folder, [name '.title']), called);
 png = fullfile(folder, [name '.png']);
 movefile(tmp, png);
+end
+
+% codegen, its report's information kept where it failed too (-reportinfo
+% names a variable of the workspace it is called from: this one's).
+function [info, failed] = codegen_info(cfg, fn, inputs, folder)
+info = [];
+failed = '';
+try
+    codegen('-config', cfg, fn, '-args', inputs, '-d', folder, '-reportinfo', 'info');
+catch err
+    failed = err.message;
+end
 end
 
 function write_text(file, text)

@@ -203,6 +203,28 @@ Analyzer's reading) about the `.m` or `.mlx` in front: the project's files
 it calls and theirs, files from outside the project it would need too, and
 the toolboxes, each linked.
 
+"Generate C from the MATLAB function (MATLAB Coder)…" (`\ m g`) asks for
+the function's inputs as `codegen -args` takes them (a comment of the file's,
+`% codegen -args {zeros(1,64,'single')}`, is offered first), then what to
+make: C for a firmware (Embedded Coder's, where it is licensed), MATLAB
+Coder's plain C library, or a MEX to test it in MATLAB. The kept MATLAB runs
+`codegen` into `codegen/lib/<function>` (or `codegen/mex/`) beside the file,
+and `codegen/` goes into the repository's `.gitignore`. A page opens with
+MATLAB Coder's messages, each linked to its line, and the files it wrote.
+Its message's **Copy into a firmware** asks for the firmware project and
+copies the C and headers into `<function>_coder/` there (with MATLAB's
+`tmwtypes.h` where the code includes it); a `CMakeLists.txt` there (as
+STM32CubeMX writes) gets the sources and include folder added to the
+project's target.
+
+A run that stops on a function of a product that is not installed
+("'rigidBodyTree' requires Robotics System Toolbox.") says so with an
+**Install** button: MathWorks' installer, `mpm`, adds the product to the
+MATLAB blit runs (`mpm install --release=… --destination=<matlabroot>`),
+fetched from MathWorks into `~/.cache/blit/mpm` the first time when it is
+not on the PATH. "Install a MATLAB toolbox…" (`\ m I`) does the same for a
+product typed by name. Your license must include the product.
+
 **Simulink.** "Show the Simulink model" (`\ m k`) reads the `.slx` in
 front, or the project's (one picked when it has several), without
 Simulink: each system, the top one first and then each subsystem under
