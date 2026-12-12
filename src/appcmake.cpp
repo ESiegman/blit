@@ -18,6 +18,7 @@
 
 #include <sys/stat.h>
 
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -194,8 +195,12 @@ std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std:
 namespace {
 
 const char kHipStub[] = {
-#embed "hipstub/hip/hip_runtime.h"
-    , 0};
+#if BLIT_HAS_EMBED
+#embed "hipstub/hip/hip_runtime.h" suffix(, )
+#else
+#include "embed/hip_runtime.h.inc"
+#endif
+    0};
 
 // The folder of Blit's stand-in for <hip/hip_runtime.h> (written once to
 // the cache), or empty if it could not be.

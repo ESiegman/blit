@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "compat.hpp"
 #include "grid.hpp"
 
 namespace blit {
@@ -142,7 +143,7 @@ struct FrameDesc {
 };
 
 // Called once the target size is known; fills in the frame description.
-using LayoutFn = std::function_ref<void(int w, int h, FrameDesc& fd)>;
+using LayoutFn = function_ref<void(int w, int h, FrameDesc& fd)>;
 
 struct FrameStats {
     u64 fill_ns = 0;   // text -> cells

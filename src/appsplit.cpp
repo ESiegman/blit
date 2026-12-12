@@ -115,7 +115,7 @@ struct App::Drag {
 
 void App::splits_create() { drag_ = std::make_shared<Drag>(); }
 
-void App::for_each_pane(std::function_ref<void()> fn) {
+void App::for_each_pane(function_ref<void()> fn) {
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (!p->doc) continue;

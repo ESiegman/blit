@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "compat.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
@@ -1336,7 +1337,7 @@ private:
     bool tab_close(size_t i, bool force = false, bool quit_if_last = false);  // false: the user said no (force: without asking)
     void tab_move(size_t from, size_t to);
     void tab_step(int by);
-    void for_each_doc(std::function_ref<void()> fn);  // runs fn with each document in front in turn
+    void for_each_doc(function_ref<void()> fn);  // runs fn with each document in front in turn
     void renamed_on_disk(const std::string& from, const std::string& to);
     int tabs_px() const;
     bool tabs_key(const SDL_KeyboardEvent& k);
@@ -4238,7 +4239,7 @@ private:
     std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
     bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
     void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
-    void for_each_pane(std::function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
+    void for_each_pane(function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
     Pane* pane_at(int px, int py) const;
     void focus_pane(Pane* p);
     enum Edge : u8 { kEdgeLeft, kEdgeRight, kEdgeTop, kEdgeBottom, kEdgeNone };

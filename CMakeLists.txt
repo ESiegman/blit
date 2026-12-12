@@ -565,6 +565,28 @@ set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-co
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
+# Each file blit embeds (#embed) also as a list of bytes in the build's
+# embed/ folder, for a compiler without #embed (src/compat.hpp): clang
+# before 19, as clangd and clang-tidy on an older system are.
+set(BLIT_EMBEDDED init.example.lua src/hipstub/hip/hip_runtime.h src/shell/zshenv.zsh src/shell/bash.bash src/shell/blit.fish
+    shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
+    shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
+set(BLIT_EMBED_LISTS)
+foreach(f ${BLIT_EMBEDDED})
+  get_filename_component(n ${f} NAME)
+  # (Text, for an array of char, but for the shaders.)
+  set(chars 1)
+  if(f MATCHES "[.]spv$")
+    set(chars 0)
+  endif()
+  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/embed/${n}.inc
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/${f} -DOUT=${CMAKE_BINARY_DIR}/embed/${n}.inc -DCHARS=${chars} -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/${f} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
+  list(APPEND BLIT_EMBED_LISTS ${CMAKE_BINARY_DIR}/embed/${n}.inc)
+endforeach()
+add_custom_target(blit_embed_lists DEPENDS ${BLIT_EMBED_LISTS})
+add_dependencies(blit blit_embed_lists)
+target_include_directories(blit PRIVATE ${CMAKE_BINARY_DIR})
 target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell, linked in (third_party/hunspell: 1.7.6,
 # MPL 1.1 / GPL 2 or later / LGPL 2.1 or later, used under the GPL), and

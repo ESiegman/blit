@@ -1,4 +1,5 @@
 #include "shellint.hpp"
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 
 #include <cstdio>
 #include <string_view>
@@ -10,13 +11,25 @@ namespace blit {
 namespace {
 
 const char kZsh[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/zshenv.zsh" suffix(, )
+#else
+#include "embed/zshenv.zsh.inc"
+#endif
     0};
 const char kBash[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/bash.bash" suffix(, )
+#else
+#include "embed/bash.bash.inc"
+#endif
     0};
 const char kFish[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/blit.fish" suffix(, )
+#else
+#include "embed/blit.fish.inc"
+#endif
     0};
 
 std::string_view zsh() { return {kZsh, sizeof kZsh - 1}; }

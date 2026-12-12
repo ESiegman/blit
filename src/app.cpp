@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -59,7 +60,11 @@ constexpr u64 kPreciseWindowNs = 200'000'000;
 
 // What a new init.lua starts as: every setting, commented out.
 const char kInitTemplate[] = {
+#if BLIT_HAS_EMBED
 #embed "../init.example.lua" suffix(, )
+#else
+#include "embed/init.example.lua.inc"
+#endif
     0};
 constexpr float kThumbOpacity = 0.55f;
 

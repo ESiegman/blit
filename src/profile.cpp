@@ -1,4 +1,5 @@
 #include "profile.hpp"
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 
 #include <fcntl.h>
 #include <poll.h>
@@ -1368,14 +1369,19 @@ const std::vector<std::string> kXctrace = {
 // The allocation sampler blit carries (src/alloc, built with it), and
 // where it is written out to be put into a program: the temporary folder,
 // under a name that changes with it.
-#if defined(BLIT_ALLOC_HERE) && __has_embed(BLIT_ALLOC_HERE)
+#if BLIT_HAS_EMBED && defined(BLIT_ALLOC_HERE)
+#if __has_embed(BLIT_ALLOC_HERE)
+#define BLIT_ALLOC_EMBEDDED 1
+#endif
+#endif
+#if defined(BLIT_ALLOC_EMBEDDED)
 constexpr unsigned char kAllocLib[] = {
 #embed BLIT_ALLOC_HERE
 };
 #endif
 
 std::string alloc_library(std::string* err) {
-#if defined(BLIT_ALLOC_HERE) && __has_embed(BLIT_ALLOC_HERE)
+#if defined(BLIT_ALLOC_EMBEDDED)
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
     u64 h = 1469598103934665603ull;
     for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;

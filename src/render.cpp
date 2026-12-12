@@ -1,4 +1,5 @@
 #include "render.hpp"
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 
 #include <SDL3/SDL.h>
 #if defined(__APPLE__)
@@ -187,25 +188,53 @@ const u8 kImage[] = {
 #else
 #define BLIT_SHADERS_COMPILED 1
 const u8 kVert[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/grid.vert.spv"
+#else
+#include "embed/grid.vert.spv.inc"
+#endif
 };
 const u8 kText[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/grid.frag.spv"
+#else
+#include "embed/grid.frag.spv.inc"
+#endif
 };
 const u8 kTextFx[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/grid_fx.frag.spv"
+#else
+#include "embed/grid_fx.frag.spv.inc"
+#endif
 };
 const u8 kTextDim[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/grid_dim.frag.spv"
+#else
+#include "embed/grid_dim.frag.spv.inc"
+#endif
 };
 const u8 kPopup[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/popup.frag.spv"
+#else
+#include "embed/popup.frag.spv.inc"
+#endif
 };
 const u8 kPopupFx[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/popup_fx.frag.spv"
+#else
+#include "embed/popup_fx.frag.spv.inc"
+#endif
 };
 const u8 kImage[] = {
+#if BLIT_HAS_EMBED
 #embed "../shaders/gen/image.frag.spv"
+#else
+#include "embed/image.frag.spv.inc"
+#endif
 };
 #endif
 

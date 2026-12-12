@@ -109,7 +109,7 @@ bool App::find_open(const std::string& full, Pane** pane, size_t* index) const {
 // Runs fn once for every open file (once, however many splits show it),
 // with that file standing as the one in front of the focused split while
 // it runs.
-void App::for_each_doc(std::function_ref<void()> fn) {
+void App::for_each_doc(function_ref<void()> fn) {
     Pane* const focused = pane_;
     std::vector<const Doc*> seen;
     for (const std::unique_ptr<Pane>& p : panes_) {
