@@ -297,6 +297,8 @@ struct Builds::State {
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
         bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
         u32 hidden = 0;       // its problems the project's rules hid (appfpgamsg.cpp)
+        u32 tests_failed = 0;  // its output's tests that failed (CTest's, a framework's), and the first of them
+        std::string first_failed;
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
@@ -852,14 +854,26 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
         if (it == u.tasks.end()) return host_.notify("No task called " + c->before + " to build before " + what);
         t = &*it;
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
-        // (Not one that is a simulation: an HDL folder's make that runs its
+        // (A preset's or another folder's build is named "Build (debug)",
+        // "Build (build-asan)": a build all the same. The default one first,
+        // else the one the Run button would run: a run or a test that skipped it ran the last binary.
+        // Not one that is a simulation: an HDL folder's make that runs its
         // testbench, whose traced run is no build of what Record or Debug
         // runs, as the Tests tab leaves it out too: apptest.cpp.)
+        auto building = [](const BuildTask& b) {
+            return !b.config && b.kind != "simulation" && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+        };
         for (const BuildTask& b : u.tasks)
-            if (!b.config && b.def && b.kind != "simulation" && (b.name == "Build" || (b.system == "Make" && b.name == "make"))) {
+            if (building(b) && b.def) {
                 t = &b;
                 break;
             }
+        if (!t)
+            for (const BuildTask& b : u.tasks)
+                if (building(b) && task_key(b) == u.current) {
+                    t = &b;
+                    break;
+                }
     }
     if (!t) return go();
     const BuildTask b = *t;
@@ -1010,13 +1024,16 @@ void Builds::run_config_edit() {
         std::string list;
         for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json_quote(a);
         const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
-        const bool build = std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return !t.config && t.name == "Build"; });
+        // (Built first by the folder's build: a preset's is "Build (debug)".)
+        std::string build;
+        for (const BuildTask& t : s_->tasks)
+            if (!t.config && (t.name == "Build" || t.name.starts_with("Build (")) && (build.empty() || t.def)) build = t.name;
         // (Firmware, a cross compiler's: a board to fill in, its chip as the
         // project names it, its ELF the program; its probe then chosen.)
         const std::string chip = firmware_chip(root, program.empty() ? root + "/" + rel : program);
         const bool board = !chip.empty();
         const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
-                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build ? ",\n      \"build\": \"Build\"" : "") +
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) +
                                  (board ? ",\n      \"board\": {\n        \"chip\": " + json_quote(chip == "?" ? std::string() : chip) + ",\n        \"elf\": " + json_quote(rel) + "\n      }"
                                         : std::string()) +
                                  "\n    }\n  ]\n}\n";
@@ -1177,6 +1194,34 @@ const BuildTask* Builds::board_config_on(const SerialPortId& port) {
     for (const BuildTask& t : u.tasks)
         if (t.config && t.board.set && on(t.board)) return &t;
     return nullptr;
+}
+
+// The folder's build: its default Build task (a preset's "Build (debug)"
+// too), not the run configuration the Run button may have chosen, so that
+// "Build the project" only ever builds.
+void Builds::build_default() {
+    State& u = *s_;
+    if (!u.looked && !is_remote(host_.root())) build_settle();
+    auto building = [](const BuildTask& b) {
+        return !b.config && b.action.empty() && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+    };
+    int at = -1;
+    for (int pass = 0; pass < 3 && at < 0; ++pass)
+        for (size_t i = 0; i < u.tasks.size() && at < 0; ++i) {
+            const BuildTask& b = u.tasks[i];
+            if (pass == 0 ? building(b) && b.def : pass == 1 ? building(b) && task_key(b) == u.current : building(b)) at = static_cast<int>(i);
+        }
+    if (at < 0) {  // (no build of its own: the Run button's task, when that is no run)
+        for (size_t i = 0; i < u.tasks.size() && at < 0; ++i)
+            if (!u.tasks[i].config && task_key(u.tasks[i]) == u.current) at = static_cast<int>(i);
+    }
+    if (at < 0) {
+        host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
+        if (!host_.panel_px()) host_.panel_toggle();
+        host_.panel_show_build();
+        return;
+    }
+    build_run(at);
 }
 
 // A task of the Build tab's (-1: the one the Run button runs).
@@ -1360,6 +1405,11 @@ bool Builds::run_config_choose(const std::string& name) {
     for (const BuildTask& t : s_->tasks)
         if (t.config && t.name == name) return build_choose(task_key(t)), true;
     return false;
+}
+
+std::string Builds::run_command(u64 doc) const {
+    const State::Run* r = s_->run_of(doc);
+    return r ? r->cmd : std::string();
 }
 
 bool Builds::run_with_args(const std::string& args) {
@@ -1693,6 +1743,9 @@ std::string Builds::State::failure_of(const Run& r) {
          r.cmd.find("clang-tidy") != std::string::npos || r.cmd.find("shellcheck") != std::string::npos))
         return {};
     if (!r.missing.empty()) return r.name + " failed: " + r.missing;
+    // (Its tests said why: those, not "no problem found in its output".)
+    if (r.tests_failed)
+        return r.name + ": " + std::to_string(r.tests_failed) + (r.tests_failed == 1 ? " test failed" : " tests failed") + (r.first_failed.empty() ? std::string() : " (" + r.first_failed + ")");
     const std::string how = ended_words(r.status);
     return r.name + (how.starts_with("exit") ? " failed with exit code " + std::to_string(r.status) : " " + how + " (exit " + std::to_string(r.status) + ")") + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
 }
@@ -1730,7 +1783,9 @@ const std::vector<BuildGroup>& Builds::build_groups() {
             g.state = State::state_of(r);
             g.failed = !r.running && !r.stopped && r.status > 0;
             if (!State::failure_of(r).empty())
-                g.why = !r.missing.empty() ? r.missing : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
+                g.why = !r.missing.empty() ? r.missing
+                        : r.tests_failed     ? std::to_string(r.tests_failed) + (r.tests_failed == 1 ? " test failed" : " tests failed") + (r.first_failed.empty() ? std::string() : ": " + r.first_failed)
+                                             : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
         }
         if (g.count || !g.why.empty() || (h != &u.held_read && !port_titles.contains(h) && static_cast<const State::Run&>(*h).hidden)) u.group_list.push_back(std::move(g));
     }
@@ -1742,6 +1797,12 @@ const std::vector<BuildGroup>& Builds::build_groups() {
 void Builds::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && outcome && !outcome->timing.empty()) r->timing = true;
+    if (State::Run* r = u.run_of(doc); r && !results.empty()) {
+        r->tests_failed = 0, r->first_failed.clear();
+        for (const BuildScan::TestResult& t : results)
+            if (t.result == 2 && r->tests_failed++ == 0) r->first_failed = t.name + (t.message.empty() ? std::string() : ": " + t.message.substr(0, std::min<size_t>(t.message.find('\n'), 120)));
+        ++c_.prob_gen;  // (its group's words)
+    }
     if (doc != u.doc || u.last_key.empty()) return;
     if (outcome) {
         if (!outcome->sizes.empty()) u.sizes[u.last_key] = outcome->sizes;

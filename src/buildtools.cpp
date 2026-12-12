@@ -309,6 +309,8 @@ bool BuildScan::tool_place(std::string_view text) {
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }
                 if (hdl(ext) && !p.col && (m == "syntax error" || m.starts_with("sorry: ") || m == "error: Invalid module item.") && tool_icarus(p.path, p.line, m)) return true;  // Icarus's
+                if (!sev && m == "syntax error") sev = 1;  // Icarus's
+                if (!sev && m.starts_with("sorry: ")) sev = 2;  // (Icarus's "not supported here" note: it goes on, so a passing run is not failed by it; one it cannot go past fails the build by its status)
                 if (!sev && hdl(ext) && p.col) {  // Verible's: "a.sv:4:1-9: syntax error at token ...", "a.sv:2:1: message [Style: tabs] [no-tabs]"
                     if (m.starts_with("syntax error at ") || m.starts_with("preprocessing error at ")) sev = 1;
                     else if (const size_t open = m.rfind(" ["); m.ends_with(']') && open != std::string_view::npos) {
@@ -386,7 +388,9 @@ bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
     const bool on = tool_icarus_n_ && !found_.empty() && found_.size() == count_ && count_ == tool_icarus_at_ && found_.back().path == path && line >= found_.back().line &&
                     line <= tool_icarus_to_ + 2;
     if (!on) {
-        BuildProblem* added = add(file, std::max(line, 1u), 0, 1, m.starts_with("error: ") ? m.substr(7) : m);
+        // (A "sorry:" alone a warning: Icarus goes on, so a run that passes
+        // is not failed by it; a syntax error in its run makes it an error.)
+        BuildProblem* added = add(file, std::max(line, 1u), 0, m.starts_with("sorry: ") ? 2 : 1, m.starts_with("error: ") ? m.substr(7) : m);
         if (!added) return true;
         tool_icarus_n_ = 1, tool_icarus_to_ = line, tool_icarus_at_ = count_;
         tool_icarus_sorry_.clear(), tool_icarus_hint_.clear();
@@ -413,6 +417,7 @@ bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
     }
     BuildProblem& b = found_.back();
     if (m == "syntax error" || m == "error: Invalid module item.") {
+        b.severity = 1;
         if (line > tool_icarus_to_) ++tool_icarus_n_;
     } else if (tool_icarus_sorry_.empty()) {
         tool_icarus_sorry_ = std::string(m);

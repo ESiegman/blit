@@ -236,10 +236,10 @@ E syn.v:4 syntax error"""
     got = scan(t, 'iverilog-sorry')
     expected = """\
 problems: 3
-E sorry.v:2 sorry: Unpacked structs not supported.
-E sorry.v:10 sorry: Overriding the default variable lifetime is not yet supported.
-E sorry.v:15 sorry: concurrent_assertion_item not supported. Try -gno-assertions or -gsupported-assertions to turn this message off."""
-    t.check('Icarus: sorry', got, expected)
+W sorry.v:2 sorry: Unpacked structs not supported.
+W sorry.v:10 sorry: Overriding the default variable lifetime is not yet supported.
+W sorry.v:15 sorry: concurrent_assertion_item not supported. Try -gno-assertions or -gsupported-assertions to turn this message off."""
+    t.check('Icarus: sorry, a warning (it goes on: a run that passes is not failed by it)', got, expected)
     # A covergroup Icarus cannot read: its cascade of syntax errors one problem, and why.
     t.write("proj/cov.sv", "module tb;\n  logic clk, a;\n  covergroup cg @(posedge clk);\n    coverpoint a;\n  endgroup\n  cg c = new;\nendmodule\n")
     got = scan(t, 'iverilog-cascade')

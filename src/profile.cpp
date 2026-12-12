@@ -302,7 +302,17 @@ void Profile::finish() {
     for (ProfileNode& n : nodes)
         std::ranges::sort(n.kids, [&](u32 a, u32 b) { return nodes[a].total != nodes[b].total ? nodes[a].total > nodes[b].total : funcs[nodes[a].func].name < funcs[nodes[b].func].name; });
     const std::string_view prog = base_name(program);
-    for (size_t i = 1; i < funcs.size(); ++i) funcs[i].own = !prog.empty() && base_name(funcs[i].module) == prog;
+    bool any_own = false;
+    for (size_t i = 1; i < funcs.size(); ++i) any_own |= funcs[i].own = !prog.empty() && base_name(funcs[i].module) == prog;
+    // (Read from a file, perf.data or a perf script's text, "program" is the
+    // file's name: then the program is the module main() is in.)
+    if (!any_own) {
+        const auto main_fn = std::ranges::find_if(funcs, [](const ProfileFunc& f) { return f.name == "main" && !f.module.empty(); });
+        if (main_fn != funcs.end()) {
+            const std::string_view module = base_name(main_fn->module);
+            for (size_t i = 1; i < funcs.size(); ++i) funcs[i].own = base_name(funcs[i].module) == module;
+        }
+    }
     std::ranges::stable_sort(by_thread, [](const ProfileThread& a, const ProfileThread& b) { return a.weight > b.weight; });
     threads = std::max<u32>(threads, static_cast<u32>(by_thread.size()));
     if (!timeline.empty()) {  // (times from the first sample)

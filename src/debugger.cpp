@@ -64,6 +64,7 @@
 #include "probes.hpp"
 #include "svd.hpp"
 #include "corereg.hpp"
+#include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -104,6 +105,25 @@ void light_row(TextBox& box, u32 row, bool focused) {
     for (u32 c = 0; c < box.cols; ++c) box.cells[static_cast<size_t>(row) * box.cols + c] |= kCellHover;
 }
 
+// A value's ink among an editor's (whose syntax inks are given out as the
+// documents on show use them): its kind's syntax colour where the palette
+// has it (a number's, a string's, a constant's), an address quiet, the
+// rest plain.
+Ink editor_value_ink(const TabLooks& lk, std::string_view value) {
+    const u32 k = value_ink(value);
+    if (k == kInkValueAddress || k == kInkValueQuiet) return ink::kMuted;
+    if (!lk.colours || !lk.theme) return ink::kText;
+    static constexpr std::string_view kNumber[] = {"number", "constant.numeric"}, kString[] = {"string"}, kConst[] = {"boolean", "constant.builtin", "constant"};
+    const std::span<const std::string_view> caps = k == kInkValueNumber ? std::span<const std::string_view>(kNumber) : k == kInkValueString ? std::span<const std::string_view>(kString)
+                                                 : k == kInkValueConst  ? std::span<const std::string_view>(kConst) : std::span<const std::string_view>();
+    for (const std::string_view cap : caps) {
+        const Rgb c = lk.colours->syntax_color(cap);
+        for (u32 i = 1; i < kInkSyntaxEnd; ++i)
+            if (lk.theme->palette[i][0] == c.r && lk.theme->palette[i][1] == c.g && lk.theme->palette[i][2] == c.b) return {i, 0};
+    }
+    return ink::kText;
+}
+
 // What native() says, then the debuggers it found none of, when it found none.
 constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 
@@ -127,7 +147,10 @@ std::string native(std::string_view want) {
         "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 'hipFatBinSegmen[t]' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
         // (The HIP runtime's code objects loaded at once, so that breakpoints in
         // kernels are placed before they run; the debug agent's support on. A
-        // run configuration's env, exported before, wins.)
+        // run configuration's env, exported before, wins. A kernel's line is
+        // not known until its code object is loaded, after the program has
+        // started: rocgdb is told to keep such a breakpoint pending, which in
+        // DAP it refused, so kernel breakpoints never stopped.)
         ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
         // (Loaded at once, the runtime wants code for every GPU, and aborts in
         // __hipRegisterFunction on one the program was not built for: a
@@ -141,7 +164,7 @@ std::string native(std::string_view want) {
         "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
         "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
         "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; "
-        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
+        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -iex 'set breakpoint pending on' -i dap; exec $d -q -iex 'set breakpoint pending on' -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
     const std::string lldb = "for d in lldb-dap lldb-vscode; do p=$(command -v $d 2>/dev/null) && [ -n \"$p\" ] && exec \"$p\"; done; ";
@@ -379,6 +402,17 @@ std::string laid_over(const std::string& base, const std::string& over) {
     return out;
 }
 
+// A Python program that is not a .py: a script whose first line runs
+// Python (uv's and pip's console scripts in .venv/bin: pytest, a project's
+// own command). Debugged with debugpy, as its file; lldb said "not a valid
+// executable". Here alone.
+bool python_script(const std::string& path) {
+    if (path.empty() || is_remote(path) || path.ends_with(".py") || path.find('/') == std::string::npos) return false;
+    std::string head;
+    if (!fs_read(path, &head, 256) || !head.starts_with("#!")) return false;
+    return head.substr(0, head.find('\n')).find("python") != std::string::npos;
+}
+
 // Whether a program reads what is typed to it (its input given a terminal
 // tab, where F5 starts it, unless its run configuration says otherwise):
 // a Python file that calls input() or reads sys.stdin; a program (ELF or
@@ -489,6 +523,8 @@ bool reads_input(const std::string& path) {
 
 }  // namespace
 
+Ink value_ink_in_editor(const TabLooks& looks, std::string_view value) { return editor_value_ink(looks, value); }
+
 // One debugging session: its debugger and what it says, the program's
 // threads, stack, variables and output, and what it has of its own (data
 // and instruction breakpoints, run to the cursor). The one shown is the
@@ -520,6 +556,7 @@ struct DebugSession {
         bool data_breaks = false, set_variable = false, goto_targets = false, function_breaks = false, log_points = false;
         bool disassemble = false, read_memory = false, write_memory = false, instruction_breaks = false, granularity = false;
         bool exception_options = false, exception_info = false;  // (conditions on its exception filters; what it says of an exception)
+        bool hover_evaluate = false;  // (evaluate takes the "hover" context: a value for the mouse)
     } can;
     // The exceptions it can stop at (initialize's exceptionBreakpointFilters),
     // each as it has it unless chosen otherwise (State::exceptions).
@@ -625,6 +662,7 @@ struct DebugSession {
         i64 named = 0;   // how many members it has, where the debugger says (DAP's namedVariables: read a page at a time)
         bool unreadable = false;  // the debugger could not read it
         bool changed = false;     // its value is not what it was at the stop before (in the same frame): drawn in the accent
+        std::string was = {};     // (changed: what it was)
     };
     // The values of the frame shown as the program went on (a step,
     // continue), by the frame and each variable's path ("Locals/p/x"): the
@@ -658,6 +696,7 @@ struct DebugSession {
             for (const std::string& p : path) key += "/" + p;
             const auto it = values_before.find(key);
             v.changed = v.depth > 0 && !v.unreadable && it != values_before.end() && it->second != v.value;
+            v.was = v.changed ? it->second : std::string();
         }
     }
     // Data breakpoints: a variable's writes watched, by the debugger's id for it.
@@ -732,7 +771,7 @@ struct DebugSession {
     // is read (none while the stop is not at a fault).
     std::string elf;
     u64 fault_gen = 0;
-    bool fault_looked = false, fault_busy = false, at_break = false;
+    bool fault_looked = false, fault_busy = false, at_break = false, fault_task_asked = false;
     FaultFacts fault_facts;
     struct FaultNames {
         std::atomic<bool> done{false};
@@ -747,7 +786,7 @@ struct DebugSession {
         fault_names.reset();
         fault_where.clear();
         fault.reset();
-        fault_looked = fault_busy = false;
+        fault_looked = fault_busy = fault_task_asked = false;
     }
     // F5's: the program's environment given in the launch's arguments too,
     // the run configuration's own laid over them (`over`), its input and
@@ -1092,6 +1131,12 @@ struct Debugger::State : DebugSession {
         u32 indent = 0;
         std::string mark, after, key;
         Ink mark_ink = ink::kMuted;
+        // A value's row (a variable, a watch): its name is text, then its
+        // value in the code font, in its kind's ink, in a column of its own;
+        // its type at the right, quietly; what it was, where it changed.
+        bool is_value = false, changed = false, reg = false;  // (reg: a register's, a number however it looks)
+        std::string value = {}, type = {}, was = {}, note = {};
+        std::string words = {};  // (a value's row as one line, as the debugger wrote it: the dumps')  // (note: what follows a register's value, its flags in words)
     };
     std::vector<Row> rows;
     u32 sel = 0, top = 0;
@@ -1184,6 +1229,7 @@ void Debugger::State::Mover::on_edit(const TextEdit& e) {
 Debugger::Debugger(Host& host, u64& gen) : host_(host), gen_(gen), s_(std::make_shared<State>()) {}
 Debugger::~Debugger() = default;
 
+u64 Debugger::debug_stops() const { return s_->stops; }
 bool Debugger::debug_stopped() const { return s_ && s_->state == State::kStopped; }
 
 bool Debugger::debug_running() const {
@@ -1418,10 +1464,11 @@ void Debugger::debug_edit_break() {
     State::Break was;
     if (auto f = u.breaks.find(path); f != u.breaks.end())
         if (auto b = f->second.find(line); b != f->second.end()) was = b->second;
-    host_.ask(Host::kText, "Condition", was.cond, [this, path, line, hits = was.hits, log = was.log](const std::string& cond) {
-        host_.ask(Host::kText, "Hit count", hits, [this, path, line, log, cond = trimmed(cond)](const std::string& typed) {
+    // (Each prompt says what it takes, and which of the three it is.)
+    host_.ask(Host::kText, "Condition, 1 of 3: stops only when true, as the language writes it (i == 2); empty for always", was.cond, [this, path, line, hits = was.hits, log = was.log](const std::string& cond) {
+        host_.ask(Host::kText, "Hit count, 2 of 3: stops from the Nth time on (3, or >= 3, % 2 where the debugger takes it); empty for every time", hits, [this, path, line, log, cond = trimmed(cond)](const std::string& typed) {
             // Last, a message to log in place of stopping ({x} for x's value).
-            host_.ask(Host::kText, "Log message", log, [this, path, line, cond, hits = trimmed(typed)](const std::string& message) {
+            host_.ask(Host::kText, "Log message, 3 of 3: printed in place of stopping, {x} for x's value; empty to stop", log, [this, path, line, cond, hits = trimmed(typed)](const std::string& message) {
                 State& v = *s_;
                 State::Break& b = v.breaks[path][line];
                 b.cond = cond, b.hits = hits, b.log = trimmed(message);
@@ -2294,7 +2341,10 @@ void Debugger::debug_pyspy(i64 pid) {
         std::string why = out;
         while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
         why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) {
+            std::string ph, pt;
+            why = not_installed("py-spy", split_remote(dir, &ph, &pt) ? ph : std::string());
+        }
         return host_.notify("py-spy dump of " + std::to_string(pid) + ": " + (why.empty() ? std::string("it said nothing") : why), 2);
     }
     if (u.state != State::kIdle && !(u.snapshot() && u.pid == pid)) debug_park();  // (beside the session under way; a dump of the same process, in its place)
@@ -2649,6 +2699,12 @@ void Debugger::debug_native_too() {
 // "Debug Python and native together": the Python program F5 debugs, under
 // debugpy; once debugpy says which process it is, the native debugger
 // (lldb-dap, gdb) attached to it too.
+void Debugger::debug_mixed_arm() {
+    State& u = *s_;
+    if (u.state != State::kIdle) debug_park();
+    u.mixed_next = true;
+}
+
 void Debugger::debug_mixed_start() {
     State& u = *s_;
     if (u.state != State::kIdle && !u.python.empty() && !u.mixed) return debug_native_too();  // (one under way: the native debugger beside it)
@@ -2987,7 +3043,7 @@ void Debugger::debug_mix_sync() {
                 std::string why = job->out;
                 while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
                 why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = not_installed("py-spy", "");
                 p->py_snap_why = why.empty() ? "py-spy said nothing" : why;
             } else {
                 for (const json::Value t : doc.root()) {
@@ -3769,7 +3825,7 @@ void Debugger::debug_launch() {
     if (u.state != State::kIdle || u.program.empty()) return;  // (started meanwhile, another way)
     const BuildTask::Debug& how = u.conf;
     const bool as_module = u.program.starts_with("-m ");  // (python -m's: from the folder)
-    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module));
+    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module || python_script(u.program)));
     // (A Python file of the project's runs from the project's folder, as
     // its relative paths mean: as other IDEs run it. A program, from its own.)
     const std::string folder = host_.folder();
@@ -4174,6 +4230,7 @@ void Debugger::debug_read_words(u64 addr, u32 count, std::function<void(std::vec
 }
 
 bool Debugger::debug_board_stopped() const { return s_->dap && s_->board && s_->state == State::kStopped; }
+std::string Debugger::debug_fault_title() const { return s_->fault && s_->state == State::kStopped ? s_->fault->title : std::string(); }
 
 // Bytes read in pieces of 4 KB, one after the other, until all are or one
 // cannot be.
@@ -4344,6 +4401,11 @@ void Debugger::debug_fault_done(u64 gen) {
     const std::vector<u64> addrs = fault_addresses(f);
     // (RISC-V's needs the names to say whether it is in the trap handler at all; the others' do not.)
     const bool maybe = f.arch == FaultFacts::kRiscV || fault_report(f, {}).fault;
+    // (A fault: the task that was running asked of the kernel first, for the report's top line.)
+    if (maybe && !u.fault_task_asked && u.dap && !u.frames.empty()) {
+        u.fault_task_asked = true;
+        return debug_fault_task(gen, 0);
+    }
     if (!maybe || addrs.empty() || u.elf.empty()) {
         job->done = true;
         return debug_fault_take();
@@ -4358,6 +4420,33 @@ void Debugger::debug_fault_done(u64 gen) {
         job->done = true;
         wake();
     }).detach();
+}
+
+// The running task's name, by each kernel's current-task pointer in turn
+// (FreeRTOS's, its SMP build's, Zephyr's, ThreadX's): the first that
+// evaluates is it; none, and the report names no task.
+void Debugger::debug_fault_task(u64 gen, size_t i) {
+    static constexpr const char* kExprs[] = {"pxCurrentTCB->pcTaskName", "pxCurrentTCBs[0]->pcTaskName", "_kernel.cpus[0].current->name",
+                                             "_tx_thread_current_ptr->tx_thread_name"};
+    State& u = *s_;
+    if (gen != u.fault_gen) return;
+    if (i >= std::size(kExprs) || !u.dap || u.frames.empty()) return debug_fault_done(gen);
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(kExprs[i]) + ",\"frameId\":" + std::to_string(u.frames[0].id) + ",\"context\":\"watch\"}",
+                   [this, gen, i](const Dap::Message& m) {
+                       State& v = *s_;
+                       if (v.asking) --v.asking;
+                       if (gen != v.fault_gen) return;
+                       // (gdb's: "sampler", '\000' <repeats 7 times>; or 0x20000a10 "producer")
+                       const std::string_view r = m.success ? m.body()["result"].str() : std::string_view();
+                       const size_t open = r.find('"');
+                       if (open == std::string_view::npos) return debug_fault_task(gen, i + 1);
+                       const size_t end = r.find_first_of("\"\\", open + 1);
+                       const std::string name(r.substr(open + 1, end == std::string_view::npos ? std::string_view::npos : end - open - 1));
+                       if (name.empty()) return debug_fault_task(gen, i + 1);
+                       v.fault_facts.task = name;
+                       debug_fault_done(gen);
+                   });
 }
 
 // The names come: the report made, shown in the Debug tab (and in its own
@@ -5157,12 +5246,43 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                 c["supportsSteppingGranularity"].boolean()};
                        v.can.exception_options = c["supportsExceptionFilterOptions"].boolean();
                        v.can.exception_info = c["supportsExceptionInfoRequest"].boolean();
+                       v.can.hover_evaluate = c["supportsEvaluateForHovers"].boolean();
                        v.can_cancel = c["supportsCancelRequest"].boolean();
                        v.filters.clear();
                        for (const json::Value f : c["exceptionBreakpointFilters"])
                            if (!f["filter"].str().empty())
                                v.filters.push_back({std::string(f["filter"].str()), std::string(f["label"].str().empty() ? f["filter"].str() : f["label"].str()), f["default"].boolean(),
                                                     f["supportsCondition"].boolean()});
+                       // (Only the languages the program can be in: gdb lists Ada's and
+                       // C++'s for a C firmware, lldb Objective-C's off a Mac.)
+                       if (v.python.empty()) {
+                           const std::string root = host_.build_root();
+                           bool cxx = root.empty() || is_remote(root), ada = false;
+                           if (!cxx)
+                               for (const std::string& dir : {root, root + "/src", root + "/Core/Src", root + "/source", root + "/app", root + "/main"})
+                                   for (const FsEntry& e : fs_list(dir)) {
+                                       const std::string& n = e.name;
+                                       cxx |= n.ends_with(".cpp") || n.ends_with(".cc") || n.ends_with(".cxx") || n.ends_with(".hip") || n.ends_with(".cu") || n.ends_with(".mm");
+                                       ada |= n.ends_with(".adb") || n.ends_with(".ads") || n.ends_with(".gpr");
+                                   }
+                           auto low = [](std::string t) {
+                               for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                               return t;
+                           };
+                           std::erase_if(v.filters, [&](const State::Filter& f) {
+                               const std::string t = low(f.id + " " + f.label);
+                               if (t.find("ada") != std::string::npos && (t.find("ada ") != std::string::npos || t.starts_with("ada") || t.find(" ada") != std::string::npos)) return !ada;
+                               if (t.find("objc") != std::string::npos || t.find("objective-c") != std::string::npos) {
+#if defined(__APPLE__)
+                                   return false;
+#else
+                                   return true;
+#endif
+                               }
+                               if (t.find("cpp") != std::string::npos || t.find("c++") != std::string::npos) return !cxx;
+                               return false;
+                           });
+                       }
                        // (A test debugged under pytest: the exception pytest catches
                        // to report is stopped at where the test's code raised it,
                        // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)
@@ -5486,6 +5606,18 @@ void Debugger::debug_frame(u32 i, bool show) {
     debug_watch_eval();  // (in this frame)
     debug_disasm_ask();  // (its instructions)
     debug_memory_ask(-1, -1);  // (as it is now)
+    ++gen_;
+    host_.redraw();
+}
+
+void Debugger::debug_watch_add(const std::string& expr) {
+    State& u = *s_;
+    const std::string e = trimmed(expr);
+    if (e.empty()) return;
+    for (const State::Watch& w : u.watches)
+        if (w.expr == e) return;
+    u.watches.push_back({e, {}, false, 0, 0, false, {}});
+    debug_watch_eval();
     ++gen_;
     host_.redraw();
 }
@@ -6848,8 +6980,9 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
                 digits += kDigits[b >> 4], digits += kDigits[b & 15];
                 changed |= compare && v.mem_last[row * 16 + j + k] != b;
             }
+            // (zero quiet, so the bytes that hold something stand out; changed ones in the accent)
             if (unread) out.add(std::string(2 * unit, '?'), 4);
-            else out.add(digits, changed ? 3 : 0);
+            else out.add(digits, changed ? 3 : digits.find_first_not_of('0') == std::string::npos ? 4 : 0);
         }
         for (u64 j = 0; j < 16; ++j) {
             const i32 b = now[row * 16 + j];
@@ -7257,18 +7390,43 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
                 }
             }
             const State::Frame& f = u.frames[i];
-            Row& r = add(State::kFrame, i, display_name(f.name), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            // (Its name without its parameters, which in C++ would push the
+            // name off the row; the dumps keep the whole of it.)
+            const std::string whole = display_name(f.name);
+            const std::string_view bare = fn_name(whole);
+            Row& r = add(State::kFrame, i, bare.empty() ? whole : std::string(bare), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            if (bare != whole) r.words = whole;
             r.mark = i == u.frame ? "\xE2\x96\xB8" : " ";  // (the one shown: where you are)
             r.mark_ink = ink::kAccent;
             if (!f.path.empty()) r.after = base_name(f.path) + ":" + std::to_string(f.line);
         }
     }
+    // A value's row: its name, then its value and type apart (drawn in columns below).
+    auto valued = [&](Row& r, const std::string& text, bool changed, const std::string& was) {
+        auto [value, type] = value_and_type(text);
+        r.words = r.text + " = " + text;
+        r.is_value = true;
+        r.value = std::move(value);
+        r.type = std::move(type);
+        r.changed = changed;
+        if (changed) r.was = value_and_type(was).first;
+    };
     if (!u.vars.empty()) {
         heading("Variables", 0);
+        bool in_registers = false;
         for (u32 i = 0; i < u.vars.size(); ++i) {
             const State::Var& v = u.vars[i];
-            Row& r = add(State::kVar, i, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.depth == 0 || v.unreadable ? ink::kMuted : v.changed ? ink::kAccent : ink::kText, 2 * v.depth);
+            if (v.depth == 0) in_registers = v.name.find("egister") != std::string::npos;
+            Row& r = add(State::kVar, i, v.name, v.depth == 0 || v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) r.after = v.value;  // (why the debugger could not read it, quieter)
+            else if (v.depth > 0 && !v.value.empty() && v.value != "(read when opened)") {
+                valued(r, v.value, v.changed, v.was);
+                if (in_registers) {  // (a register: its number bright, its flags in words after it, quiet; no "long")
+                    r.reg = true;
+                    if (const size_t gap = r.value.find("  "); gap != std::string::npos) r.note = r.value.substr(gap + 2), r.value.resize(gap);
+                    if (r.type == "long" || r.type == "unsigned long" || r.type == "int" || r.type == "uint32_t" || r.type == "uint64_t") r.type.clear();
+                }
+            }
             r.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // a small triangle, down or right
         }
     }
@@ -7281,14 +7439,16 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     for (u32 i = 0; i < u.watches.size(); ++i) {
         const State::Watch& w = u.watches[i];
         const bool known = u.state == State::kStopped && !w.value.empty();
-        Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, !known ? ink::kMuted : w.changed ? ink::kAccent : ink::kText);
+        Row& r = add(State::kWatch, i, w.expr, !known ? ink::kMuted : ink::kText);
         r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
+        else if (known) valued(r, w.value, w.changed, w.before);
         if (!known) continue;
         for (u32 k = 0; k < w.kids.size() && k < 0xFFFF; ++k) {
             const State::Var& v = w.kids[k];
-            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
+            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name, v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) kr.after = v.value;
+            else if (!v.value.empty()) valued(kr, v.value, false, {});
             kr.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";
         }
     }
@@ -7491,9 +7651,39 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // (A field's value is lit, not its heading: one row lit.)
     const State::Act chosen = u.sel < out.size() ? out[u.sel].act : State::kNone;
     const bool field = chosen == State::kProgram || chosen == State::kArgs || chosen == State::kCwd || chosen == State::kBoard;
+    // Values' rows: their values start in one column, past the longest
+    // name on show (to two fifths of the tab at most), so that they read
+    // down as a column; a type at the right where it fits.
+    u32 value_col = 0;
+    for (u32 r = 0; r < body && u.top + r < out.size(); ++r)
+        if (const Row& row = out[u.top + r]; row.is_value) value_col = std::max(value_col, row.indent + 2 + width_of(row.text) + 2);
+    value_col = std::min(value_col, std::max<u32>(cols * 2 / 5, 8));
     for (u32 r = 0; r < body && u.top + r < out.size(); ++r) {
         const Row& row = out[u.top + r];
         u32 c = row.indent;
+        if (row.is_value) {
+            if (!row.mark.empty()) c = put(box, font, 2 + r, c, row.mark, row.mark_ink) + 1;
+            const u32 vc = std::max(value_col, c + 1);
+            c = put(box, font, 2 + r, c, fit_text(row.text, vc > c + 2 ? vc - c - 1 : 1), row.ink);
+            if (vc >= cols) continue;
+            // The type, quiet, at the right, where the value leaves it room.
+            const u32 room = cols - vc;
+            std::string type = row.type;
+            const u32 vw = width_of(row.value) + (row.changed && !row.was.empty() ? width_of(row.was) + 3 : 0) + (row.note.empty() ? 0 : width_of(row.note) + 2);
+            if (!type.empty()) {  // (cut short at its end, not dropped, where it is long)
+                const u32 most = std::min(vw + 3 < room ? room - vw - 3 : 0u, room * 2 / 5);
+                if (width_of(type) > most) type = most >= 6 ? fit_text(type, most) : std::string();
+            }
+            const u32 tw = type.empty() ? 0 : width_of(type) + 1;
+            const u32 vroom = room > tw ? room - tw : 1;
+            const Ink vin{row.changed ? kInkValueChanged : row.reg ? kInkValueNumber : value_ink(row.value), row.changed ? static_cast<u32>(Font::kBold) : 0u};
+            u32 e = put(box, font, 2 + r, vc, fit_text(row.value, vroom), vin);
+            if (!row.note.empty() && e + 3 < vc + vroom) e = put(box, font, 2 + r, e + 2, fit_text(row.note, vc + vroom - e - 2), Ink{kInkValueQuiet, 0});
+            if (row.changed && !row.was.empty() && e + 4 < vc + vroom) put(box, font, 2 + r, e + 1, fit_text("\xE2\x86\x90 " + row.was, vc + vroom - e - 1), Ink{kInkValueQuiet, 0});
+            if (!type.empty()) put(box, font, 2 + r, cols - tw + 1, type, Ink{kInkValueType, 0});
+            if (u.top + r == u.sel) light_row(box, 2 + r, focused);
+            continue;
+        }
         if (!row.mark.empty()) c = put(box, font, 2 + r, c, row.mark, row.mark_ink) + 1;
         const u32 key_w = row.key.empty() ? 0 : width_of(row.key) + 2;
         const u32 room = cols > c + key_w ? cols - c - key_w : 0;
@@ -7848,6 +8038,7 @@ void Debugger::debug_marks(std::span<const View> views) {
             c.texts.clear();
             std::vector<std::pair<u64, std::string>> lines;  // (each line's values)
             std::vector<std::vector<std::pair<size_t, size_t>>> lit;  // (and in each, where those changed since the stop before are: the accent)
+            std::vector<std::vector<std::pair<size_t, size_t>>> vals;  // (and where each value is, for its colour)
             if (!instructions && host_.inline_values()) {
                 // The frame's variables, by name (the first of a name: the innermost block's).
                 std::map<std::string, std::string, std::less<>> values;
@@ -7890,7 +8081,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                     const u64 start = buf.line_start(line);
                     const std::string text = buf.text(start, d->line_end(line) - start);
                     std::string said;
-                    std::vector<std::pair<size_t, size_t>> said_lit;
+                    std::vector<std::pair<size_t, size_t>> said_lit, said_vals;
                     std::vector<std::string_view> seen;
                     for (size_t i = 0; i < text.size();) {
                         const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
@@ -7907,16 +8098,19 @@ void Debugger::debug_marks(std::span<const View> views) {
                             seen.push_back(name);
                             said += said.empty() ? "" : ", ";
                             const size_t from = said.size();
-                            said += std::string(name) + " = " + v->second;
+                            said += std::string(name) + " = ";
+                            said_vals.emplace_back(said.size(), said.size() + v->second.size());
+                            said += v->second;
                             if (changed.contains(name)) said_lit.emplace_back(from, said.size());
                         }
                         i = e;
                     }
                     for (const std::string_view n : seen) named.emplace(n);
-                    if (!said.empty()) lines.emplace_back(line, std::move(said)), lit.push_back(std::move(said_lit));
+                    if (!said.empty()) lines.emplace_back(line, std::move(said)), lit.push_back(std::move(said_lit)), vals.push_back(std::move(said_vals));
                 }
                 std::ranges::reverse(lines);
                 std::ranges::reverse(lit);
+                std::ranges::reverse(vals);
                 if (vi == 0) {
                     u.inline_lit.clear();
                     for (size_t k = 0; k < lines.size(); ++k)
@@ -7925,17 +8119,21 @@ void Debugger::debug_marks(std::span<const View> views) {
             }
             Font& font = *host_.looks().font;
             const bool faulted = u.fault && f.ip && f.ip == u.fault->pc;  // (the frame that faulted, a board's)
-            auto note = [&](u64 line, const std::string& stop, const std::string& said, const std::vector<std::pair<size_t, size_t>>& accent) {
+            auto note = [&](u64 line, const std::string& stop, const std::string& said, const std::vector<std::pair<size_t, size_t>>& accent, const std::vector<std::pair<size_t, size_t>>& values_at) {
                 TextBox box;
                 const std::string gap = stop.empty() || said.empty() ? "" : "   ";
                 box.resize(std::min<u32>(width_of(stop) + width_of(gap) + width_of(said), 120), 1);
                 const u32 col = put(box, font, 0, 0, stop, u.exception.empty() && !faulted ? ink::kAccent : ink::kError);  // (upright: the font's italic may be a script)
-                // (The values, quiet; those changed since the stop before in the accent.)
+                // (The names quiet; each value in its kind's colour, those
+                // changed since the stop before bold in the accent.)
                 u32 at = col + width_of(gap);
                 size_t from = 0;
-                for (const auto& [a, b] : accent) {
+                const TabLooks lk = host_.looks();
+                for (const auto& [a, b] : values_at) {
+                    if (a < from || b > said.size()) continue;
+                    const bool lit_up = std::ranges::any_of(accent, [&](const auto& r) { return r.first <= a && b <= r.second; });
                     at = put(box, font, 0, at, said.substr(from, a - from), ink::kMuted);
-                    at = put(box, font, 0, at, said.substr(a, b - a), ink::kAccent);
+                    at = put(box, font, 0, at, said.substr(a, b - a), lit_up ? ink::kAccentStrong : editor_value_ink(lk, said.substr(a, b - a)));
                     from = b;
                 }
                 put(box, font, 0, at, said.substr(from), ink::kMuted);
@@ -7951,10 +8149,10 @@ void Debugger::debug_marks(std::span<const View> views) {
             bool stopped_said = false;
             for (size_t k = 0; k < lines.size(); ++k) {
                 const auto& [line, said] = lines[k];
-                note(line, line == l ? stop : std::string(), said, lit[k]);
+                note(line, line == l ? stop : std::string(), said, lit[k], vals[k]);
                 stopped_said |= line == l;
             }
-            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {}, {});
+            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {}, {}, {});
             for (size_t k = 0; k < c.notes.size(); ++k) c.notes[k].cells = c.cells[k].data();  // (once they have stopped moving)
         }
         if (c.notes.empty()) continue;
@@ -8498,11 +8696,21 @@ std::string Debugger::debug_breaks_dump() {
 
 // The Debug tab's rows as last drawn, from the heading `from`, `n` of them
 // (those with something in them): each its mark, text and what is after it.
+namespace {
+// A row's words as one line (a value's: "name = value  (type)", as it was written before its columns).
+template <class Row>
+std::string row_words(const Row& r) {
+    if (!r.words.empty()) return r.words;
+    if (!r.is_value) return r.text;
+    return r.text + " = " + r.value + (r.type.empty() ? std::string() : "  (" + r.type + ")");
+}
+}  // namespace
+
 std::string Debugger::debug_rows_text() const {
     const State& u = *s_;
     std::string out;
     for (const State::Row& r : u.rows) {
-        const std::string& text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : r.text;
+        const std::string text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : row_words(r);
         const bool heading = r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style;
         if (heading && !out.empty()) out += '\n';
         out += std::string(heading ? "" : "  ") + (r.mark.empty() || r.mark == " " ? std::string() : r.mark + " ") + text + (r.after.empty() ? "" : "  " + r.after) + "\n";
@@ -8518,7 +8726,7 @@ std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
         on |= r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style && r.text == from;
         if (!on || (r.text.empty() && r.act != State::kThread)) continue;
         if (n-- == 0) break;
-        const std::string& text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : r.text;
+        const std::string text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : row_words(r);
         out += (out.empty() ? "" : " | ") + (r.mark.empty() || r.mark == " " ? std::string() : r.mark + " ") + text + (r.after.empty() ? "" : " " + r.after);
     }
     return out.empty() ? "no " + from : out;
@@ -8536,7 +8744,7 @@ bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& 
                              : section == "origins" ? State::kOrigin : section == "operands" ? State::kOperand : section == "hits" ? State::kHit : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
-        if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : u.rows[i].text.starts_with(name + " "))) {
+        if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : (u.rows[i].text == name || u.rows[i].text.starts_with(name + " ")))) {
             u.sel = i;
             if (section == "watchopen") debug_watch_open(u.rows[i].index, -1);  // (as Right does)
             else debug_do(i);
@@ -8928,6 +9136,38 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
     host_.ask(Host::kText, (f ? rname + "." + f->name + " (" + std::to_string(f->width) + (f->width == 1 ? " bit" : " bits") + ")" : periph + "->" + rname) + " =", now, typed_value);
 }
 
+// The value of an expression in the code (the name under the mouse, with
+// the members before it: p->pos.x) while stopped, in the frame shown, as
+// the debugger evaluates it for a hover: then(value, type). False when
+// nothing is stopped to ask.
+bool Debugger::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const char* context = u.can.hover_evaluate ? "hover" : "watch";
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"" + context + "\"}", [then = std::move(then)](const Dap::Message& m) {
+        if (!m.success) return;
+        const std::string value(m.body()["result"].str());
+        if (value.empty()) return;
+        then(value, std::string(m.body()["type"].str()));
+    });
+    return true;
+}
+
+// The Inspector's: an expression's value where it has stopped, in the frame
+// shown, as a watch is evaluated; told whether it could be (false: the
+// debugger's message in place of the value).
+bool Debugger::debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [then = std::move(then)](const Dap::Message& m) {
+        if (!m.success) return then(false, m.message, std::string());
+        then(true, std::string(m.body()["result"].str()), std::string(m.body()["type"].str()));
+    });
+    return true;
+}
+
 // A register named in the source (PERIPH->REG, as CMSIS's headers name them)
 // while the board is stopped: what the SVD says of it and its value now.
 bool Debugger::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) {
@@ -9046,8 +9286,8 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
             if (p->scope && !got.empty() && p->samples.size() < 100000) p->samples.emplace_back(began, got);
             news = got != p->got || why != p->why || (p->scope && !p->samples.empty());
             if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
+            ++p->reads;  // (with what it read, under the lock: debug_live_take takes the two together)
         }
-        ++p->reads;
         if (news) wake();
         const u64 period = 1'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000)), took = (now_ns() - began) / 1000ull;
         const u64 left_us = took < period ? period - took : 0;
@@ -9328,7 +9568,27 @@ void Debugger::debug_probe_marks(std::span<const View> views) {
                 if (said.empty()) continue;
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
-                put(box, font, 0, put(box, font, 0, 0, "\xE2\x97\x8F ", ink::kAccent), said, ink::kMuted);
+                // (Each value in its kind's colour, its sparkline in the accent, the rest quiet.)
+                u32 at = put(box, font, 0, 0, "\xE2\x97\x8F ", ink::kAccent);
+                const TabLooks lk = host_.looks();
+                auto quiet_part = [&](size_t a, size_t b) {
+                    while (a < b) {
+                        const bool spark = a + 2 < b && said.compare(a, 2, "\xE2\x96") == 0 && static_cast<u8>(said[a + 2]) >= 0x81 && static_cast<u8>(said[a + 2]) <= 0x88;
+                        size_t e = a;
+                        while (e < b && (e + 2 < b && said.compare(e, 2, "\xE2\x96") == 0 && static_cast<u8>(said[e + 2]) >= 0x81 && static_cast<u8>(said[e + 2]) <= 0x88) == spark) e += spark ? 3 : 1;
+                        at = put(box, font, 0, at, said.substr(a, e - a), spark ? ink::kAccent : ink::kMuted);
+                        a = e;
+                    }
+                };
+                for (size_t pos = 0; pos < said.size();) {
+                    const size_t eq = said.find(" = ", pos);
+                    const size_t seg = eq == std::string::npos ? said.size() : eq + 3;
+                    quiet_part(pos, seg);
+                    if (eq == std::string::npos) break;
+                    const size_t v1 = std::min({said.find("  [", seg), said.find("   ", seg), said.size()});
+                    at = put(box, font, 0, at, said.substr(seg, v1 - seg), editor_value_ink(lk, said.substr(seg, v1 - seg)));
+                    pos = v1;
+                }
                 c.cells.push_back(std::move(box.cells));
                 c.texts.push_back(std::to_string(line + 1) + ": " + said);
                 c.notes.push_back({line, d->col_between(start, d->line_end(line)) + 3, nullptr, static_cast<u32>(c.cells.back().size())});
@@ -9353,6 +9613,18 @@ std::string Debugger::debug_probe_dump() {
     return out.empty() ? "no probe notes" : out;
 }
 
+std::vector<Debugger::ProbeNote> Debugger::debug_probe_notes(u32 vi) const {
+    std::vector<ProbeNote> out;
+    const State& u = *s_;
+    if (vi >= kMaxViews || u.state != State::kRunning) return out;
+    const State::Inline& c = u.probe_inline[vi];
+    for (size_t k = 0; k < c.notes.size() && k < c.texts.size(); ++k) {
+        const size_t colon = c.texts[k].find(": ");
+        if (colon != std::string::npos) out.push_back({c.notes[k].line, c.notes[k].col, "\xE2\x97\x8F " + c.texts[k].substr(colon + 2)});
+    }
+    return out;
+}
+
 // The reader told what to read: the known expressions' spans.
 void Debugger::debug_live_spans() {
     State& u = *s_;
@@ -9372,13 +9644,16 @@ void Debugger::debug_live_take() {
     LivePoller& p = *u.live_poller;
     const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
     p.want = front || u.live_plot || std::ranges::any_of(u.live, [](const State::LiveVar& l) { return l.probe; });  // (plotted: read whatever is in front, the plot most likely; probed: drawn in the source)
-    debug_probe_sample(p.reads.load());
+    // (The probes sampled after the values just read are taken in, so that
+    // the range and sparkline drawn hold the value drawn beside them.)
+    u64 reads = 0;
     std::map<u64, std::string> got;
     std::string why;
     std::vector<std::pair<u64, std::map<u64, std::string>>> samples;
     {
         std::lock_guard l(p.mu);
-        if (!p.news) return;
+        reads = p.reads.load();
+        if (!p.news) return debug_probe_sample(reads);
         p.news = false;
         got = p.got;
         why = p.why;
@@ -9395,6 +9670,7 @@ void Debugger::debug_live_take() {
         if (bytes != l.bytes) changed = true;
         if (!bytes.empty()) l.bytes = std::move(bytes);
     }
+    debug_probe_sample(reads);
     if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
     if (changed && front) debug_live_refill(), host_.redraw();
 }

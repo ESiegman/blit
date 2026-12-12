@@ -260,6 +260,7 @@ public:
         kLink = 16777216,     // the answer to link(): link_target()
         kCommand = 33554432,  // the answer to run_command(): command_result()
         kShow = 67108864,     // a server asks for a file to be shown (window/showDocument): show_document()
+        kInspect = 134217728,  // an answer to inspect(): inspected()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -450,6 +451,32 @@ public:
         u32 count = 0;
     };
     void count_references(u64 offset, u64 tag);
+    // The Inspector's questions about the name at a place in the document in
+    // front, asked of every server that answers them and kept apart from the
+    // editor's own (the mouse's hover, F12): what it is (hover), where it is
+    // defined and declared, where its type is, and how many references and
+    // implementations it has. Each answer comes as kInspect.
+    struct Inspected {
+        u64 offset = ~0ull;
+        u64 serial = 0;               // counts up with each answer taken in
+        u32 waiting = 0;              // how many are still to come
+        bool asked_hover = false, asked_def = false, asked_decl = false, asked_type = false, asked_refs = false, asked_impls = false;
+        std::vector<InfoLine> hover;  // (empty: nothing said, or not yet)
+        std::string markdown;
+        LspLocation def, decl, type;
+        i64 refs = -1, impls = -1;    // (-1: not asked, or not answered yet)
+        std::vector<LspLocation> ref_at;  // (the references themselves, as many as were found)
+        // Its calls (a function's: what calls it, what it calls) and its
+        // types (a type's: what it derives from, what derives from it), each
+        // item where it is; and in this document, the places it is read and
+        // written (documentHighlight's kinds; -1: not answered).
+        std::vector<LspHierItem> callers, callees, supertypes, subtypes;
+        bool calls_known = false, types_known = false;
+        i32 reads = -1, writes = -1, mentions = -1;
+        std::string expansion;  // (rust-analyzer's: the macro call here, expanded)
+    };
+    void inspect(u64 offset);
+    const Inspected& inspected() const { return insp_; }
     std::vector<RefCount> take_counts() { return std::exchange(counts_, {}); }
     size_t counts_asked() const { return counting_.size(); }  // asked and not answered (for the tests)
     // (Tests.) Something asked of the servers not answered yet (a question,
@@ -686,6 +713,8 @@ private:
     };
     std::map<u32, Counting> counting_;
     std::vector<RefCount> counts_;
+    Inspected insp_;
+    std::vector<u32> insp_ids_;  // (the questions inspect() has under way)
     std::vector<LspPlace> places_;
     PlaceKind place_kind_ = kImplementation;
     std::vector<std::pair<u64, u64>> highlights_;

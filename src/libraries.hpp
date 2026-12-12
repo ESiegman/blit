@@ -33,7 +33,9 @@ std::string rocm_root(const std::string& where);
 std::vector<VcpkgPort> rocm_packages(const std::string& root);
 std::string rocm_usage(const std::string& root, const std::string& package);
 // The GPUs there (rocm_agent_enumerator: gfx942 ..., the CPU's gfx000 left
-// out), "a;b", or "" if none are found.
+// out; a processor's integrated GPU, as gfx1036, left out beside a discrete
+// one: rocgdb debugs none of them, and building for it doubles the build),
+// "a;b", or "" if none are found.
 std::string gpu_targets(const std::string& where, const std::string& rocm);
 
 // pkg-config's modules on the machine `where` is on (or pkgconf's); none,
