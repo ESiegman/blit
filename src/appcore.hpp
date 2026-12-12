@@ -3,9 +3,11 @@
 // is its own class (appulp.hpp, appspice.hpp, appwokwi.hpp,
 // appmutation.hpp, appkicad.hpp...) owns its state and its methods and
 // reaches the rest of blit only through this: what the user is told, the
-// folders worked in, the file in front, running a command, opening a page,
-// a tab or a choice, the build's problems and the main thread's queue. It
-// does not include app.hpp, so a change to App rebuilds none of them, and
+// settings, the folders worked in, the file in front, running a command or
+// a program, opening a page, a file, a table or the waves, a view of its
+// own in a tab, a choice or a question, the build's problems, the board
+// being debugged, work on a worker and the main thread's queue. It does
+// not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
