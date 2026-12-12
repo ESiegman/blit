@@ -83,6 +83,24 @@ def test_its_pixels(t):
     t.check("the clear quarter: a checkerboard behind it", "checkerboard" if a != b and a != "0 0 0" else "%s / %s" % (a, b), "checkerboard")
 
 
+def test_gpu_lost(t):
+    # The GPU's device lost (a reset, a driver after suspend: gpulose, as no
+    # GPU here can be broken): the next frame makes it again, says so, and
+    # the picture is drawn again on the new one, its pixels as they were.
+    pics = setup(t)
+    quad = pics + "/quad.png"
+    x0, y0, x1, y1 = at(run(t, "800x600", "frame;imagewait;frame;imagedump", quad, where=True))
+    qx, qy = (x1 - x0) // 4, (y1 - y0) // 4
+    probe = "pixel:%d,%d;pixel:%d,%d" % (x0 + qx, y0 + qy, x1 - qx, y0 + qy)
+    driver = lambda got: re.sub(r"started again on .*?(?= ;; )", "started again on DRIVER", got)  # (the log's line names the driver)
+    got = run(t, "800x600", "frame;imagewait;frame;gpulose;frame;imagewait;frame;gpudump;" + probe, quad)
+    t.check("logged, said, made again once, drawing again, the picture's pixels as before", driver(pixels(got)),
+            "blit: the GPU stopped working; started again on DRIVER ;; "
+            "blit: The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again ;; gpu: made again 1, failing 0, waiting no ;; 255 0 0 ;; 0 255 0")
+    got = run(t, "800x600", "frame;imagewait;frame;gpulose;frame;gpulose;frame;imagewait;frame;gpudump;" + probe, quad)
+    t.check("and again", pixels(got).split(" ;; ")[-3:], ["gpu: made again 2, failing 0, waiting no", "255 0 0", "0 255 0"])
+
+
 def test_zoomed(t):
     # Zoomed: + and -, a pinch (about the mouse), 0 to fit it again.
     pics = setup(t)

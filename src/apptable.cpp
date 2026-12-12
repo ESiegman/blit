@@ -148,12 +148,12 @@ void App::tensorboard_open(const std::string& chosen) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     notify("Reading TensorBoard's logs in " + dir + "\xE2\x80\xA6");
     ++copies_;  // (busy until it is opened: remote_busy())
-    copy_threads_.emplace_back([this, dir] {
+    copy_thread([this, dir](std::stop_token stop) {
         std::vector<TfRun> runs;
         std::string why;
         size_t files = 0;
         std::vector<std::pair<std::string, int>> todo = {{dir, 0}};
-        while (!todo.empty() && files < 2000) {
+        while (!todo.empty() && files < 2000 && !stop.stop_requested()) {
             const auto [d, depth] = todo.back();
             todo.pop_back();
             for (const FsEntry& e : fs_list(d)) {

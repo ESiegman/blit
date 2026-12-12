@@ -46,11 +46,13 @@ void usage() {
         "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
         "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
         "  --config FILE      init.lua to run: settings, mappings, plugins (default: ~/.config/blit/init.lua)\n"
+        "  --clean            start with no init.lua, plugins or project scripts (to get out of one that breaks blit); a blit of its own\n"
         "  --font NAME        font family or font file; overrides the config\n"
         "  --size PT          font size in points; overrides the config\n"
         "  --line N           open at line N\n"
         "  --debug-gpu        enable GPU validation (Metal's debug layer, Vulkan's validation layers)\n"
-        "  --info             print the settings and font in use, then exit\n"
+        "  --version          print the version and the build, then exit\n"
+        "  --info             print the version, the settings and font in use, then exit\n"
         "  --doctor           --info and how blit finds the desktop: display server, scales, input method, GPU, fonts, limits\n"
         "  --software         draw with the CPU (Vulkan's lavapipe), not the GPU; as BLIT_SOFTWARE=1\n"
         "  --grammars         list the tree-sitter grammars blit can install\n"
@@ -217,6 +219,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--line")) opt.goto_line = std::strtoull(value(), nullptr, 10);
         else if (!std::strcmp(a, "--col")) opt.goto_col = static_cast<blit::u32>(std::atoi(value()));
         else if (!std::strcmp(a, "--debug-gpu")) opt.debug = true;
+        else if (!std::strcmp(a, "--clean")) opt.clean = alone = true;  // (not handed to a blit already running, which has its scripts)
         else if (!std::strcmp(a, "--info")) opt.info = true;
         else if (!std::strcmp(a, "--doctor")) opt.info = opt.doctor = true;
         else if (!std::strcmp(a, "--software")) SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);  // (render.cpp: lavapipe)
@@ -253,6 +256,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--merge")) compare = "merge";
         else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
             usage();
+            return 0;
+        } else if (!std::strcmp(a, "--version") || !std::strcmp(a, "-V")) {
+            std::printf("%s\n", blit::App::build_line().c_str());
             return 0;
         } else if (!std::strncmp(a, "-NS", 3) || !std::strncmp(a, "-Apple", 6)) {
             ++i;  // macOS launch services pass "-NSSomething value" pairs; not ours
@@ -361,6 +367,11 @@ int main(int argc, char** argv) {
     if (opt.pt < 4 || opt.pt > 200) opt.pt = 0;  // unset or nonsense: the config decides
     if (opt.info && opt.off_w == 0) opt.off_w = opt.off_h = 64;  // no window needed
     int rc;
+    // (blit's own folders the user's alone: they keep copies of what they work on.)
+    // (Its settings' folder only where it is blit's own, not a --config file's.)
+    const char* own_init = std::getenv("BLIT_INIT");
+    const std::string init = own_init && *own_init ? std::string() : blit::default_init_path();
+    blit::fs_private_roots(init.find('/') != std::string::npos ? init.substr(0, init.rfind('/')) : std::string());
     {
         blit::App app;
         rc = app.run(opt);

@@ -154,6 +154,7 @@ bool web_read(const std::string& url, std::string* bytes, std::string* why, std:
 struct PictureStore::Impl {
     Renderer& gpu;
     u64 gen = 0;  // counts up whenever a picture has been read (or could not be)
+    u32 device_gen = gpu.device_generation();  // (the device the ids are of: Renderer::recover)
     std::map<std::string, PictureInfo, std::less<>> known;
     // What a reader is asked to do: read a picture's file, or draw a
     // picture made from shapes again at another size.
@@ -285,6 +286,7 @@ const PictureInfo* PictureStore::made(const std::string& name, const u8* rgba, i
     if (it == m.known.end()) {
         PictureInfo p;
         p.made = true;
+        p.pixels = std::make_shared<const std::vector<u8>>(rgba, rgba + static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
         p.gpu = m.gpu.image_add(rgba, w, h);
         p.state = p.gpu ? PictureInfo::kReady : PictureInfo::kFailed;
         p.w = p.full_w = w, p.h = p.full_h = h;
@@ -331,6 +333,11 @@ void drop_frames(Renderer& gpu, PictureInfo& p) {
 bool PictureStore::sync(u64 frame) {
     Impl& m = *impl_;
     bool changed = false;
+    if (m.gpu.device_generation() != m.device_gen) {
+        m.device_gen = m.gpu.device_generation();
+        device_lost();
+        changed = true;
+    }
     if (const u64 fired = g_frame_fired.exchange(0); fired && fired == m.timer_number) {
         m.timer = 0;
         m.timer_due = 0;
@@ -523,6 +530,23 @@ void PictureStore::tidy(std::span<const std::string> keep) {
         drop_frames(m.gpu, p);
         return true;
     });
+}
+
+void PictureStore::device_lost() {
+    Impl& m = *impl_;
+    for (auto& [path, p] : m.known) {
+        p.frame_gpu.assign(p.frame_gpu.size(), 0);
+        if (p.made) {
+            p.gpu = p.pixels ? m.gpu.image_add(p.pixels->data(), p.w, p.h) : 0;
+            if (!p.gpu) p.state = PictureInfo::kFailed;
+        } else if (p.state == PictureInfo::kReady && !p.again) {
+            // (An animation's frames come with it; one drawn from shapes is
+            // drawn again at the size it was.)
+            p.again = true;
+            m.want({path});
+        }
+    }
+    ++m.gen;
 }
 
 bool PictureStore::busy() const {

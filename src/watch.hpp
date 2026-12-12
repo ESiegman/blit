@@ -37,7 +37,8 @@ public:
     // (a dump a simulation is still writing): told as its folder. (Linux:
     // inotify's IN_MODIFY on the file itself, which the folders' watches
     // leave out; a Mac's watch hears it already.) Until it goes or is put
-    // in the place of, when it is to be asked for again.
+    // in the place of, when it is to be asked for again. (With no top
+    // folder too: an open file outside any project.)
     void file(const std::string& path);
     // What changed since last time (each folder once): the folders
     // something changed in, and those that it and every folder under it are

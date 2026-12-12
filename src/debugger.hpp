@@ -11,9 +11,11 @@
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <stop_token>
 #include <map>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -119,6 +121,7 @@ public:
         virtual void build_when_ready(std::function<void()> go) = 0;
         virtual void flash_board(std::function<void(bool)> then) = 0;
         virtual bool flash_busy() = 0;
+        virtual void flash_forget() = 0;  // (the chip written by gdb's load: what blit flashed last is not known to be there)
         virtual void probe_choose() = 0;
         virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
@@ -142,7 +145,19 @@ public:
         virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
         virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
         virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
+        // Work off the main thread (a process list, py-spy's dump, rr ps):
+        // what it gives back is run on the main thread when it is done.
+        // (By default, here and now: a host with no workers.)
+        virtual void background(std::function<std::function<void()>(std::stop_token)> job) {
+            if (std::function<void()> then = job(std::stop_token())) then();
+        }
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
+        virtual void clip_set(const std::string& text) { SDL_SetClipboardText(text.c_str()); }  // (copied: a value, a call stack)
+        // Work on a worker (a command that may take a while: the main
+        // thread waits on none); what it gives back run on the main thread.
+        virtual void job(std::function<std::function<void()>(std::stop_token)> work) {
+            if (std::function<void()> then = work({})) then();
+        }
     };
 
     Debugger(Host& host, u64& gen);
@@ -156,7 +171,8 @@ public:
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
-    void debug_edit_break();
+    void debug_edit_break(int part = 0);  // (0: its condition, hit count and log message in turn; 1: its condition alone; 2: its log message alone)
+    void debug_breaks_every(bool remove);  // every breakpoint removed, or disabled (all disabled: enabled)
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
@@ -187,6 +203,7 @@ public:
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
@@ -205,14 +222,27 @@ public:
     void debug_signals_fill();
     void debug_signals_apply();
     bool debug_sanitized();
+    void debug_sanitized_look();  // (whether it is, read on a worker as a session starts: debug_sanitized waits only for what is left)
+    // A shell command (fs_run's: a login shell, on the folder's machine) run
+    // on a worker; then, on the main thread, whether it succeeded and what
+    // it printed.
+    void debug_shell(const std::string& dir, std::string cmd, int ms, std::function<void(bool, const std::string&)> then);
     // A board's stop at a fault (fault.hpp): read, named, reported.
     struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
         std::string name, value, type;
         i64 ref = 0, named = 0;
         u64 addr = 0;
         bool unreadable = false;  // the debugger could not read it: `value` says why
+        i64 indexed = 0;          // how many elements it has (an array's: DAP's indexedVariables)
+        // A row of `ref`'s elements, not a member: [chunk, chunk + chunk_count),
+        // read when it is opened (an array's of more than a hundred).
+        i64 chunk = -1, chunk_count = 0;
+        std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
     };
-    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
+    // `ref`'s members; an array's (`indexed` elements) more than a hundred
+    // given as rows of them (DebugVar::chunk), each read when opened by
+    // asking for that range (start, count).
+    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then, i64 indexed = 0, i64 start = -1, i64 count = 0);
     void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
     void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
     void debug_fault_look();
@@ -292,9 +322,12 @@ public:
     // handles itself), as its signals table would.
     void debug_quiet_signals(const std::vector<std::string>& names);
     void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
+    void debug_ranks_found(const std::string& root, bool ok, const std::string& out);  // (the processes listed, on a worker)
     void debug_core_pick();
     void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
     void debug_pyspy(i64 pid);
+    void debug_pyspy_listed(const std::string& ps);  // (the processes listed, on a worker: the Python ones to choose from)
+    void debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, const std::string& out);  // (py-spy's dump, run on a worker)
     // Python's: debugpy listening (`--listen host:port`) connected to; a
     // process attached to; a child process's own session; the native
     // debugger attached to the Python session's process too.
@@ -302,6 +335,7 @@ public:
     void debug_py_listen(const std::string& host, i64 port, int wait_s = 0);  // (wait_s: tried again until it listens, that long)
     void debug_cmake(const std::string& source, const std::string& build);  // CMake's configure run under its own debugger (3.27 and later)
     void debug_py_attach_pick();
+    void debug_py_attach_listed(const std::string& ps);  // (the processes listed, on a worker)
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
     void debug_native_too();
@@ -323,6 +357,7 @@ public:
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);
+    void debug_rr_listed(const std::string& trace, const std::string& ps);  // (rr ps's list, read on a worker)
     void debug_qemu_replay(const std::string& dir);  // (a recording "Record the firmware under QEMU" made: its folder)
     void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     // Questions asked of a recording (an rr replay, or gdb's own record from
@@ -346,7 +381,9 @@ public:
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
-    void debug_watch_writes(u32 var);
+    void debug_watch_writes(u32 var, const std::string& access = "write");  // ("read", "readWrite": its reads, or both)
+    void debug_watch_pick(u32 var);
+    void debug_data_drop(size_t i);
     void debug_send_data();
     void debug_run_to_cursor();
     void debug_jump_to_cursor();
@@ -365,8 +402,11 @@ public:
     void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
+    void debug_request_overdue();  // (a request not answered after a while, while stopped: said, and asked about)
     void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
+    void debug_disasm_render(u64 at);
+    void debug_disasm_more(int dir);  // (more instructions before (dir < 0) or after those shown)
     void debug_send_instructions();
     void debug_memory_pick();
     void debug_memory_at(const std::string& expr, const std::string& name, const std::string& space = {});
@@ -392,6 +432,9 @@ public:
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);
     void debug_stack();
+    void debug_more_frames();  // more of the call stack, past the 64 frames read at a stop
+    void debug_threads();
+    void debug_refused(u64 stops, const std::string& what, const std::string& why);
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
@@ -424,6 +467,7 @@ public:
     void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool debug_panel_key(const SDL_KeyboardEvent& k);
     void debug_panel_wheel(float dy);  // (the mouse wheel over it)
+    void debug_copy(char what);  // the Debug tab's row chosen copied: 'v' its value, 'n' name = value, 'e' it as an expression; on the stack, 's' it, 'a' every thread's
     void debug_set(const std::string& what, const std::string& value);
     std::string debug_dump();
     std::string debug_breaks_dump();
@@ -468,6 +512,10 @@ public:
     u64 debug_disasm_doc() const;  // the disassembly's tab (0: none)
     u64 debug_console_back() const;  // the split the keyboard came to the console from
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going
+    // `then` once that has let go of the probe (at once if it has): run
+    // from debug_sync on a wake, the main thread never waiting for it.
+    void debug_board_free(std::function<void()> then);
+    void debug_board_freed();
     // (The tests: a board's build and flash under way, the session after
     // them; the session as `state` says ("answers", "stopped", else ended),
     // and what was asked of its debugger answered.)

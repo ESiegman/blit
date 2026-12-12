@@ -80,7 +80,7 @@ void parse_rules(std::string_view text, std::vector<Rule>* out) {
 // package managers and build systems make, and compiled things.
 constexpr const char* kAlwaysOut =
     ".git/\n.hg/\n.svn/\n.DS_Store\nnode_modules/\n__pycache__/\n.venv/\nvenv/\ntarget/\nbuild/\nbuild-*/\ncmake-build-*/\n.cache/\n.blit/\n"
-    "*.o\n*.obj\n*.a\n*.so\n*.dylib\n*.dll\n*.exe\n*.class\n*.pyc\n*.pdb\n*.blit-tmp\n";
+    "*.o\n*.obj\n*.a\n*.so\n*.dylib\n*.dll\n*.exe\n*.class\n*.pyc\n*.pdb\n*.blit-tmp\n.*.blit-??????\n";
 
 // Is this path (from the root; `name` is its last part) left out? The last
 // rule that matches decides, as in git.
@@ -954,7 +954,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         std::string there;
         bool capped = false;
         const std::shared_ptr<Remote> r = remote_for(ix->root, &there, kRemoteWaitMs);
-        if (!r || !r->grep(ix->remote_walk, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped)) {
+        // (A search typed past meanwhile is not waited for, and is stopped there.)
+        if (!r || !r->grep(ix->remote_walk, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return search_epoch_.load() != mine; })) {
             if (search_epoch_.load() != mine) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
             none->note = remote_error(ix->root);

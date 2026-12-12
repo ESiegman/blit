@@ -362,6 +362,11 @@ struct Builds::State {
     // failed with exit code 2: no problem found in its output"; "" when not so).
     static std::string state_of(const Run& r);
     static std::string failure_of(const Run& r);
+    // A simulation that said errors ($error, an ERROR: line, xsim's licence
+    // failing) but exited 0, as Icarus does after $error and $finish: failed,
+    // not done (its compile's errors end it with an exit code of their own).
+    static bool sim_failed(const Run& r) { return r.kind == "simulation" && r.status == 0 && !r.running && !r.stopped && r.errors > 0; }
+    static std::string sim_failed_words(u32 errors) { return "failed: " + std::to_string(errors) + (errors == 1 ? " error" : " errors") + " in its output"; }
     // The Problems tab's groups (build_groups), as last made, and when.
     std::vector<BuildGroup> group_list;
     u64 groups_gen = 0;
@@ -609,7 +614,7 @@ void Builds::build_follow() {
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
-        // (A cloned folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
+        // (A folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
         if (!f.tasks.empty() && folder_held_back(root))
             for (BuildTask& t : f.tasks) t.foreign = true;
         // (Another editor's tasks and launch configurations: .vscode's, run only in a trusted folder.)
@@ -1340,7 +1345,7 @@ void Builds::build_run(int index, const std::string& chosen) {
         for (const State::Run& r : u.runs)
             if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
-                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run Again"))
+                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
                     return;
                 was = r.doc;
             }
@@ -1487,7 +1492,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     State& u = *s_;
     ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
-    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed));
+    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed), r->kind);
     host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)
     // How it went: for init.lua's BuildDone, and, behind another window, in
     // a notification of the system's.
@@ -1511,7 +1516,8 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
-            std::string body = status == 0       ? std::string("Done in ") + secs
+            std::string body = status == 0 && r->kind == "simulation" && r->errors > 0 ? std::string("Failed after ") + secs
+                               : status == 0      ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
                                                   : ended_words(status).starts_with("exit ") ? "Failed with exit code " + std::to_string(status) + " after " + secs
                                                                                   : "Failed (" + ended_words(status) + ") after " + secs;
@@ -1575,7 +1581,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
 void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
-        host_.flash_ended(doc, false);
+        host_.flash_ended(doc, false, r->kind);
         host_.firmware_ended(doc);
         r->running = false;
         r->stopped = true;
@@ -1730,6 +1736,7 @@ bool Builds::State::drop(Held& h, u32* errors, u32* warnings) {
 std::string Builds::State::state_of(const Run& r) {
     if (r.running) return r.stopped ? "stopping\xE2\x80\xA6" : "running\xE2\x80\xA6";
     if (r.stopped) return "stopped";
+    if (sim_failed(r)) return "failed (" + std::to_string(r.errors) + (r.errors == 1 ? " error" : " errors") + " in its output)";
     if (r.status == 0) return "done";
     if (r.status > 0) return "failed (" + (r.missing.empty() ? ended_words(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
     return {};
@@ -2178,6 +2185,8 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
                 }
             } else if (run && run->stopped) {
                 after = "stopped";
+            } else if (status == 0 && run && State::sim_failed(*run)) {
+                after = State::sim_failed_words(run->errors), in = ink::kError;
             } else if (status == 0) {
                 after = "done";
             } else if (status > 0) {
@@ -2700,6 +2709,7 @@ std::string Builds::build_progress_dump(int window_w) {
     const State::Run* run = u.run_of(u.doc);
     std::string row = u.running                 ? "running\xE2\x80\xA6"
                       : run && run->stopped     ? "stopped"
+                      : run && State::sim_failed(*run) ? State::sim_failed_words(run->errors)
                       : u.last_status == 0      ? "done"
                       : !u.last_missing.empty() ? u.last_missing.substr(0, u.last_missing.find(" on "))
                       : u.last_status > 0       ? "failed: exited with code " + std::to_string(u.last_status)

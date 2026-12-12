@@ -830,7 +830,7 @@ def test_typing_broadcast(t):
     # "Broadcast typing to this terminal" on two of them: what is typed in one
     # goes to both (termdump says "broadcast"); "Stop broadcasting typing" ends it.
     setup(t)
-    on = "command:Broadcast typing to this terminal (or stop)"
+    on = "command:Broadcast typing to this terminal (on or off)"
     both = "term;frame;termwait:$;%s;term;frame;termwait:$;%s;text:echo bo''th;key:Return;termwait:both;termlast:$" % (on, on)
     t.check("typed into one, run in the other", run(t, both + ";command:Go to the previous tab;frame;termwait:both;termlast:$;termdump"), "$ echo bo''th|both|$ @2,2 15x74 broadcast")
     t.check("stopped: typed into one only", run(t, both + ";command:Stop broadcasting typing;text:echo on''ly;key:Return;termwait:only;command:Go to the previous tab;frame;termdump"), "$ echo bo''th|both|$ @2,2 15x74")

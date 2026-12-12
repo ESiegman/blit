@@ -210,7 +210,15 @@ std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::s
 // faults. xctrace's table says by its schema what it is: the Time
 // Profiler's samples, the Virtual Memory Trace's faults of new memory, or
 // the System Call Trace's calls, each weighing how long it took.)
-bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale = 1);
+// (lines: source lines perf left as "module[offset]", found elsewhere
+// (perf_lines_found's addr2line), by perf_line_key(module, offset).)
+bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale = 1,
+                       const std::unordered_map<std::string, std::string>* lines = nullptr);
+std::string perf_line_key(std::string_view module, u64 offset);
+// Whether most of a profile's stacks are cut short (their outermost frame
+// not where a program or a thread starts): perf's frame-pointer walk
+// through code built without them.
+bool stacks_cut(const Profile& p);
 // (names: what atos said of the frames xctrace could not name, by address.)
 struct XctraceName {
     std::string name;

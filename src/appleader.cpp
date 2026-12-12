@@ -100,15 +100,16 @@ std::vector<Leaf> leader_tree() {
 
     // The top: what is done most, a key each.
     cmd(" ", "find file", "Go to file");
-    fn(",", "buffers", [](App& a) { a.leader_buffers(); });
+    fn(",", "tabs", [](App& a) { a.leader_buffers(); });
     cmd("/", "grep project", "Search in files");
     cmd(":", "all commands", "Command search");
     cmd("?", "keys \xE2\x86\x92 command", "Command search: find by keys");
-    cmd(".", "scratch buffer", "New file");
-    cmd("e", "explorer", "Show Files");
+    cmd(".", "new file", "New file");
+    cmd("e", "files", "Show Files");
     cmd("-", "split below", "Split below");
     cmd("|", "split right", "Split to the right");
     for (char n = '1'; n <= '4'; ++n) cmd(std::string(1, n), std::string("pinned file ") + n, std::string("Go to pinned file ") + n);
+    cmd("l", "go to line\xE2\x80\xA6", "Go to line\xE2\x80\xA6");
 
     group("f", "file");
     cmd("fn", "new file", "New file");
@@ -153,16 +154,18 @@ std::vector<Leaf> leader_tree() {
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
     cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");
-    cmd("fM", "compare image\xE2\x80\xA6", "Compare with another image\xE2\x80\xA6");
+    cmd("fM", "compare image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
     cmd("fk", "copy here\xE2\x80\xA6", "Save a copy on this machine\xE2\x80\xA6");
     cmd("fK", "copy elsewhere\xE2\x80\xA6", "Save a copy on another machine\xE2\x80\xA6");
     cmd("fz", "TODOs", "Show the TODOs");
 
     group("E", "edit");
+    cmd("Et", "comment / uncomment", "Comment or uncomment the lines");
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
     cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
+    cmd("EF", "undo change to files", "Undo the last change to files (Replace in files, a rename)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
@@ -189,9 +192,9 @@ std::vector<Leaf> leader_tree() {
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
 
-    group("b", "buffer");
-    fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });
-    cmd("bd", "delete buffer", "Close the tab");
+    group("b", "tab");
+    fn("bb", "pick tab", [](App& a) { a.leader_buffers(); });
+    cmd("bd", "close tab", "Close the tab");
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
     cmd("bl", "last", "Go to the last tab");
@@ -199,9 +202,13 @@ std::vector<Leaf> leader_tree() {
     vim("ba", "alternate", "<C-^>");
     cmd("bH", "move left", "Move the tab left");
     cmd("bL", "move right", "Move the tab right");
-    cmd("bw", "wrap on/off", "Toggle soft wrap");
+    cmd("bw", "wrap on/off", "Soft wrap (on or off)");
     cmd("bo", "go back", "Go back");
     cmd("bi", "go forward", "Go forward");
+    group("bW", "branch's working set");
+    cmd("bWg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
+    cmd("bWn", "narrow the tree", "Git: Narrow the tree to this branch's working set (on or off)");
+    cmd("bWf", "forget", "Git: Forget this branch's working set");
 
     group("g", "git");
     cmd("gg", "status", "Show Git");
@@ -236,6 +243,19 @@ std::vector<Leaf> leader_tree() {
     cmd("gM", "merge branch\xE2\x80\xA6", "Git: Merge another branch\xE2\x80\xA6");
     cmd("gz", "stash", "Git: Stash");
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
+    group("g$", "stashes");
+    cmd("g$u", "stash with new files", "Git: Stash including new files");
+    cmd("g$k", "stash, keep staged", "Git: Stash, keeping what is staged");
+    cmd("g$a", "apply\xE2\x80\xA6", "Git: Apply a stash\xE2\x80\xA6");
+    cmd("g$p", "pop\xE2\x80\xA6", "Git: Pop a stash\xE2\x80\xA6");
+    cmd("g$d", "drop\xE2\x80\xA6", "Git: Drop a stash\xE2\x80\xA6");
+    cmd("g$s", "show\xE2\x80\xA6", "Git: Show a stash\xE2\x80\xA6");
+    group("g-", "force / undo");
+    cmd("g-p", "force push (with lease)", "Git: Force push (with lease)");
+    cmd("g-u", "unstage all", "Git: Unstage all");
+    cmd("g-x", "discard the file's changes", "Git: Discard the file's changes");
+    cmd("g-a", "abort merge / rebase / pick", "Git: Abort the merge, rebase or cherry-pick");
+    cmd("g-b", "delete a branch\xE2\x80\xA6", "Git: Delete a branch\xE2\x80\xA6");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
     cmd("g!", "scan for secrets", "Git: Scan the changes for secrets");
@@ -273,17 +293,13 @@ std::vector<Leaf> leader_tree() {
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
-    group("gK", "working set");
-    cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
-    cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
-    cmd("gKf", "forget", "Git: Forget this branch's working set");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
-    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6");
+    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
-    cmd("gGr", "CI runs", "Show the CI runs");
+    cmd("gGr", "CI runs", "CI: Show the runs");
     cmd("gGw", "check workflows (actionlint)", "CI: Check the workflows (actionlint)");
     cmd("gGj", "run a job here (act)\xE2\x80\xA6", "CI: Run a workflow's job here (act)\xE2\x80\xA6");
     cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
@@ -297,7 +313,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gGl", "line comment (review)\xE2\x80\xA6", "Git: Add a line comment to the pending review\xE2\x80\xA6");
     cmd("gGs", "send review\xE2\x80\xA6", "Git: Send the pending review\xE2\x80\xA6");
     cmd("gGR", "re-run failed CI jobs", "Run the CI run's failed jobs again");
-    cmd("gGX", "cancel CI run", "Cancel the CI run");
+    cmd("gGX", "cancel CI run", "CI: Cancel the run");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
@@ -326,6 +342,9 @@ std::vector<Leaf> leader_tree() {
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
+    cmd("cS", "restart this file's server", "Restart this file's language server");
+    cmd("cO", "organize imports", "Organize imports");
+    cmd("cu", "fix all in file", "Fix all in file");
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
@@ -410,7 +429,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rx", "tests panel", "Show Tests");
     cmd("rw", "last run's waves", "Open the last run's waves");
     cmd("rr", "rescan builds", "Look for build systems again");
-    cmd("rj", "submit Slurm job", "Submit the file as a Slurm job");
+    cmd("rj", "submit Slurm job", "Slurm: Submit the file as a job");
     cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
     cmd("rN", "run all cells", "Run all the cells");
     cmd("rJ", "JUnit report\xE2\x80\xA6", "Read test results from a JUnit report\xE2\x80\xA6");
@@ -485,6 +504,10 @@ std::vector<Leaf> leader_tree() {
     cmd("db", "breakpoint", "Add or remove a breakpoint");
     cmd("dB", "condition\xE2\x80\xA6", "Set a breakpoint's condition and hit count\xE2\x80\xA6");
     cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
+    cmd("dh", "conditional bp\xE2\x80\xA6", "Add a conditional breakpoint\xE2\x80\xA6");
+    cmd("de", "logpoint\xE2\x80\xA6", "Add a logpoint\xE2\x80\xA6");
+    cmd("dH", "disable / enable all", "Disable every breakpoint (or enable them)");
+    cmd("dZ", "remove all bps", "Remove every breakpoint");
     cmd("df", "break at function", "Break at a function\xE2\x80\xA6");
     cmd("dn", "step over", "Step over");
     cmd("di", "step into", "Step into");
@@ -533,10 +556,11 @@ std::vector<Leaf> leader_tree() {
     cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
     cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
     cmd("dI", "array as picture", "Show the array at the cursor as a picture");
-    cmd("dT", "value in its view", "Show the value at the cursor in its own view");
+    cmd("de", "value in its view", "Show the value at the cursor in its own view");
     cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
+    cmd("dH", "debug under reset", "Debug the board, connecting under reset");
     cmd("dO", "another session", "Start another debugging session");
     cmd("dL", "debugger's log", "Show the debugger's log");
     group("dM", "memory");
@@ -629,7 +653,6 @@ std::vector<Leaf> leader_tree() {
     cmd("hk", "fault report", "Show the fault report");
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
-    cmd("hh", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hU", "flash under reset", "Flash the board, connecting under reset");
     cmd("hj", "decode frames\xE2\x80\xA6", "Decode the port's frames\xE2\x80\xA6");
     cmd("hD", "frames table", "Show the port's frames");
@@ -644,10 +667,15 @@ std::vector<Leaf> leader_tree() {
     cmd("hI", "PIO state machines", "Show the PIO state machines");
     cmd("hn", "permissions", "Check the probe and serial port permissions");
     cmd("hG", "preview CubeMX generation", "Preview CubeMX's generation");
-    cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");
+    group("ho", "rtos");
+    cmd("hoo", "tasks and queues", "Show the RTOS's tasks and queues");
+    cmd("hog", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
-    cmd("hP", "PPK2 current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
+    group("hP", "ppk2 (current)");
+    cmd("hPr", "record current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
+    cmd("hPs", "stop recording", "Stop recording the PPK2");
+    cmd("hPe", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     cmd("hR", "read back & compare", "Read the flash back and compare");
     group("he", "esp32");
     cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
@@ -725,6 +753,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvW", "copy as WaveDrom", "Copy as WaveDrom");
     cmd("hvo", "report's tables", "Show the report's tables");
     cmd("hvV", "pins from Vivado", "Read the part's pins from Vivado");
+    cmd("hvO", "routed checkpoint in Tcl", "Open the routed checkpoint in the Tcl console");
     cmd("hvE", "end Tcl session", "End the Tcl session");
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
@@ -733,10 +762,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hN", "look for targets again", "Look for targets again");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
     cmd("hZ", "plot as CSV\xE2\x80\xA6", "Save the plot's numbers as CSV\xE2\x80\xA6");
-    cmd("hI", "stop RTT server", "Stop the board's RTT server");
+    cmd("hJ", "stop RTT server", "Stop the board's RTT server");
     cmd("hO", "live watch", "Show the live watch");
-    cmd("hJ", "stop PPK2", "Stop recording the PPK2");
-    cmd("he", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     group("hi", "serial port");
     cmd("hir", "Return sends\xE2\x80\xA6", "Change what Return sends to the port\xE2\x80\xA6");
     cmd("hit", "times on / off", "Show or hide the serial port's times");
@@ -813,8 +840,8 @@ std::vector<Leaf> leader_tree() {
     cmd("sX", "regex on / off", "Find: regular expressions on or off");
     cmd("sU", "match case on / off", "Find: match case on or off");
     cmd("sW", "whole words on / off", "Find: whole words on or off");
-    cmd("sP", "replace keeps case", "Replace: keep each match's case, or not");
-    cmd("sv", "vendored code in / out", "Search in files: leave vendored code out, or not");
+    cmd("sP", "replace keeps case", "Replace: keep each match's case (on or off)");
+    cmd("sv", "vendored code in / out", "Search in files: leave vendored code out (on or off)");
     cmd("sL", "in every file", "Search in files: in every file");
     cmd("sT", "references as a buffer", "Open the references as a tab");
     cmd("sH", "call hierarchy as buffer", "Open the call hierarchy as a tab");
@@ -853,7 +880,7 @@ std::vector<Leaf> leader_tree() {
     cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
     cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
     cmd("w=", "same size", "Make the splits the same size");
-    cmd("wf", "whole window / back", "Give the split the whole window, or not");
+    cmd("wf", "whole window / back", "Give the split the whole window (on or off)");
     cmd("wo", "close the others", "Close the other splits");
     cmd("wn", "tab to new window", "Move the tab to a new window");
     cmd("wb", "tab to first window", "Move the tab to the first window");
@@ -866,7 +893,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ts", "send lines \xE2\x86\x92 python", "Send the lines to the Python console");
     cmd("tr", "send lines \xE2\x86\x92 terminal", "Send the lines to the terminal");
     cmd("tc", "copy mode", "Copy mode in the terminal (Vim's keys over its lines)");
-    cmd("tb", "broadcast on/off", "Broadcast typing to this terminal (or stop)");
+    cmd("tb", "broadcast on/off", "Broadcast typing to this terminal (on or off)");
     cmd("tB", "broadcast to all", "Broadcast typing to every terminal");
     cmd("tx", "stop broadcasting", "Stop broadcasting typing");
     cmd("ty", "choose python\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
@@ -898,6 +925,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xg", "system log", "Show the system log");
     cmd("xL", "file as a log", "Read the file as a log");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
+    cmd("xc", "dismiss messages", "Dismiss the messages");
+    cmd("xo", "press message's button", "Press the message's button");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");
@@ -977,6 +1006,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
     cmd("WE", "signal from expression\xE2\x80\xA6", "Waves: add a signal from an expression\xE2\x80\xA6");
     cmd("Ww", "why this value", "Waves: why the signal has its value at the cursor");
+    cmd("W<", "narrower names", "Waves: narrow the names column");
+    cmd("W>", "wider names", "Waves: widen the names column");
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
@@ -1001,9 +1032,9 @@ std::vector<Leaf> leader_tree() {
     cmd("RSx", "stop / leave", "Stop sharing, or leave the shared session");
 
     group("u", "ui");
-    cmd("uw", "wrap", "Toggle soft wrap");
-    cmd("uz", "zen", "Toggle distraction-free mode");
-    cmd("up", "presentation", "Toggle presentation mode");
+    cmd("uw", "wrap", "Soft wrap (on or off)");
+    cmd("uz", "zen", "Distraction-free mode (on or off)");
+    cmd("up", "presentation", "Presentation mode (on or off)");
     cmd("ub", "blame", "Show or hide who changed each line (git blame)");
     cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("ue", "side panel", "Show or hide the side panel");
@@ -1014,13 +1045,21 @@ std::vector<Leaf> leader_tree() {
     cmd("u>", "split's text bigger", "Make this split's text bigger");
     cmd("u<", "split's text smaller", "Make this split's text smaller");
     cmd("u=", "split's text size reset", "Reset this split's text size");
+    cmd("uL", "bigger interface", "Make the interface bigger");
+    cmd("uS", "smaller interface", "Make the interface smaller");
+    cmd("uR", "reset interface size", "Reset the interface size");
     cmd("uh", "highlight large file", "Highlight this large file anyway");
     cmd("ui", "inspector", "Show or hide the Inspector");
+
+    group("H", "help");
+    cmd("Hm", "the manual", "Open the manual");
+    cmd("Hk", "the keys", "Show the keys");
+    cmd("Ha", "about blit", "About blit");
 
     group("q", "quit / session");
     cmd("qq", "quit", "Quit");
     cmd("qw", "save all", "Save all");
-    cmd("qc", "close buffer", "Close the tab");
+    cmd("qc", "close tab", "Close the tab");
     return t;
 }
 
@@ -1100,6 +1139,12 @@ struct App::LeaderUi {
     };
     std::vector<Spot> rows, caps;
     std::string hover;  // the row's key under the pointer
+    // A group with more keys than the window has room for: shown a page
+    // at a time (PageDown or Tab the next, PageUp or Shift+Tab the one
+    // before), which page of how many, and the keys it was for.
+    int page = 0, pages = 1;
+    std::string paged;
+    int win_h = 0;  // (the tests: the window's height then, px)
 };
 
 namespace {
@@ -1124,7 +1169,7 @@ bool App::leader_open() const { return leader_ && leader_->open; }
 // keyboard is (the wave tab's with one in front); Vim's keys with modes on;
 // a group, while anything under it is.
 static bool leaf_offered(const App& a, const Leaf& l, bool modal) {
-    if (!l.command.empty()) return a.lab_allows(l.command) && a.command_here(l.command);
+    if (!l.command.empty()) return a.command_offered(l.command);
     if (!l.vim.empty()) return modal;
     return true;
 }
@@ -1313,6 +1358,12 @@ bool App::leader_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_RETURN && !mods) return true;
+    if (!mods && (k.key == SDLK_PAGEDOWN || k.key == SDLK_PAGEUP || k.key == SDLK_TAB)) {  // (another page of a long group)
+        const bool back = k.key == SDLK_PAGEUP || (k.key == SDLK_TAB && (k.mod & SDL_KMOD_SHIFT));
+        if (u.pages > 1) u.page = (u.page + (back ? u.pages - 1 : 1)) % u.pages;
+        dirty_ = true;
+        return true;
+    }
     // Keys with text come as text; chords close it, and go where they would
     // have (but the menu's own chord only closes it).
     if (mods) {
@@ -1337,7 +1388,8 @@ std::string App::leader_dump(bool want_box) {
     if (want_box) {  // (where the card was drawn, beside what: in points)
         auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
         const int* b = leader_->box;
-        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(chrome_left()) + "-" + p(px_w_ - right_px()) + " | window " + p(px_w_);
+        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(chrome_left()) + "-" + p(px_w_ - right_px()) + " | window " + p(px_w_) + " | height " + p(b[1]) +
+               "-" + p(b[1] + b[3]) + " of " + p(leader_->win_h) + " | page " + std::to_string(leader_->page + 1) + " of " + std::to_string(leader_->pages);
     }
     tree_sync(*this);
     const std::string lc = leader_char(cfg_.leader);
@@ -1357,6 +1409,21 @@ std::string App::leader_check() {
     tree_sync(*this);
     for (const Leaf& l : tree())
         if (!l.command.empty() && !command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
+    // Every key in it once (a second entry with the same keys could never be
+    // reached: the first one found is the one run), and every key's shorter
+    // keys a group (a command there would run before the rest is typed).
+    {
+        std::unordered_map<std::string_view, const Leaf*> seen;
+        for (const Leaf& l : tree())
+            if (const auto [it, fresh] = seen.emplace(l.keys, &l); !fresh)
+                out += "twice: " + key_name(l.keys) + " is \"" + it->second->label + "\" and \"" + l.label + "\"\n";
+        for (const Leaf& l : tree())
+            for (size_t n = 1; n < l.keys.size(); ++n) {
+                const auto g = seen.find(std::string_view(l.keys).substr(0, n));
+                if (g == seen.end()) out += "no group: " + l.keys.substr(0, n) + " (over " + l.keys + ")\n";
+                else if (!g->second->group()) out += "under a command: " + l.keys + " is under \"" + g->second->label + "\" (" + l.keys.substr(0, n) + ")\n";
+            }
+    }
     // ...and every command that the menu leaves out: none (the menu's own
     // chord and the menu bar open it, so it needs no key in it).
     std::unordered_set<std::string_view> have;
@@ -1366,6 +1433,7 @@ std::string App::leader_check() {
         const std::string& t = command_title(i);
         if (t != "Open the command menu" && !have.contains(t)) out += "not in the menu: " + t + "\n";
     }
+    out += command_needs_check();  // (and every name the table of what commands need names is a command)
     return out;
 }
 
@@ -1438,7 +1506,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         else if (u.prefix == "]") list = kHintsBracket, title = "Next";
         else if (u.prefix == "^W") list = kHintsWindow, title = "Window";
         else list = kHintsOperator, title = "Motions and text objects";
-        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+")});
+        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+"), {}});
         for (Row& r : rows)
             if (r.group) r.label.erase(0, 1);
         trail.push_back(u.prefix == "^W" ? "C-w" : u.prefix);
@@ -1462,10 +1530,26 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     const int room = std::max(right - left, pt(200));
     const int most = std::min(room - pt(80), pt(1180)) - 2 * pad;
     const int ncol = std::clamp(most / std::max(1, col_w), 1, 6);
+    const int head_h = pt(30), foot_h = pt(26);
+    // (Rows as many as the window has room for under the toolbar; more
+    // than that go to further pages.)
+    const int chrome_h = pad + head_h + pt(12) + pt(10) + foot_h + pt(12);
+    const int fit = std::max(3, (h - status_px() - vim_px() - toolbar_px() - pt(28) - chrome_h) / std::max(1, row_h));
+    const size_t per_page = static_cast<size_t>(ncol) * static_cast<size_t>(fit);
+    const std::string page_of = (u.open ? u.path : u.prefix) + "/" + std::to_string(rows.size());
+    if (u.paged != page_of) u.paged = page_of, u.page = 0;
+    u.pages = std::max<int>(1, static_cast<int>((rows.size() + per_page - 1) / per_page));
+    u.page = std::clamp(u.page, 0, u.pages - 1);
+    const size_t total = rows.size();
+    if (u.pages > 1) {
+        const size_t from = static_cast<size_t>(u.page) * per_page;
+        rows.erase(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(std::min(from, rows.size())));
+        if (rows.size() > per_page) rows.resize(per_page);
+    }
     const int nrow = std::max(1, static_cast<int>((rows.size() + static_cast<size_t>(ncol) - 1) / static_cast<size_t>(ncol)));
     const int card_w = std::min(std::max(pt(420), ncol * col_w - pt(22) + 2 * pad), std::max(room - pt(16), pt(200)));
-    const int head_h = pt(30), foot_h = pt(26);
-    const int card_h = pad + head_h + pt(12) + nrow * row_h + pt(10) + foot_h + pt(12);
+    const int card_h = chrome_h + (u.pages > 1 ? fit : nrow) * row_h;
+    u.win_h = h;
     const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
     u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
     u.rows.clear();
@@ -1503,7 +1587,8 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
             x += cw2 + pt(5);
         }
         ui.text(x + pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
-        const std::string n = std::to_string(rows.size()) + (rows.size() == 1 ? " key" : " keys");
+        const std::string n = std::to_string(total) + (total == 1 ? " key" : " keys") +
+                              (u.pages > 1 ? " \xC2\xB7 page " + std::to_string(u.page + 1) + " of " + std::to_string(u.pages) : std::string());
         ui.text_end(x0 + card_w - pad, y, head_h, n, 11.5f, c.muted);
         ui.rect(x0 + pad, y + head_h + pt(5), card_w - 2 * pad, std::max(1, pt(1)), c.line);
     }
@@ -1534,9 +1619,10 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
         ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
-        const std::vector<std::pair<std::string, std::string>> keys =
+        std::vector<std::pair<std::string, std::string>> keys =
             u.open ? std::vector<std::pair<std::string, std::string>>{{lead + " :", "every command"}, {"Esc", "close"}, {"\xE2\x8C\xAB", "back"}}
                    : std::vector<std::pair<std::string, std::string>>{{"Esc", "cancel"}};
+        if (u.open && u.pages > 1) keys.insert(keys.begin(), {"Tab", "more"});
         for (const auto& [k, what] : keys) {
             const int ww = ui.text_w(what, 11.5f);
             x -= ww;

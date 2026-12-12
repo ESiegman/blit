@@ -36,7 +36,9 @@ On an Apple silicon Mac or x86-64 Linux (Arch included):
 curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
 ```
 
-The installer checks the release against its published SHA-256 and puts
+The installer checks the release against its published SHA-256, and
+against its signature by the release key (minisign key ID
+`0ACB72C84297816A`) where minisign 2.0 is installed, and puts
 `blit.app` in `/Applications` on a Mac, or `~/.local/opt/blit` on Linux,
 with the `blit` command on the PATH. blit then updates itself in the
 background, and installs only releases signed with its release key.

@@ -1,6 +1,7 @@
 // Bench instruments over SCPI: addresses and links (scpi.hpp).
 
 #include "scpi.hpp"
+#include "fsio.hpp"  // (errno_text)
 
 #include <fcntl.h>
 #include <netdb.h>
@@ -50,7 +51,7 @@ public:
                 continue;
             }
             if (n <= 0) {
-                *why = std::string("could not send: ") + std::strerror(errno);
+                *why = std::string("could not send: ") + errno_text(errno);
                 return false;
             }
             at += static_cast<size_t>(n);
@@ -79,7 +80,7 @@ public:
             const ssize_t n = ::read(in_, buf, sizeof buf);
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             if (n <= 0) {
-                *why = n == 0 ? "the instrument closed the connection" : std::string("could not read: ") + std::strerror(errno);
+                *why = n == 0 ? "the instrument closed the connection" : std::string("could not read: ") + errno_text(errno);
                 return false;
             }
             got_.append(buf, static_cast<size_t>(n));
@@ -236,7 +237,7 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
                     if (r != 0) errno = err ? err : ETIMEDOUT;
                 }
                 if (r != 0) {
-                    last = std::strerror(errno);
+                    last = errno_text(errno);
                     ::close(fd);
                     fd = -1;
                 }
@@ -251,7 +252,7 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
         case ScpiAddress::kDevice: {
             const int fd = ::open(a.path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
             if (fd < 0) {
-                *why = a.path + ": " + std::strerror(errno);
+                *why = a.path + ": " + errno_text(errno);
                 return nullptr;
             }
             return std::make_unique<FdLink>(fd, fd, timeout_ms);
@@ -266,7 +267,7 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
         case ScpiAddress::kVisa: {
             int to[2], from[2];
             if (::pipe(to) != 0 || ::pipe(from) != 0) {
-                *why = std::string("pipe: ") + std::strerror(errno);
+                *why = std::string("pipe: ") + errno_text(errno);
                 return nullptr;
             }
             const char* python = std::getenv("BLIT_SCPI_PYTHON");
@@ -286,7 +287,7 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
             ::close(to[0]), ::close(from[1]);
             if (pid < 0) {
                 ::close(to[1]), ::close(from[0]);
-                *why = std::string("fork: ") + std::strerror(errno);
+                *why = std::string("fork: ") + errno_text(errno);
                 return nullptr;
             }
             // (its first line: "ready", or why not; opening may take a while)

@@ -252,9 +252,11 @@ void App::asm_ask(Doc& d) {
         const bool ok = column_command(t, build_root(), &argv, &dir);
         return asm_run(d, ok, std::move(argv), std::move(dir));
     }
-    std::string host, there;
-    if (split_remote(t.path, &host, &there)) {
-        // Another machine's: its compile_commands.json read there, on a worker (the main thread waits on no machine).
+    if (t.kind == AsmKind::kAssembly && t.listing.empty() && t.path.ends_with(".hip")) t.gpu = true;  // (the GPU's, as asm_run will find: said at once, its command still to come)
+    {
+        // Its compile_commands.json read (another machine's there) on a
+        // worker: a big project's is tens of MB of JSON, and the main thread
+        // waits on no machine and no such read.
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
         asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root(), kind = t.kind, extra = t.extra] {
@@ -272,12 +274,7 @@ void App::asm_ask(Doc& d) {
             }
             post_wake(Wake::kRemote);
         });
-        return;
     }
-    std::vector<std::string> argv;
-    std::string dir;
-    const bool ok = command_for(t.path, build_root(), &argv, &dir, nullptr, t.kind, t.extra, &t.from);
-    asm_run(d, ok, std::move(argv), std::move(dir));
 }
 
 // The tab's command found (or not): run on the file's machine. A HIP file's

@@ -468,7 +468,7 @@ def test_pio(t):
     t.write("fw/ws2812.pio", PIO_SOURCE)
     t.write("fw/build/ws2812.pio.h", PIO_HEADER)
     got = run(t, "cm.c", "break:80;command:Show the PIO state machines;frame;embdump:pio;key:F5;debugwait:stopped;key:F5;embwait:pio=running;"
-              "command:Show the PIO state machines;embwait:pio=running;frame;embdump:pio;key:Down;key:Down;key:Down;key:Return;frame;statusdump;key:shift+F5;debugwait:idle")
+              "command:Show the PIO state machines;embwait:pio=at the last stop;frame;embdump:pio;key:Down;key:Down;key:Down;key:Return;frame;statusdump;key:shift+F5;debugwait:idle")
     parts = got.split(" ;; ")
     part = lambda i: parts[i] if len(parts) > i else ""
     t.check("no board stopped: said", part(0), "emb: No board is stopped: the PIO's state machines are read at each stop (F5 starts a session)")

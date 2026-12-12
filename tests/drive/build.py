@@ -876,7 +876,7 @@ def test_new_board_projects(t):
             "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
     if shutil.which("iverilog") and shutil.which("vvp"):
         got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
-        t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+        t.check("and its testbench passes (Icarus), its waves written", (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1], os.path.exists(p + "/blinky/build/top_tb.vcd")), (0, ["PASS"], True))
     if shutil.which("verilator"):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
@@ -903,7 +903,7 @@ def test_new_board_projects(t):
     if shutil.which("iverilog") and shutil.which("vvp"):
         for d in ("nexys", "cmod"):
             got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True)
-            t.check("and its testbench passes (Icarus): " + d, (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+            t.check("and its testbench passes (Icarus): " + d, (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1]), (0, ["PASS"]))
 
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")

@@ -28,9 +28,11 @@ bool looks_like_chrome_trace(std::string_view head) {
     return head[at] == '[' && head.find("\"ph\"") != std::string_view::npos;
 }
 
-bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why) { return read_chrome_trace(std::string(text), out, about, why); }
+
+bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why) {
     json::Doc doc;
-    if (!doc.parse(std::string(text))) return *why = "not JSON", false;
+    if (!doc.parse(std::move(text))) return *why = "not JSON", false;
     json::Value events = doc.root();
     if (events.is_object()) events = events["traceEvents"];
     if (!events.is_array()) return *why = "no traceEvents in it", false;
@@ -68,15 +70,26 @@ bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about
         return threads[{pid, tid}] = out->track(name, static_cast<i32>(p), TraceKind::kThread, o != thread_order.end() ? static_cast<u32>(o->second) : static_cast<u32>(threads.size()));
     };
 
+    std::map<std::pair<std::string, std::string>, u32> asyncs;
+    auto async_track = [&](const std::string& pid, const std::string& cat) {
+        auto it = asyncs.find({pid, cat});
+        if (it != asyncs.end()) return it->second;
+        return asyncs[{pid, cat}] = out->track(cat.empty() ? "Async" : cat + " (async)", static_cast<i32>(proc(pid)), TraceKind::kThread, 500000 + static_cast<u32>(asyncs.size()));
+    };
+
     struct Open {
         u64 t;
         std::string name, args;
     };
     std::map<u32, std::vector<Open>> stacks;
+    std::map<std::tuple<std::string, std::string, std::string>, std::vector<Open>> async_open;  // (async spans begun, by process, category and id)
+    // (A span's fields are kept as the index's detail, once for the same
+    // text: a big trace's spans say the same thing many times.)
     struct Pending {
         u32 track;
         u64 t0, t1;
-        std::string name, args;
+        std::string name;
+        u32 args = 0;
         u64 corr = 0;
     };
     std::vector<Pending> spans;
@@ -105,7 +118,7 @@ bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about
         const std::string name(e["name"].str());
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
-            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, args_of(e)});
+            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e))});
         } else if (ph == "B") {
             stacks[thread(pid, tid)].push_back({t, name, args_of(e)});
         } else if (ph == "E") {
@@ -115,7 +128,43 @@ bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about
             Open o = std::move(st.back());
             st.pop_back();
             std::string a = args_of(e);
-            spans.push_back({tr, o.t, t, o.name, a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a});
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+        } else if (ph == "b" || ph == "e" || ph == "S" || ph == "F" || (ph == "n" && (e["id"].exists() || e["id2"].exists()))) {
+            // Async spans (nestable b/e, and the older S/F): overlapping
+            // work, a request's or a copy's, on a track of their own for
+            // each category in the process, matched by their id; the rows
+            // of the track are laid out as a thread's are (one that overlaps
+            // another goes below it).
+            const std::string cat(e["cat"].str());
+            const std::string id = id_text(e["id"]) + "/" + id_text(e["id2"]["local"]) + "/" + id_text(e["id2"]["global"]);
+            const u32 tr = async_track(pid, cat);
+            if (ph == "n") {
+                out->instant(tr, t, name);
+                continue;
+            }
+            // (S/F are matched by their name too; b/e by their id, the
+            // innermost of the same name, else the innermost.)
+            auto& st = async_open[{pid, cat, id + (ph == "S" || ph == "F" ? "/" + name : std::string())}];
+            if (ph == "b" || ph == "S") {
+                st.push_back({t, name, args_of(e)});
+                continue;
+            }
+            if (st.empty()) {
+                ++about->skipped;  // (an end with no begin)
+                continue;
+            }
+            size_t k = st.size() - 1;
+            for (size_t j = st.size(); j-- > 0;)
+                if (st[j].name == name) {
+                    k = j;
+                    break;
+                }
+            Open o = std::move(st[k]);
+            st.erase(st.begin() + static_cast<std::ptrdiff_t>(k));
+            const std::string a = args_of(e);
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+        } else if (ph == "T" || ph == "p") {  // (an older async span's steps: marks on its track)
+            out->instant(async_track(pid, std::string(e["cat"].str())), t, name);
         } else if (ph == "i" || ph == "I" || ph == "n" || ph == "R") {
             const std::string_view scope = e["s"].str();
             out->instant(scope == "p" || scope == "g" ? proc(pid) : thread(pid, tid), t, name);
@@ -131,19 +180,42 @@ bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about
             const std::string key = id_text(e["id"]) + "/" + std::string(e["cat"].str()) + "/" + std::string(e["id2"]["global"].str());
             const auto [it, fresh] = flow_ids.try_emplace(key, flow_ids.size() + 1);
             flows.push_back({thread(pid, tid), t, it->second});
+        } else {
+            ++about->skipped;  // (objects' snapshots, samples, memory dumps: not shown)
         }
     }
+    for (const auto& [key, st] : async_open) about->skipped += st.size();  // (begun, never ended)
     // A flow's ends: the deepest span of its thread that holds its time.
+    // (Each track's spans by start, outer before inner, each knowing the
+    // span it is in: a flow's is found by a binary search to the last span
+    // that starts by its time, then up through those it is in until one
+    // holds it. A PyTorch trace has a flow for most of its spans.)
     std::map<u32, std::vector<size_t>> by_track;  // (each track's spans)
-    if (!flows.empty())
+    std::vector<i64> outer;                       // (by span: the span it is in, -1 none)
+    if (!flows.empty()) {
         for (size_t i = 0; i < spans.size(); ++i) by_track[spans[i].track].push_back(i);
-    for (const FlowAt& f : flows) {
-        Pending* best = nullptr;
-        for (const size_t i : by_track[f.track])
-            if (Pending& s = spans[i]; s.t0 <= f.t && f.t <= s.t1 && (!best || s.t1 - s.t0 < best->t1 - best->t0)) best = &s;
-        if (best && !best->corr) best->corr = (1ull << 62) | f.id;
+        outer.assign(spans.size(), -1);
+        for (auto& [tr, list] : by_track) {
+            std::ranges::sort(list, [&](size_t a, size_t b) { return spans[a].t0 != spans[b].t0 ? spans[a].t0 < spans[b].t0 : spans[a].t1 > spans[b].t1; });
+            std::vector<size_t> in;  // (the spans that hold this one's start)
+            for (const size_t i : list) {
+                while (!in.empty() && !(spans[in.back()].t0 <= spans[i].t0 && spans[i].t1 <= spans[in.back()].t1)) in.pop_back();
+                outer[i] = in.empty() ? -1 : static_cast<i64>(in.back());
+                in.push_back(i);
+            }
+        }
     }
-    for (Pending& s : spans) out->span(s.track, s.t0, s.t1, s.name, s.corr, std::move(s.args));
+    for (const FlowAt& f : flows) {
+        const auto it = by_track.find(f.track);
+        if (it == by_track.end()) continue;
+        const std::vector<size_t>& list = it->second;
+        const auto past = std::ranges::upper_bound(list, f.t, {}, [&](size_t i) { return spans[i].t0; });
+        if (past == list.begin()) continue;
+        i64 at = static_cast<i64>(*(past - 1));
+        while (at >= 0 && spans[static_cast<size_t>(at)].t1 < f.t) at = outer[static_cast<size_t>(at)];
+        if (at >= 0 && !spans[static_cast<size_t>(at)].corr) spans[static_cast<size_t>(at)].corr = (1ull << 62) | f.id;
+    }
+    for (Pending& s : spans) out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args);
     about->spans = spans.size();
     out->finish();
     if (!n) return *why = "no events in it", false;

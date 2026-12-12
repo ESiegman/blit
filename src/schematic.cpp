@@ -224,6 +224,15 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             n.invert = so.invert;
             n.label = so.sym == SchNode::kFlop ? flop_label(c.type) : so.label;
             if (so.sym == SchNode::kBox) n.label = c.type.substr(1);
+            // (A flop yosys named itself, $procdff$12: named by the register
+            // it is, the net its Q drives, \count, its bit left out.)
+            if (so.sym == SchNode::kFlop && n.name.empty())
+                for (const NlConn& q : c.conns)
+                    if (q.port == "Q" && !q.bits.empty())
+                        if (const NlNet* net = m.net_of(q.bits[0]); net && !net->hidden) {
+                            n.name = net->name.starts_with('\\') ? net->name.substr(1) : net->name;
+                            if (const size_t b = n.name.find('['); b != std::string::npos && b > 0) n.name.resize(b);
+                        }
         }
         // Its pins: data first, then enables and resets, the clock last; outputs in order.
         std::vector<size_t> order(c.conns.size());

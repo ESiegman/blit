@@ -26,6 +26,7 @@
 #include "build.hpp"
 #include "highlight.hpp"
 #include "rtt.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -77,6 +78,15 @@ struct App::DebugUi final : Debugger::Host {
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     void show_value_table(const std::string& expr) override { app.value_table(expr); }
+    void clip_set(const std::string& text) override { app.clip_set(text); }
+    void job(std::function<std::function<void()>(std::stop_token)> work) override {
+        app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = work(stop);
+            return [then = std::move(then)](App&) {
+                if (then) then();
+            };
+        });
+    }
     std::string source_mapped(const std::string& path) override { return app.path_mapped(path); }
     std::vector<std::pair<std::string, std::string>> source_maps() override {
         // (paths.map's, whole: a folder given from the project's made so; then those learnt.)
@@ -158,6 +168,7 @@ struct App::DebugUi final : Debugger::Host {
     void build_when_ready(std::function<void()> go) override { app.build_when_ready(std::move(go)); }
     void flash_board(std::function<void(bool)> then) override { app.flash_board(FlashMode::kFlash, false, std::move(then)); }
     bool flash_busy() override { return app.flash_busy(); }
+    void flash_forget() override { app.flash_forget(); }
     void probe_choose() override { app.probe_choose(); }
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
@@ -180,6 +191,17 @@ struct App::DebugUi final : Debugger::Host {
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
+    // (On cpp_job's workers; what comes back is run only while the debugger is.)
+    void background(std::function<std::function<void()>(std::stop_token)> job) override {
+        std::weak_ptr<DebugUi> ui = app.debugui_;
+        app.cpp_job([job = std::move(job), ui](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = job(stop);
+            if (!then) return {};
+            return [then = std::move(then), ui](App&) {
+                if (ui.lock()) then();
+            };
+        });
+    }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 
@@ -344,6 +366,28 @@ u32 App::debug_gutter(const Doc& d, u64 line) { return debugui_ ? debugui_->dbg.
 std::vector<u64> App::debug_break_lines(const Doc& d) { return debugui_ ? debugui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool App::debug_console_doc(const Doc& d) const { return debugui_ && debugui_->dbg.debug_console_doc(d.id); }
 bool App::debug_board_ending() const { return debugui_ && debugui_->dbg.debug_board_ending(); }
+void App::debug_board_free(std::function<void()> then) {
+    if (!debugui_) return then();
+    debugui_->dbg.debug_board_free(std::move(then));
+}
+bool App::debug_board_holding(const std::string& what, bool again, std::function<void()> go) {
+    if (!debugui_) return false;
+    const std::string name = debugui_->dbg.debug_board_name();
+    if (name.empty()) {
+        if (!debug_board_ending()) return false;
+        debug_board_free(std::move(go));  // (the last session still letting go of it)
+        return true;
+    }
+    // (Its gdb server has the probe: the tool would say it is busy, or with
+    // ST's shared ST-LINK server, write under the session.)
+    find_choose_item("Debugging " + name + " holds the probe", {"Don't", "Stop debugging, " + what + (again ? ", then debug again" : "")}, [this, again, go](int i) {
+        if (i != 1) return;
+        debug_end();
+        if (again) return debug_board(false);  // (built, flashed, debugged: once the probe is let go of)
+        debug_board_free(go);
+    });
+    return true;
+}
 void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
     debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
@@ -358,7 +402,8 @@ u64 App::debug_stops() const { return debugui_ ? debugui_->dbg.debug_stops() : 0
 bool App::debug_stopped() const { return debugui_ && debugui_->dbg.debug_stopped(); }
 std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
 void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
-void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
+void App::debug_edit_break(int part) { debugui_->dbg.debug_edit_break(part); }
+void App::debug_breaks_every(bool remove) { debugui_->dbg.debug_breaks_every(remove); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
 bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debugui_->dbg.debug_chosen_break(at, path, line); }
 void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }
@@ -377,6 +422,17 @@ void App::debug_session_take(const std::vector<std::string>& lines) {
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,
+    // what it gives the debugger shown; Not now debugs without it, trust.hpp.)
+    if (const std::string* root = panel_root(); root && !root->empty() && !is_remote(*root) && !debug_running() && folder_held_back(*root))
+        for (const char* f : {".gdbinit", ".lldbinit"}) {
+            std::string text;
+            if (!fs_read(*root + "/" + f, &text, 2048)) continue;
+            const std::string asked = "Trust " + *root + "?\n\nIts " + f + " gives the debugger these commands, which can run any program as you:\n\n" + text +
+                                      "\n\nTrusting the folder lets them, and its other files, run, now and from now on. Not now debugs without them.";
+            if (confirm(asked, "Trust and debug", "Not now", false)) trust_folder(*root);
+            break;
+        }
     // F5 in a Python file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.
@@ -405,6 +461,7 @@ void App::debug_send_after() { debugui_->dbg.debug_send_after(); }
 void App::debug_launch() { debugui_->dbg.debug_launch(); }
 const BuildTask* App::debug_board_config() { return debugui_->dbg.debug_board_config(); }
 void App::debug_board(bool attach) { debugui_->dbg.debug_board(attach); }
+void App::debug_board_under_reset() { debugui_->dbg.debug_board_under_reset(); }
 bool App::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) { return debugui_->dbg.debug_board_plan(attach, c, elf, plan); }
 std::string App::debug_board_dump(bool attach) { return debugui_->dbg.debug_board_dump(attach); }
 void App::debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach) { debugui_->dbg.debug_board_begin(c, plan, elf, attach); }

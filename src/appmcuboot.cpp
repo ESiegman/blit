@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 #include "app.hpp"
@@ -68,6 +69,44 @@ std::string App::mcuboot_key() {
     return {};
 }
 
+namespace {
+
+// imgtool's layout from the folder's build (Zephyr's, with sysbuild's
+// image folders; NCS's partition manager).
+McubootLayout mcuboot_build_layout(const std::string& root) {
+    if (root.empty()) return {};
+    std::vector<std::string> dirs = {root + "/build/zephyr"};
+    for (const FsEntry& e : fs_list(root + "/build"))
+        if (e.dir && e.name != "zephyr" && e.name != "mcuboot" && e.name[0] != '.') dirs.push_back(root + "/build/" + e.name + "/zephyr");
+    std::string pm;
+    fs_read(root + "/build/pm.config", &pm, 1u << 20);
+    for (const std::string& d : dirs) {
+        std::string dts, config;
+        if (!fs_read(d + "/zephyr.dts", &dts, 8u << 20)) continue;
+        fs_read(d + "/.config", &config, 4u << 20);
+        return mcuboot_layout(dts, config, pm);
+    }
+    return mcuboot_layout({}, {}, pm);
+}
+
+// The key a typed imgtool line signs with (--key or -k), if it is one of
+// MCUboot's sample keys: its name, else "".
+std::string mcuboot_typed_sample_key(const std::string& root, const std::string& cmd) {
+    for (const char* opt : {" --key ", " -k "}) {
+        const size_t at = cmd.find(opt);
+        if (at == std::string::npos) continue;
+        const size_t from = at + std::strlen(opt), end = cmd.find(' ', from);
+        std::string path = cmd.substr(from, end == std::string::npos ? std::string::npos : end - from);
+        if (!path.empty() && path[0] != '/') path = (root.empty() ? std::string(".") : root) + "/" + path;
+        std::string pem;
+        if (!fs_read(path, &pem, 64u << 10)) return {};
+        return mcuboot_sample_key(pem);
+    }
+    return {};
+}
+
+}  // namespace
+
 void App::mcuboot_sign() {
     std::string root = build_root();
     if (root.empty() && panel_root()) root = *panel_root();
@@ -85,10 +124,26 @@ void App::mcuboot_sign() {
         if (key.empty()) key = "root-ec-p256.pem";
         const size_t dot = image.rfind('.');
         const std::string out = dot == std::string::npos || dot < image.rfind('/') + 1 ? image + ".signed" : image.substr(0, dot) + ".signed" + image.substr(dot);
-        typed = "imgtool sign --key " + key + " --header-size 0x200 --pad-header --align 4 --version 1.0.0 --slot-size 0x60000 " + image + " " + out;
+        // (The slot's size, the header's and the alignment as the build's
+        // bootloader has them: a wrong slot size puts the trailer where
+        // MCUboot does not look, so it never swaps the image in. Nothing
+        // says: left for the user to type, not guessed.)
+        const McubootLayout l = mcuboot_build_layout(root);
+        typed = "imgtool sign --key " + key + " --header-size " + (l.header_size.empty() ? std::string("0x200") : l.header_size) + " --pad-header --align " +
+                (l.align.empty() ? std::string("4") : l.align) + " --version 1.0.0 --slot-size " + (l.slot_size.empty() ? std::string("<slot-size>") : l.slot_size) + " " + image + " " + out;
     }
-    find_choose(kFindInput, "Sign with (Enter runs it; imgtool keygen -k root-ec-p256.pem -t ecdsa-p256 makes a key)", typed, [this, root](const std::string& cmd) {
+    // (MCUboot's sample key, whose private half is in its repository for
+    // anyone: said in the question, as an image signed with it is one
+    // anyone could have signed.)
+    std::string prompt = "Sign with (Enter runs it; imgtool keygen -k root-ec-p256.pem -t ecdsa-p256 makes a key)";
+    if (const std::string sample = mcuboot_typed_sample_key(root, typed); !sample.empty())
+        prompt = "Sign with: the key is MCUboot's sample " + sample + ", which anyone can sign with (imgtool keygen -k my-key.pem -t ecdsa-p256 makes one of your own)";
+    find_choose(kFindInput, prompt, typed, [this, root](const std::string& cmd) {
         if (cmd.empty()) return;
+        if (cmd.find("<slot-size>") != std::string::npos)
+            return notify("Type the slot's size in place of <slot-size>: the build did not say it (zephyr.dts's slot0_partition, or the partition table's)", 1);
+        if (const std::string sample = mcuboot_typed_sample_key(root, cmd); !sample.empty())
+            notify("Signing with MCUboot's sample key " + sample + ": its private half is public, so a board that trusts it boots anyone's image", 1);
         mcuboot_sign_cmd_ = cmd;
         std::string out;
         {

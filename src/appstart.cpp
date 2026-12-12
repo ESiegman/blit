@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
+#include "trust.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -504,8 +505,8 @@ void App::recent_add(const std::string& path, bool dir) {
     for (const Recent& r : s.recent) out += std::string(r.dir ? "d\t" : "f\t") + r.path + "\n";
     const size_t slash = file.find_last_of('/');
     if (slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-    const std::string tmp = file + ".tmp";
-    if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+    std::string err;
+    fs_write(file, out, &err);  // (beside it, then in its place)
     for (Recent& r : s.recent) r.there = -1;  // (the list has changed: each is asked about again when next wanted)
     s.key = 0;  // (shown afresh)
 }
@@ -1187,7 +1188,7 @@ void App::start_studio(FrameDesc& fd) {
         if (!recents) {
             ui.frame(x0, ly, lw, pt(84), c.line, c.bg, static_cast<float>(pt(10)), std::max(1, pt(1) / 2));
             ui.text_mid(x0 + lw / 2, ly + pt(18), pt(22), "Nothing opened yet", 13, c.muted, true);
-            ui.text_mid(x0 + lw / 2, ly + pt(42), pt(20), "Folders and files you open are listed here.", 12, c.faint);
+            ui.text_mid(x0 + lw / 2, ly + pt(42), pt(20), "Folders and files you open are listed here.", 12, c.muted);
         }
         const int rh = pt(46);
         for (size_t i = 0; i < s.items.size(); ++i) {
@@ -1272,8 +1273,13 @@ void App::start_studio(FrameDesc& fd) {
     }
     // The keys, along the bottom.
     {
-        const std::string keys = "\xE2\x86\xB5  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      1\xE2\x80\x93" "9  Recent      \xE2\x8C\x83\xE2\x87\xA5  New project      Esc  Empty file";
-        ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.faint);
+        // (Written as the rest of blit writes keys here: the Mac's symbols
+        // there, words elsewhere; the recent ones' numbers only with some.)
+        const std::string keys = key_symbols("Enter", *font_) + "  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      " +
+                                 (recents ? std::string("1\xE2\x80\x93") + std::to_string(std::min<size_t>(9, recents)) + "  Recent      " : std::string()) +
+                                 key_symbols("Ctrl+Tab", *font_) + "  New project      Esc  Empty file" +
+                                 (command_keys_now("Open the manual").empty() ? std::string() : "      " + command_keys_now("Open the manual") + "  The manual");
+        ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.muted);
     }
     ui.unclip();
 }
@@ -1856,6 +1862,7 @@ void App::project_created() {
         return;
     }
     if (c.git) then = "git init -q" + (then.empty() ? std::string() : "; " + then);
+    folder_trust(c.dir);  // (made here, by the user: its own files theirs, trust.hpp)
     s.made = c.dir;
     if (!project_open(c.dir) && !panel_px()) panel_toggle();  // (the window's session is the new project's from here)
     if (!open.empty()) open_path(open.c_str());

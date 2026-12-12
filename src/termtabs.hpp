@@ -66,6 +66,10 @@ public:
         // The system's clipboard: false where there is none (a scripted run
         // has its own, here).
         virtual bool clipboard_set(const std::string& text) = 0;
+        // Text a terminal's program sent for the clipboard (OSC 52): put
+        // there, asked about, or not, as terminal.osc52 says; false where
+        // there is no system clipboard (a scripted run's own, then).
+        virtual bool clipboard_from_program(const std::string& text) { return clipboard_set(text); }
         virtual bool clipboard_get(std::string* text) = 0;
         // A search's matches lit in tab `doc` (0: none), and those in its
         // view's rows (first: the line at its top, counted as the search does).
@@ -89,6 +93,8 @@ public:
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
         // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
         virtual int predict() { return 1; }
+        // How many lines a terminal keeps above its screen (terminal.scrollback).
+        virtual size_t scrollback() { return 10000; }
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -178,6 +184,7 @@ public:
     // results and how it came out, how far it has got, and its end.
     struct News {
         bool monitor = false;  // (a serial port's or a board's stream's: news, title and crashes)
+        bool output = false;   // what is on its screen may have changed (its programs wrote, it was resized): drawn again if it is on show
         std::vector<std::pair<std::string, int>> notices;
         std::string title;  // what to name its tab ("": as it is)
         bool found_new = false;
@@ -208,6 +215,9 @@ public:
         Font* font = nullptr;  // the size its split is zoomed to (its cells' size); null: the window's
     };
     void layout(std::span<const Placed> on_show, FrameDesc& fd);
+    // When a frame is due next by itself (now_ns()'s time; 0: none): a
+    // terminal whose screen was held mid-change (synchronized output) as laid out.
+    u64 held_until() const { return held_until_ns_; }
     // The cell under a point (line counted from the oldest in the history), as last laid out.
     static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
     // Where its cursor is, in pixels (its cell's top left), as last laid out: false where it is not on show.
@@ -262,6 +272,7 @@ private:
     Host& host_;
     Renderer& gpu_;
     std::string clip_;  // (a scripted run's clipboard)
+    u64 held_until_ns_ = 0;
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts

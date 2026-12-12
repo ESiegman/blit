@@ -8,9 +8,11 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
   run by fake-matlab.sh -batch in the job's folder, its output to JOB.out,
   how it ended to JOB.done (blit_session('interrupted') after a Ctrl+C);
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
-  code) and 'ask' (vars, value, children, stack, path, shadows, figures,
-  export, publish), answered from its own small workspace;
-- dbstop/dbclear lines, and at K>> dbstep, dbcont, dbquit, dbup, dbdown.
+  code) and 'ask' (vars, value, children, stack, path, breaks, shadows,
+  figures, export, publish), answered from its own small workspace;
+- dbstop/dbclear lines (a condition's blit_session('hit', ...) and
+  blit_session('log', ...) as blit_session.m has them), and at K>> dbstep,
+  dbcont, dbquit, dbup, dbdown.
 
 The code it runs is a small part of MATLAB's: numbers, row and column
 vectors and matrices ([1 2; 3 4], 1:5, zeros(2,3,4)), strings, structs
@@ -649,6 +651,7 @@ class Matlab:
         self.stack = [self.base]  # (the innermost last)
         self.cur = 0  # (dbup/dbdown: which frame, counted from the innermost)
         self.breaks = {}  # (file, line) -> condition
+        self.hits = {}  # blit_session('hit', KEY, N)'s counts, by KEY
         self.stop = set()  # "error", "warning", "naninf"
         self.step = None  # (mode, depth) after dbstep
         self.figs = []
@@ -913,6 +916,13 @@ class Matlab:
         if name in ("dbstop", "dbclear"):
             self.db(name, [to_str(x) for x in a])
             return None
+        if name == "blit_session" and a and to_str(a[0]) == "hit":  # (a breakpoint's hit count: true from the Nth time on)
+            key = to_str(a[1])
+            self.hits[key] = self.hits.get(key, 0) + 1
+            return Mat.scalar(1.0 if self.hits[key] >= as_mat(a[2]).value() else 0.0, "logical")
+        if name == "blit_session" and a and to_str(a[0]) == "log":  # (a logpoint: its message, each {expression}'s value, and no stop)
+            out(re.sub(r"\{([^{}]*)\}", lambda m: glance(self.eval_expr(m.group(1))), to_str(a[1])) + "\n")
+            return Mat.scalar(0.0, "logical")
         f = self.find_file(name)
         if f:
             return self.run_file(f, a)
@@ -1350,6 +1360,9 @@ class Matlab:
             return {"frames": frames, "current": self.cur + 1}
         if what == "path":
             return {"path": self.path, "initial": self.start_path, "pwd": os.getcwd()}
+        if what == "breaks":  # (the lines with a breakpoint in a file, as dbstatus has them)
+            f = os.path.realpath(args[0]) if os.path.exists(args[0]) else args[0]
+            return {"lines": sorted(l for (p, l) in self.breaks if p == f)}
         if what == "shadows":
             rows = []
             for d, _, files in os.walk(args[0]):

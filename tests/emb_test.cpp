@@ -136,7 +136,13 @@ int main() {
 
     // ---- udev
     check("an ST-LINK's rule", udev_rule_for("0483", "374e"), "STMicroelectronics: ST-LINK V2, V2-1, V3, STLINK-V3PWR, and the STM32 DFU boot ROM");
-    check("the rules name the ST-LINK", udev_rules_text().find("SUBSYSTEM==\"usb\", ATTR{idVendor}==\"0483\", MODE=\"0660\", GROUP=\"plugdev\", TAG+=\"uaccess\"") != std::string::npos ? "yes" : "no", "yes");
+    check("the rules name the ST-LINK", udev_rules_text().find("SUBSYSTEM==\"usb\", ATTR{idVendor}==\"0483\", MODE=\"0660\", GROUP=\"plugdev\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"") != std::string::npos ? "yes" : "no", "yes");
+    // (Arch: uucp for the serial ports, no plugdev; ModemManager kept off the ports.)
+    {
+        const std::string arch = udev_rules_text("uucp", false);
+        check("arch: no plugdev", arch.find("plugdev") == std::string::npos ? "yes" : "no", "yes");
+        check("arch: the ports for uucp", arch.find("SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"0483\", MODE=\"0660\", GROUP=\"uucp\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"") != std::string::npos ? "yes" : "no", "yes");
+    }
 
     // ---- clocks
     const std::map<std::string, std::string, std::less<>> rcc = {

@@ -69,7 +69,13 @@
 //                 counted from 0 whatever the client asked for, as debugpy
 //                 counts it
 //   continue, next, stepIn, stepOut
-//                 stops again where it was
+//                 stops again where it was (as gdb, stepOut is refused, as
+//                 gdb refuses it in the outermost frame, and nothing stops)
+// With $BLIT_FAKE_DAP_BIG set, the Locals have a vector of 250 elements
+// first (big: its indexedVariables, its elements [i] = i*i, as many as
+// asked for, all of them where no count is given). With $BLIT_FAKE_DAP_DEEP
+// set to a number, the stack is that deep (as many frames as asked for,
+// and totalFrames).
 //   disconnect    answered, and it ends
 // With $BLIT_FAKE_DAP_WAVES set to a number, it is rocgdb debugging a HIP
 // program: it says so on its error stream as blit's start of rocgdb does;
@@ -542,6 +548,15 @@ int main(int argc, char** argv) {
             event("stopped", R"({"reason":"pause","threadId":4242,"allThreadsStopped":true})");
         } else if (command == "continue" && native_side) {
             respond(v, true, R"({"allThreadsContinued":true})");
+        } else if (command == "stackTrace" && std::getenv("BLIT_FAKE_DAP_DEEP")) {  // (a recursion that deep: as many frames as asked for, and how many there are)
+            const long deep = std::atol(std::getenv("BLIT_FAKE_DAP_DEEP")), from = static_cast<long>(a["startFrame"].integer()), levels = static_cast<long>(a["levels"].integer());
+            std::string f = "{\"stackFrames\":[";
+            for (long i = from; i < deep && (levels <= 0 || i < from + levels); ++i) {
+                f += std::string(i > from ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":\"" + (i + 1 == deep ? "main" : "down") + "\",\"line\":1,\"column\":1,\"source\":{\"path\":";
+                json::quote(f, program);
+                f += "}}";
+            }
+            respond(v, true, f + "],\"totalFrames\":" + std::to_string(deep) + "}");
         } else if (command == "stackTrace") {
             if (a["threadId"].integer() != shown_thread) shown_thread = a["threadId"].integer(), lane = 0;  // (gdb's selected thread, as its DAP selects it)
             std::string f = a["threadId"].integer() > kOwnThreads ? R"({"stackFrames":[{"id":1,"name":"vadd","line":1,"column":1)" : R"({"stackFrames":[{"id":1,"name":"main","line":1,"column":1)";
@@ -559,6 +574,13 @@ int main(int argc, char** argv) {
                 respond(v, true, R"j({"variables":[{"name":"shape","value":"(3, 2)","type":"tuple","variablesReference":0},{"name":"columns","value":"Index(['a', 'b'])","type":"Index","variablesReference":3}]})j");
             else if (ref == 3)
                 respond(v, true, R"({"variables":[{"name":"0","value":"'a'","type":"str","variablesReference":0},{"name":"1","value":"'b'","type":"str","variablesReference":0}]})");
+            else if (ref == 4) {  // (big's elements: those asked for, or all of them where no count is given, as gdb and lldb-dap give them)
+                const long from = a["start"].exists() ? static_cast<long>(a["start"].integer()) : 0, n = a["count"].integer() > 0 ? static_cast<long>(a["count"].integer()) : 250;
+                std::string b = "{\"variables\":[";
+                for (long i = from; i < from + n && i < 250; ++i) b += std::string(i > from ? "," : "") + "{\"name\":\"[" + std::to_string(i) + "]\",\"value\":\"" + std::to_string(i * i) + "\",\"variablesReference\":0}";
+                respond(v, true, b + "]}");
+            } else if (std::getenv("BLIT_FAKE_DAP_BIG"))
+                respond(v, true, R"({"variables":[{"name":"big","value":"std::vector of length 250","variablesReference":4,"indexedVariables":250},{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
             else
                 respond(v, true, R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("fail")) {
@@ -628,6 +650,9 @@ int main(int argc, char** argv) {
             respond(v, true, completions(a["text"].str(), a["column"].integer()));
         } else if ((command == "continue" || command == "pause") && std::getenv("BLIT_FAKE_DAP_HANG")) {  // (a GPU that will not stop: running on, a pause never coming)
             respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
+        } else if (command == "stepOut" && gdb) {  // (gdb refuses to step out of the outermost frame, and nothing stops)
+            send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(v["seq"].integer()) +
+                 R"(,"command":"stepOut","success":false,"message":"\"finish\" not meaningful in the outermost frame."})");
         } else if (command == "continue" || command == "next" || command == "stepIn" || command == "stepOut") {
             respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
             for (const auto& [path, those] : loads_later)  // (its library loaded as it goes on)

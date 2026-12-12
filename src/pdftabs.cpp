@@ -281,6 +281,7 @@ struct PdfTabs::Impl {
     bool finds_turn = false;
     std::vector<Done> done;
     u32 blank = 0;               // a white pixel, stretched over a page not drawn yet
+    u32 device_gen = 0;          // (the renderer's device they are on)
     std::map<u32, u32> washes;   // a pixel of a colour (by its rgb), washed over what is chosen and found
     std::jthread worker;
 
@@ -505,6 +506,7 @@ struct PdfView {
     u64 doc = 0;  // its tab's
     std::string path;
     Renderer* gpu = nullptr;  // (to let go of its pages' drawings when it goes)
+    u32 device_gen = 0;       // (the renderer's device its pages' drawings are on)
     u8 state = kReading;
     std::string error;
     std::shared_ptr<PdfFile> file;
@@ -891,6 +893,11 @@ u32 wash_of(Renderer& gpu, std::map<u32, u32>& washes, const float* rgb) {
 
 void PdfTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     Impl& m = *impl_;
+    if (m.device_gen != m.gpu.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        m.device_gen = m.gpu.device_generation();
+        m.blank = 0;
+        m.washes.clear();
+    }
     std::vector<PdfJob> want;   // what should be drawn, the most wanted first
     std::vector<PdfJob> texts;  // (the text of the pages on show)
     std::vector<PdfJob> later;  // (pages either side of those on show)
@@ -908,6 +915,10 @@ void PdfTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
 }
 
 void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<PdfJob>& want, std::vector<PdfJob>& texts, std::vector<PdfJob>& later) {
+    if (v.device_gen != gpu.device_generation()) {  // (its pages' pictures of a device gone: drawn again)
+        v.device_gen = gpu.device_generation();
+        for (PdfView::Page& p : v.pages) v.drop(p);
+    }
     const TabLooks tl = host.looks();
     const Look& lk = tl.look;
     Font& font = *tl.font;

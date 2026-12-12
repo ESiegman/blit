@@ -19,7 +19,12 @@ spread (the median absolute deviation, scaled to a standard deviation) and
 2%, it prints a regression notice, and exits with 3. Improvements past the
 noise the same way are printed too. Fewer than 5 nights: nothing is judged.
 
-It installs nothing itself: a cron line runs it (see the local BENCH.md).
+It installs nothing itself: a cron line runs it, at a quiet hour, with
+the machine otherwise idle, for example
+
+    17 3 * * * cd ~/src/blit && bench/nightly >>~/.local/share/blit-bench/nightly.log 2>&1
+
+(a regression shows as exit 3 and a "regression" line in that log).
 """
 import argparse
 import datetime

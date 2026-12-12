@@ -525,17 +525,49 @@ void App::ioc_fetch() {
 }
 
 // CubeMX's code generator, in script mode, on the project as it is saved.
+// It rewrites the project's code outside its USER CODE blocks (Core/,
+// Drivers/, the Makefile whole for that toolchain): asked first, with the
+// project's tabs that are not saved (refused: saved first) and the files
+// git has uncommitted under it named.
 void App::ioc_generate() {
     IocUi& ui = *iocui_;
     const std::string exe = cubemx_program();
     if (exe.empty())
         return notify("STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx", 1);
-    const std::string dir = cache_dir().empty() ? std::string("/tmp") : cache_dir() + "/cubemx";
-    std::string why;
-    fs_mkdirs(dir, &why);
-    const std::string script = dir + "/generate-" + std::to_string(::getpid()) + ".txt";
-    if (!fs_write(script, "config load " + ui.path + "\nproject generate\nexit\n", &why)) return notify("Cannot write CubeMX's script: " + why, 1);
-    build_command(parent_of(ui.path), sh_word(exe) + " -q " + sh_word(script), "CubeMX: generate code");
+    const std::string project = parent_of(ui.path);
+    std::vector<std::string> unsaved;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (d->ed.modified() && d->ed.path.starts_with(project + "/") && std::ranges::find(unsaved, d->ed.path) == unsaved.end()) unsaved.push_back(d->ed.path);
+    if (!unsaved.empty()) {
+        std::string names;
+        for (size_t i = 0; i < unsaved.size() && i < 3; ++i) names += (i ? ", " : "") + unsaved[i].substr(project.size() + 1);
+        if (unsaved.size() > 3) names += " and " + std::to_string(unsaved.size() - 3) + " more";
+        return notify("Not generated: save " + names + " first (CubeMX rewrites the files under the project, and the tabs would then differ from them)", 1);
+    }
+    // (git's word on what is not committed, here only: a moment's look.)
+    std::string changed;
+    if (!is_remote(project)) {
+        std::string out;
+        if (fs_run(project, "git status --porcelain -- . 2>/dev/null | head -50", &out, 3000)) {
+            const auto n = static_cast<size_t>(std::ranges::count(out, '\n'));
+            if (n) changed = std::to_string(n) + (n >= 50 ? "+" : "") + (n == 1 ? " file" : " files") + " not committed under it";
+        }
+    }
+    auto go = [this, exe, path = ui.path, project] {
+        const std::string dir = cache_dir().empty() ? std::string("/tmp") : cache_dir() + "/cubemx";
+        std::string why;
+        fs_mkdirs(dir, &why);
+        const std::string script = dir + "/generate-" + std::to_string(::getpid()) + ".txt";
+        // (A path with spaces quoted, for CubeMX's script reader.)
+        const std::string at = path.find(' ') != std::string::npos ? "\"" + path + "\"" : path;
+        if (!fs_write(script, "config load " + at + "\nproject generate\nexit\n", &why)) return notify("Cannot write CubeMX's script: " + why, 1);
+        build_command(project, sh_word(exe) + " -q " + sh_word(script), "CubeMX: generate code");
+    };
+    find_choose_item("Generate code with CubeMX: it rewrites Core/, Drivers/ and the Makefile outside the USER CODE blocks" + (changed.empty() ? std::string() : " (" + changed + ")"),
+                     {"Don't", "Generate it"}, [go](int i) {
+                         if (i == 1) go();
+                     });
 }
 
 bool App::ioc_key(const SDL_KeyboardEvent& k) {
@@ -560,8 +592,9 @@ bool App::ioc_key(const SDL_KeyboardEvent& k) {
         find_choose_item(pin + (now.empty() ? std::string(" (free)") : " (" + now + ")"), items, [this, pin, items](int i) {
             if (!iocui_ || i < 0 || static_cast<size_t>(i) >= items.size()) return;
             const std::string& s = items[static_cast<size_t>(i)];
-            iocui_->ioc.assign(pin, s.starts_with("Reset_State") ? std::string() : s);
+            const std::string off = iocui_->ioc.assign(pin, s.starts_with("Reset_State") ? std::string() : s);
             ioc_save();
+            if (!off.empty()) notify(off + " is not enabled in the project: open the .ioc in CubeMX to set its mode, or CubeMX drops " + pin + " and generates no code for it", 1);
         });
         return true;
     }

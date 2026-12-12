@@ -1,0 +1,11 @@
+# The actions the workflows use are pinned by commit (a tag can be moved);
+# Dependabot proposes the newer commits, each a pull request, once a week.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ['/', '/.github/actions/*']
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

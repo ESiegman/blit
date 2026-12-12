@@ -318,6 +318,31 @@ int main() {
               "blinky: blocked, priority 8, waiting for a delay \xC2\xB7 stack 992 B free, least 960 B of 1024 B | ");
     }
 
+    // A task switched out by FreeRTOS's ARM_CM3 port: r4-r11, then the
+    // core's frame (r0-r3, r12, lr, pc, xPSR); and by ARM_CM4F's, with
+    // EXC_RETURN after r4-r11 (no FPU frame: bit 4 set).
+    {
+        auto le = [](std::vector<u32> w) {
+            std::string b;
+            for (const u32 v : w)
+                for (int k = 0; k < 4; ++k) b += static_cast<char>((v >> (8 * k)) & 0xFF);
+            return b;
+        };
+        std::vector<std::pair<std::string, u64>> regs;
+        auto said = [&] {
+            std::string out;
+            for (const auto& [n, v] : regs)
+                if (n == "r4" || n == "lr" || n == "pc" || n == "sp") out += n + "=" + std::to_string(v) + " ";
+            return out;
+        };
+        check("cm3", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0x01000000}), 0x20000100, &regs) ? said() : "no",
+              "r4=4 lr=134218241 pc=134218496 sp=536871232 ");
+        check("cm4f", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0xFFFFFFFD, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0x01000000}), 0x20000100, &regs) ? said() : "no",
+              "r4=4 lr=134218241 pc=134218496 sp=536871236 ");
+        check("not a frame (no Thumb bit)", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0}), 0x20000100, &regs) ? "yes" : "no", "no");
+        const std::map<u64, std::string> at = rtos_where_read("W 536870912 0 xQueueReceive /fw/queue.c:1572\nW 536870912 1 rx_task /fw/main.c:88\nnoise\n");
+        check("where", at.contains(536870912) ? at.at(536870912) : "none", "xQueueReceive (queue.c:1572) \xE2\x86\x90 rx_task (main.c:88)");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("rtos: all passed\n");
     return failed ? 1 : 0;

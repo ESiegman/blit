@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -35,6 +36,7 @@
 #include "spawn.hpp"
 #include "trust.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 extern char** environ;
 
@@ -60,7 +62,7 @@ void App::text_tab(const std::string& title, const std::string& text) {
             }
     Doc* d = add_doc(pane_->tab + 1);
     d->title = title;
-    d->read_only = true;
+    d->read_only = d->report = d->no_numbers = true;  // (a report: read as one)
     d->ed.open_bytes({}, text);
     d->ed.mark_saved();
     tab_show(pane_->tab + 1);
@@ -179,7 +181,10 @@ std::string App::keys_conflict_text() {
         }
         return body;
     }());
+    // The desktop's and the input method's keys over blit's (GNOME's workspaces, IBus's emoji).
+    section("The desktop's keys (blit never sees these)", desktop_key_clashes());
     if (!found) out += "\nNo binding shadows another.\n";
+    out += "\nTo give a command other keys, or none: blit.keys[\"Show Build\"] = \"<C-S-y>\" (or false) in init.lua.\n";
     out += "\nContexts: blit.map(mode, keys, what, { context = \"terminal\" }) maps keys only where that has the keyboard (see the manual's Keys).\n";
     return out;
 }
@@ -293,49 +298,145 @@ bool App::toast_menu(const SDL_MouseButtonEvent& b) {
 
 namespace {
 
-// A cloned folder's own files that wait for it to be trusted, those it has.
+// What of a folder's own waits for it to be trusted (trust.hpp), what it
+// has of it, as the message says it. Any thread: a folder on another
+// machine is looked at there.
 std::vector<std::string> held_files(const std::string& dir) {
     std::vector<std::string> out;
+    const bool here = !is_remote(dir);
+    auto is_file = [&](const std::string& rel) { return fs_kind(dir + "/" + rel) == 1; };
     for (const char* f : {".blit/init.lua", ".blit/local.lua", ".blit/env", ".blit/run.json", ".blit/tasks.json"})
-        if (fs_kind(dir + "/" + f) == 1) out.emplace_back(f);
+        if ((here || (std::string_view(f) != ".blit/init.lua" && std::string_view(f) != ".blit/local.lua")) && is_file(f)) out.emplace_back(f);
+    if (is_file(".vscode/tasks.json") || is_file(".vscode/launch.json")) out.emplace_back(".vscode's tasks");
+    for (const char* v : {".venv", "venv"})
+        if (is_file(std::string(v) + "/bin/python")) {
+            out.push_back(std::string(v) + "'s Python");
+            break;
+        }
+    for (const char* f : {".gdbinit", ".lldbinit"})
+        if (is_file(f)) out.emplace_back(f);
+    // (Its git's: hooks it would run, and programs its own settings name.)
+    if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
+        bool hooks = false;
+        for (const DirEntry& e : list_dir(top + "/.git/hooks")) hooks |= !e.dir && !e.name.ends_with(".sample");
+        std::string config;
+        bool runs = false;
+        if (fs_read(top + "/.git/config", &config, 1u << 20)) {
+            for (char& c : config) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (const char* k : {"fsmonitor", "hookspath", "pager", "sshcommand", "askpass", "helper", "textconv", "external", "driver", "clean", "smudge", "process", "program",
+                                  "uploadpack", "receivepack", "editor", "gitproxy"})
+                runs |= config.find(k) != std::string::npos;
+        }
+        if (hooks) out.emplace_back("its git hooks");
+        if (runs) out.emplace_back("programs its .git/config names");
+    }
+    return out;
+}
+
+std::string listed(const std::vector<std::string>& files) {
+    std::string list;
+    for (size_t i = 0; i < files.size(); ++i) list += (i == 0 ? "" : i + 1 == files.size() ? " and " : ", ") + files[i];
+    return list;
+}
+
+// The start of a file, for the box that asks: what it would run.
+std::string file_head(const std::string& path) {
+    std::string text;
+    if (!fs_read(path, &text, 4096)) return {};
+    std::string out;
+    int lines = 0;
+    for (size_t at = 0; at < text.size() && lines < 12; ++lines) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        out += "    " + text.substr(at, std::min<size_t>(nl - at, 100)) + "\n";
+        at = nl + 1;
+        if (lines == 11 && at < text.size()) out += "    \xE2\x80\xA6\n";
+    }
     return out;
 }
 
 }  // namespace
 
-// Asked once a run, in a message with a button (nothing waits on it): its
-// files stay as they are until Trust is pressed; closing it is "not now".
-void App::trust_offer(const std::string& dir) {
-    const std::string top = folder_work_tree(dir).empty() ? dir : folder_work_tree(dir);
+// Once a folder is the one worked in: one not trusted (or whose .blit files
+// changed since it was) that has something of its own that waits is
+// offered, in a message (nothing waits on it). A folder on another machine
+// is looked at there first, on a thread.
+void App::trust_check(const std::string& dir) {
+    if (dir.empty()) return;
+    const std::string top = trust_top(dir);
     if (folder_trust_asked(top)) return;
-    folder_trust_later(top);
-    const std::vector<std::string> files = held_files(dir);
-    if (files.empty()) return;
-    std::string list;
-    for (const std::string& f : files) list += (list.empty() ? "" : ", ") + f;
-    notify_act(top + " came from elsewhere (it has a git remote), so its own files wait until you trust it: " + list +
-                   ". Not now: close this (\"Trust this folder\" in the command search asks again).",
-               kWarn, "Trust", [this, top] { trust_folder(top); });
+    if (!is_remote(dir)) return trust_offer(dir, held_files(dir));
+    folder_trust_later(top);  // (asked once, whatever the thread finds)
+    copy_thread([this, dir](std::stop_token) {
+        std::vector<std::string> files = folder_held_back(dir) || !folder_scripts_ok(dir) ? held_files(dir) : std::vector<std::string>{};
+        std::lock_guard lock(later_mu_);
+        later_.push_back([this, dir, files = std::move(files)] {
+            if (const std::string* root = panel_root(); root && *root == dir) trust_offer(dir, files, true);
+        });
+        post_wake(Wake::kRemote);
+    });
 }
 
-// Trusted: remembered (trust.hpp), and its files read now.
+// Asked once a run, in a message with a button that opens a box saying what
+// would run, with Trust and Not now: nothing is trusted by a click on the
+// message itself. Letting it go is "not now".
+void App::trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked) {
+    const std::string top = trust_top(dir);
+    if (!looked && folder_trust_asked(top)) return;
+    const bool held = folder_held_back(dir);
+    std::vector<std::string> files = found;
+    if (!held) {
+        if (folder_scripts_ok(dir)) return;
+        // (Trusted, but its .blit/init.lua or .blit/env changed since: those.)
+        std::erase_if(files, [](const std::string& f) { return f != ".blit/init.lua" && f != ".blit/env"; });
+    }
+    folder_trust_later(top);
+    if (files.empty()) return;
+    const std::string text = held ? top + " is not trusted, so blit runs none of its own files: " + listed(files) +
+                                        ". Trust\xE2\x80\xA6 shows them, with Trust and Not now (\"Trust this folder\" in the command search asks again)."
+                                  : dir + "/" + listed(files) + " changed since you trusted the folder, so it waits. Trust\xE2\x80\xA6 shows it, with Trust and Not now.";
+    notify_act(text, kWarn, "Trust\xE2\x80\xA6", [this, dir, files] { trust_ask(dir, files); });
+}
+
+// The box the message opens: what trusting the folder would let run, the
+// start of its .blit/init.lua and .blit/env shown; Trust or Not now.
+void App::trust_ask(const std::string& dir, const std::vector<std::string>& files) {
+    const std::string top = trust_top(dir);
+    const bool held = folder_held_back(dir);
+    std::string asked = held ? "Trust " + top + "?\n\nUntil you do, blit runs none of its own files. Trusting it lets these run, now and from now on:\n\n"
+                             : "Trust " + dir + "'s changed files?\n\nThey changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n";
+    for (const std::string& f : files) asked += "  " + f + "\n";
+    for (const char* f : {".blit/init.lua", ".blit/env"})
+        if (std::ranges::find(files, std::string(f)) != files.end())
+            if (const std::string head = file_head(dir + "/" + f); !head.empty()) asked += "\n" + std::string(f) + ":\n" + head;
+    asked += "\nTrust it only if you know where it came from: these can run any program as you.";
+    if (!confirm(asked, "Trust", "Not now", false)) return;
+    trust_folder(dir);
+}
+
+// Trusted: remembered (trust.hpp), the folder worked in's own .blit files
+// as they are now with it, and what waited read now.
 void App::trust_folder(const std::string& dir) {
-    const std::string top = folder_work_tree(dir).empty() ? dir : folder_work_tree(dir);
+    const std::string top = trust_top(dir);
     folder_trust(top);
+    folder_scripts_approve(dir);
     project_env_forget(top);
     if (const std::string* root = panel_root(); root && (*root == top || root->starts_with(top + "/"))) {
+        folder_scripts_approve(*root);
         project_env_forget(*root);
         project_lua_.clear();
         if (script_) project_script(*root);
     }
     build_changed();
-    notify("Trusted " + top + ": its .blit files run from now on");
+    py_again(true);              // (its .venv's Python, now that it may be run)
+    if (cfg_.git) git_.refresh();  // (git with the folder's own settings and hooks)
+    notify("Trusted " + top + ": its own files run from now on");
 }
 
 void App::trust_here() {
     const std::string* root = panel_root();
-    if (!root || root->empty() || is_remote(*root)) return notify("Open a folder of this machine first", kWarn);
-    if (!folder_held_back(*root)) return notify(*root + (folder_from_elsewhere(*root) ? " is trusted already" : " is your own (no git remote): its files run as they are"));
+    if (!root || root->empty()) return notify("Open a folder first", kWarn);
+    if (!folder_held_back(*root) && folder_scripts_ok(*root)) return notify(*root + " is trusted already");
     trust_folder(*root);
 }
 
@@ -568,6 +669,7 @@ std::vector<App::JobItem> App::jobs_list() {
     if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { build_stop(); }});
     if (debugui_ && debug_running()) out.push_back({"A debug session", [this] { debug_command("stop"); }});
     if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
+    if (sweep_running()) out.push_back({"A parameter sweep", [this] { sweep_stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
         out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
                            if (script_ && script_->jobs) script_->jobs->stop_all();
@@ -761,12 +863,22 @@ std::string App::lsp_servers_text() {
         const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
         if (!bad.empty()) out += "  could not read " + std::to_string(bad.size()) + (bad.size() == 1 ? " file" : " files") + " whole (Show the files the language servers could not read)\n";
     }
-    const std::vector<std::string> failed = lsp_failed();
+    // (This machine's that went, by project: stopped by themselves, or would not start.)
+    bool said = false;
+    for (const Lsp::Down& d : lsp_.downs()) {
+        if (d.crashed && !d.held && d.due) continue;  // (started again)
+        if (!said) out += "\nStopped, or would not start (Restart this file's language server, or the status bar's mark, tries one again):\n";
+        said = true;
+        out += "  " + d.shown + "  " + (!d.crashed ? "would not start" : d.held ? "stopped " + std::to_string(d.at.size()) + " times, held back" : "stopped, starting again") +
+               (d.why.empty() ? "" : " (" + d.why + ")") + "\n  project: " + d.root + "\n  log: " + Lsp::log_path(d.name) + "\n";
+    }
+    std::vector<std::string> failed = lsp_failed();
+    std::erase_if(failed, [](const std::string& f) { return f.find('@') == std::string::npos; });  // (another machine's, by name: this one's are above)
     if (!failed.empty()) {
-        out += "\nWould not start, or stopped working (Restart the language servers tries them again):\n";
+        out += "\nWould not start, or stopped working (Restart the language server tries them again):\n";
         for (const std::string& f : failed) out += "  " + f + "  log: " + Lsp::log_path(f.substr(0, f.find('@'))) + "\n";
     }
-    out += "\nA server's log: Show a language server's log\xE2\x80\xA6  All of them started again: Restart the language servers.\n";
+    out += "\nA server's log: Show a language server's log\xE2\x80\xA6  The file's own started again: Restart this file's language server. All of them: Restart the language server.\n";
     return out;
 }
 
