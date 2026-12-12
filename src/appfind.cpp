@@ -2237,7 +2237,7 @@ void App::find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vec
         u32 col = 0;
         for (u64 i = from; i < at && i < text.size();) {
             const Decoded c = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
-            col += term_width(c.cp) == 2 ? 2 : 1;
+            col += static_cast<u32>(term_width(c.cp));  // (a mark is in the cell of the character before it)
             i += std::max<u32>(c.len, 1);
         }
         return col;
@@ -2722,11 +2722,12 @@ void App::find_accept() {
         // (A password or passphrase kept by the system, to be answered from
         // there next time: remote.remember_passwords; a key's passphrase a
         // program asked for, with Tab.)
+        // (Never a one-time code's: remote_prompt_keepable.)
         const bool keep = f.ask_program ? f.ask_keep && f.ask_keeping : cfg_.remember_passwords && f.secret;
         if (keep && !f.typed.empty()) {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
-                if (a.id == id) key = ask_key(a.program, a.host, a.prompt);
+                if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = ask_key(a.program, a.host, a.prompt);
             if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
             else if (!key.empty() && f.ask_program) ask_kept(key, true);
         }

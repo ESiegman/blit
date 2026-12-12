@@ -1200,7 +1200,10 @@ or drag it into a split of its own.
   With **Shift** held, the mouse is the terminal's own again: dragging
   selects.
 - The wheel and **Shift+PageUp/PageDown** scroll back through the last
-  10,000 lines. In a full-screen program the wheel is its arrow keys.
+  10,000 lines (`terminal.scrollback`, for each new terminal; a line of
+  200 columns takes about 3 KB). In a full-screen program the wheel is its
+  arrow keys. A change of width wraps the lines again once the size has
+  settled (a split being dragged), not at each step.
 - Pictures: sixel (`img2sixel`, `chafa -f sixel`) and the kitty graphics
   protocol (`kitten icat`, `chafa -f kitty`, `timg -pk`): RGB, RGBA or PNG,
   compressed or not, sent within the escape codes (not as files). Each is
@@ -1286,6 +1289,9 @@ key, `"off"` never.
   over ssh do; it may never read it). blit says so each time it does;
   `terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
   never lets it.
+- What is pasted loses its escape and control characters (tabs and line
+  breaks stay). So text copied from a web page, or put on the clipboard by
+  a program, cannot end a bracketed paste early and run a command.
 - **Send the lines to the terminal** (`\tr`) sends the lines selected in
   the file (in Vim, Visual mode's), else the cursor's line (and the cursor
   to the next), to the terminal that had the keyboard last, and runs them;
@@ -1329,7 +1335,9 @@ is guessed.
   gone to last printed, else the last command that printed, ready for Cmd+C.
 - A link a program writes (OSC 8: `ls --hyperlink`, `gcc`'s diagnostics,
   `delta`) opens with Cmd+click: a `file://` link in the editor (on the
-  terminal's machine), anything else in the browser. So does a web
+  terminal's machine), a web page's (`http`, `https`) or a `mailto:` in
+  the browser or mail; any other kind (`smb:`, an app's own scheme) asks
+  first, showing the whole address, as its text may hide it. So does a web
   address printed as plain text (`http://127.0.0.1:8000/`); on another
   machine, a local one (`localhost`, `127.0.0.1`, `0.0.0.0`) is reached
   from here first and opened at the port here that reaches it.

@@ -1394,9 +1394,16 @@ struct Lsp::Conn::Worker {
         w.key("workspaceFolders").begin_array().begin_object().member("uri", root_uri).member("name", c.root.substr(c.root.rfind('/') + 1)).end_object().end_array();
         json::Doc options;
         if (!c.server.init_options.empty() && options.parse(c.server.init_options)) w.key("initializationOptions").raw(c.server.init_options);
-        // (codeActionsInline is clangd's: its problems say when it has a fix.)
-        w.key("capabilities")
-            .raw(R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
+        // (codeActionsInline is clangd's: its problems say when it has a fix.
+        // Files watched for a server on another machine only where its agent
+        // can look at them there, kSnapshot: else it watches for itself.)
+        bool watching = true;
+        if (std::string host, path; !c.remote.empty() && split_remote(c.remote + "/", &host, &path)) {
+            const std::shared_ptr<Remote> r = Remote::get(host);
+            watching = r && r->agent_level() >= 13;
+        }
+        std::string caps =
+            (R"({"general":{"positionEncodings":["utf-8","utf-16"]},)"
                  R"("offsetEncoding":["utf-8","utf-16"],)"
                  R"("textDocument":{)"
                  R"("synchronization":{"didSave":true},)"
@@ -1428,6 +1435,11 @@ struct Lsp::Conn::Worker {
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
                  R"("window":{"workDoneProgress":true,"showDocument":{"support":true}}})");
+        if (!watching) {
+            const std::string_view on = R"("didChangeWatchedFiles":{"dynamicRegistration":true,)";
+            if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), R"("didChangeWatchedFiles":{"dynamicRegistration":false,)");
+        }
+        w.key("capabilities").raw(caps);
         w.end_object().end_object();
         frame(w.out);
     }
@@ -4158,29 +4170,33 @@ bool watch_matches(const RawWatch& w, const std::string& path) {
 
 }  // namespace
 
+// (A server on another machine too: its files are looked at there, through
+// blit's agent, filewatch.hpp; one whose agent cannot was not told blit
+// watches for it, send_initialize, and watches for itself.)
 bool Lsp::watches_files() const {
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty()) return true;
+        if (!s->watches.empty()) return true;
     return false;
 }
 
 std::vector<std::string> Lsp::watched_roots() const {
     std::vector<std::string> out;
     for (const std::unique_ptr<Server>& s : servers_)
-        if (s->remote.empty() && !s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
+        if (!s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
     return out;
 }
 
 void Lsp::files_changed(const std::vector<FileChange>& changes) {
     for (const std::unique_ptr<Server>& s : servers_) {
-        if (!s->remote.empty() || s->watches.empty() || !s->conn || !s->ready) continue;
+        if (s->watches.empty() || !s->conn || !s->ready) continue;
         std::string m;
         for (const FileChange& f : changes) {
             const u8 bit = f.type == FileChange::kCreated ? 1 : f.type == FileChange::kChanged ? 2 : 4;
             if (std::ranges::none_of(s->watches, [&](const RawWatch& w) { return (w.kind & bit) && watch_matches(w, f.path); })) continue;
+            if (!s->remote.empty() && !f.path.starts_with(s->remote + "/")) continue;  // (another machine's, or this one's: not its)
             m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
             m += R"({"uri":)";
-            json::quote(m, path_to_uri(f.path));
+            json::quote(m, path_to_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
             m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
         }
         if (m.empty()) continue;

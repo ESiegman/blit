@@ -428,7 +428,7 @@ void App::remote_asks() {
             Remote::answer(a.id, &kept);
             return;
         }
-    } else if (cfg_.remember_passwords && a.secret && !a.program && remote_) {
+    } else if (cfg_.remember_passwords && a.secret && !a.program && remote_ && remote_prompt_keepable(a.prompt)) {
         const std::string key = ask_key(false, a.host, a.prompt);
         std::string kept, why;
         if (remote_->answered.insert(key).second) {
@@ -657,7 +657,7 @@ void App::remote_settings() {
     Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);
     Remote::set_askpass_options(cfg_.askpass, cfg_.askpass_terminals, cfg_.askpass_timeout);
     std::map<std::string, RemoteHost> hosts;
-    for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent};
+    for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent, h.control_master};
     Remote::set_hosts(std::move(hosts));
 }
 

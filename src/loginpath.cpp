@@ -72,15 +72,23 @@ std::string joined(const std::vector<std::string>& env) {
     return out;
 }
 
+// (Only the user may read it, nor the folders made for it: a login
+// shell's environment can hold tokens and keys, GITHUB_TOKEN, AWS_*.)
 void keep(const std::string& file, const std::string& text) {
     for (size_t slash = file.find('/', 1); slash != std::string::npos; slash = file.find('/', slash + 1))
-        ::mkdir(file.substr(0, slash).c_str(), 0755);  // (each folder on the way that is not there yet)
+        ::mkdir(file.substr(0, slash).c_str(), 0700);  // (each folder on the way that is not there yet)
     const std::string tmp = file + ".new";
-    if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
-        ::rename(tmp.c_str(), file.c_str());
+    ::unlink(tmp.c_str());  // (one left from before, or put there: made afresh, as no link)
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    bool ok = true;
+    for (size_t at = 0; ok && at < text.size();) {
+        const ssize_t n = ::write(fd, text.data() + at, text.size() - at);
+        if (n <= 0 && errno != EINTR) ok = false;
+        else if (n > 0) at += static_cast<size_t>(n);
     }
+    ok = ::close(fd) == 0 && ok;
+    if (!ok || ::rename(tmp.c_str(), file.c_str()) != 0) ::unlink(tmp.c_str());
 }
 
 std::string shell() {

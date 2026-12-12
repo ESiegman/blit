@@ -866,7 +866,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         std::string there;
         bool capped = false;
         const std::shared_ptr<Remote> r = remote_for(ix->root, &there, kRemoteWaitMs);
-        if (!r || !r->grep(ix->remote_walk, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped)) {
+        // (A search typed past meanwhile is not waited for, and is stopped there.)
+        if (!r || !r->grep(ix->remote_walk, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return search_epoch_.load() != mine; })) {
             if (search_epoch_.load() != mine) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
             none->note = remote_error(ix->root);

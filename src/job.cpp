@@ -12,6 +12,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -341,15 +344,48 @@ void Jobs::run(Job* job, JobSpec spec) {
     if (out_open) close(out[0]);
     if (err_open) close(err[0]);
     int status = 0;
-    // Waited for without letting go of it, so that stop() can still signal it; then reaped, and forgotten, under the lock.
+    // Waited for without letting go of it, so that stop() can still signal
+    // it; then reaped, and forgotten, under the lock. Not in a wait that
+    // blocks: a program that closed its pipes and runs on (it went into the
+    // background, or shut its output) would hold this thread, and quitting,
+    // for ever. So its end is waited for with poll (on Linux its pidfd, which
+    // is readable once it ends; else looked at more and more seldom, up to
+    // 5 times a second), and once it has been asked to stop it gets the same
+    // moment to as above, then is killed; one that even then does not end
+    // (stuck in the kernel) is let go of after a second.
     siginfo_t info{};
-    while (waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+    bool ended = false;
+    int pidfd = -1;
+#if defined(__linux__) && defined(SYS_pidfd_open)
+    pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+#endif
+    for (int nap_ms = 1, stop_ms = 0;;) {
+        info.si_pid = 0;
+        const int r = waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 || info.si_pid != 0) {
+            ended = r == 0 || errno == ECHILD;
+            break;
+        }
+        const bool stopping = stop.stop_requested();
+        if (stopping) {
+            if (stop_ms >= 300 && !killed) kill(-pid, SIGKILL), killed = true, stop_ms = 0;
+            else if (killed && stop_ms >= 1000) break;  // (not reaped: let go of)
+        }
+        pollfd fds[2] = {{pidfd, POLLIN, 0}, {stopping ? -1 : job->wake[0], POLLIN, 0}};
+        const int wait_ms = stopping ? 50 : pidfd >= 0 ? -1 : nap_ms;
+        ::poll(fds, 2, wait_ms);
+        if (stopping) stop_ms += 50;
+        nap_ms = std::min(nap_ms * 2, 200);
+    }
+    if (pidfd >= 0) close(pidfd);
     {
         std::lock_guard lock(job->pid_mu);
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        if (ended)
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         job->pid = 0;
     }
-    last.code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+    last.code = !ended ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
     finish();
 }
 
