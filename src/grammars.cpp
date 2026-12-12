@@ -26,6 +26,9 @@
 #include "spawn.hpp"
 extern char** environ;
 #endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 namespace blit {
 
@@ -164,6 +167,41 @@ std::string grammar_dir() {
 #endif
 }
 
+std::string grammar_install_dir() {
+    const char* v = std::getenv("BLIT_GRAMMAR_INSTALL_DIR");
+    return v && *v ? std::string(v) : grammar_dir();
+}
+
+std::string bundled_grammar_dir() {
+#if defined(_WIN32)
+    return {};
+#else
+    static const std::string dir = [] {
+        std::string exe;
+#if defined(__APPLE__)
+        char buf[4096];
+        uint32_t size = sizeof buf;
+        if (_NSGetExecutablePath(buf, &size) == 0) exe = buf;
+        const char* up = "/../Resources";  // (Contents/MacOS/blit: Contents/Resources)
+#else
+        char buf[4096];
+        const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+        if (n > 0) exe.assign(buf, static_cast<size_t>(n));
+        const char* up = "/../share/blit";  // (bin/blit: share/blit)
+#endif
+        const size_t slash = exe.find_last_of('/');
+        if (slash == std::string::npos) return std::string();
+        char real[4096];
+        const std::string there = exe.substr(0, slash) + up;
+        if (!realpath(there.c_str(), real)) return std::string();
+        struct stat st{};
+        const std::string found = real;
+        return stat((found + "/parsers").c_str(), &st) == 0 && S_ISDIR(st.st_mode) ? found : std::string();
+    }();
+    return dir;
+#endif
+}
+
 namespace {
 
 // What the stamp beside an installed grammar says: where it came from.
@@ -271,7 +309,7 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         *err = "the grammar's name, repo or rev is not usable";
         return false;
     }
-    const std::string dir = grammar_dir();
+    const std::string dir = grammar_install_dir();
     const std::string work = dir + "/build/" + g.name + "." + std::to_string(getpid());
     struct Cleanup {
         std::string path;
@@ -444,10 +482,11 @@ bool install_with_parents(const std::vector<GrammarSource>& list, const std::str
 
 }  // namespace
 
-GrammarState grammar_state(const GrammarSource& g) {
-    const std::string dir = grammar_dir();
-    std::string stamp, ignored;
-    if (!read_file(dir + "/parsers/" + g.name + ".rev", &stamp)) return GrammarState::kMissing;
+namespace {
+
+GrammarState grammar_state_in(const std::string& dir, const GrammarSource& g) {
+    std::string stamp;
+    if (dir.empty() || !read_file(dir + "/parsers/" + g.name + ".rev", &stamp)) return GrammarState::kMissing;
     FILE* parser = std::fopen((dir + "/parsers/" + g.name + ".so").c_str(), "rb");
     if (!parser) return GrammarState::kMissing;
     std::fclose(parser);
@@ -455,6 +494,17 @@ GrammarState grammar_state(const GrammarSource& g) {
     if (!query) return GrammarState::kMissing;
     std::fclose(query);
     return stamp == stamp_of(g) ? GrammarState::kInstalled : GrammarState::kOutdated;
+}
+
+}  // namespace
+
+// (Installed where grammars are installed into, or carried by the release
+// at the revision the list asks for.)
+GrammarState grammar_state(const GrammarSource& g) {
+    const GrammarState own = grammar_state_in(grammar_install_dir(), g);
+    if (own == GrammarState::kInstalled) return own;
+    const GrammarState carried = grammar_state_in(bundled_grammar_dir(), g);
+    return carried == GrammarState::kInstalled ? carried : own;
 }
 
 bool install_grammar(const std::vector<GrammarSource>& list, const std::string& name, std::string* err,
@@ -489,7 +539,8 @@ int install_grammars_command(const std::vector<GrammarSource>& list, std::vector
 }
 
 void print_grammars(const std::vector<GrammarSource>& list) {
-    std::printf("grammars are installed into %s\n", grammar_dir().c_str());
+    std::printf("grammars are installed into %s\n", grammar_install_dir().c_str());
+    if (const std::string carried = bundled_grammar_dir(); !carried.empty()) std::printf("and this release carries its own, in %s\n", carried.c_str());
     for (const GrammarSource& g : list) {
         if (!g.parser.empty()) {
             std::printf("  %-13s %-10s the %s grammar\n", g.name.c_str(), "", grammar_parser(list, g.name).c_str());

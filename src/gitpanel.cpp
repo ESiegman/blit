@@ -28,8 +28,6 @@ using namespace gitui;
 
 namespace {
 
-constexpr u64 kBlameAfterNs = 400'000'000;  // a blame is asked for this long after the text last changed
-constexpr u64 kGitMaxBytes = 16u << 20;     // files larger than this are not compared or blamed
 constexpr size_t kMessageMost = 10000;      // bytes a commit message may have
 constexpr u32 kFieldMost = 8;               // rows the message field grows to (then it scrolls)
 

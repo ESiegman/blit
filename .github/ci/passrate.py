@@ -9,6 +9,12 @@ passed at once, passed only when run again (flaky), failed, or skipped, on
 each kind of machine. Appended to $GITHUB_STEP_SUMMARY when there is one.
 Reads with `gh api`, so it needs gh signed in to an account that can read
 the repository's Actions (in CI, GH_TOKEN).
+
+With --issues, each test that passed at once less than 95% of the times it
+ran (in 5 runs or more) on a machine gets an issue, labelled flaky, or has
+its open one brought up to date ("Flaky: `test` on machine"), so that it is
+fixed rather than hidden by the retry; and one of them that is back above
+95% gets a comment saying so.
 """
 
 import collections
@@ -27,7 +33,43 @@ def gh(path, raw=False):
     return out if raw else json.loads(out)
 
 
+FLAKY_BELOW = 95.0
+FLAKY_RUNS = 5
+
+
+def issues(rows, counted):
+    """Each flaky test's issue opened or brought up to date (gh, GH_TOKEN with issues: write)."""
+    subprocess.call(["gh", "label", "create", "flaky", "--repo", REPO, "--color", "FBCA04", "--description", "A test that passes at once less than 95% of the time"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open_ = json.loads(subprocess.check_output(["gh", "issue", "list", "--repo", REPO, "--label", "flaky", "--state", "open", "--limit", "200", "--json", "number,title"]))
+    by_key = {}
+    for i in open_:
+        if i["title"].startswith("Flaky: `"):
+            by_key[i["title"].split(" (")[0]] = i["number"]
+    flaky_now = set()
+    for rate, test, machine, c, total in rows:
+        ran = total - c["skip"]
+        if rate > 100 or ran < FLAKY_RUNS or rate >= FLAKY_BELOW:
+            continue
+        key = "Flaky: `%s` on %s" % (test, machine)
+        flaky_now.add(key)
+        title = "%s (%.0f%% at once over %d runs)" % (key, rate, ran)
+        body = ("`%s` passed at once in %.0f%% of main's last %d runs that ran it on %s (flaky, passed only when run again: %d; failed both times: %d). "
+                "The retry keeps such runs green, so a race that shows once in a few runs can merge. Made by the pass rates workflow (.github/ci/passrate.py)."
+                % (test, rate, ran, machine, c["flaky"], c["fail"]))
+        if key in by_key:
+            subprocess.call(["gh", "issue", "edit", str(by_key[key]), "--repo", REPO, "--title", title, "--body", body])
+        else:
+            subprocess.call(["gh", "issue", "create", "--repo", REPO, "--label", "flaky", "--title", title, "--body", body])
+    for key, number in by_key.items():
+        if key not in flaky_now:
+            subprocess.call(["gh", "issue", "comment", str(number), "--repo", REPO, "--body",
+                             "Back at %.0f%% or more over main's last %d runs (or no longer run): close this once it is fixed." % (FLAKY_BELOW, counted)])
+
+
 def main(argv):
+    file_issues = "--issues" in argv
+    argv = [a for a in argv if a != "--issues"]
     want = int(argv[1]) if len(argv) > 1 else 30
     runs = []
     page = 1
@@ -85,6 +127,8 @@ def main(argv):
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(text)
+    if file_issues:
+        issues(rows, counted)
     return 0
 
 

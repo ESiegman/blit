@@ -41,8 +41,6 @@ namespace {
 
 constexpr u64 kBlameAfterNs = 400'000'000;  // a blame is asked for this long after the text last changed
 constexpr u64 kGitMaxBytes = 16u << 20;     // files larger than this are not compared or blamed
-constexpr size_t kMessageMost = 10000;      // bytes a commit message may have
-constexpr u32 kFieldMost = 8;               // rows the message field grows to (then it scrolls)
 
 
 
@@ -1450,7 +1448,7 @@ void App::git_before_layout(FrameDesc& fd) {
         size_t more = 0;
         if (rows.size() > kBeforeMostRows) more = rows.size() - (kBeforeMostRows - 1), rows.resize(kBeforeMostRows - 1);
         const std::string title = h.kind == GitHunk::kAdded ? "Added since the last commit" : h.kind == GitHunk::kDeleted ? "Taken away since the last commit" : "Changed since the last commit";
-        const Hint hints[] = {{key_symbols("Enter", font), "revert"}, {"s", "stage"}, {"n p", "next, before"}, {key_symbols("Esc", font), "close"}};
+        const Hint hints[] = {{"Enter", "revert"}, {"s", "stage"}, {"n p", "next, before"}, {"Esc", "close"}};
         const u32 room = static_cast<u32>(std::max(20, (pane_->x1 - pane_->text_x) / std::max(1, cw) - 2));
         u32 widest = std::max(width_of(title), hints_width(hints, font));
         for (const auto& [text, in] : rows) widest = std::max(widest, width_of(text));

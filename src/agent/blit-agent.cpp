@@ -90,6 +90,15 @@
 #include "wave.hpp"
 #include "wavewire.hpp"
 
+// The hash of the sources this agent was built from (src/agent/check.sh
+// --hash, which src/agent/build.sh passes), kept in the binary as a string
+// so that check.sh can read it without running it: the agents kept in
+// src/agent/bin are checked against the sources they are kept with.
+#ifndef BLIT_AGENT_SOURCE
+#define BLIT_AGENT_SOURCE "unknown"
+#endif
+[[gnu::used]] static const char kAgentSource[] = "blit-agent-source " BLIT_AGENT_SOURCE;
+
 extern char** environ;
 
 namespace {

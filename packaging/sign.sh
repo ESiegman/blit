@@ -2,11 +2,16 @@
 # A release signed with the release key, where that key is kept (never on
 # GitHub), then published:
 #
-#   packaging/sign.sh v1.2.3 [SECRET_KEY]
+#   packaging/sign.sh [--resign] [--no-provenance] v1.2.3 [SECRET_KEY]
 #
 # The release workflow leaves a release a draft when packaging/release-key.pub
 # is in the sources. This fetches the draft's files (gh), checks each against
-# the SHA-256 published beside it, signs them all with minisign at once (one
+# the SHA-256 published beside it and against the build provenance the
+# release workflow attested for it (gh attestation verify: made by
+# .github/workflows/release.yml in ESiegman/blit, from which commit, said
+# before anything is signed; so a file put in the draft by anyone else, or
+# changed after the workflow made it, is refused, however good its SHA-256),
+# signs them all with minisign at once (one
 # password asked; the secret key: SECRET_KEY, or else minisign's own
 # default, ~/.minisign/minisign2.key, or ~/.minisign/minisign.key), checks
 # each signature with the public key in the sources, uploads the signatures
@@ -37,10 +42,32 @@
 #   minisign -G -p backup.pub -s /media/offline/minisign-backup.key
 #   tail -n 2 backup.pub >> packaging/release-key.pub   # (its comment and base64 lines)
 #
-# Needs gh (signed in), minisign (2.0 or later for an SLH-DSA key: brew
-# install minisign; pacman -S minisign) and shasum or sha256sum.
+# The installer (install.sh) is signed too, so that it can be checked
+# before it is run (README's install section).
+#
+# A release that has signatures already is signed again only if they are
+# still good for its files: signatures that are not (the files changed after
+# they were signed, as a release workflow run again over the release leaves
+# it) are refused, unless --resign says to sign the files as they are now.
+# --no-provenance signs a release made before its files were attested.
+#
+# Needs gh (signed in; 2.49 or later for gh attestation), minisign (2.0 or
+# later for an SLH-DSA key: brew install minisign; pacman -S minisign) and
+# shasum or sha256sum.
 set -eu
-tag=${1:?usage: packaging/sign.sh TAG [SECRET_KEY]}
+resign=0
+provenance=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --resign) resign=1 ;;
+    --no-provenance) provenance=0 ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+    esac
+    shift
+done
+repo=ESiegman/blit
+tag=${1:?usage: packaging/sign.sh [--resign] [--no-provenance] TAG [SECRET_KEY]}
 key=${2:-}
 if [ -z "$key" ]; then
     key=$HOME/.minisign/minisign2.key
@@ -58,24 +85,68 @@ if grep -q '^U0[w-z]' "$pub"; then
 fi
 if command -v sha256sum >/dev/null; then sum() { sha256sum "$1" | cut -d' ' -f1; }; else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
 
+if [ "$provenance" = 1 ]; then
+    gh attestation --help >/dev/null 2>&1 || { echo "this gh has no attestation command (2.49 or later has): update gh, or --no-provenance" >&2; exit 1; }
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-gh release download "$tag" --repo ESiegman/blit --dir files
+# (Each public key of the file on its own, the release key first, then any
+# backups: the one the secret key signs for is the one it is checked by, and
+# a signature a run before left is good if any of them takes it.)
+awk -v dir="$work" '/^untrusted comment:/ { n++ } n { print > (dir "/key-" n ".pub") }' "$pub"
+good_sig() {
+    for p in "$work"/key-*.pub; do
+        [ -f "$p" ] && minisign -V -p "$p" -m "$1" -x "$2" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+gh release download "$tag" --repo "$repo" --dir files
 cd files
-rm -f ./*.minisig ./*.minisig2  # (signatures a run before left: made again)
+# Signatures a run before left: still good for these very files, or the
+# files changed after they were signed.
+for s in ./*.minisig2 ./*.minisig; do
+    [ -f "$s" ] || continue
+    f=${s%.minisig2}
+    f=${f%.minisig}
+    if [ -f "$f" ] && good_sig "$f" "$s"; then continue; fi
+    if [ "$resign" = 0 ]; then
+        echo "$tag has a signature that is not good for its file now ($s): its files changed after they were signed. Look at why (a release workflow run again?), then --resign to sign them as they are" >&2
+        exit 1
+    fi
+done
+rm -f ./*.minisig ./*.minisig2  # (made again, all at once)
 set --
 for f in *; do
-    case $f in *.sha256 | install.sh) continue ;; esac
+    case $f in *.sha256) continue ;; esac
     [ -f "$f.sha256" ] || { echo "no $f.sha256 in the release: not signed" >&2; exit 1; }
     want=$(cut -d' ' -f1 <"$f.sha256" | tr 'A-F' 'a-f')
     [ "$(sum "$f")" = "$want" ] || { echo "$f does not match its SHA-256: not signed" >&2; exit 1; }
     set -- "$@" "$f"
 done
 [ "$#" -gt 0 ] || { echo "nothing to sign in $tag" >&2; exit 1; }
-# (Each public key of the file on its own, the release key first, then any
-# backups: the one the secret key signs for is the one it is checked by.)
-awk -v dir="$work" '/^untrusted comment:/ { n++ } n { print > (dir "/key-" n ".pub") }' "$pub"
+# Where each file came from: the release workflow's attestation of it, made
+# in this repository, from the commit it names (said, so a tag that points
+# somewhere unexpected is seen before it is signed).
+if [ "$provenance" = 1 ]; then
+    commits=
+    for f in "$@"; do
+        if ! out=$(gh attestation verify "$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --format json 2>&1); then
+            echo "$f has no good build provenance from $repo's release workflow: not signed" >&2
+            printf '%s\n' "$out" | head -5 >&2
+            exit 1
+        fi
+        c=$(printf '%s' "$out" | sed -n 's/.*"sourceRepositoryDigest": *"\([0-9a-f]*\)".*/\1/p' | head -1)
+        case " $commits " in *" $c "*) ;; *) commits="$commits $c" ;; esac
+    done
+    echo "built by $repo's release workflow from:$commits"
+    tagged=$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null || echo "?")
+    echo "$tag is at $tagged"
+    for c in $commits; do
+        [ "$c" = "$tagged" ] || { echo "a file was built from $c, not from $tag ($tagged): not signed" >&2; exit 1; }
+    done
+fi
 mine=
 for p in "$work"/key-*.pub; do
     [ -f "$p" ] || continue
@@ -88,6 +159,6 @@ for f in "$@"; do minisign -V -p "$mine" -m "$f" >/dev/null; done
 set --
 for s in ./*.minisig2 ./*.minisig; do [ -f "$s" ] && set -- "$@" "$s"; done
 [ "$#" -eq "$signed" ] || { echo "$signed files, but $# signatures made" >&2; exit 1; }
-gh release upload "$tag" --repo ESiegman/blit --clobber "$@"
-gh release edit "$tag" --repo ESiegman/blit --draft=false
+gh release upload "$tag" --repo "$repo" --clobber "$@"
+gh release edit "$tag" --repo "$repo" --draft=false
 echo "$tag: $signed files signed and the release published"

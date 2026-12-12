@@ -31,6 +31,8 @@ option(BLIT_OPTIMIZE_DEBUG "Compile a Debug build with Release's optimization, f
 option(BLIT_SANITIZE "Compile a Debug build with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s checks, for the tests" OFF)
 option(BLIT_TSAN "Compile a Debug build with ThreadSanitizer, for the tests (not with BLIT_SANITIZE)" OFF)
 option(BLIT_COVERAGE "Compile a Debug build that counts the lines it runs (gcov), for a coverage report" OFF)
+option(BLIT_PCH "Precompile src/app.hpp for the editor's App files (a faster full build)" OFF)
+option(BLIT_WERROR "Make the compiler's warnings errors in blit's own sources (CI)" OFF)
 
 # Tests and benchmarks are development tools, and only a Debug build has
 # them: the test program, the benchmark tools, and the editor's own benchmark
@@ -51,6 +53,11 @@ endif()
 # (GCC's flags are for the C++: the Metal side is Objective-C, built by
 # Apple's compiler, below.)
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow;-fno-exceptions;-fno-rtti>")
+# (CI's builds fail on a warning in blit's own code, -DBLIT_WERROR=ON:
+# third_party's libraries are compiled with -w, so never fail for theirs.)
+if(BLIT_WERROR)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
+endif()
 # A Debug build warns of more that is likely a mistake: an else-if whose
 # condition is one already tested, an if (or a ?:) whose two branches are
 # the same, && and || that cannot be what was meant, a format that is not
@@ -387,6 +394,11 @@ if(NOT WIN32)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
+  if(BLIT_DEV AND NOT APPLE)
+    # (The tests' builds use the Linux agent built here, from these sources,
+    # rather than the one kept in src/agent/bin: src/remote.cpp.)
+    set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
+  endif()
   set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
   # (The agents' sums, in a header remote.cpp includes: ccache does not
   # know of the files #embed reads, and would give back a remote.cpp
@@ -616,8 +628,8 @@ if(BLIT_DEV)
   target_sources(blit PRIVATE src/appbench.cpp src/appdrive.cpp)
 
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/tree.cpp src/git.cpp src/instance.cpp src/folds.cpp src/tests.cpp src/snippet.cpp src/asm.cpp src/notebook.cpp src/nbview.cpp src/markdown.cpp src/history.cpp src/fsio.cpp src/wrap.cpp src/dap.cpp src/look.cpp src/raster.cpp src/diagram.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp)
-  target_link_libraries(blit_fuzz PRIVATE blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/tree.cpp src/git.cpp src/instance.cpp src/folds.cpp src/tests.cpp src/snippet.cpp src/asm.cpp src/notebook.cpp src/nbview.cpp src/markdown.cpp src/fsio.cpp src/wrap.cpp src/dap.cpp src/look.cpp src/raster.cpp src/diagram.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp)
+  target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
   endif()
@@ -646,8 +658,8 @@ if(BLIT_DEV)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
   # The ISA tab's readers (src/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp src/match.cpp)
-  target_link_libraries(blit_isa_test PRIVATE blit_lsp)
+  add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp)
+  target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
   add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp src/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
@@ -823,8 +835,8 @@ if(BLIT_DEV)
   target_link_libraries(blit_hdlpkg_test PRIVATE blit_lsp blit_core)
   add_test(NAME hdlpkg COMMAND blit_hdlpkg_test ${CMAKE_SOURCE_DIR}/tests/hdlpkg)
   # C++20 module units read, the module graph (tests/cxxmodules_test.cpp).
-  add_executable(blit_cxxmodules_test tests/cxxmodules_test.cpp src/cxxmodules.cpp)
-  target_link_libraries(blit_cxxmodules_test PRIVATE blit_core)
+  add_executable(blit_cxxmodules_test tests/cxxmodules_test.cpp)
+  target_link_libraries(blit_cxxmodules_test PRIVATE blit_lsp blit_core)
   add_test(NAME cxxmodules COMMAND blit_cxxmodules_test ${CMAKE_SOURCE_DIR}/tests/cxxmodules)
   # PGO and BOLT: CMake's cache, the script, the times (tests/pgo_test.cpp).
   add_executable(blit_pgo_test tests/pgo_test.cpp src/pgo.cpp)
@@ -851,16 +863,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)
   add_test(NAME secboot COMMAND blit_secboot_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
-  add_executable(blit_tex_test tests/tex_test.cpp src/tex.cpp src/match.cpp)
-  target_link_libraries(blit_tex_test PRIVATE blit_core)
+  add_executable(blit_tex_test tests/tex_test.cpp src/tex.cpp)
+  target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)
   add_test(NAME tex COMMAND blit_tex_test)
   # Vitis HLS's reports, projects and steps (tests/hls_test.cpp).
   add_executable(blit_hls_test tests/hls_test.cpp src/hls.cpp)
   target_link_libraries(blit_hls_test PRIVATE blit_core)
   add_test(NAME hls COMMAND blit_hls_test ${CMAKE_SOURCE_DIR}/tests/hls)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/arraycmp.cpp src/triton.cpp src/gpukit.cpp src/isa.cpp src/asm.cpp src/match.cpp src/tracecsv.cpp src/traceindex.cpp src/fsio.cpp)
-  target_link_libraries(blit_gpumore_test PRIVATE blit_core blit_lsp SDL3::SDL3)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/arraycmp.cpp src/triton.cpp src/gpukit.cpp src/isa.cpp src/asm.cpp src/tracecsv.cpp src/traceindex.cpp src/fsio.cpp)
+  target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
   add_executable(blit_topology_test tests/topology_test.cpp src/fsio.cpp)
@@ -1067,5 +1079,73 @@ if(BLIT_DEV)
     add_executable(blit_null bench/null_app.cpp)
     target_link_libraries(blit_null PRIVATE SDL3::SDL3)
     blit_static_runtime(blit_null)
+  endif()
+endif()
+
+# src/app.hpp, which about 185 of the editor's files include (each App
+# feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
+# files, app*.cpp and main.cpp, get it precompiled; the others, which do not
+# all include it, compile as before. With ccache, set
+# CCACHE_SLOPPINESS=pch_defines,time_macros so that it caches them.
+if(BLIT_PCH)
+  get_target_property(blit_sources blit SOURCES)
+  foreach(f ${blit_sources})
+    get_filename_component(n ${f} NAME)
+    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$")
+      set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endif()
+  endforeach()
+  target_precompile_headers(blit PRIVATE src/app.hpp)
+endif()
+
+# Every program a test that is not driven runs (ctest -LE drive: the unit
+# tests and blit_fuzz, with the fake servers they start), built by
+# `cmake --build BUILD --target blit_unit_tests` without the editor (the
+# nightly's ThreadSanitizer job).
+if(BLIT_DEV)
+  get_property(blit_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  list(FILTER blit_targets INCLUDE REGEX "^blit_(.*_test|fuzz|fake.*|exr_fixture)$")
+  add_custom_target(blit_unit_tests)
+  add_dependencies(blit_unit_tests ${blit_targets})
+endif()
+
+# The editor's files that a test program, blit_fuzz or blit_bench also
+# lists, compiled once, as the editor's (its definitions, include folders
+# and options), into blit_shared: the editor takes every object, as if it
+# listed them, and the others link blit_shared_lib, which gives each only
+# the objects it uses. The agent's are not among them: they are compiled
+# with BLIT_AGENT.
+if(BLIT_DEV)
+  get_target_property(blit_sources blit SOURCES)
+  get_property(blit_users DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  list(FILTER blit_users INCLUDE REGEX "^blit_(.*_test|fuzz|bench)$")
+  set(blit_shared_sources)
+  foreach(t ${blit_users})
+    get_target_property(ts ${t} SOURCES)
+    set(mine)
+    foreach(f ${ts})
+      if(f IN_LIST blit_sources)
+        list(APPEND mine ${f})
+      endif()
+    endforeach()
+    if(mine)
+      list(REMOVE_ITEM ts ${mine})
+      set_property(TARGET ${t} PROPERTY SOURCES ${ts})
+      target_link_libraries(${t} PRIVATE blit_shared_lib)
+      list(APPEND blit_shared_sources ${mine})
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES blit_shared_sources)
+  if(blit_shared_sources)
+    get_target_property(blit_libs blit LINK_LIBRARIES)
+    add_library(blit_shared OBJECT ${blit_shared_sources})
+    target_compile_definitions(blit_shared PRIVATE $<TARGET_PROPERTY:blit,COMPILE_DEFINITIONS>)
+    target_include_directories(blit_shared PRIVATE $<TARGET_PROPERTY:blit,INCLUDE_DIRECTORIES>)
+    target_compile_options(blit_shared PRIVATE $<TARGET_PROPERTY:blit,COMPILE_OPTIONS>)
+    target_link_libraries(blit_shared PRIVATE ${blit_libs})
+    list(REMOVE_ITEM blit_sources ${blit_shared_sources})
+    set_property(TARGET blit PROPERTY SOURCES ${blit_sources} $<TARGET_OBJECTS:blit_shared>)
+    add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)
+    target_link_libraries(blit_shared_lib INTERFACE ${blit_libs})
   endif()
 endif()

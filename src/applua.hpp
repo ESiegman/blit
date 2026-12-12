@@ -160,7 +160,7 @@ inline bool pattern_matches(std::string_view pattern, std::string_view text) {
 // What went wrong in the function Lua called, for api<>() to raise once
 // that function has returned.
 inline char g_err[1024];
-inline int fail(const char* fmt, ...) {
+[[gnu::format(printf, 1, 2)]] inline int fail(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(g_err, sizeof g_err, fmt, ap);

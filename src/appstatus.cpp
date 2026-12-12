@@ -34,6 +34,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
+#include "wake.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -589,6 +590,26 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (u.colours_key != colours) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();
+                // (The first time a language shows plain for want of its
+                // grammar, said once, with the button that installs it: a
+                // fresh install from the sources has none, and "(no colours)"
+                // alone is easy to miss. Not in the tests' driven runs, whose
+                // output would change, unless they ask: BLIT_OFFER_COLOURS.)
+                static std::vector<std::string> offered;
+                const bool driven = opt_.drive && !std::getenv("BLIT_OFFER_COLOURS");
+                if (u.no_colours && !driven && !u.lang.empty() && std::ranges::find(offered, u.lang) == offered.end()) {
+                    offered.push_back(u.lang);
+                    notify_act(language_name(u.lang, cfg_.grammars) + " shows no colours: its grammar is not installed (blit builds it with the C compiler, cc)", 0,
+                               "Install colours", [this, lang = u.lang] {
+                                   const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
+                                   const GrammarSource* src = find_grammar(list, grammar_parser(list, lang));
+                                   if (!src || src->repo.empty()) return notify("No grammar is known for " + language_name(lang, cfg_.grammars), 1);
+                                   grammars_.set_notify([] { post_wake(Wake::kGrammar); });
+                                   grammars_.forgive();
+                                   grammars_.request(list, src->name);
+                                   notify("Installing the " + language_name(lang, cfg_.grammars) + " grammar\xE2\x80\xA6");
+                               });
+                }
             }
             if (text) {
                 // (HIP's files are C++'s to the grammar and clangd: named as what they are.)

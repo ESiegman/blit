@@ -199,6 +199,7 @@ def test_a_views_top(t):
     # file that wraps comes back wider with the same line at the top, and one
     # with blocks folded above its top comes back (its folds open) with that
     # line at the top. A tab not in front keeps its line too.
+    t.grammar("c", "markdown")
     setup(t)
     X = t.path("wraps")
     t.write("wraps/wrapped.md", "".join("Line %d of the file, which goes on with words for long enough that it wraps onto a second row and a third one in a view that is narrow\n" % i for i in range(1, 101)))

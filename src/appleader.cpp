@@ -1437,7 +1437,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         else if (u.prefix == "]") list = kHintsBracket, title = "Next";
         else if (u.prefix == "^W") list = kHintsWindow, title = "Window";
         else list = kHintsOperator, title = "Motions and text objects";
-        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+")});
+        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+"), {}});
         for (Row& r : rows)
             if (r.group) r.label.erase(0, 1);
         trail.push_back(u.prefix == "^W" ? "C-w" : u.prefix);

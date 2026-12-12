@@ -37,7 +37,17 @@ std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vect
 
 // The folder grammars are installed into ($XDG_DATA_HOME/blit, usually
 // ~/.local/share/blit); parsers/ and queries/ are below it.
+// BLIT_GRAMMAR_INSTALL_DIR names another for `blit --install-grammar`
+// (the release's packaging, building the grammars it carries).
 std::string grammar_dir();
+std::string grammar_install_dir();
+// The grammars a release carries beside the program, built by its packaging
+// at the revisions the list pins (so a fresh install has colours without a
+// C compiler): share/blit beside bin/ on Linux, blit.app's
+// Contents/Resources on a Mac; parsers/ and queries/ below it. Empty where
+// there are none (a build from the sources). Looked in after the folder
+// grammars are installed into.
+std::string bundled_grammar_dir();
 
 enum class GrammarState { kMissing, kOutdated, kInstalled };
 // Outdated: installed, but from another revision than the list asks for.

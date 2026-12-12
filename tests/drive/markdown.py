@@ -91,7 +91,7 @@ def limited(t, secs, size, script, file):
     """What a run printed, if it ended within secs seconds (else it is killed, as
     timeout(1) did, and none): a limit for what must not hang, not a wait."""
     b = t.blit(file, size=size)
-    timer = threading.Timer(secs, b.proc.kill)
+    timer = threading.Timer(secs * t.slowdown, b.proc.kill)
     timer.start()
     try:
         a = b._send({"script": script})

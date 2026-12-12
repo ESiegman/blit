@@ -4337,8 +4337,8 @@ struct App::CdbUi {
 };
 
 void App::cdb_check(const std::string& path) {
-    static constexpr std::string_view kHeaders[] = {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".cuh", ".tcc"};
-    for (const std::string_view h : kHeaders)
+    static constexpr std::string_view kHeaderEnds[] = {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".cuh", ".tcc"};
+    for (const std::string_view h : kHeaderEnds)
         if (path.ends_with(h)) return;
     if (!cdb_) cdb_ = std::make_shared<CdbUi>();
     if (!cdb_->asked.insert(path).second) return;
