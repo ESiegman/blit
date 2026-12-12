@@ -734,21 +734,15 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             bool said = fpga_results_take("", out + err, &fp.fpga);
             if (host.empty()) said |= sweep_fpga_files(dir, file_t0, &fp.fpga);
             fp.built = said && ran && code == 0 && !fp.fpga.empty();
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, s, r = std::move(r), fp = std::move(fp)] {
-                    s->fpga.push_back(fp);
-                    s->rows.push_back(r);
-                    if (gpukit_ && gpukit_->sweep == s) sweep_fill();
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, s, r = std::move(r), fp = std::move(fp)] {
+                s->fpga.push_back(fp);
+                s->rows.push_back(r);
+                if (gpukit_ && gpukit_->sweep == s) sweep_fill();
+            });
         }
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, s] {
+        main_.post([this, s] {
             if (gpukit_ && gpukit_->sweep == s) sweep_done();
         });
-        post_wake(Wake::kRemote);
     });
 }
 

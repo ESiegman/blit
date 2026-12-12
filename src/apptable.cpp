@@ -190,8 +190,7 @@ void App::tensorboard_open(const std::string& chosen) {
             csv = tf_table_csv(runs);
             wrote = fs_mkdirs(parent_of(out), &err) && fs_write(out, csv, &err);
         }
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, dir, out, files, runs = runs.size(), wrote, why, err] {
+        main_.post([this, dir, out, files, runs = runs.size(), wrote, why, err] {
             --copies_;
             if (!files) return notify("No TensorBoard events files in " + dir, 1);
             if (!runs) return notify("No scalars in TensorBoard's logs in " + dir + (why.empty() ? std::string() : " (" + why + ")"), 1);
@@ -202,7 +201,6 @@ void App::tensorboard_open(const std::string& chosen) {
             table_open(out);
             notify(std::to_string(runs) + (runs == 1 ? " run" : " runs") + " read: p plots a column, a Ctrl+V block several");
         });
-        post_wake(Wake::kRemote);
     });
 }
 

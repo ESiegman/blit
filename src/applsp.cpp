@@ -681,7 +681,7 @@ App::~App() {
     // (The wave views changed by hand since the last frame drew them: kept
     // all the same, by the views' thread before it stops.)
     waves_keep();
-    // (The threads that hand their news to the main thread through later_,
+    // (The threads that hand their news to the main thread through main_,
     // capturing this: stopped and joined while all they touch is here.)
     sweep_end();
     copy_threads_end();
@@ -2344,41 +2344,37 @@ bool App::format_soon(bool then_save, bool changed_only) {
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
         [this, out, err, self, id, rev, changed_only, program, host](const EngineExit& x) {
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, out, err, self, id, rev, changed_only, program, host, x] {
-                    std::erase(host_runs_, *self);
-                    self->reset();  // (it held itself, through this)
-                    const bool save_after = formatting_[id];
-                    formatting_.erase(id);
-                    ++remote_gen_;
-                    dirty_ = true;
-                    Pane* where = nullptr;
-                    size_t at = 0;
-                    Doc* d = find_doc(id, &where, &at);
-                    if (!d || !where) return;
-                    // (The document in front of its split for now, as a
-                    // save takes the one in front: the view as it was after.)
-                    Pane* const focused = pane_;
-                    Doc* const front = where->doc;
-                    pane_ = where, where->doc = d;
-                    if (d->ed.revision() == rev) {
-                        format_changed_ = changed_only;
-                        format_program_take(*d, x, std::move(*out), *err, program, host);
-                        format_changed_ = false;
-                    } else if (save_after) {
-                        notify("Changed while " + program + " formatted it: saved unformatted", 1);
-                    }
-                    if (save_after) {
-                        format_saving_ = true;  // (formatted already: not again)
-                        save();
-                        format_saving_ = false;
-                    }
-                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == d) where->doc = front;
-                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; })) pane_ = focused;
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, out, err, self, id, rev, changed_only, program, host, x] {
+                std::erase(host_runs_, *self);
+                self->reset();  // (it held itself, through this)
+                const bool save_after = formatting_[id];
+                formatting_.erase(id);
+                ++remote_gen_;
+                dirty_ = true;
+                Pane* where = nullptr;
+                size_t at = 0;
+                Doc* d = find_doc(id, &where, &at);
+                if (!d || !where) return;
+                // (The document in front of its split for now, as a
+                // save takes the one in front: the view as it was after.)
+                Pane* const focused = pane_;
+                Doc* const front = where->doc;
+                pane_ = where, where->doc = d;
+                if (d->ed.revision() == rev) {
+                    format_changed_ = changed_only;
+                    format_program_take(*d, x, std::move(*out), *err, program, host);
+                    format_changed_ = false;
+                } else if (save_after) {
+                    notify("Changed while " + program + " formatted it: saved unformatted", 1);
+                }
+                if (save_after) {
+                    format_saving_ = true;  // (formatted already: not again)
+                    save();
+                    format_saving_ = false;
+                }
+                if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == d) where->doc = front;
+                if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; })) pane_ = focused;
+            });
         });
     host_runs_.push_back(*self);
     return true;

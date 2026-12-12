@@ -231,7 +231,7 @@ set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF 
 # helpers, starting programs. The libraries above it form layers, each using
 # only those below it (CMakeLists.txt's links; .github/ci/layers.py checks
 # the includes of each library's sources against them).
-add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp src/process.cpp)
+add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp src/process.cpp src/mainqueue.cpp)
 target_include_directories(blit_base PUBLIC src)
 target_link_libraries(blit_base PUBLIC Threads::Threads)
 

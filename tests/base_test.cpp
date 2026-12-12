@@ -1,7 +1,8 @@
 // blit_base's helpers, linked alone (so that the library is seen to need
 // no other of blit's): words for sh (shell.hpp), trimming, splitting and
 // paths (strutil.hpp), CSV records (csv.hpp), JSON strings with control
-// characters in them (json.hpp), and starting programs (process.hpp).
+// characters in them (json.hpp), starting programs (process.hpp), and
+// work posted to the main thread (mainqueue.hpp).
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -9,10 +10,14 @@
 #include <unistd.h>
 #include <string>
 #include <string_view>
+#include <atomic>
+#include <memory>
+#include <thread>
 #include <vector>
 
 #include "csv.hpp"
 #include "json.hpp"
+#include "mainqueue.hpp"
 #include "process.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -142,6 +147,29 @@ int main() {
         (void)!::write(p.in, "7\n", 2);
         ::close(p.in);
         check("process_wait", std::to_string(process_wait(p.pid)), "7");
+    }
+
+    // ---- the main thread's queue
+    {
+        std::atomic<int> wakes = 0;
+        std::string ran;
+        auto q = std::make_unique<MainQueue>([&] { ++wakes; });
+        const MainQueue::Handle h = q->handle();
+        q->post([&] { ran += "a"; });
+        std::thread([&] {
+            for (int i = 0; i < 3; ++i) (void)h.post([&, i] { ran += std::to_string(i); });
+        }).join();
+        q->post([&] { ran += "b"; q->post([&] { ran += "c"; }); });
+        check("run: what was posted, in order", std::to_string(q->run()) + " " + ran, "5 a012b");
+        check("what a run posts: at the next", std::to_string(q->run()) + " " + ran, "1 a012bc");
+        check("each post wakes the main thread", std::to_string(wakes.load()), "6");
+        auto alive = std::make_shared<int>(0);
+        std::weak_ptr<int> held = alive;
+        q->post([alive = std::move(alive), &ran] { ran += "never"; });
+        q.reset();
+        check("gone: what was queued dropped, not run", ran + (held.expired() ? " freed" : " kept"), "a012bc freed");
+        check("gone: a handle posts nothing", h.post([&] { ran += "late"; }) ? "posted" : "dropped", "dropped");
+        check("gone: and wakes no one", std::to_string(wakes.load()), "7");
     }
 
     if (failed) std::printf("%d failed\n", failed);

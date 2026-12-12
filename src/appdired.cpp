@@ -71,25 +71,21 @@ void App::dired_read(Doc& d) {
     copy_thread([this, e, id](std::stop_token stop) {
         std::string text = dired_text(fs_list(e->dir));
         if (stop.stop_requested()) return;  // (blit is going: nobody to show it to)
-        {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, e, id, text = std::move(text)] {
-                --dired_busy_;
-                e->busy = false;
-                Doc* t = find_doc(id);
-                if (!t) return;
-                Editor& ed = t->ed;
-                const u64 line = ed.buf.line_of(std::min(ed.cursor(), ed.buf.size()));
-                ed.open_bytes({}, text);
-                e->marks.take(&ed, text);
-                ed.mark_saved();
-                const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0;
-                ed.move_to(ed.buf.line_start(std::min(line, last)), false);
-                if (t == pane_->doc) vim_attach();
-                dirty_ = true;
-            });
-        }
-        post_wake(Wake::kRemote);
+        main_.post([this, e, id, text = std::move(text)] {
+            --dired_busy_;
+            e->busy = false;
+            Doc* t = find_doc(id);
+            if (!t) return;
+            Editor& ed = t->ed;
+            const u64 line = ed.buf.line_of(std::min(ed.cursor(), ed.buf.size()));
+            ed.open_bytes({}, text);
+            e->marks.take(&ed, text);
+            ed.mark_saved();
+            const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0;
+            ed.move_to(ed.buf.line_start(std::min(line, last)), false);
+            if (t == pane_->doc) vim_attach();
+            dirty_ = true;
+        });
     });
 }
 
@@ -167,28 +163,22 @@ bool App::dired_apply(Doc& d) {
                     moved.emplace_back(full(ops[i].from), full(ops[i].to));
                 }
             if (!moved.empty()) {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, moved] {
+                main_.post([this, moved] {
                     for (const auto& [from, to] : moved) renamed_on_disk(from, to);
                     watch_files();  // (watched by their new names)
                 });
-                post_wake(Wake::kRemote);
             }
         }
         std::shared_ptr<LspWorkspaceEdit> imports;
         if (failed.empty() && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
-        {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, held, id, done, total = ops.size(), failed, imports] {
-                --dired_busy_;
-                held->busy = false;
-                if (!failed.empty()) notify(failed + (done ? " (" + std::to_string(done) + " of " + std::to_string(total) + " done before it)" : ""), 2);
-                else notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
-                if (Doc* t = find_doc(id)) dired_read(*t);  // (as it is now: what was done, and the rest of the edit gone)
-                if (imports && !imports->empty()) py_offer_imports(imports);
-            });
-        }
-        post_wake(Wake::kRemote);
+        main_.post([this, held, id, done, total = ops.size(), failed, imports] {
+            --dired_busy_;
+            held->busy = false;
+            if (!failed.empty()) notify(failed + (done ? " (" + std::to_string(done) + " of " + std::to_string(total) + " done before it)" : ""), 2);
+            else notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
+            if (Doc* t = find_doc(id)) dired_read(*t);  // (as it is now: what was done, and the rest of the edit gone)
+            if (imports && !imports->empty()) py_offer_imports(imports);
+        });
     });
     return true;
 }

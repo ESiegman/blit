@@ -626,8 +626,7 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
         std::weak_ptr<SvUi::Regress> weak = r;
         const std::string cname = c.name, log = dir + "/compile.log";
         r->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
+            main_.post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || rr->stopped) return;
                 if (code == 0) {
@@ -641,7 +640,6 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
                 }
                 sv_regress_next();
             });
-            post_wake(Wake::kRemote);
         }));
     }
     notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
@@ -685,8 +683,7 @@ void App::sv_regress_next() {
         r.began[i] = SDL_GetTicksNS();
         std::weak_ptr<SvUi::Regress> weak = u.reg;
         r.engines[i] = Engine::run(std::move(es), {}, [this, weak, i](const EngineExit& x) {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, weak, i, x] {
+            main_.post([this, weak, i, x] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || i >= rr->run.jobs.size()) return;
                 RegressJob& job = rr->run.jobs[i];
@@ -707,12 +704,10 @@ void App::sv_regress_next() {
                 if (const auto it = rr->engines.find(i); it != rr->engines.end()) {
                     std::shared_ptr<Engine> e = std::move(it->second);
                     rr->engines.erase(it);
-                    std::lock_guard l2(later_mu_);
-                    later_.push_back([e] {});
+                    main_.post([e] {});
                 }
                 sv_regress_next();
             });
-            post_wake(Wake::kRemote);
         });
     }
     const bool all = r.next >= r.run.jobs.size() && r.engines.empty() && !compiling;
@@ -1586,8 +1581,7 @@ void App::sv_rand_preview(u64 doc) {
                 std::lock_guard l(*mu);
                 text = *out;
             }
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, doc, text, x, tool] {
+            main_.post([this, doc, text, x, tool] {
                 sv_ui().rand_pending = false;
                 Doc* dd = find_doc(doc);
                 if (!dd || !dd->sv) return;
@@ -1606,7 +1600,6 @@ void App::sv_rand_preview(u64 doc) {
                 }
                 sv_rand_refill(*dd);
             });
-            post_wake(Wake::kRemote);
         });
     sv_rand_refill(*d);
 }

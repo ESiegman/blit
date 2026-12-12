@@ -372,8 +372,7 @@ void App::job_dump_waves() {
             if (ok && !j.out.empty()) {
                 // (The agent's writing, and the file system's catching up on a cluster: a moment.)
                 for (int i = 0; i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, path = j.out] { gpu_dump_open(path); });
+                main_.post([this, path = j.out] { gpu_dump_open(path); });
             } else if (ok) {
                 std::lock_guard lock(u->mu);
                 u->said.emplace_back("Job " + j.id + " was sent SIGQUIT; Slurm has not said where its log is", kWarn);

@@ -371,11 +371,9 @@ void App::trust_check(const std::string& dir) {
     folder_trust_later(top);  // (asked once, whatever the thread finds)
     copy_thread([this, dir](std::stop_token) {
         std::vector<std::string> files = folder_held_back(dir) || !folder_scripts_ok(dir) ? held_files(dir) : std::vector<std::string>{};
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, dir, files = std::move(files)] {
+        main_.post([this, dir, files = std::move(files)] {
             if (const std::string* root = panel_root(); root && *root == dir) trust_offer(dir, files, true);
         });
-        post_wake(Wake::kRemote);
     });
 }
 

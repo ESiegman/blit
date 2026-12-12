@@ -35,6 +35,8 @@
 #include "keymap.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "mainqueue.hpp"
+#include "wake.hpp"
 #include "project.hpp"
 #include "syntax.hpp"
 #include "remotefiles.hpp"
@@ -2413,14 +2415,16 @@ private:
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
-    std::mutex later_mu_;
-    std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
+    // Work for the main thread, from any thread (run on Wake::kMain). A
+    // worker that may outlive the App posts through main_.handle(), not
+    // through `this`: once the App goes, that is dropped, not run.
+    MainQueue main_{[] { post_wake(Wake::kMain); }};
     std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
     struct CopyThread {
         std::shared_ptr<std::atomic<bool>> ended;
         std::jthread thread;
     };
-    std::vector<CopyThread> copy_threads_;  // (after later_ and copy_said_, which they write to: joined before those go)
+    std::vector<CopyThread> copy_threads_;  // (after main_ and copy_said_, which they write to: joined before those go)
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).

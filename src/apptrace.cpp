@@ -104,26 +104,22 @@ void App::trace_open(const std::string& path) {
         std::string why;
         const bool ok = read_trace_file(path, stop, ix.get(), &about, &why);
         if (stop.stop_requested()) return;
-        {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
-                Doc* tab = find_doc(id);
-                if (!tab || !tab->trace) return;
-                TraceTab& t = *tab->trace;
-                t.loading = false;
-                if (!ok) {
-                    t.why = why;
-                    notify("Cannot read " + leaf(t.v.path) + ": " + why, 1);
-                } else {
-                    t.v.ix = std::move(ix);
-                    t.v.about = std::move(about);
-                    t.v.init();
-                }
-                ++t.gen;
-                dirty_ = true;
-            });
-        }
-        post_wake(Wake::kRemote);
+        main_.post([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
+            Doc* tab = find_doc(id);
+            if (!tab || !tab->trace) return;
+            TraceTab& t = *tab->trace;
+            t.loading = false;
+            if (!ok) {
+                t.why = why;
+                notify("Cannot read " + leaf(t.v.path) + ": " + why, 1);
+            } else {
+                t.v.ix = std::move(ix);
+                t.v.about = std::move(about);
+                t.v.init();
+            }
+            ++t.gen;
+            dirty_ = true;
+        });
     });
 }
 

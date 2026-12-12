@@ -79,6 +79,7 @@ enum class Wake : std::int32_t {
     kShare = 241,       // a shared session: a guest has come, a message, a connection gone (appshare.cpp)
     kIde = 242,         // Claude Code has connected, asked something, or gone (appide.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
+    kMain = 243,        // work posted to the main thread (App::main_, mainqueue.hpp)
 };
 
 // The main loop woken for w (from any thread): an SDL user event whose

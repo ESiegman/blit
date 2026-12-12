@@ -2727,6 +2727,10 @@ void App::handle_event(const SDL_Event& e) {
                 take_measured();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kMain)) {  // work posted to the main thread
+                if (main_.run()) dirty_ = true;
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kRemote)) {  // a connection to another machine, or a file from one, has news
                 remote_sync();
                 break;

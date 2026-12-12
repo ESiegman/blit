@@ -846,26 +846,16 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
         [this, out, err, done = std::move(done), self](const EngineExit& x) {
             const int code = x.started ? x.code : -1;
             if (code < 0 && !x.error.empty()) err->append(x.error);
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, code, out, err, done, self] {
-                    std::erase(host_runs_, *self);
-                    self->reset();  // (it held itself, through this)
-                    done(code, *out, *err);
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, code, out, err, done, self] {
+                std::erase(host_runs_, *self);
+                self->reset();  // (it held itself, through this)
+                done(code, *out, *err);
+            });
         });
     host_runs_.push_back(*self);
 }
 
 void App::copy_sync() {
-    std::vector<std::function<void()>> later;
-    {
-        std::lock_guard lock(later_mu_);
-        later.swap(later_);
-    }
-    for (std::function<void()>& f : later) f();
     std::vector<std::pair<std::string, int>> said;
     {
         std::lock_guard lock(copy_mu_);
