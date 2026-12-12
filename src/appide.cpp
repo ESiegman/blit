@@ -37,7 +37,7 @@
 #include <thread>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "buildscan.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"

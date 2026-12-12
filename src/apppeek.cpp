@@ -5,9 +5,10 @@
 // to another split. A file it opened that has changes stays, in a tab of
 // the split it was asked from.
 #include <algorithm>
+#include <cmath>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 
 namespace blit {
 

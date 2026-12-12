@@ -15,7 +15,7 @@
 #include <map>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"

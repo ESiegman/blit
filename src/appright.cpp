@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "git.hpp"
 #include "history.hpp"
 #include "lsp.hpp"

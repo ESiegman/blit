@@ -17,7 +17,7 @@
 #include <cstdlib>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 
 namespace blit {

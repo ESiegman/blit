@@ -18,7 +18,7 @@
 #include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
 #include "gpukit.hpp"

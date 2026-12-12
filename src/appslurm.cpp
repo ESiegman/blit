@@ -13,7 +13,7 @@
 #include <thread>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "remote.hpp"
 #include "slurm.hpp"
 #include "wake.hpp"

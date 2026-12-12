@@ -6,7 +6,7 @@
 #include <thread>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "dired.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"

@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"

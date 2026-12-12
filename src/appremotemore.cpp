@@ -13,7 +13,7 @@
 #include <sstream>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "wake.hpp"

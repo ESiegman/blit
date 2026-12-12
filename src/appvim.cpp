@@ -10,7 +10,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "safewrite.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "engine.hpp"
 #include "wake.hpp"
 #include "filelist.hpp"

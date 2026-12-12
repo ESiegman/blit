@@ -33,7 +33,7 @@
 #include <set>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "asm.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"

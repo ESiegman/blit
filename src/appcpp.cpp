@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "json.hpp"

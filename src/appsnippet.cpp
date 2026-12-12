@@ -9,7 +9,7 @@
 #include <ctime>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "snippet.hpp"
 
 namespace blit {

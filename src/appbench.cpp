@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "crash.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"

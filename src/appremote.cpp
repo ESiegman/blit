@@ -16,7 +16,7 @@
 #include <set>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "engine.hpp"
 #include "tabletabs.hpp"
 #include "termtabs.hpp"

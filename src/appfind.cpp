@@ -23,7 +23,7 @@
 #include <thread>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"

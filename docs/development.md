@@ -101,7 +101,8 @@ src/engine.*    engines run with no terminal tab, here or on another machine: pi
 src/buildprogress.cpp  a flash's or an FPGA load's progress read from its engine's output (each engine's shapes as a table), for the Run button and the task's row
 src/applua.cpp  scripts: the Lua state, mappings, commands, events, timers, plugins, boxes and messages
 src/luaapi.cpp  the functions scripts call (the table `blit`, all of it C++: blit ships no Lua of its own)
-src/applua.hpp  what those two share: helpers, the events, the state kept for scripts
+src/applua.hpp  what the Lua code shares: Lua's headers and helpers over them
+src/scripthooks.hpp  the scripts' state and events as the rest of App sees them (no Lua)
 src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
 src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
 src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH

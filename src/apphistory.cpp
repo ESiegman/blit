@@ -16,7 +16,7 @@
 
 #include "app.hpp"
 #include "secretscan.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"

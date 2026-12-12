@@ -8,7 +8,7 @@
 // Latin-1 cannot hold every character: a save that would lose one is
 // refused, and says so.
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 

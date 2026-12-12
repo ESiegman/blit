@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <cstdint>
@@ -16,7 +17,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "flash.hpp"
 #include "imagetabs.hpp"
 #include "look.hpp"

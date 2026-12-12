@@ -1,7 +1,7 @@
 #include "app.hpp"
 #include "loginpath.hpp"
 #include "lfs.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 
 #include "doclib.hpp"
