@@ -822,41 +822,41 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
 // folder it is in, to a place inside the tree's folder; folders that are
 // not there yet made (on this machine).
 bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
-    const std::string from = path_of(node), top = path_of(root_.get());
-    std::vector<std::string> parts;
-    {
-        const std::string base = path_of(node->parent);
-        std::string_view all = rel.starts_with('/') ? std::string_view() : std::string_view(base);
-        std::string joined = std::string(all) + "/" + rel;
-        if (is_remote(joined)) {  // (ssh://host/...: its path's parts after the host)
-            std::string host, there;
-            split_remote(joined, &host, &there);
-            joined = there;
-        }
-        size_t at = 0;
-        while (at <= joined.size()) {
-            const size_t slash = std::min(joined.find('/', at), joined.size());
-            const std::string part = joined.substr(at, slash - at);
+    // (Paths compared as written, "." and "//" left out and ".." taking the
+    // name before it away: the folder's own may have them, as a TMPDIR with
+    // a "/" at its end makes "T//x". Another machine's: its parts after the host.)
+    auto plain = [](std::string_view path) {
+        std::string head, there;
+        if (std::string host; is_remote(path) && split_remote(path, &host, &there)) head = std::string(path.substr(0, path.size() - there.size()));
+        else there = std::string(path);
+        std::vector<std::string_view> parts;
+        for (size_t at = 0; at <= there.size();) {
+            const size_t slash = std::min(there.find('/', at), there.size());
+            const std::string_view part = std::string_view(there).substr(at, slash - at);
             at = slash + 1;
-            if (part.empty() || part == ".") continue;
             if (part == "..") {
                 if (!parts.empty()) parts.pop_back();
-                continue;
+            } else if (!part.empty() && part != ".") {
+                parts.push_back(part);
             }
-            if (!usable_name(part, err)) return *err = "\"" + rel + "\" cannot be used as a name", false;
-            parts.push_back(part);
         }
+        for (const std::string_view part : parts) head += "/" + std::string(part);
+        return head;
+    };
+    for (size_t at = 0; at <= rel.size();) {
+        const size_t slash = std::min(rel.find('/', at), rel.size());
+        const std::string part = rel.substr(at, slash - at);
+        at = slash + 1;
+        if (!part.empty() && part != "." && part != ".." && !usable_name(part, err)) return *err = "\"" + rel + "\" cannot be used as a name", false;
     }
-    std::string to;
-    for (const std::string& p : parts) to += "/" + p;
-    if (is_remote(top)) {
-        std::string host, there;
-        split_remote(top, &host, &there);
-        to = top.substr(0, top.size() - there.size()) + to;
-    }
-    if (!to.starts_with(top + "/")) return *err = "\"" + rel + "\" is outside " + base_name(top) + ": a file is moved only within the folder", false;
-    if (to == from) return true;
-    if (to.starts_with(from + "/")) return *err = "\"" + node->name + "\" cannot go inside itself", false;
+    const std::string from = path_of(node), top = path_of(root_.get()), top_plain = plain(top), from_plain = plain(from);
+    std::string machine;  // (an absolute path's: on the folder's machine)
+    if (std::string host, there; is_remote(top) && split_remote(top, &host, &there)) machine = top.substr(0, top.size() - there.size());
+    const std::string to_plain = plain(rel.starts_with('/') ? machine + rel : path_of(node->parent) + "/" + rel);
+    if (!to_plain.starts_with(top_plain + "/")) return *err = "\"" + rel + "\" is outside " + base_name(top) + ": a file is moved only within the folder", false;
+    if (to_plain == from_plain) return true;
+    if (to_plain.starts_with(from_plain + "/")) return *err = "\"" + node->name + "\" cannot go inside itself", false;
+    const std::string to = (top == "/" ? std::string() : top) + to_plain.substr(top_plain.size());  // (under the folder as the tree names it)
     if (is_remote(from)) {  // (on the reader's thread: the folder it is in read again when it is done)
         Op op;
         op.change = {Change::kRenamed, from, to, {}};

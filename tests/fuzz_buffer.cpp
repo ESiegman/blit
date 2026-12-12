@@ -4125,6 +4125,19 @@ void tree_test() {
     check(tree.rename(tree.find(top + "/src/mv.c"), "../lib/mv2.c", &err) && std::filesystem::is_regular_file(top + "/lib/mv2.c") &&
               !std::filesystem::exists(top + "/src/mv.c"),
           "a rename to ../lib/mv2.c moves it, making lib");
+    {  // (The folder named with "//" in it, as a TMPDIR that ends in "/" names it: a move within it is still within it.)
+        const size_t cut = top.rfind('/');
+        const std::string slashed = top.substr(0, cut) + "//" + top.substr(cut + 1);
+        sh("touch '" + top + "/twice.txt'");
+        FileTree twice;
+        twice.set_root(slashed);
+        for (int i = 0; i < 2000 && !twice.find(slashed + "/twice.txt"); ++i) {
+            twice.poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(twice.rename(twice.find(slashed + "/twice.txt"), "src/../lib/twice.txt", &err) && std::filesystem::is_regular_file(top + "/lib/twice.txt"),
+              "a move in a folder named with \"//\" in it");
+    }
     check(!tree.rename(tree.find(top + "/src/main.cpp"), "../../out.cpp", &err) && err.find("outside") != std::string::npos, "not out of the folder");
     settle();
     // Deleted for good (where the Trash would not take it).
