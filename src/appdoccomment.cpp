@@ -1,0 +1,174 @@
+// Documentation comments from a function's signature (docstub.hpp): `/**`
+// then Enter above a C or C++ function writes its Doxygen block, `"""` then
+// Enter on the first line of a Python def its docstring (in the style
+// blit.opt.docstring.style names), `%` then Enter after a MATLAB function
+// line its help block; each as a snippet, Tab going from one place to type
+// to the next. "Document the function (Doxygen, docstring or help block)" does the
+// same for the function at (or after, in C) the cursor.
+#include <algorithm>
+
+#include "app.hpp"
+#include "docstub.hpp"
+#include "vim.hpp"
+
+namespace blit {
+
+namespace {
+
+std::string trimmed(std::string_view s) {
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
+    return std::string(s.substr(a, b - a));
+}
+
+std::string line_text(const Editor& ed, u64 l) { return ed.buf.text(ed.buf.line_start(l), ed.line_end(l) - ed.buf.line_start(l)); }
+
+std::string indent_of(const std::string& s) { return s.substr(0, s.find_first_not_of(" \t") == std::string::npos ? s.size() : s.find_first_not_of(" \t")); }
+
+bool c_like(const std::string& lang) { return lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "hip"; }
+
+// A C declaration from line `l` on: its lines to its { or ; (ten at most).
+std::string c_decl_from(const Editor& ed, u64 l) {
+    std::string out;
+    for (u64 k = l; k < ed.buf.line_count() && k < l + 10; ++k) {
+        const std::string t = line_text(ed, k);
+        out += t + " ";
+        if (t.find('{') != std::string::npos || t.find(';') != std::string::npos) break;
+    }
+    return out;
+}
+
+// A Python def that ends at line `end` (its colon), or starts at `l`: its
+// text, its lines joined, and the line it starts on.
+bool python_def_ending(const Editor& ed, u64 end, std::string* def, u64* first) {
+    std::string joined;
+    for (u64 k = end + 1; k-- > 0 && k + 8 > end;) {
+        const std::string t = trimmed(line_text(ed, k));
+        joined = t + " " + joined;
+        if (t.starts_with("def ") || t.starts_with("async def ")) {
+            *def = joined;
+            *first = k;
+            return trimmed(joined).ends_with(":");
+        }
+    }
+    return false;
+}
+
+// Its body's text (the lines after `from` further in than `indent`).
+std::string python_body(const Editor& ed, u64 from, size_t indent) {
+    std::string body;
+    for (u64 k = from; k < ed.buf.line_count() && k < from + 400; ++k) {
+        const std::string t = line_text(ed, k);
+        if (trimmed(t).empty()) continue;
+        if (indent_of(t).size() <= indent) break;
+        body += trimmed(t) + "\n";
+    }
+    return body;
+}
+
+}  // namespace
+
+bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
+    if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
+    Doc& d = *pane_->doc;
+    Editor& ed = d.ed;
+    if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
+    const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
+    const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
+    if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
+    const std::string lang = file_language();
+    const std::string ind = indent_of(before);
+    DocSig sig;
+    std::string body;
+    if (what == "/**" && c_like(lang) && (after.empty() || after == "*/")) {
+        u64 next = line + 1;
+        while (next < ed.buf.line_count() && trimmed(line_text(ed, next)).empty()) ++next;
+        if (next >= ed.buf.line_count() || !docstub_c(c_decl_from(ed, next), &sig)) return false;
+        body = docstub_text("c", sig, "");
+    } else if ((what == "\"\"\"" || what == "'''") && lang == "python" && after.find_first_not_of(what[0]) == std::string::npos && line > 0) {  // (the quotes a pair put after it too)
+        u64 above = line - 1;
+        while (above > 0 && trimmed(line_text(ed, above)).empty()) --above;
+        std::string def;
+        u64 first = 0;
+        if (!python_def_ending(ed, above, &def, &first) || ind.size() <= indent_of(line_text(ed, first)).size()) return false;
+        if (!docstub_python(def, python_body(ed, line + 1, indent_of(line_text(ed, first)).size()), &sig)) return false;
+        body = docstub_text("python", sig, cfg_.docstring_style);
+        if (what == "'''") std::ranges::replace(body, '"', '\'');
+    } else if (what == "%" && lang == "matlab" && after.empty() && line > 0) {
+        u64 above = line - 1;
+        while (above > 0 && trimmed(line_text(ed, above)).empty()) --above;
+        if (!docstub_matlab(line_text(ed, above), &sig)) return false;
+        body = docstub_text("matlab", sig, "");
+    } else {
+        return false;
+    }
+    snippet_expand(body, start + ind.size(), end, {});
+    dirty_ = true;
+    return true;
+}
+
+void App::doc_comment_insert() {
+    Doc& d = *pane_->doc;
+    Editor& ed = d.ed;
+    if (d.read_only || d.term || d.image || d.pdf || d.table) return notify("Not in a file of code", 1);
+    const std::string lang = file_language();
+    const u64 line = ed.buf.line_of(ed.cursor());
+    DocSig sig;
+    u64 at_line = 0;  // (the comment goes on a new line before this one)
+    std::string ind, body;
+    if (c_like(lang)) {
+        // (the function declared on the cursor's line or the next few)
+        for (u64 l = line; l < ed.buf.line_count() && l < line + 6 && body.empty(); ++l) {
+            const std::string t = trimmed(line_text(ed, l));
+            if (t.empty() || t.starts_with("//") || t.starts_with("*") || t.starts_with("/*") || t.starts_with("#")) continue;
+            if (docstub_c(c_decl_from(ed, l), &sig)) at_line = l, ind = indent_of(line_text(ed, l)), body = docstub_text("c", sig, "");
+        }
+        if (body.empty()) return notify("No function declared at the cursor", 1);
+    } else if (lang == "python") {
+        // (the def the cursor is in or on)
+        for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();) {
+            const std::string t = trimmed(line_text(ed, l));
+            if (!(t.starts_with("def ") || t.starts_with("async def "))) continue;
+            u64 colon = l;
+            while (colon < ed.buf.line_count() && colon < l + 8 && !trimmed(line_text(ed, colon)).ends_with(":")) ++colon;
+            std::string def;
+            u64 first = 0;
+            if (!python_def_ending(ed, colon, &def, &first)) continue;
+            const std::string def_ind = indent_of(line_text(ed, first));
+            at_line = colon + 1;
+            ind = def_ind + (d.indent_tabs ? std::string("\t") : std::string(4, ' '));
+            for (u64 b = colon + 1; b < ed.buf.line_count() && b < colon + 20; ++b)  // (the body's own indent)
+                if (const std::string bt = line_text(ed, b); !trimmed(bt).empty()) {
+                    if (indent_of(bt).size() > def_ind.size()) ind = indent_of(bt);
+                    break;
+                }
+            if (docstub_python(def, python_body(ed, colon + 1, def_ind.size()), &sig)) body = docstub_text("python", sig, cfg_.docstring_style);
+        }
+        if (body.empty()) return notify("The cursor is in no def", 1);
+    } else if (lang == "matlab") {
+        for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();)
+            if (docstub_matlab(line_text(ed, l), &sig)) {
+                at_line = l + 1;
+                ind = indent_of(line_text(ed, l));
+                if (at_line < ed.buf.line_count() && !trimmed(line_text(ed, at_line)).empty()) ind = indent_of(line_text(ed, at_line));
+                body = docstub_text("matlab", sig, "");
+            }
+        if (body.empty()) return notify("The cursor is in no function", 1);
+    } else {
+        return notify("Documentation comments are written for C, C++, Python and MATLAB", 1);
+    }
+    // (a line of its own: the comment's indent on it, the snippet after that)
+    const bool past_end = at_line >= ed.buf.line_count();
+    const u64 at = past_end ? ed.buf.size() : ed.buf.line_start(at_line);
+    const std::string nl = ed.crlf() ? "\r\n" : "\n";
+    ed.replace(at, at, past_end ? nl + ind : ind + nl);
+    const u64 from = at + (past_end ? nl.size() : 0) + ind.size();
+    ed.move_to(from, false);
+    snippet_expand(body, from, from, {});
+    dirty_ = true;
+}
+
+}  // namespace blit

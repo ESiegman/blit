@@ -19,6 +19,7 @@
 #include <cmath>
 #include <array>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -240,14 +241,30 @@ bool App::init(std::string* err) {
     cfg_ = make_config();  // the defaults; init.lua sets the rest
     init_path_ = default_init_path();
     const u64 t_script = now_ns();
-    // (A mark left while they load: still there at the next start, blit
+    // (A mark left while they load, with blit's process number in it: still
+    // there at the next start, left by a blit no longer running, blit
     // stopped while they loaded, and blit --clean, which runs none of them,
-    // is offered.)
-    const std::string loading = opt_.clean || opt_.info ? std::string() : grammar_dir() + "/scripts-loading";
-    const bool stopped_loading = !loading.empty() && kind_of(loading);
-    if (std::string ignored; !loading.empty()) fs_write(loading, "", &ignored);
+    // is offered. Not another blit's that is loading them as this one
+    // starts, nor one with another state folder's: BLIT_STATE_DIR's.)
+    const std::string state = opt_.clean || opt_.info ? std::string() : blit_state_dir();
+    const std::string loading = state.empty() ? std::string() : state + "/scripts-loading";
+    bool stopped_loading = false;
+    if (std::string was; !loading.empty() && fs_read(loading, &was)) {
+        const long pid = std::atol(was.c_str());
+#if defined(_WIN32)
+        stopped_loading = true;
+#else
+        stopped_loading = pid <= 0 || pid == static_cast<long>(::getpid()) || (::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH);
+#endif
+    }
+#if defined(_WIN32)
+    const std::string mine = "0";
+#else
+    const std::string mine = std::to_string(::getpid());
+#endif
+    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored)) fs_write(loading, mine, &ignored);
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
-    if (!loading.empty()) std::remove(loading.c_str());
+    if (std::string now; !loading.empty() && fs_read(loading, &now) && now == mine) std::remove(loading.c_str());  // (not another blit's, started since)
     if (stopped_loading)
         notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
     if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
@@ -1161,6 +1178,7 @@ void App::open_setting(const std::string& key) {
 bool App::save() {
     if (share_save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
@@ -2972,6 +2990,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
+    if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
+    if (!find_open_ && !panel_has_keyboard() && doc_comment_key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
     if (vim_owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)

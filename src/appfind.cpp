@@ -527,6 +527,20 @@ struct App::Find {
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
     std::function<void(std::vector<int>)> chose_marked;  // (one whose rows Tab marks: find_on_mark)
     std::set<u32> marked;                                 // (and the items marked)
+    // The last finder shut ("Reopen the last finder"): its kind, what was
+    // typed and the row it was on; a list of blit's own with its rows and
+    // what choosing one does (one whose rows come as it is typed asks again).
+    struct Last {
+        int mode = -1;
+        std::string typed, prompt;
+        u32 sel = 0, top = 0;
+        std::vector<std::string> items, notes;
+        std::vector<bool> heads;
+        std::function<void(int)> chose_item;
+        std::function<void(const std::string&)> typed_changed;
+        bool as_given = false;
+    };
+    Last resume;
     std::function<void(const std::string&)> typed_changed;  // (one whose rows come as it is typed: find_live_items)
     bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
     std::string waiting;    // (a list whose rows are on their way: what its empty box says meanwhile, find_wait)
@@ -981,7 +995,7 @@ void App::use_note() {
 }
 
 // The file in front pinned (at the end of the pins), or unpinned if it is
-// pinned; at most four. Said on the bottom line.
+// pinned; at most pins.max (four unless set). Said on the bottom line.
 void App::pin_toggle() {
     const Doc& d = *pane_->doc;
     if (d.ed.path.empty() || !d.title.empty()) {
@@ -992,12 +1006,12 @@ void App::pin_toggle() {
     if (const auto it = std::ranges::find(pins_, full); it != pins_.end()) {
         pins_.erase(it);
         notify("Unpinned " + name);
-    } else if (pins_.size() >= 4) {
-        notify("Four files are pinned: unpin one first", 1);
+    } else if (pins_.size() >= cfg_.pins_max) {
+        notify(std::to_string(pins_.size()) + " files are pinned: unpin one first, or raise blit.opt.pins.max (Edit the pinned files lists them)", 1);
         return;
     } else {
         pins_.push_back(full);
-        notify("Pinned " + name + " (" + chord_text(static_cast<SDL_Keycode>(SDLK_0 + pins_.size()), SDL_KMOD_ALT) + ")");
+        notify("Pinned " + name + (pins_.size() <= 4 ? " (" + chord_text(static_cast<SDL_Keycode>(SDLK_0 + pins_.size()), SDL_KMOD_ALT) + ")" : " (" + std::to_string(pins_.size()) + ": in Go to file's list)"));
     }
     dirty_ = true;
 }
@@ -1010,6 +1024,53 @@ void App::pin_go(size_t n) {
     remember_place();  // (Ctrl-O comes back from it)
     open_path(pins_[n].c_str());
     dirty_ = true;
+}
+
+// The pinned files as text, a path a line, in their order: lines moved,
+// taken away or added, then saved, are the pins.
+void App::pins_edit() {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->pins_list) {
+                focus_pane(p.get());
+                tab_show(i);
+                return;
+            }
+    std::string text;
+    for (const std::string& pin : pins_) text += pin + "\n";
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "Pinned files";
+    d->pins_list = true;
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    notify("A path a line, in order (the first four on Alt-1 to Alt-4): save to keep them");
+}
+
+bool App::pins_apply(Doc& d) {
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    std::vector<std::string> pins;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r')) line.pop_back();
+        line.erase(0, std::min(line.find_first_not_of(" \t"), line.size()));
+        at = end + 1;
+        if (line.empty()) continue;
+        line = full_path(line);
+        if (std::ranges::find(pins, line) == pins.end()) pins.push_back(std::move(line));
+    }
+    if (pins.size() > cfg_.pins_max) {
+        notify(std::to_string(pins.size()) + " files, but blit.opt.pins.max is " + std::to_string(cfg_.pins_max) + ": take some away, or raise it", 1);
+        return false;
+    }
+    pins_ = std::move(pins);
+    d.ed.mark_saved();
+    notify(pins_.empty() ? std::string("No file is pinned") : std::to_string(pins_.size()) + (pins_.size() == 1 ? " file pinned" : " files pinned"));
+    dirty_ = true;
+    return true;
 }
 
 std::string App::pins_dump() const {
@@ -1822,6 +1883,38 @@ void App::find_open(int mode, const std::string& typed) {
     dirty_ = true;
 }
 
+void App::find_resume() {
+    Find& f = *find_;
+    if (find_open_) find_close(false);
+    const Find::Last l = f.resume;
+    if (l.mode < 0) return notify("No finder has been open yet", 1);
+    if (l.mode == kFindPick) {
+        find_choose_item(l.prompt, l.typed_changed ? std::vector<std::string>() : l.items, l.chose_item, l.typed);
+        f.all = false;  // (typed onto, as it was left)
+        if (l.typed_changed) {  // (rows that come as it is typed: asked for again)
+            f.as_given = l.as_given;
+            f.typed_changed = l.typed_changed;
+            f.typed_asked = f.typed;
+            f.typed_changed(f.typed);
+        } else {
+            if (!l.notes.empty()) find_notes(l.notes);
+            if (!l.heads.empty()) find_headings(l.heads);
+        }
+    } else {
+        if (l.mode == kFindCommand || l.mode == kFindAll) {  // (the commands' rows, as the command search makes them)
+            Find::load_commands(*this);
+            f.capture = f.chord_query = false;
+        }
+        find_open(l.mode, l.typed);
+        f.all = false;
+    }
+    // (the row it was on: kept as the rows come, where they are not here yet)
+    const size_t n = f.count();
+    f.sel = n ? std::min<u32>(l.sel, static_cast<u32>(n - 1)) : l.sel;
+    f.top = std::min(l.top, f.sel);
+    dirty_ = true;
+}
+
 void App::find_drop_script() {
     if (find_open_ && find_->script()) find_close(false);
 }
@@ -2362,6 +2455,18 @@ void App::find_close(bool chosen) {
         remote_asks();  // (another question, if there is one)
         return;
     }
+    // (what Reopen the last finder opens again: the finders that look for
+    // something, and blit's own lists, not a line asked for or a script's)
+    if (f.mode == kFindNames || f.mode == kFindText || f.mode == kFindAll || f.mode == kFindCommand ||
+        (f.mode == kFindPick && f.chose_item && !f.moved && !f.on_side && !f.chose_typed)) {
+        Find::Last& l = f.resume;
+        l = {};
+        l.mode = f.mode, l.typed = f.typed, l.sel = f.sel, l.top = f.top;
+        if (f.mode == kFindPick) {
+            l.prompt = f.prompt, l.items = f.items, l.notes = f.item_notes, l.heads = f.item_heads;
+            l.chose_item = f.chose_item, l.typed_changed = f.typed_changed, l.as_given = f.as_given;
+        }
+    }
     find_open_ = false;
     f.keep_hits();  // (for F4 to go through)
     qf_from_search();  // (and the quickfix list's: ]q, :cnext)
@@ -2844,8 +2949,7 @@ void App::find_accept() {
             return;
         }
         if (f.chose_item) {  // blit's own list
-            auto chose = std::move(f.chose_item);
-            f.chose_item = nullptr;
+            auto chose = f.chose_item;  // (a copy: the list is kept for Reopen the last finder as it shuts)
             find_close(true);
             chose(index);
             return;

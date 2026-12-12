@@ -9,6 +9,8 @@
 // read the design, or the signal is not in what it made: the lines of the
 // signal's own module that name it (hdl_drivers_text), and why.
 // blit.opt.hdl.drivers = "text" asks for those alone.
+#include <algorithm>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -18,6 +20,7 @@
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "hdlnet.hpp"
+#include "hdlyosys.hpp"
 #include "missing.hpp"
 #include "netlist.hpp"
 #include "wake.hpp"
@@ -35,6 +38,7 @@ struct HdlNetUi {
     std::mutex mu;
     std::vector<Done> done;
     std::map<std::string, int> slang;  // (under mu) whether the yosys on a host has read_slang
+    std::map<std::string, int> ghdl;   // (under mu) whether it reads VHDL (yosys_ghdl)
     std::vector<std::jthread> threads;
     int busy = 0;  // (asked, and not yet come)
 };
@@ -47,19 +51,7 @@ std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::
 
 // yosys's script that reads the design and writes it elaborated and flattened as JSON.
 std::string flat_script(bool slang, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top) {
-    std::string script;
-    if (slang) {
-        script = "read_slang --keep-hierarchy";
-        for (const std::string& i : incdirs) script += " -I " + yq(i);
-        for (const std::string& d : defines) script += " -D " + yq(d);
-        if (!top.empty()) script += " --top " + yq(top);
-    } else {
-        script = "read_verilog -sv";
-        for (const std::string& i : incdirs) script += " -I" + yq(i);
-        for (const std::string& d : defines) script += " -D" + yq(d);
-    }
-    for (const std::string& f : files) script += " " + yq(f);
-    script += "; ";
+    std::string script = hdl_yosys_read(files, incdirs, defines, top, slang);
     script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
     script += "proc; flatten; opt_clean; write_json -compat-int";
     return script;
@@ -80,6 +72,8 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
     // else as yosys finds it; never the module of the file in front for its
     // own sake, which would leave out where its signals go.)
     if (!src.listed) src.top = ix->tops.size() == 1 ? ix->tops.front() : std::string();
+    if (!src.files.empty() && std::ranges::all_of(src.files, [](const std::string& f) { return vhdl_source_name(f); }))  // (GHDL names a VHDL design's entities in lower case)
+        for (char& c : src.top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
     std::shared_ptr<HdlNetUi> keep = hdlnet_;
     std::string host, root = src.root;
@@ -135,10 +129,28 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
                 keep->slang[host] = slang;
             }
         }
+        // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
+        int ghdl = -1;
+        if (r.why.empty() && hdl_has_vhdl(files)) {
+            {
+                std::lock_guard l(keep->mu);
+                if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
+            }
+            if (ghdl < 0) {
+                ghdl = yosys_ghdl(run, host, &r.why);
+                std::lock_guard l(keep->mu);
+                if (ghdl >= 0) keep->ghdl[host] = ghdl;
+            } else if (ghdl == 0) {
+                r.why = yosys_no_ghdl(host);
+            }
+        }
         if (r.why.empty()) {
             const std::string script = flat_script(slang == 1, files, incdirs, defines, top);
             std::string out, err;
-            const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
+            std::vector<std::string> argv = {"yosys", "-q"};
+            if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
+            argv.insert(argv.end(), {"-p", script});
+            const EngineExit ex = run(argv, &out, &err);
             if (!ex.started) {
                 r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
             } else if (ex.code != 0) {
@@ -151,7 +163,7 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
                 if (!netlist_parse(std::move(out), &nl, &why)) r.why = "yosys's netlist could not be read: " + why;
                 else if (!hdl_net_rows(nl, name, decl, line, col, &r.rows, &why)) r.why = why;
             }
-            if (slang == 0 && r.why.empty()) r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
+            if (slang == 0 && r.why.empty() && !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); })) r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
         }
         {
             std::lock_guard l(keep->mu);

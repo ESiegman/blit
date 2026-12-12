@@ -148,6 +148,9 @@ struct LspServer {
     bool operator==(const LspServer&) const = default;
 };
 
+// The families init.lua's commands.<family> names (Config::cmd_family).
+inline constexpr std::string_view kCommandFamilies[] = {"verification", "instruments", "share", "architecture", "eda", "analysis"};
+
 struct Config {
     // [font]
     std::string font_family;  // family name or file path; empty = a system monospace font
@@ -172,6 +175,16 @@ struct Config {
     bool relative_numbers = true;
     bool indent_guides = true;  // a coloured line down each level of indentation
     u32 indent_width = 0;       // columns per level for those lines; 0 = worked out from each file
+    // commands.verification, .instruments, .share, .architecture, .eda and
+    // .analysis: families of commands beyond the daily work (UVM and
+    // regressions; SCPI, PPK2, CAN, BLE, USB descriptors, MCUboot, TrustZone,
+    // Wokwi; live share; the architecture tools; KiCad, SPICE, Simulink;
+    // mutation testing, Coz, RAPL, Triton and the like), offered as the
+    // project has them ("auto", the default: as without the setting), always
+    // ("on") or never ("off"), in the command search, the command menu and
+    // the menu bar. By the family's name; one not set is "auto".
+    std::map<std::string, std::string, std::less<>> cmd_family;
+    u32 pins_max = 4;           // files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
     u32 scrolloff = 0;          // lines kept in view above and below the cursor (Vim's 'scrolloff')
     // Vim's 'clipboard': "unnamedplus" (y, d, c and p with no register use
     // the system clipboard, as "+ does), "unnamed" (the same with "*: on
@@ -301,9 +314,10 @@ struct Config {
     std::string fpga_warm_build = "auto";  // a Vivado build in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
     std::string hdl_lint = "auto";   // the lint run on a saved Verilog source: "auto" (Verilator, else verible), "verilator", "verible", "none"
+    std::string docstring_style = "google";  // a Python docstring written from a def's signature (/** and """ then Enter): "google", "numpy" or "sphinx"
     std::string hdl_drivers = "design";  // gD's drivers and loads: "design" through the elaborated design (yosys), "text" the lines of its module that name it
     bool hdl_checks = true;          // blit's own checks of always blocks (latches, = and <= in the wrong kind)
-    std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (the project's own, from .blit/sim.json or its Makefile, else Icarus, else Verilator, else xsim), "icarus", "verilator", "xsim"
+    std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (the project's own, from .blit/sim.json or its Makefile, else Icarus, else Verilator, else xsim; a VHDL one GHDL, else nvc, else xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
     bool wave_source_values = true;  // the values at a wave tab's cursor after the lines of its design's source that name them
@@ -488,5 +502,11 @@ bool parse_color(std::string_view s, Rgb* out);
 // "regular" (neither italic nor bold) in any combination, separated by
 // spaces: "#908caa italic", "bold", "regular". Sets only what is named.
 bool parse_token_style(std::string_view s, ThemeColors::Entry* out);
+
+// A family's commands.<family> (Config::cmd_family): "auto", "on" or "off".
+inline std::string command_family(const Config& c, std::string_view family) {
+    const auto it = c.cmd_family.find(family);
+    return it == c.cmd_family.end() ? std::string("auto") : it->second;
+}
 
 }  // namespace blit

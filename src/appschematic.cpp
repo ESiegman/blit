@@ -1,15 +1,18 @@
-// A Verilog or SystemVerilog design's schematic in a tab of its own
+// A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own
 // (schematic.hpp draws it, netlist.hpp reads yosys's netlist). "Show the
 // schematic" runs yosys on the project's sources (its file list, filelist.hpp,
-// else the .sv and .v files in the file's folder), with its include folders
+// else the .sv, .v and .vhd files in the file's folder), with its include folders
 // and defines, on a thread: `read_slang` where the yosys there has that
-// front end (asked once), else `read_verilog -sv`; then hierarchy, proc and
+// front end (asked once), else `read_verilog -sv`, and VHDL through GHDL's
+// plugin where it has that (hdlyosys.hpp); then hierarchy, proc and
 // opt, and the netlist as JSON. A module of it is laid out and painted on
 // another thread, and shown as a picture (the picture tab's: its zoom, its
 // moving about). Keys: h j k l choose the cell or port that way, Enter on a
 // submodule goes into it and Backspace back out, gd goes to the chosen
 // one's source, r makes the netlist again.
 #include <SDL3/SDL.h>
+
+#include <cctype>
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +26,7 @@
 #include "filelist.hpp"
 #include "fsm.hpp"
 #include "hdlindex.hpp"
+#include "hdlyosys.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "missing.hpp"
@@ -79,6 +83,7 @@ struct App::SchUi {
     std::mutex mu;
     std::vector<Done> done;
     std::map<std::string, int> slang;  // (under mu) whether yosys has read_slang: 1 yes, 0 no
+    std::map<std::string, int> ghdl;   // (under mu) whether it reads VHDL (yosys_ghdl)
     std::vector<std::jthread> threads;
     int busy = 0;
 };
@@ -122,17 +127,17 @@ bool App::hdl_sources(HdlSources* out) {
     } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
         out->files = hdl_far_files();
         out->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
-        if (out->files.empty()) return notify("No Verilog or SystemVerilog files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
+        if (out->files.empty()) return notify("No Verilog, SystemVerilog or VHDL files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
     } else {
         const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
         out->root = dir;
         for (const FsEntry& e : fs_list(dir))
-            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) out->files.push_back(dir + "/" + e.name);
-        if (out->files.empty()) return notify("No Verilog or SystemVerilog files in " + dir + ", and no file list (files.f) in the working folder", 1), false;
+            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || vhdl_source_name(e.name))) out->files.push_back(dir + "/" + e.name);
+        if (out->files.empty()) return notify("No Verilog, SystemVerilog or VHDL files in " + dir + ", and no file list (files.f) in the working folder", 1), false;
     }
     // (the top: the list's, else the module of the file in front that no
     // other module instantiates, else the file's first module)
-    if (out->top.empty() && (here.ends_with(".sv") || here.ends_with(".v")) && std::ranges::find(out->files, here) != out->files.end()) {
+    if (out->top.empty() && (here.ends_with(".sv") || here.ends_with(".v") || vhdl_source_name(here)) && std::ranges::find(out->files, here) != out->files.end()) {
         const std::string text = pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 1u << 20));
         if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
             for (const std::string& t : ix->tops)
@@ -213,6 +218,8 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
         for (const NlModule& m : v.nl->modules)
             if (m.top) top = m.name;
     std::vector<std::string> files = v.files, incdirs = v.incdirs, defines = v.defines;
+    if (!files.empty() && std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); }))  // (GHDL names a VHDL design's entities in lower case)
+        for (char& c : top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const bool fsm = mode == 1, gate = mode == 2;
     // (another machine's design: yosys run there, on the paths as that machine names them)
     std::string host, there_root = root;
@@ -267,28 +274,32 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
                 keep->slang[host] = slang;
             }
         }
-        if (r.why.empty()) {
-            std::string script;
-            if (slang == 1) {
-                script = "read_slang --keep-hierarchy";  // (else slang inlines the submodules: no boxes to go into)
-                for (const std::string& i : incdirs) script += " -I " + yq(i);
-                for (const std::string& dd : defines) script += " -D " + yq(dd);
-                if (!top.empty()) script += " --top " + yq(top);
-                for (const std::string& f : files) script += " " + yq(f);
-                script += "; ";
-            } else {
-                script = "read_verilog -sv";
-                for (const std::string& i : incdirs) script += " -I" + yq(i);
-                for (const std::string& dd : defines) script += " -D" + yq(dd);
-                for (const std::string& f : files) script += " " + yq(f);
-                script += "; ";
+        // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
+        int ghdl = -1;
+        if (r.why.empty() && hdl_has_vhdl(files)) {
+            {
+                std::lock_guard l(keep->mu);
+                if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
             }
+            if (ghdl < 0) {
+                ghdl = yosys_ghdl(run, host, &r.why);
+                std::lock_guard l(keep->mu);
+                if (ghdl >= 0) keep->ghdl[host] = ghdl;
+            } else if (ghdl == 0) {
+                r.why = yosys_no_ghdl(host);
+            }
+        }
+        if (r.why.empty()) {
+            std::string script = hdl_yosys_read(files, incdirs, defines, top, slang == 1);
             script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
             // (the state machines: found before opt merges their registers' enables and resets, which hides them)
             if (gate) script += "synth" + (top.empty() ? std::string(" -auto-top") : " -top " + yq(top)) + "; write_json -compat-int";  // (synth keeps the hierarchy)
             else script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
             std::string out, err;
-            const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
+            std::vector<std::string> argv = {"yosys", "-q"};
+            if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
+            argv.insert(argv.end(), {"-p", script});
+            const EngineExit ex = run(argv, &out, &err);
             if (!ex.started) {
                 r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
                 if (ex.error.find("not installed") == std::string::npos && ex.error.find("No such file") != std::string::npos) r.why = not_installed("yosys", host);
@@ -303,7 +314,7 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
                 if (netlist_parse(out, nl.get(), &why)) r.nl = std::move(nl);
                 else r.why = "yosys's netlist could not be read: " + why;
             }
-            if (slang == 0) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys here): some of it may not be";
+            if (slang == 0 && !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); })) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys here): some of it may not be";
         }
         {
             std::lock_guard l(keep->mu);

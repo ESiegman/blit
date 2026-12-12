@@ -246,6 +246,7 @@ struct Doc {
     Editor ed;
     Syntax syntax;  // after ed: it must let go of the buffer first
     Folds folds;    // what is folded away (listening to ed while there is any)
+    Folds made;     // the folds one made (zf, Vim's manual ones): kept while open too, for zc to close again
     u64 id = 0;     // stays the same however the tabs are reordered
     double scroll_x = 0, scroll_y = 0;  // the view, kept while another tab is in front
     // Shown in more than one split, the editor holds one split's cursor at a
@@ -306,6 +307,7 @@ struct Doc {
     std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
     std::shared_ptr<struct DirEdit> dired;  // a folder's tab, its entries as text to edit (appdired.cpp)
+    bool pins_list = false;  // "Edit the pinned files": saved, its lines are the pins (appfind.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
     u64 hist_rev = ~0ull, hist_ns = 0;     // the text last kept in its local history, and when (apphistory.cpp; 0: not yet this session)
@@ -780,6 +782,7 @@ private:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
+    void hdl_run_vhdl_testbench(const std::string& which);
     void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
     void hdl_fuzz_run(const std::string& top, double seconds);
     void fuzz_ended(const std::string& dir, const std::string& name, int status);
@@ -1052,6 +1055,11 @@ private:
     // is typed between them.
     bool pair_text(const char* text);
     bool pair_key(const SDL_KeyboardEvent& k);
+    bool doc_comment_key(const SDL_KeyboardEvent& k);  // Enter after /**, """ or %: a documentation comment from the function's signature (appdoccomment.cpp)
+    bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (applsp.cpp)
+    void complete_path();
+    bool ctrl_x_ = false;
+    void doc_comment_insert();
     void pairs_follow(u64 cursor_before, u64 size_before, u64 rev_before);
     // Without Vim, by the language's indentation rules (appedit.cpp): Enter
     // at a caret, and a closer typed at the start of a line.
@@ -1131,6 +1139,8 @@ private:
     void fold_open();
     void fold_toggle();
     void fold_all(bool close);
+    void fold_make(u64 line0, u64 line1);  // zf
+    void fold_unmake(bool all);            // zd, zE
     void fold_reveal();
     void fold_notes(FrameDesc& fd);
     // The marks along the scroll bar (appshape.cpp): problems, matches,
@@ -1354,7 +1364,8 @@ private:
     void find_copy_for(const std::string& from, bool here);  // (or the file a copy of it is for)
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
-    void find_drop_script();  // a script's picker that is open shuts
+    void find_drop_script();
+    void find_resume();  // "Reopen the last finder": as it was shut, what was typed and the row it was on  // a script's picker that is open shuts
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
@@ -1675,6 +1686,12 @@ private:
         const void* from = nullptr;  // (what it was made from, not to be made again from the same)
     };
     Quickfix qf_;
+    // Each split's location list (Vim's window's own quickfix list), by the
+    // split's id: :lvimgrep fills it from the file in front, and :lnext,
+    // ]l, :llist, :ldo and the rest go through it as the c ones do qf_.
+    std::unordered_map<u64, Quickfix> loc_;
+    bool loc_in_ = false;  // (qf_ is a split's location list just now: its tab is not the quickfix's)
+    bool loc_ex(const VimRequest& q);
     void qf_set(std::string title, std::vector<ResultHit> items, const void* from = nullptr);
     bool qf_go(i64 index);           // to that entry (from 0), said on the bottom line
     void qf_step(i64 by, bool ends = false);  // by entries on (or back); ends: the first (by < 0) or the last
@@ -1912,6 +1929,13 @@ private:
     void hex_struct(const std::string& spec);
     void hex_unlay();  // the struct no longer drawn over the bytes
     std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
+    std::vector<std::string> lsp_headers_missing();  // (headers on the cursor's line not found, in a firmware project: a library offered for each)
+    // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
+    bool fw_lib_system(BuildTask* build, BuildTask* compile_db);
+    void fw_lib_add(const std::string& query = {});
+    void fw_lib_search_run(const std::string& query);
+    void fw_lib_found(const std::string& system, const std::string& query, const std::string& out, bool ok);
+    void fw_lib_install_run(const std::string& system, const struct FwLib& lib);
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).
@@ -2080,6 +2104,8 @@ private:
     std::vector<std::string> pins_;
     void pin_toggle();     // the file in front pinned, or unpinned
     void pin_go(size_t n);  // (from 0)
+    void pins_edit();       // "Edit the pinned files": a tab of their paths, a line each, saved as the pins
+    bool pins_apply(Doc& d);
     std::string pins_dump() const;
     // The commands run lately from the command search, the latest first
     // (their names), kept beside `recent` (appfind.cpp).
@@ -2758,6 +2784,7 @@ private:
     struct Waves;
     void wave_names_again();
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
+    void waves_keep();  // the wave views changed by hand kept now (blit closing)
     void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
     // of tab `at` there (another machine's .csv found to be an ILA capture).
@@ -3170,6 +3197,10 @@ private:
     bool build_has_matlab() const;
     int matlab_wait_ms() const;
     void matlab_stop();
+    void matlab_start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
+    std::string matlab_far_figure(const std::string& there);
+    std::string matlab_there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
+    std::string matlab_here(const std::string& path) const;   // and back, as blit names it
     void matlab_take();
     void matlab_fail(const std::string& why);
     void matlab_pump();

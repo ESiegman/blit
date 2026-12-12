@@ -335,6 +335,60 @@ u64 address_of(std::string_view s) {
 // A pointer's value as the debuggers write it: "0x00005555...",
 // "(Item *) 0x5555...", "0x5555... \"text\"" (a char *); 0 where the value is
 // no pointer (a number, a struct's "{...}") or is NULL.
+// A value as the Variables and Watch rows show it (X): an integer's (in
+// decimal, or in hex as gdb writes a pointer) in hex (1) or binary (2),
+// what follows it kept ("65 'A'" is "0x41 'A'"); a negative one as its
+// two's complement in 32 bits where it fits there, else 64. Anything else
+// (a float, a name, a struct) as it is.
+std::string value_in(const std::string& v, u8 fmt) {
+    if (fmt == 0 || v.empty()) return v;
+    const size_t end = std::min(v.find(' '), v.size());
+    std::string_view head(v.data(), end);
+    const bool neg = head.starts_with('-');
+    if (neg) head.remove_prefix(1);
+    u64 x = 0;
+    if (head.size() > 2 && (head.starts_with("0x") || head.starts_with("0X"))) {
+        if (head.size() > 18) return v;
+        for (const char c : head.substr(2)) {
+            if (!std::isxdigit(static_cast<unsigned char>(c))) return v;
+            x = x * 16 + static_cast<u64>(std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : std::tolower(static_cast<unsigned char>(c)) - 'a' + 10);
+        }
+    } else {
+        if (head.empty() || head.size() > 20) return v;
+        for (const char c : head) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) return v;
+            const u64 next = x * 10 + static_cast<u64>(c - '0');
+            if (next / 10 != x) return v;  // (too large)
+            x = next;
+        }
+    }
+    u32 bits = 0;  // (a negative one's width)
+    if (neg && x) {
+        bits = x <= 0x80000000ull ? 32 : 64;
+        x = static_cast<u64>(-static_cast<i64>(x));
+        if (bits == 32) x &= 0xFFFFFFFFull;
+    }
+    std::string out;
+    if (fmt == 1) {
+        char buf[24];
+        std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(x));
+        out = buf;
+    } else {
+        u32 n = bits;
+        if (!n) {
+            n = 1;
+            while (n < 64 && (x >> n)) ++n;
+            n = (n + 3) / 4 * 4;
+        }
+        out = "0b";
+        for (u32 i = n; i-- > 0;) {
+            out += (x >> i) & 1 ? '1' : '0';
+            if (i && i % 4 == 0) out += '_';
+        }
+    }
+    return out + v.substr(end);
+}
+
 u64 pointer_value(std::string_view v) {
     while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
     if (v.starts_with("(")) {  // (a cast before it: a pointer's type ends in '*')
@@ -1232,6 +1286,30 @@ struct Debugger::State : DebugSession {
         bool changed = false;
     };
     std::vector<Watch> watches;
+    // How a variable's or a watch's value is shown (X): 1 in hex, 2 in
+    // binary (an integer's, worked out here), by its path ("Locals/p/x") or
+    // "watch:" and its expression; its members as it is, where they have
+    // none of their own. Kept in the session.
+    std::map<std::string, u8> formats;
+    std::string var_path(u32 i) const {
+        std::vector<std::string> path;
+        for (u32 k = 0; k <= i && k < vars.size(); ++k) {
+            path.resize(vars[k].depth);
+            path.push_back(vars[k].name);
+        }
+        std::string out;
+        for (const std::string& p : path) out += (out.empty() ? "" : "/") + p;
+        return out;
+    }
+    u8 var_format(u32 i) const {
+        for (std::string p = var_path(i); !p.empty(); p.resize(p.rfind('/') == std::string::npos ? 0 : p.rfind('/')))
+            if (const auto it = formats.find(p); it != formats.end()) return it->second;
+        return 0;
+    }
+    u8 watch_format(u32 w) const {
+        const auto it = w < watches.size() ? formats.find("watch:" + watches[w].expr) : formats.end();
+        return it == formats.end() ? 0 : it->second;
+    }
     // The panel: a row for each thing shown, and the one chosen.
     enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize, kOrigin, kOperand, kHit, kRecord, kMoreFrames };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
@@ -2225,6 +2303,7 @@ std::string Debugger::debug_session_text() const {
     }
     for (const std::string& f : u.functions) out += "function\t" + session_field(f) + "\n";
     for (const State::Watch& w : u.watches) out += "watch\t" + session_field(w.expr) + "\n";
+    for (const auto& [key, f] : u.formats) out += "valfmt\t" + std::to_string(f) + "\t" + session_field(key) + "\n";
     for (const auto& [id, c] : u.exceptions) out += "exception\t" + session_field(id) + "\t" + (c.on ? "1" : "0") + "\t" + session_field(c.cond) + "\n";
     for (const std::string& line : u.con_history) out += "console\t" + session_field(line) + "\n";
     for (const std::string& name : u.periph_pinned) out += "periphpin\t" + session_field(name) + "\n";
@@ -2241,6 +2320,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
     u.breaks.clear();
     u.functions.clear();
     u.watches.clear();
+    u.formats.clear();
     u.exceptions.clear();
     u.con_history.clear();
     u.periph_pinned.clear();
@@ -2264,6 +2344,8 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
             paths.insert(path);
         } else if (f[0] == "function" && f.size() == 1 && !rest.empty()) {
             u.functions.push_back(session_unfield(rest));
+        } else if (f[0] == "valfmt" && f.size() == 2 && !rest.empty() && (f[1] == "1" || f[1] == "2")) {
+            u.formats[session_unfield(rest)] = static_cast<u8>(f[1][0] - '0');
         } else if (f[0] == "watch" && f.size() == 1 && !rest.empty()) {
             u.watches.push_back({session_unfield(rest), {}, false, 0, 0, 0, false, {}});
         } else if (f[0] == "exception" && f.size() == 3 && !f[1].empty()) {
@@ -8157,7 +8239,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             Row& r = add(State::kVar, i, v.name, v.depth == 0 || v.unreadable || v.chunk >= 0 ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) r.after = v.value;  // (why the debugger could not read it, quieter)
             else if (v.depth > 0 && !v.value.empty() && v.value != "(read when opened)") {
-                valued(r, v.value, v.changed, v.was);
+                valued(r, value_in(v.value, u.var_format(i)), v.changed, v.was);
                 if (in_registers) {  // (a register: its number bright, its flags in words after it, quiet; no "long")
                     r.reg = true;
                     if (const size_t gap = r.value.find("  "); gap != std::string::npos) r.note = r.value.substr(gap + 2), r.value.resize(gap);
@@ -8179,13 +8261,13 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         Row& r = add(State::kWatch, i, w.expr, !known ? ink::kMuted : ink::kText);
         r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
-        else if (known) valued(r, w.value, w.changed, w.before);
+        else if (known) valued(r, value_in(w.value, u.watch_format(i)), w.changed, w.before);
         if (!known) continue;
         for (u32 k = 0; k < w.kids.size() && k < 0xFFFF; ++k) {
             const State::Var& v = w.kids[k];
             Row& kr = add(State::kWatchKid, (i << 16) | k, v.name, v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) kr.after = v.value;
-            else if (!v.value.empty()) valued(kr, v.value, false, {});
+            else if (!v.value.empty()) valued(kr, value_in(v.value, u.watch_format(i)), false, {});
             kr.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";
         }
     }
@@ -8706,6 +8788,23 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
             if (u.sel < n && u.rows[u.sel].act == State::kVar) {
                 if (k.mod & SDL_KMOD_SHIFT) debug_watch_pick(u.rows[u.sel].index);
                 else debug_watch_writes(u.rows[u.sel].index);
+            }
+            return true;
+        case SDLK_X:  // a variable's or a watch's value (its members' too) in hex, then binary, then as the debugger says
+            if (u.sel < n && (u.rows[u.sel].act == State::kVar || u.rows[u.sel].act == State::kWatch || u.rows[u.sel].act == State::kWatchKid)) {
+                const State::Row& r = u.rows[u.sel];
+                std::string key, name;
+                u8 now = 0;
+                if (r.act == State::kVar && r.index < u.vars.size()) key = u.var_path(r.index), name = u.vars[r.index].name, now = u.var_format(r.index);
+                const u32 w = r.act == State::kWatchKid ? r.index >> 16 : r.index;
+                if (r.act != State::kVar && w < u.watches.size()) key = "watch:" + u.watches[w].expr, name = u.watches[w].expr, now = u.watch_format(w);
+                if (key.empty()) return true;
+                const u8 next = static_cast<u8>((now + 1) % 3);
+                if (next == 0) u.formats.erase(key);
+                else u.formats[key] = next;
+                host_.notify(name + (next == 1 ? " in hex" : next == 2 ? " in binary" : " as the debugger shows it") + " (X: the next)");
+                ++gen_;  // (the Debug tab is drawn again only when this moves)
+                host_.redraw();
             }
             return true;
         case SDLK_T:  // a variable's value as a table (a DataFrame, an array: Python's)

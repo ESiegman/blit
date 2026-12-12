@@ -635,3 +635,19 @@ def test_undo_in_a_region_only(t):
         "zero / one / two / three / ",
         "zero / one / two / three 3 / ",
     ])
+
+
+def test_doc_comments(t):
+    # A documentation comment from the function's signature: /** then Enter
+    # above a C function (Doxygen), """ then Enter in a def (a Google-style
+    # docstring), each a snippet whose stops Tab goes through; and the
+    # command for the function at the cursor.
+    setup(t)
+    t.write("d.c", "\nint add(int a, int b) {\n    return a + b;\n}\n")
+    t.check("Doxygen above a C function", carets(t, "text:/**;key:Return;text:Adds.;key:Tab;text:first", t.path("d.c")),
+            "/** /  * @brief Adds. /  * /  * @param a first /  * @param b  /  * @return  /  */ / int add(int a, int b) { /     return a + b; / } /  @ *4:18")
+    t.write("d.py", "def area(w, h):\n    return w * h\n")
+    t.check("a docstring in a def", carets(t, "key:End;key:Return;text:\"\"\";key:Return;text:The area.", t.path("d.py")),
+            'def area(w, h): /     """The area. /  /     Args: /         w: Description. /         h: Description. /  /     Returns: /         Description. /     """ /     return w * h /  @ *2:17')
+    t.write("e.py", "def area(w, h):\n    return w * h\n")
+    t.check("the command, in a def", carets(t, "key:Down;command:Document the function (Doxygen, docstring or help block);text:Area.", t.path("e.py")).split(" / ")[1], '    """Area.')

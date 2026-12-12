@@ -492,6 +492,15 @@ struct Parser {
             c.clipboard = s;
             return;
         }
+        if (key == "pins.max") return number(key, v, 1, 99, &c.pins_max);
+        if (key.starts_with("commands.") && std::ranges::find(kCommandFamilies, key.substr(9)) != std::end(kCommandFamilies)) {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
+            c.cmd_family[std::string(key.substr(9))] = m;
+            return;
+        }
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
@@ -838,8 +847,15 @@ struct Parser {
         }
         if (key == "hdl.simulator") {
             std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim")) return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\" or \"xsim\"");
+            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim" && w != "ghdl" && w != "nvc"))
+                return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\", \"xsim\", \"ghdl\" or \"nvc\"");
             c.hdl_simulator = w;
+            return;
+        }
+        if (key == "docstring.style") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "google" && w != "numpy" && w != "sphinx")) return warn(std::string(key) + " should be \"google\", \"numpy\" or \"sphinx\"");
+            c.docstring_style = w;
             return;
         }
         if (key == "hdl.drivers") {
@@ -1300,6 +1316,13 @@ const Getter kGetters[] = {
     BLIT_GET("font.contrast", num(c.font_contrast)),
     BLIT_GET("editor.undo_levels", num(c.undo_levels)),
     BLIT_GET("editor.clipboard", str(c.clipboard)),
+    BLIT_GET("pins.max", num(c.pins_max)),
+    BLIT_GET("commands.verification", str(command_family(c, "verification"))),
+    BLIT_GET("commands.instruments", str(command_family(c, "instruments"))),
+    BLIT_GET("commands.share", str(command_family(c, "share"))),
+    BLIT_GET("commands.architecture", str(command_family(c, "architecture"))),
+    BLIT_GET("commands.eda", str(command_family(c, "eda"))),
+    BLIT_GET("commands.analysis", str(command_family(c, "analysis"))),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
@@ -1382,6 +1405,7 @@ const Getter kGetters[] = {
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),
+    BLIT_GET("docstring.style", str(c.docstring_style)),
     BLIT_GET("hdl.drivers", str(c.hdl_drivers)),
     BLIT_GET("hdl.simulator", str(c.hdl_simulator)),
     BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),

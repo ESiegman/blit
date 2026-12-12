@@ -91,6 +91,7 @@ struct VimRequest {
         kOutline,     // gO: the file's outline
         kFormat,      // gq: the lines line0 to line1, formatted by the language server
         kFold,        // zc zo za (n 0, 1, 2: the fold at the cursor closed, opened, switched), zM zR (n 3, 4: all closed, all opened)
+                      // zf zF (n 5: a fold of one's own made of lines line0 to line1), zd zE (n 6, 7: the one at the cursor, every one, taken away)
         kReload,      // :e!: the file read again, its changes here dropped
         kCommand,     // gS gL gX gC: a command of the editor's, by its name (arg; kVimCommands)
         kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
@@ -100,6 +101,7 @@ struct VimRequest {
         kRename,      // grn: the name at the cursor renamed, everywhere the language server knows it
         kActions,     // gra: the fixes and refactorings at the cursor, in a menu
         kCmdWindow,   // q: q/ q? and <C-f> on the command line: the command-line window, for kind n (':' '/' '?'), arg what was typed so far
+        kGlobalMark,  // 'A `A: a mark with a capital letter set in another file (arg the letter; n 1: to its line's first character), global_mark says where
     };
     u8 kind = 0;
     std::string arg;
@@ -199,6 +201,10 @@ public:
     void marks_for(u64 buffer, const std::string& path, const std::function<u64(u64 line, u64 col)>& off);
     // A document closed: its marks kept by its file, for when it is opened again.
     void marks_away(u64 buffer, const MarkWhere& where);
+    // A mark with a capital letter (one in all the files, as Vim's are):
+    // the document it is in and where (`buffer`, `off`), else the file a
+    // closed one is kept for (`path`, its line and byte, `buffer` 0).
+    bool global_mark(char c, u64* buffer, u64* off, std::string* path, u64* line, u64* col) const;
 
     // Another document comes to the front. suspend() is for the one that
     // was there (Insert mode ends in it); forget() instead, if it has gone;
@@ -623,6 +629,9 @@ private:
     void let(Editor& ed, std::string_view arg);  // :let @r = 'text'
     char cmd_kind_ = ':';
     std::string cmd_;
+    size_t cmd_at_ = std::string::npos;  // where on it the cursor is (a byte; npos: at its end, as it is mostly)
+    size_t cmd_cursor() const { return std::min(cmd_at_, cmd_.size()); }
+    void put_on_command(std::string_view text);
     bool cmd_selected_ = false;  // what is on it is selected: typing takes its place
     bool cmd_ctrl_r_ = false;     // <C-r> typed on it: the next key names what goes in (a register, <C-w> the word at the cursor)
     u64 cmd_origin_ = 0;  // where the cursor was when a search began

@@ -110,6 +110,28 @@ installed, its `unisim` library as a third party's, so `BUFG` and
 configuration whose simulator is `ghdl` or `nvc` (see [SystemVerilog
 verification](#systemverilog-verification)).
 
+The design tools read VHDL as they read Verilog. An entity is a module
+there: its generics are its parameters, and its architectures' signals,
+constants, enumeration types, generate and block labels and instances
+(`u : entity work.e port map (...)`, or a component's) are its own. So
+the design hierarchy, the HDL path map (a dump's `top.u_rx.state`),
+"Insert an instance of a module…" (written as `u : entity work.e
+generic map (...) port map (...);` in a VHDL file), "Add the instance's
+missing ports" (`clk => clk`, the rest `=> open`), "Write a testbench
+for a module…" (a VHDL testbench, `E_tb.vhd`, for an entity) and the
+drivers and loads (`gD`) all work on VHDL and on designs that mix the two.
+VHDL is not case sensitive, and GHDL and nvc name everything in lower
+case, so blit does too. "Run this testbench" on a VHDL testbench (an
+entity with no ports) analyses the design's VHDL files as VHDL-2008 and
+runs it with GHDL, else nvc, else Vivado's xsim (or the one
+`blit.opt.hdl.simulator` names: `"ghdl"` or `"nvc"`), its waves in
+`build/TB.vcd`. The schematic, the state machines and the drivers and
+loads through the design need yosys to read VHDL, which takes GHDL's
+yosys plugin (ghdl-yosys-plugin, part of the OSS CAD Suite): blit loads
+it with `yosys -m ghdl` where it is there, and says so where it is not.
+Formatting a VHDL file uses VSG (`vsg --fix`) where it is installed and
+`format.programs.vhdl` is not set.
+
 ### Testbenches and rerun on save
 
 **Testbenches.** A module written with no ports (`module counter_tb;`,

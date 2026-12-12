@@ -566,6 +566,7 @@ struct WaveTabs::Impl {
     }
 
     void again(WaveView& v, bool whole);
+    void keep_view(WaveView& v);  // (its view written, if changed by hand since)
     void layout(WaveView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<WaveTileJob>& want, std::vector<WaveTileJob>& later);
     void act(WaveView& v, int act);
     void add(WaveView& v, u32 var);
@@ -2106,13 +2107,20 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
         }
     }
     // The view kept, once it has been changed by hand.
-    if (v.touched && v.started) {
-        std::string text = wave_view_json(wv, saved_of(v));
-        if (text != v.written) {
-            v.written = text;
-            post({v.doc, v.view_path, std::move(text), true});
-        }
+    keep_view(v);
+}
+
+void WaveTabs::Impl::keep_view(WaveView& v) {
+    if (!v.touched || !v.started || !v.wave) return;
+    std::string text = wave_view_json(*v.wave, saved_of(v));
+    if (text != v.written) {
+        v.written = text;
+        post({v.doc, v.view_path, std::move(text), true});
     }
+}
+
+void WaveTabs::keep(std::span<WaveView* const> all) {
+    for (WaveView* v : all) impl_->keep_view(*v);
 }
 
 bool WaveTabs::hit(const WaveView& v, int px, int py) { return px >= v.x && py >= v.y && px < v.x + v.w && py < v.y + v.h; }

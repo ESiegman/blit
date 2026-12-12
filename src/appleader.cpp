@@ -126,6 +126,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fw", "save all", "Save all");
     cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
     cmd("fP", "pin / unpin", "Pin this file (or unpin it)");
+    cmd("fb", "edit pinned files", "Edit the pinned files");
     cmd("fh", "local history", "Show the file's local history");
     cmd("fu", "undo tree", "Show the undo tree");
     cmd("fX", "open as hex", "Open the file as hex");
@@ -338,6 +339,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
+    cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
     cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
@@ -506,7 +508,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
     cmd("dh", "conditional bp\xE2\x80\xA6", "Add a conditional breakpoint\xE2\x80\xA6");
     cmd("de", "logpoint\xE2\x80\xA6", "Add a logpoint\xE2\x80\xA6");
-    cmd("dH", "disable / enable all", "Disable every breakpoint (or enable them)");
+    cmd("dQ", "disable / enable all", "Disable every breakpoint (or enable them)");
     cmd("dZ", "remove all bps", "Remove every breakpoint");
     cmd("df", "break at function", "Break at a function\xE2\x80\xA6");
     cmd("dn", "step over", "Step over");
@@ -556,7 +558,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
     cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
     cmd("dI", "array as picture", "Show the array at the cursor as a picture");
-    cmd("de", "value in its view", "Show the value at the cursor in its own view");
+    cmd("dJ", "value in its view", "Show the value at the cursor in its own view");
     cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
@@ -635,6 +637,7 @@ std::vector<Leaf> leader_tree() {
 
     group("h", "hardware");
     cmd("hf", "flash board", "Flash the board");
+    cmd("h+", "add library\xE2\x80\xA6", "Add a library to the project\xE2\x80\xA6");
     cmd("hF", "flash anyway", "Flash anyway");
     cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
     cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");
@@ -816,6 +819,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");
     cmd("se", "everything", "Search everywhere");
+    cmd("su", "resume last finder", "Reopen the last finder");
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
     cmd("sK", "key conflicts", "Show the key conflicts");

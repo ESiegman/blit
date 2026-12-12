@@ -540,8 +540,9 @@ void App::commands_create() {
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
     own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
-    // Pinned files: up to four per project folder, each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
+    // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
     own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
+    own("Edit the pinned files", {}, [this] { pins_edit(); });
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
@@ -680,6 +681,7 @@ void App::commands_create() {
     own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
+    own("Reopen the last finder", {}, [this] { find_resume(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
     // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)
@@ -940,6 +942,7 @@ void App::commands_create() {
     own("Find the project's Python again", {}, [this] { py_again(true); });
     own("Show the Python packages", {}, [this] { py_packages(); });
     own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_lib_add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     own("Build the Python package", {}, [this] { py_build_dist(); });
     own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
     own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
@@ -1250,6 +1253,7 @@ void App::commands_create() {
     own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
+    own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comment_insert(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {

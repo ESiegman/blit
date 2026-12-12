@@ -29,6 +29,7 @@ constexpr char kOpSurround = 3;      // "ys": what it goes over gets a pair of c
 constexpr char kOpSurroundLines = 4; // "yS": the same, the text on lines of its own between them, a level in
 constexpr char kOpExchange = 5;      // "cx": the first time marks the text, the second swaps the two
 constexpr char kOpPlace = 6;         // "zq": a cursor at each place a motion goes to, again and again
+constexpr char kOpFold = 7;          // "zf": the lines it goes over folded (a fold of one's own, Vim's manual one)
 constexpr u32 kBack = 8;             // the Backspace key, as a motion
 
 std::string_view trimmed(std::string_view s) {
@@ -1556,7 +1557,7 @@ std::string Vim::showcmd() const { return shown_; }
 
 int Vim::status_cursor() const {
     if (mode_ != kCommand) return -1;
-    return 1 + static_cast<int>(columns_in(cmd_, 1, 8));  // (in cells: a wide character two, a mark none)
+    return 1 + static_cast<int>(columns_in(std::string_view(cmd_).substr(0, cmd_cursor()), 1, 8));  // (in cells: a wide character two, a mark none)
 }
 
 void Vim::suspend(Editor& ed) {
@@ -3316,6 +3317,11 @@ void Vim::operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise) {
     const u64 size = ed.buf.size();
     hi = std::min(hi, size);
     if (op == kOpPlace) return;  // (zq with a text object: not a motion to go on with)
+    if (op == kOpFold) {  // (asked of the application, which keeps the folds; a file that cannot be changed folds too)
+        const u64 first = ed.buf.line_of(lo), last = hi > lo ? ed.buf.line_of(hi - 1) : first;
+        requests_.push_back({VimRequest::kFold, {}, 5, false, false, {}, first, last, true});
+        return;
+    }
     if (op != 'y' && refuse()) return;
     if (op == kOpSurround || op == kOpSurroundLines) {
         surround_.waiting = true;
@@ -4488,6 +4494,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         cmd_return_ = back;
         cmd_kind_ = kind;
         cmd_.clear();
+        cmd_at_ = std::string::npos;
         cmd_selected_ = false;
         cmd_origin_ = cur;
         saved_pattern_ = pattern_;
@@ -4661,8 +4668,15 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 return kHandled;
             case kMarkSet:
                 if (c >= 128) return done();  // (a mark is named by an ASCII character)
-                if (c == '\'' || c == '`') prev_jump_ = cur;
-                else marks_[buffer_id * 256 + (c & 0xFF)] = cur;
+                if (c == '\'' || c == '`') {
+                    prev_jump_ = cur;
+                } else {
+                    if (c >= 'A' && c <= 'Z') {  // (a capital's: one in all the files, taken from where it was)
+                        std::erase_if(marks_, [&](const auto& m) { return (m.first & 0xFF) == c; });
+                        for (auto& [path, those] : file_marks_) std::erase_if(those, [&](const FileMark& f) { return f.name == static_cast<char>(c); });
+                    }
+                    marks_[buffer_id * 256 + (c & 0xFF)] = cur;
+                }
                 return done();
             case kMarkJump: {
                 // A mark set with "m", or one of those Vim keeps: where the last
@@ -4675,6 +4689,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 else if (c == '<') at = std::min(last_vstart_, last_vend_);
                 else if (c == '>') at = std::max(last_vstart_, last_vend_);
                 else if (const auto it = marks_.find(buffer_id * 256 + (c & 0xFF)); c < 128 && it != marks_.end()) at = it->second;
+                if (at == kNone && c >= 'A' && c <= 'Z') {  // (a capital's in another file: the editor opens it)
+                    u64 b = 0, o = 0, l = 0, col = 0;
+                    std::string path;
+                    if (op_ || !global_mark(static_cast<char>(c), &b, &o, &path, &l, &col)) {
+                        message_ = op_ ? "E20: Mark not set (in this file)" : "E20: Mark not set";
+                        return fail();
+                    }
+                    requests_.push_back({VimRequest::kGlobalMark, std::string(1, static_cast<char>(c)), await_key_ == '\'' ? 1 : 0});
+                    return done();
+                }
                 if (at == kNone || c >= 128) {
                     message_ = "E20: Mark not set";
                     return fail();
@@ -4801,6 +4825,27 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 if (await_key_ == 'Z') {
                     if (c == 'Z') requests_.push_back({VimRequest::kSave, {}, 0, false, true});
                     else if (c == 'Q') requests_.push_back({VimRequest::kClose, {}, 0, true, false});
+                    return done();
+                }
+                if (c == 'f') {  // zf{motion}: a fold of the lines it goes over, closed (in Visual mode, of what is selected)
+                    if (visual()) {
+                        u64 lo, hi;
+                        visual_range(ed, &lo, &hi);
+                        leave_visual(ed);
+                        operate(ed, kOpFold, lo, hi, true);
+                        return done();
+                    }
+                    op_ = kOpFold;
+                    return kHandled;
+                }
+                if (c == 'F') {  // zF: a fold of [count] lines from the cursor's
+                    u64 lo, hi;
+                    lines_from(line, static_cast<u32>(std::min<u64>(total(), n - line)), &lo, &hi);
+                    operate(ed, kOpFold, lo, hi, true);
+                    return done();
+                }
+                if (c == 'd' || c == 'E') {  // zd: the fold at the cursor taken away (its lines shown); zE: every one
+                    requests_.push_back({VimRequest::kFold, {}, c == 'd' ? 6 : 7});
                     return done();
                 }
                 if (c == 'q') {  // zq{motion}: a cursor at each place the motion goes to (in Visual mode, within what is selected)
@@ -5659,6 +5704,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         // ([c ]c: to the git change before and after, as in Vim's diff mode.)
         case kLB | 'c': requests_.push_back({VimRequest::kChange, {}, -static_cast<i64>(times)}); return done();
         case kRB | 'c': requests_.push_back({VimRequest::kChange, {}, static_cast<i64>(times)}); return done();
+        // ([l ]l, [L ]L: the same for the location list, as :lprev :lnext :lfirst :llast.)
+        case kLB | 'l':
+        case kRB | 'l':
+        case kLB | 'L':
+        case kRB | 'L': {
+            VimRequest q{VimRequest::kEx, c == (kLB | 'l') || c == (kRB | 'l') ? std::to_string(times) : std::string()};
+            q.name = c == (kLB | 'l') ? "lprev" : c == (kRB | 'l') ? "lnext" : c == (kLB | 'L') ? "lfirst" : "llast";
+            requests_.push_back(std::move(q));
+            return done();
+        }
         // ([q ]q: the quickfix list's entry before and after, [Q ]Q its first and last, as :cprev :cnext :cfirst :clast.)
         case kLB | 'q':
         case kRB | 'q':
@@ -5722,6 +5777,7 @@ void Vim::open_command(Editor& ed, char kind, std::string_view text, bool select
     cmd_return_ = kNormal;
     cmd_kind_ = kind;
     cmd_ = std::string(text);
+    cmd_at_ = std::string::npos;
     cmd_selected_ = selected && !cmd_.empty();
     cmd_origin_ = ed.cursor();
     saved_pattern_ = pattern_;
@@ -5759,6 +5815,22 @@ void Vim::incsearch(Editor& ed) {
     go(ed, hit == kNone ? cmd_origin_ : hit);
     mode_ = keep;
     jumped_ = true;  // (to the match, or back: shown as a jump's place is)
+}
+
+// Text typed or put on the command line, at its cursor.
+void Vim::put_on_command(std::string_view text) {
+    const size_t at = cmd_cursor();
+    cmd_.insert(at, text);
+    cmd_at_ = at + text.size() >= cmd_.size() ? std::string::npos : at + text.size();
+}
+
+bool Vim::global_mark(char c, u64* buffer, u64* off, std::string* path, u64* line, u64* col) const {
+    for (const auto& [key, at] : marks_)
+        if ((key & 0xFF) == static_cast<u8>(c)) return *buffer = key / 256, *off = at, true;
+    for (const auto& [p, those] : file_marks_)
+        for (const FileMark& f : those)
+            if (f.name == c) return *buffer = 0, *path = p, *line = f.line, *col = f.col, true;
+    return false;
 }
 
 u32 Vim::command_key(Editor& ed, const VimKey& k) {
@@ -5862,7 +5934,7 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
     // takes its place, Backspace clears it, an arrow keeps it.
     if (std::exchange(cmd_selected_, false)) {
         const bool cut = k.kind == VimKey::kBackspace || (k.ctrl && (k.ch == 'h' || k.ch == 'u' || k.ch == 'w'));
-        if (cut || (k.kind == VimKey::kChar && !k.ctrl) || k.kind == VimKey::kTab || (k.ctrl && k.ch == 'r')) cmd_.clear();
+        if (cut || (k.kind == VimKey::kChar && !k.ctrl) || k.kind == VimKey::kTab || (k.ctrl && k.ch == 'r')) cmd_.clear(), cmd_at_ = std::string::npos;
         if (cut) {
             if (searching) incsearch(ed);
             return kHandled;
@@ -5891,7 +5963,7 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
         } else if (k.kind == VimKey::kChar && !k.ctrl && k.ch < 0x80) {
             if (const auto r = fetch(static_cast<char>(k.ch))) put = r->text.substr(0, r->text.find('\n'));
         }
-        cmd_ += put;
+        put_on_command(put);
         edited = !put.empty();
     } else if (k.kind == VimKey::kBackspace || (k.ctrl && k.ch == 'h')) {
         if (cmd_.empty()) {
@@ -5899,15 +5971,51 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
             if (searching) pattern_ = saved_pattern_, go(ed, cmd_origin_);
             return kHandled;
         }
-        cmd_.resize(last_char_start(cmd_));  // (a letter with its marks, an emoji with what is joined to it: one)
+        // (the character before the cursor: a letter with its marks, an emoji with what is joined to it, one)
+        const size_t at = cmd_cursor();
+        if (at == 0) return kHandled;
+        const size_t from = last_char_start(std::string_view(cmd_).substr(0, at));
+        cmd_.erase(from, at - from);
+        cmd_at_ = from;
         edited = true;
-    } else if (k.ctrl && k.ch == 'u') {
-        cmd_.clear();
+    } else if (k.kind == VimKey::kDelete) {  // (the character at the cursor)
+        const size_t at = cmd_cursor();
+        if (at < cmd_.size()) {
+            size_t to = at + 1;
+            while (to < cmd_.size() && (static_cast<unsigned char>(cmd_[to]) & 0xC0) == 0x80) ++to;
+            cmd_.erase(at, to - at);
+            cmd_at_ = at;
+            edited = true;
+        }
+    } else if (k.ctrl && k.ch == 'u') {  // (what is before the cursor)
+        cmd_.erase(0, cmd_cursor());
+        cmd_at_ = 0;
         edited = true;
-    } else if (k.ctrl && k.ch == 'w') {
-        while (!cmd_.empty() && cmd_.back() == ' ') cmd_.pop_back();
-        while (!cmd_.empty() && cmd_.back() != ' ') cmd_.pop_back();
+    } else if (k.ctrl && k.ch == 'w') {  // (the word before the cursor)
+        size_t at = cmd_cursor();
+        const size_t end = at;
+        while (at > 0 && cmd_[at - 1] == ' ') --at;
+        while (at > 0 && cmd_[at - 1] != ' ') --at;
+        cmd_.erase(at, end - at);
+        cmd_at_ = at;
         edited = true;
+    } else if (k.kind == VimKey::kLeft || k.kind == VimKey::kRight) {  // (a character back or on)
+        size_t at = cmd_cursor();
+        if (k.kind == VimKey::kLeft && at > 0) {
+            --at;
+            while (at > 0 && (static_cast<unsigned char>(cmd_[at]) & 0xC0) == 0x80) --at;
+        } else if (k.kind == VimKey::kRight && at < cmd_.size()) {
+            ++at;
+            while (at < cmd_.size() && (static_cast<unsigned char>(cmd_[at]) & 0xC0) == 0x80) ++at;
+        }
+        cmd_at_ = at;
+        return kHandled;
+    } else if (k.kind == VimKey::kHome || (k.ctrl && k.ch == 'b')) {
+        cmd_at_ = 0;
+        return kHandled;
+    } else if (k.kind == VimKey::kEnd || (k.ctrl && k.ch == 'e')) {
+        cmd_at_ = std::string::npos;
+        return kHandled;
     } else if (k.ctrl && k.ch == 'r') {
         cmd_ctrl_r_ = true;  // (the next key says what)
         return kHandled;
@@ -5919,15 +6027,16 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
             if (history_[i][0] == cmd_kind_) {
                 history_at_ = i;
                 cmd_ = history_[i].substr(1);
+                cmd_at_ = std::string::npos;
                 edited = true;
                 break;
             }
         }
     } else if (k.kind == VimKey::kChar && !k.ctrl) {
-        cmd_ += utf8_of(k.ch);
+        put_on_command(utf8_of(k.ch));
         edited = true;
     } else if (k.kind == VimKey::kTab) {
-        cmd_ += '\t';
+        put_on_command("\t");
         edited = true;
     }
     if (edited && searching) incsearch(ed);
@@ -6766,7 +6875,9 @@ void Vim::run_one(Editor& ed, std::string line) {
                    "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
                    "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
                    "cfilter", "cl", "clist", "pw", "pwd", "cd", "chd", "chdir", "lcd", "lch", "lchdir", "tcd", "tch", "tchdir", "te", "ter", "term", "terminal",
-                   "windo", "wind", "bufdo", "bufd", "tabdo", "tabd", "mak", "make", "changes", "h", "help"})) {
+                   "windo", "wind", "bufdo", "bufd", "tabdo", "tabd", "mak", "make", "changes", "h", "help",
+                   "lne", "lnext", "lp", "lprev", "lprevious", "lN", "lNext", "lNe", "lfir", "lfirst", "lr", "lrewind", "lla", "llast", "ll",
+                   "lop", "lopen", "lw", "lwindow", "lli", "llist", "ldo", "lfdo", "lfil", "lfilter", "Lfilter", "lcl", "lclose", "lv", "lvim", "lvimgrep", "lgr", "lgrep"})) {
         outside(name, arg, bang);
     } else if (is({"ret", "retab"})) {
         if (refuse()) return;

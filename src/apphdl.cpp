@@ -216,7 +216,7 @@ std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
 
 namespace {
 
-bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_with(".v") || n.ends_with(".svh") || n.ends_with(".vh"); }
+bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_with(".v") || n.ends_with(".svh") || n.ends_with(".vh") || vhdl_source_name(n); }
 
 }  // namespace
 
@@ -689,7 +689,7 @@ std::vector<HdlHierRow> slang_level(json::Value list, const HdlHierRow& r) {
 void App::hdl_hierarchy() {
     if (hdl_wait_far([this] { hdl_hierarchy(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     HdlUi& h = *hdl_;
     h.rows.clear();
     h.rows_ix = ix;
@@ -826,7 +826,7 @@ void App::hdl_go_path(const std::string& path, const std::string& file, u32 line
         }
         return notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
     }
-    if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog sources found (a file list, files.f, in the working folder)"), 1);
+    if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog or VHDL sources found (a file list, files.f, in the working folder)"), 1);
     go_to_place(at.file, at.line, at.col);
     if (what.find("not declared") != std::string::npos) notify(what, 1);
 }

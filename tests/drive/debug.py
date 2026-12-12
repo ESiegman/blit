@@ -487,6 +487,16 @@ def test_memory_length_words_and_save(t):
     t.check("the disassembly at main: its first instruction", len(shown.get("Disassembly", [[]])[0]), 1)
 
 
+def test_value_formats(t):
+    # X on a variable cycles its value: hex, binary, then as the debugger
+    # writes it (an integer's, worked out by blit); kept for the next stop.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:15;key:F5;debugwait:stopped;debugwait:answers;debugpanel;debugpick:vars:i;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4")
+    rows = [l for l in got.split(" ;; ") if "| i = " in l]
+    t.check("hex, then binary, then as it was", [re.sub(r".*\| i = (\S+).*", r"\1", l) for l in rows[-3:]], ["0x1", "0b0001", "1"])
+
+
 def test_memory(t):
     # Memory: where an expression points, the cursor on its byte; bytes written
     # there (the program goes on with them); and a variable's own (M in the Debug

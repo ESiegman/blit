@@ -980,8 +980,10 @@ void App::watch_take() {
     // A change there reads again only the tree's folders that are open,
     // and runs no `git status` (a build writes thousands of files: that
     // would be three times a second for as long as it runs).
+    // (With no top folder, only the open files' own folders are watched:
+    // none of them is a build's.)
     const auto quiet = [&](const std::string& dir) {
-        if (!dir.starts_with(root + "/")) return false;
+        if (root.empty() || !dir.starts_with(root + "/")) return false;
         for (std::string at = dir; at.size() > root.size(); at = parent_of(at)) {
             if (side_->ignored.contains(at)) return true;
             const std::string_view name = std::string_view(at).substr(at.find_last_of('/') + 1);

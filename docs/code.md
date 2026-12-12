@@ -94,8 +94,18 @@ the letters scattered, last.
 **Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
 or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
 the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
-four are pinned in each project folder, kept with its session, and Go to
-file lists them first with nothing typed, each with its key.
+four are pinned in each project folder (`blit.opt.pins.max` more: those
+past the fourth have no key, and Go to file lists them), kept with its
+session, and Go to file lists them first with nothing typed, each with its
+key. "Edit the pinned files" (`\ f m`) opens them as a list, a path a
+line: moved, taken away or added, then saved, the lines are the pins, as
+harpoon's list is.
+
+**Reopen the last finder** (`\ s u` with Vim's modes on, as Telescope's
+resume) opens the last finder shut again as it was: Go to file, Search in
+files, Search everywhere, the command search or a list of blit's own (a
+symbol picker, a choice of instances), with what was typed and the row it
+was on, so going back and forth between its results costs no retyping.
 
 **Cmd+K**, Search everywhere, finds four kinds of thing at once, each
 under its heading: files (as Go to file finds them, the best eight), the
@@ -567,6 +577,18 @@ and its lines after the first start as far in as the line it goes into.
 "Insert a snippet…" lists those for the file in front; one chosen over a
 selection has it as `TM_SELECTED_TEXT`. A trigger inside a longer word
 does nothing.
+
+**Documentation comments.** `/**` and Enter on the line above a C or C++
+function writes its Doxygen block (`@brief`, a `@param` for each
+parameter, `@return` unless it returns `void`); `"""` and Enter on the
+first line of a Python def writes its docstring (its parameters, but not
+`self` or `cls`; Returns where it is annotated or returns a value;
+Raises where it raises), in Google style, or NumPy or Sphinx style with
+`blit.opt.docstring.style = "numpy"` or `"sphinx"`; `%` and Enter on the
+line after a MATLAB `function` line writes its help block (its inputs
+and outputs). Each is a snippet: Tab goes from one place to type to the
+next. "Document the function (Doxygen, docstring or help block)" (`\ c O`)
+writes the one for the function at the cursor.
 
 **Marks along the scroll bar**, down the right edge of a file longer than
 its view, show where in the whole file the cursor is, and the problems,

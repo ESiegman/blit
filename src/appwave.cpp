@@ -110,6 +110,10 @@ struct App::Waves final : WaveTabs::Host {
 
 // The design's names for values asked again of every open dump (the
 // design's index has come since they were opened).
+void App::waves_keep() {
+    if (waves_) waves_->tabs.keep(wave_views(false));
+}
+
 void App::wave_names_again() {
     if (!waves_) return;
     for (WaveView* v : wave_views(false)) waves_->tabs.names_again(*v);

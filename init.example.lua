@@ -225,6 +225,18 @@
 -- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
 -- blit.opt.editor.clipboard = ""       -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
 -- blit.opt.editor.undo_levels = 1000   -- the most undo steps a file keeps (Vim's undolevels)
+-- blit.opt.pins.max = 4                -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
+
+---------------------------------------------------------------- commands beyond the daily work
+-- Each family's commands offered as the project has them ("auto", as without
+-- the setting), always ("on") or never ("off"), in the command search, the
+-- command menu and the menu bar. The features stay; "off" only hides them.
+-- blit.opt.commands.verification = "auto"  -- UVM, regressions, functional coverage, register maps
+-- blit.opt.commands.instruments = "auto"   -- SCPI, PPK2, CAN, BLE, USB descriptors, MCUboot, TrustZone, Wokwi
+-- blit.opt.commands.share = "auto"         -- live share
+-- blit.opt.commands.architecture = "auto"  -- the dependency matrix, files that change together, hotspots, the sketch, decision records
+-- blit.opt.commands.eda = "auto"           -- KiCad, SPICE, Simulink
+-- blit.opt.commands.analysis = "auto"      -- mutation testing, Coz, RAPL, Triton, projection boxes, variants, Vulkan's VUIDs, GitLab, SQL buffers
 
 ---------------------------------------------------------------- scrolling
 -- blit.opt.scroll.lines = 3         -- lines per mouse wheel notch

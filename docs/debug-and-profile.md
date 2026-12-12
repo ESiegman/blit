@@ -39,6 +39,7 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
 | In the Debug tab: copy a value / `name = value` / as an expression | y (or Ctrl+C) / Shift+Y / E |
 | In the Debug tab, on the stack: copy the call stack / every thread's | y / Shift+Y |
+| In the Debug tab, on a variable or a watch: its value in hex, then binary, then as the debugger writes it | X |
 
 The Debug tab's top says what F5 debugs and with what: under
 **Configuration**, the run configuration it is from and the file it is
@@ -127,6 +128,13 @@ it, Delete takes it away), and what the program printed.
   program stays stopped where it was, and blit says why. A question the
   debugger has not answered after a while (a stack, the variables) is said
   in the Debug tab, with the choice to keep waiting, end it, or see its log.
+- **Hex and binary.** X on a variable or a watch in the Debug tab shows
+  its value in hex, again in binary (grouped by four bits), and again as
+  the debugger writes it. It is an integer's that changes (a char's
+  `65 'A'` is `0x41 'A'`, a negative one its two's complement in 32 bits);
+  a struct's or a scope's members follow it unless they have one of
+  their own. The choice is kept for each variable and watch, in the
+  folder's session.
 - **Setting a value.** F2 on a variable in the Debug tab asks for its new
   value; the program goes on with it, and the frame's variables (what was
   open stays open) and the watches are read again. One typed after the

@@ -394,6 +394,11 @@ void case_names(const std::vector<Tok>& t, size_t from, size_t to, HdlModule* m)
 
 HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
     HdlFileIndex ix;
+    if (vhdl_source_name(path)) {  // (VHDL's: read with the others, hdl_index_merge)
+        ix.vhdl_path = path;
+        ix.vhdl = std::string(src);
+        return ix;
+    }
     const std::vector<Tok> t = tokens(src);
     for (size_t i = 0; i + 1 < t.size(); ++i) {
         const std::string& w = t[i].text;
@@ -542,12 +547,17 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
 
 HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files) {
     HdlIndex ix;
-    std::set<std::string_view> instantiated;
+    std::set<std::string> instantiated;
     for (const HdlFileIndex* f : files) {
         for (const auto& [type, names] : f->enums) ix.enums.try_emplace(type, names);
         for (const HdlModule& m : f->modules) ix.modules.try_emplace(m.name, m);
         for (const std::string& x : f->instantiated) instantiated.insert(x);
     }
+    // (VHDL's after every Verilog source, as one: an entity and its
+    // architectures may be in different files.)
+    for (const HdlFileIndex* f : files)
+        if (!f->vhdl_path.empty()) vhdl_index_into(f->vhdl_path, f->vhdl, &ix, &instantiated);
+    vhdl_link(&ix, &instantiated);
     for (const auto& [name, m] : ix.modules)
         if (!instantiated.contains(name)) ix.tops.push_back(name);
     return ix;

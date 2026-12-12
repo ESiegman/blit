@@ -616,7 +616,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                                });
                 }
             }
-            if (text && d.report) u.right.push_back({"Report", ink::kMuted, kNone, 2, 3});
+            if (d.report) u.right.push_back({"Report", ink::kMuted, kNone, 2, 3});  // (one blit wrote is a view too, without the text's place: said all the same)
             if (text && !page) {
                 // (A .hip.cpp is C++'s to the grammar and clangd: named as what it is. A .hip is HIP's own.)
                 const bool hip = u.lang == "cpp" && ed.path.ends_with(".hip.cpp");

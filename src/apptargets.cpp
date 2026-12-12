@@ -1263,6 +1263,29 @@ std::string App::lab_dump() {
 
 // ---------------------------------------------------------------- what the project has
 
+// The family beyond the daily work a command is of (init.lua's
+// commands.<family>, Config::cmd_family), or null.
+namespace {
+const char* command_family_of(std::string_view title) {
+    struct Family {
+        const char* name;
+        std::initializer_list<std::string_view> has;
+    };
+    static const Family kFamilies[] = {
+        {"verification", {"UVM", "uvm_config_db", "regression", "functional coverage", "register map", "constraints of the class", "Fuzz the design"}},
+        {"instruments", {"(SCPI)", "to the instrument", "PPK2", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi"}},
+        {"share", {"Share this session", "shared session"}},
+        {"architecture", {"architecture against its sketch", "dependency structure matrix", "files that change together", "hotspot map", "decision record", "cites this decision", "docs' code references"}},
+        {"eda", {"(KiCad)", "SPICE", "Simulink"}},
+        {"analysis", {"mutation", "Coz", "(RAPL)", "Triton", "projection boxes", "variant", "VUID", "(GitLab)", "Query this database in a buffer"}},
+    };
+    for (const Family& f : kFamilies)
+        for (const std::string_view s : f.has)
+            if (title.find(s) != std::string_view::npos) return f.name;
+    return nullptr;
+}
+}  // namespace
+
 // What the project has that commands need (App::CommandNeed's project
 // bits): an FPGA, HDL, a microcontroller (an STM32, an ESP32, or another:
 // an RP2040, an nRF, a Cortex-M with CMSIS), a GPU's kernels, MATLAB code.
@@ -1316,6 +1339,13 @@ u32 App::lab_have(bool ready) const {
 // file's): what it needs, by command_needs (appcommands.cpp's table, by its
 // name: never words in its title).
 bool App::lab_allows(std::string_view title) const {
+    // (A family beyond the daily work: init.lua's commands.<family> "off"
+    // hides it, "on" offers it whatever the project has.)
+    if (const char* family = command_family_of(title)) {
+        const std::string mode = command_family(cfg_, family);
+        if (mode == "off") return false;
+        if (mode == "on") return true;
+    }
     const u32 needs = command_needs(title);
     const u32 project = needs & kNeedProject;
     if (!project) return true;

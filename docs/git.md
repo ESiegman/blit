@@ -86,8 +86,8 @@ the commonest form, and the link's notice says so. Say which it is in
 init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
 host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
 default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
-`sourcehut`). Links to lines, "Git: Pull requests…" and "Show the CI runs"
-go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
+`sourcehut`). Links to lines, "Git: Pull requests…" and "CI: Show the
+runs" go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
 say that blit has no pull requests or CI runs for them.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)

@@ -106,6 +106,9 @@ public:
     void recheck(std::span<WaveView* const> all);
     // What the reading, the painters and the kept views' thread have done.
     void sync(std::span<WaveView* const> all);
+    // The views changed by hand kept now (blit closing), without waiting
+    // for a frame to draw them.
+    void keep(std::span<WaveView* const> all);
     // The views on show, each where its tab is, drawn.
     struct Placed {
         WaveView* view;

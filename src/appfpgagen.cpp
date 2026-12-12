@@ -386,7 +386,7 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
 // one, and opened.
 void App::hdl_testbench() {
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;
     for (const auto& [name, m] : ix->modules) {
         if (m.ports.empty()) continue;
@@ -405,7 +405,7 @@ void App::hdl_testbench() {
         std::string dir = src_dir;
         if (root && !is_remote(*root) && fs_kind(*root + "/tb") == 2) dir = *root + "/tb";
         else if (fs_kind(parent_of(src_dir) + "/tb") == 2) dir = parent_of(src_dir) + "/tb";
-        const std::string tb = m.name + "_tb", path = dir + "/" + tb + (sv ? ".sv" : ".v");
+        const std::string tb = m.name + "_tb", path = dir + "/" + tb + (m.vhdl ? ".vhd" : sv ? ".sv" : ".v");
         if (fs_kind(path) == 1) {
             open_path(path.c_str(), true);
             return notify(path.substr(path.rfind('/') + 1) + " is there already: opened");
@@ -420,8 +420,11 @@ void App::hdl_testbench() {
             if (!clk && is_clock(p.name)) clk = &p;
             else if (!rst && is_reset(p.name)) rst = &p;
         }
+        // (an entity's: VHDL's, GHDL's or nvc's to run; its waves where "Run this testbench" writes them)
+        std::string s = m.vhdl ? vhdl_testbench_text(m, tb, clk ? clk->name : std::string(), rst ? rst->name : std::string(), rst && low(rst->name)) : std::string();
+        if (!m.vhdl) {
         const std::string var = sv ? "logic" : "reg", net = sv ? "logic" : "wire";
-        std::string s = "// A testbench for " + m.name + " (written by blit): its clock and reset driven and its inputs 0;\n"
+        s = "// A testbench for " + m.name + " (written by blit): its clock and reset driven and its inputs 0;\n"
                         "// its waves in build/" + tb + ".vcd. Its checks go where it says.\n`timescale 1ns / 1ps\nmodule " + tb + ";\n";
         size_t w = 0;
         for (const HdlParam& p : m.params)
@@ -463,6 +466,7 @@ void App::hdl_testbench() {
         s += "        // The checks: set the inputs, wait, and compare the outputs.\n";
         s += clk ? "        repeat (10) @(posedge " + clk->name + ");\n" : "        #100;\n";
         s += "        $display(\"PASS\");\n        $finish;\n    end\nendmodule\n";
+        }
         std::string err;
         if (!fs_mkdirs(dir, &err) || !fs_write(path, s, &err)) return notify("Could not write " + path + ": " + err, 1);
         // (in the file list, where there is one: after the module's own source if it names it, else at the end)
@@ -490,13 +494,14 @@ const std::vector<std::pair<u32, std::string>>& App::hdl_benches(const Doc& d) {
     b.rev = d.ed.revision();
     b.at.clear();
     if (hdl_source(d.ed.path) && d.ed.buf.size() < (512u << 10)) b.at = testbenches(d.ed.buf.text(0, d.ed.buf.size()));
+    if (vhdl_source_name(d.ed.path) && d.ed.buf.size() < (512u << 10)) b.at = vhdl_testbenches(d.ed.path, d.ed.buf.text(0, d.ed.buf.size()));
     return b.at;
 }
 
 // A testbench's line: an open triangle in the first gutter cell (a test's
 // mark, not run yet), which runs it when clicked.
 bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
-    if (!hdl_source(d.ed.path)) return false;
+    if (!hdl_source(d.ed.path) && !vhdl_source_name(d.ed.path)) return false;
     for (const auto& [l, n] : hdl_benches(d))
         if (l == line) {
             if (name) *name = n;
@@ -515,6 +520,7 @@ bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 // its dump opens in a wave tab as it ends.
 void App::hdl_run_testbench(const std::string& which) {
     Doc* d = pane_->doc;
+    if (d && vhdl_source_name(d->ed.path)) return hdl_run_vhdl_testbench(which);  // (apphdlvhdl.cpp)
     // (No testbench in front: the project's, opened, as "Run this testbench"
     // did only with the testbench focused. One open in a tab first, else
     // those in tb/, test/, sim/ (or tb_*, *_tb anywhere at the top).)
@@ -533,7 +539,7 @@ void App::hdl_run_testbench(const std::string& which) {
                         if (dir == *rootp && n.find("_tb.") == std::string::npos && !n.starts_with("tb_")) continue;
                         found.push_back(dir + "/" + n);
                     }
-        if (found.empty()) return notify("Open a testbench (a Verilog module with no ports)", 1);
+        if (found.empty()) return notify("Open a testbench (a Verilog module or VHDL entity with no ports)", 1);
         auto run = [this, which](const std::string& path) {
             if (!open_path(path.c_str())) return;
             if (pane_->doc && hdl_source(pane_->doc->ed.path) && !hdl_benches(*pane_->doc).empty()) hdl_run_testbench(which);

@@ -177,6 +177,11 @@ Snippet parse_snippet(std::string_view body, const SnippetVars& vars) {
 void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) {
     std::string text;
     std::vector<u32> moved(s.text.size() + 1);  // each byte's place in the new text
+    // (an empty line is left empty, no blanks at its end, unless a stop is on it)
+    std::vector<bool> stop_at(s.text.size() + 1);
+    for (const Snippet::Stop& st : s.stops)
+        for (const Snippet::Span& sp : st.spans)
+            if (sp.start <= s.text.size()) stop_at[sp.start] = true;
     for (size_t k = 0; k < s.text.size(); ++k) {
         moved[k] = static_cast<u32>(text.size());
         const char c = s.text[k];
@@ -184,7 +189,7 @@ void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) 
             text += indent;
         } else {
             text += c;
-            if (c == '\n') text += lead;
+            if (c == '\n' && !(k + 1 < s.text.size() && s.text[k + 1] == '\n' && !stop_at[k + 1])) text += lead;
         }
     }
     moved[s.text.size()] = static_cast<u32>(text.size());

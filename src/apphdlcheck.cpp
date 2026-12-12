@@ -18,6 +18,7 @@
 //     name; "Connect the instance's ports to same-named signals" and "Add
 //     the instance's missing ports" for the instance at the cursor.
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -199,6 +200,7 @@ void App::hdl_source_check(const std::string& path) {
                 const auto target = ix->modules.find(in.module);
                 if (target == ix->modules.end()) continue;
                 const HdlModule& tm = target->second;
+                if (tm.vhdl && tm.ports.empty()) continue;  // (an architecture whose entity is not among the sources: its ports unknown)
                 auto add = [&](u8 severity, std::string message) {
                     BuildProblem b;
                     b.path = in.at.file, b.line = in.at.line, b.col = in.at.col, b.severity = severity, b.message = std::move(message);
@@ -353,10 +355,11 @@ bool App::hdl_lint_busy() const {
 // else after it), named u_MODULE (with a number, if its module has one).
 void App::hdl_insert_instance() {
     Doc* d = pane_->doc;
-    if (!d || d->read_only || !(d->ed.path.ends_with(".sv") || d->ed.path.ends_with(".v") || d->ed.path.ends_with(".svh") || d->ed.path.ends_with(".vh")))
-        return notify("Insert an instance in a Verilog or SystemVerilog source", 1);
+    const bool vhdl = d && vhdl_source_name(d->ed.path);
+    if (!d || d->read_only || !(vhdl || d->ed.path.ends_with(".sv") || d->ed.path.ends_with(".v") || d->ed.path.ends_with(".svh") || d->ed.path.ends_with(".vh")))
+        return notify("Insert an instance in a Verilog, SystemVerilog or VHDL source", 1);
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;
     for (const auto& [name, m] : ix->modules) {
         std::string ports;
@@ -365,7 +368,7 @@ void App::hdl_insert_instance() {
         items.push_back(name + "  (" + ports + ")");
     }
     const u64 doc = d->id;
-    find_choose_item("Insert an instance of", std::move(items), [this, doc, names, ix](int i) {
+    find_choose_item("Insert an instance of", std::move(items), [this, doc, names, ix, vhdl](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         Pane* where = nullptr;
         Doc* dd = find_doc(doc, &where);
@@ -381,7 +384,7 @@ void App::hdl_insert_instance() {
                 const size_t w = above.find_first_not_of(" \t");
                 if (w == std::string::npos) continue;
                 ind = above.substr(0, w);
-                if (above.compare(w, 6, "module") == 0) ind += above.find('\t') < w ? "\t" : "    ";
+                if (above.compare(w, 6, "module") == 0 || above.compare(w, 5, "begin") == 0) ind += above.find('\t') < w ? "\t" : "    ";
                 break;
             }
         // (a name none of the file's modules has for an instance)
@@ -391,9 +394,13 @@ void App::hdl_insert_instance() {
                 if (mm.at.file == full && std::ranges::any_of(mm.instances, [&](const HdlInstance& in) { return in.name == n; })) return true;
             return false;
         };
-        std::string name = "u_" + m.name;
-        for (int k = 2; taken(name); ++k) name = "u_" + m.name + "_" + std::to_string(k);
-        const std::string text = hdl_instance_text(m, name, ind);
+        std::string base = "u_" + m.name;
+        if (vhdl)  // (VHDL's names in lower case, as its index keeps them)
+            for (char& c : base) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::string name = base;
+        for (int k = 2; taken(name); ++k) name = base + "_" + std::to_string(k);
+        // (an instance in a VHDL source is VHDL's, whichever language its module is written in)
+        const std::string text = vhdl ? vhdl_instance_text(m, name, ind) : hdl_instance_text(m, name, ind);
         const bool blank = here.find_first_not_of(" \t") == std::string::npos;
         const u64 at = blank ? ed.buf.line_start(line) : (ed.line_end(line) < ed.buf.size() ? ed.line_end(line) + 1 : ed.buf.size());
         const u64 to = blank ? std::min<u64>(ed.line_end(line) + 1, ed.buf.size()) : at;
@@ -419,7 +426,7 @@ void App::hdl_connect_ports(bool all) {
     Doc* d = pane_->doc;
     if (!d || d->read_only) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix) return notify("No Verilog modules found", 1);
+    if (!ix) return notify("No Verilog or VHDL modules found", 1);
     Editor& ed = d->ed;
     const std::string full = full_path(ed.path);
     const u32 line = static_cast<u32>(ed.buf.line_of(ed.cursor())) + 1;
@@ -435,10 +442,13 @@ void App::hdl_connect_ports(bool all) {
     if (in->wildcard) return notify(in->name + " connects the rest with .*", 1);
     std::vector<std::string> adds;
     std::string unwired;
+    // (VHDL's: `clk => clk`, an output left out `irq => open`; Verilog's: `.clk(clk)`, `.irq()`)
+    const bool vhdl = outer->vhdl;
+    if (vhdl && in->close.line == in->at.line && in->close.col == in->at.col) return notify(in->name + " has no port map to add to", 1);
     for (const HdlPort& p : target->second.ports) {
         if (std::ranges::any_of(in->conns, [&](const HdlConn& c) { return c.port == p.name; })) continue;
-        if (outer->signals.contains(p.name)) adds.push_back("." + p.name + "(" + p.name + ")");
-        else if (all) adds.push_back("." + p.name + "()");
+        if (outer->signals.contains(p.name)) adds.push_back(vhdl ? p.name + " => " + p.name : "." + p.name + "(" + p.name + ")");
+        else if (all) adds.push_back(vhdl ? p.name + " => open" : "." + p.name + "()");
         else unwired += (unwired.empty() ? "" : ", ") + p.name;
     }
     if (adds.empty())
