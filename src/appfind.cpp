@@ -888,12 +888,17 @@ void App::Find::list_near(App& a) {
     for (const auto& [boost, full] : used) prefer(*full);
     f.engine->set_preferred(std::move(preferred), std::move(boosts));
     // (The files open from outside the folder: found by name too, as Search
-    // everywhere finds them.)
+    // everywhere finds them; not those of the session's other folders, which
+    // the list has already.)
+    const std::vector<std::string> extras = is_remote(f.root) ? std::vector<std::string>() : a.panel_extras();
+    auto listed = [&](const std::string& full) {
+        return full.starts_with(f.root + "/") || std::ranges::any_of(extras, [&](const std::string& e) { return full.starts_with(e + "/"); });
+    };
     std::vector<std::string> outside;
     for (const std::unique_ptr<Pane>& p : a.panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
             if (!d->ed.path.empty() && d->title.empty() && !is_remote(d->ed.path))
-                if (std::string full = full_path(d->ed.path); !full.starts_with(f.root + "/") && std::ranges::find(outside, full) == outside.end()) outside.push_back(std::move(full));
+                if (std::string full = full_path(d->ed.path); !listed(full) && std::ranges::find(outside, full) == outside.end()) outside.push_back(std::move(full));
     f.engine->set_outside(std::move(outside));
 }
 

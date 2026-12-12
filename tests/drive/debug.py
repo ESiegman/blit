@@ -206,7 +206,7 @@ def test_an_rr_recording_offered_for_replay(t):
     t.write("bin/rr", '#!/bin/sh\nmkdir -p "$3"\n', 0o755)
     env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
     got = run(t, "debug:program=%s;command:Record the program with rr;messagewait:Recorded count;toastdump" % t.path("here/count"), env=env)
-    check(t, "recorded: Replay offered", "Recorded count with rr" in got and "Replay" in got, True)
+    t.check("recorded: Replay offered", "Recorded count with rr" in got and "Replay" in got, True)
 
 
 def test_the_projects_own_debugger_commands(t):

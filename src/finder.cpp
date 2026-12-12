@@ -526,9 +526,9 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         }
         if (!made.empty()) {
             ix->outputs = static_cast<u32>(ix->offs.size());
-            for (const std::string& m : made) {
+            for (const std::string& out : made) {
                 ix->offs.push_back(static_cast<u32>(ix->names.size()));
-                ix->names += m;
+                ix->names += out;
             }
             ix->outputs_end = static_cast<u32>(ix->offs.size());
         }

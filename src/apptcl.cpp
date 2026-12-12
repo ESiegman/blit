@@ -281,7 +281,13 @@ std::map<std::string, i64> App::tcl_reports(const std::string& dir) {
     std::map<std::string, i64> out;
     if (dir.empty() || is_remote(dir)) return out;
     for (const std::string& f : files_under(dir, {".rpt"}, 4, 400))
-        if (struct stat st {}; ::stat(f.c_str(), &st) == 0) out[f] = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+        if (struct stat st {}; ::stat(f.c_str(), &st) == 0) {
+#if defined(__APPLE__)
+            out[f] = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+            out[f] = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+        }
     return out;
 }
 

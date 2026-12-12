@@ -593,7 +593,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read b=merge build + LSP g=system log u=unmute messages\u2026 d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read b=merge build + LSP g=system log L=file as a log u=unmute messages\u2026 d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)

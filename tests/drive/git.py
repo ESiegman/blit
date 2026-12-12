@@ -1157,9 +1157,9 @@ def test_ci_runs(t):
     runs = "frame;gitwait;command:Show the CI runs;luawait;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
-    got = lines(t, runs + ";key:Return;luawait;frame;statusdump;lsptext", poem)
+    got = lines(t, runs + ";key:Return;luawait;frame;caretdump;lsptext", poem)
     check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
-    t.check("the cursor on the failed job", "Ln 4, Col 1" in (got[-2] if len(got) > 1 else ""), True)
+    t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*4:1")
     got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
@@ -1219,8 +1219,8 @@ def test_gitlab(t):
     runs = "frame;gitwait;command:Show the CI runs;wait:1500;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
-    got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;statusdump", poem)
-    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", "Ln 5," in (got[-1] if got else "")), ("5001 lint | 5002 build | 5003 deploy", True))
+    got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;caretdump", poem)
+    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", (got[-1] if got else "").startswith("*5:")), ("5001 lint | 5002 build | 5003 deploy", True))
     got = " ;; ".join(lines(t, runs + ";key:Return;wait:1500;frame;key:Return;wait:1500;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "GitLab log: pipeline #901 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     t.write("glab.log", "")

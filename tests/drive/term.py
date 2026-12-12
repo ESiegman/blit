@@ -214,7 +214,7 @@ def test_a_sanitizers_report_as_problems(t):
         f.write("printf '==9==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1 at pc 0x1 bp 0x2 sp 0x3\\nWRITE of size 8 at 0x1 thread T0\\n'\n"
                 "printf '    #0 0x1 in main %s/ring.c:2\\n'\n" % work +
                 "printf 'SUMMARY: AddressSanitizer: heap-buffer-overflow %s/ring.c:2 in main\\n'\n" % work)
-    out = lines(t, "term;frame;termwait:$;text:sh report.sh;key:Return;termwait:SUMMARY;termlast:$;frame;messagewait:sanitizer;command:Read the terminal's report as problems;problemsdump")
+    out = lines(t, "term;frame;termwait:$;text:sh report.sh;key:Return;termwait:SUMMARY;termlast:$;frame;messagewait:sanitizer;command:Read the terminal's report as problems;messagewait:(terminal);problemsdump")
     t.check("a sanitizer's report in a shell: offered, and read as problems", any("ring.c" in l and "AddressSanitizer: heap-buffer-overflow" in l for l in out), True)
 
 
