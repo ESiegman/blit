@@ -241,7 +241,7 @@ void App::pins_fetch(const std::string& part) {
     script += "; do curl -fsSL --proto =https,file --max-time 30 -A blit \"$u\" && exit 0; done; exit 1";
     net_log("FPGA pin database", base + "/" + paths.front());
     std::string err;
-    fs_mkdirs(cache_dir() + "/parts", &err);
+    (void)fs_mkdirs(cache_dir() + "/parts", &err);  // (what is made in it says if this failed)
     script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {
         if (!pinsui_) return;
         pinsui_->fetching.clear();

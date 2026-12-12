@@ -56,7 +56,7 @@ void App::scratch_keep() {
     for (size_t i = 0; i < texts.size(); ++i) {
         char name[48];
         std::snprintf(name, sizeof name, "/scratch-%03zu.txt", i + 1);
-        fs_write(dir + name, texts[i], &err);
+        if (!fs_write(dir + name, texts[i], &err)) notify("A scratch buffer was not kept: " + err, 1);
     }
 }
 

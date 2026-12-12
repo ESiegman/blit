@@ -660,9 +660,10 @@ void App::matlab_helpers() {
     const std::string dir = cache_dir() + "/matlab";
     std::string err, had;
     if (!fs_mkdirs(dir, &err)) return;
-    if (!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) fs_write(dir + "/blit_figures.m", kBlitFigures, &err);
-    if (!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) fs_write(dir + "/blit_profile.m", kBlitProfile, &err);  // (Record's: profile.cpp)
-    if (!fs_read(dir + "/blit_session.m", &had) || had != matlab_session_helper()) fs_write(dir + "/blit_session.m", matlab_session_helper(), &err);  // (the MATLAB kept at its prompt, and the debug adapter's)
+    if ((!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) && !fs_write(dir + "/blit_figures.m", kBlitFigures, &err)) notify("Cannot write " + dir + "/blit_figures.m: " + err, 1);
+    if ((!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) && !fs_write(dir + "/blit_profile.m", kBlitProfile, &err)) notify("Cannot write " + dir + "/blit_profile.m: " + err, 1);  // (Record's: profile.cpp)
+    if ((!fs_read(dir + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(dir + "/blit_session.m", matlab_session_helper(), &err))
+        notify("Cannot write " + dir + "/blit_session.m: " + err, 1);  // (the MATLAB kept at its prompt, and the debug adapter's)
     const char* path = SDL_getenv("MATLABPATH");
     const std::string want = dir + (path && *path ? ":" + std::string(path) : std::string());
     ::setenv("MATLABPATH", want.c_str(), 1);
@@ -830,7 +831,7 @@ struct App::Plots {
             std::string png, title, err;
             if (r->read(path, 64u << 20, &png) != 0) continue;
             r->read(there + "/" + stem + ".title", 4096, &title);
-            fs_write(dir + "/" + stem + ".title", title, &err);
+            (void)fs_write(dir + "/" + stem + ".title", title, &err);  // (none: the figure is shown untitled)
             if (!fs_write(dir + "/" + stem + ".part", png, &err)) continue;
             {
                 std::lock_guard lock(mu);
@@ -853,7 +854,7 @@ void App::plots_start() {
     if (!fs_mkdirs(py, &err)) return;
     for (const auto& [name, text] : {std::pair{"/blit_mpl.py", kBlitMpl}, std::pair{"/sitecustomize.py", kSiteCustomize}}) {
         std::string had;
-        if (!fs_read(py + name, &had) || had != text) fs_write(py + name, text, &err);
+        if ((!fs_read(py + name, &had) || had != text) && !fs_write(py + name, text, &err)) notify("Cannot write " + py + name + ": " + err, 1);
     }
     p->dir = cache_dir() + "/plots/" + std::to_string(::getpid());
     if (!fs_mkdirs(p->dir, &err)) return;
@@ -1128,7 +1129,7 @@ void App::plots_size() {
         p.setup->size = said;
     }
     std::string err;
-    fs_write(p.dir + "/size", said, &err);
+    (void)fs_write(p.dir + "/size", said, &err);  // (the figures' size, for the next ones: they are drawn either way)
 }
 
 bool App::plots_dump(std::string* out) {

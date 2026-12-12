@@ -17,9 +17,8 @@ void App::spice_run() {
     const std::string name = path.substr(path.rfind('/') + 1), stem = name.substr(0, name.rfind('.'));
     const std::string dir = cache_dir() + "/spice/" + std::to_string(std::hash<std::string>{}(path));
     std::string why;
-    fs_mkdirs(dir, &why);
     const std::string raw = dir + "/" + stem + ".raw", vcd = dir + "/" + stem + ".vcd";
-    fs_write(raw, "", &why);
+    if (!fs_mkdirs(dir, &why) || !fs_write(raw, "", &why)) return notify("SPICE: cannot write " + raw + ": " + why, 1);
     // (ASCII: the raw file read here; -b: batch, its analyses run and written to -r's file.)
     const u64 term = build_command(parent_of(path), "SPICE_ASCIIRAWFILE=1 ngspice -b -r " + sh_word(raw) + " " + sh_word(name), "SPICE: " + name);
     ended_then_[term] = [this, path, name, raw, vcd](int status) {

@@ -55,7 +55,7 @@ void App::coz_run(const std::string& command, const std::string& cwd) {
     }
     std::string err;
     const std::string state = project_state(root, "profile");
-    fs_mkdirs(state, &err);
+    (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)
     const std::string out = state + "/profile.jsonl";
     // (Coz adds to a profile; each run starts its own.)
     const std::string cmd = "rm -f " + sh_word(out) + " && coz run --legacy-format -o " + sh_word(out) + " --- " + command;
@@ -91,7 +91,7 @@ void App::coz_open(const std::string& path) {
     const std::string* rootp = panel_root();
     const std::string root = rootp ? *rootp : parent_of(path);
     const std::string dir = project_state(root, "profile");
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string md_path = dir + "/causal-profile.md";
     const std::string md = coz_report(p, "Causal profile", root);
     if (!fs_write(md_path, md, &err)) return notify("Could not write " + md_path + ": " + err, 1);

@@ -757,7 +757,7 @@ bool App::sphinx_lookup(const std::string& name) {
         notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
         // (written straight to the cache: it is zlib's bytes, not text)
         std::string err;
-        fs_mkdirs(cache_dir() + "/docs/inv", &err);
+        (void)fs_mkdirs(cache_dir() + "/docs/inv", &err);  // (what is made in it says if this failed)
         net_log("documentation index (docs.sphinx)", base + "objects.inv");
         docs_run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") + " && mv " +
                           sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
@@ -969,8 +969,8 @@ void App::man_done() {
                 continue;
             }
             std::string err;
-            fs_mkdirs(cache_dir() + "/docs/web", &err);
-            fs_write(web_cache(j->file), j->text, &err);
+            (void)fs_mkdirs(cache_dir() + "/docs/web", &err);  // (a cache: the page is shown either way)
+            (void)fs_write(web_cache(j->file), j->text, &err);
             const HtmlDoc h = html_read(j->text, j->file);
             docs_open(h.title.empty() ? j->title : h.title, h.markdown, j->file);
             continue;

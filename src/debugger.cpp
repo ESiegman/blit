@@ -7663,7 +7663,7 @@ void Debugger::debug_memory_read_whole(u64 addr, MemShape shape, const std::stri
                            for (const char c : name) safe += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_';
                            const std::string folder = cache_dir() + "/memory";
                            std::string err;
-                           fs_mkdirs(folder, &err);
+                           (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
                            const std::string file = folder + "/" + safe + " " + shape.type() + " " + std::to_string(shape.w) + "x" + std::to_string(shape.h) +
                                                     (shape.c > 1 ? "x" + std::to_string(shape.c) : std::string()) + (picture ? ".npy" : ".tsv");
                            if (!fs_write(file, picture ? mem_npy(shape, whole->bytes) : mem_tsv(shape, whole->bytes, addr), &err)) return host_.notify(err);

@@ -361,7 +361,7 @@ void App::update_fetch(const std::string& version, const std::string& where, con
 #endif
                    script_run(std::move(sum_argv), folder_of(file), [this, version, where, file](int summed, const std::string& said, const std::string&) {
                        std::string want, why;
-                       fs_read_whole(file + ".sha256", &want, &why, 4096, {});
+                       (void)fs_read_whole(file + ".sha256", &want, &why, 4096, {});  // (not there: left empty, which is said below)
                        if (summed != 0 || sum_of(said).empty() || sum_of(said) != sum_of(want)) {
                            update_busy_ = false;
                            SDL_RemovePath(file.c_str());

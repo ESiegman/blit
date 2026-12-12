@@ -65,8 +65,7 @@ void App::mutation_run() {
         if (!rc || rc->program.empty()) return notify("Mutation testing: a Python project (mutmut), or a run configuration whose program is a test built with mull's plugin (mull)", 1);
         const std::string program = rc->program, dir = cache_dir() + "/mull";
         std::string why;
-        fs_mkdirs(dir, &why);
-        fs_write(dir + "/mull.json", "", &why);
+        if (!fs_mkdirs(dir, &why) || !fs_write(dir + "/mull.json", "", &why)) return notify("Mutation testing: cannot write " + dir + "/mull.json: " + why, 1);
         const std::string run = "R=$(command -v mull-runner 2>/dev/null || ls /usr/bin/mull-runner-* /usr/local/bin/mull-runner-* /opt/homebrew/bin/mull-runner-* 2>/dev/null | tail -n 1); "
                                 "if [ -z \"$R\" ]; then echo 'mull is not installed (its packages: github.com/mull-project/mull)'; exit 127; fi; \"$R\" --reporters Elements --reporters IDE --report-dir " +
                                 sh_word(dir) + " --report-name mull --allow-surviving " + sh_word(program) + (rc->args.empty() ? std::string() : " " + rc->args);

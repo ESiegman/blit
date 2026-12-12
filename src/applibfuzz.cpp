@@ -79,8 +79,8 @@ void App::cxx_fuzz_run(const std::string& bin, const std::string& root, int seco
     r.artifacts = root + (r.kind == FuzzKind::kAfl ? "/fuzz/afl/" : "/fuzz/crashes/") + name;
     r.log = cache_dir() + "/fuzz-" + name + ".log";
     std::string err;
-    fs_mkdirs(r.artifacts, &err);
-    fs_write(r.artifacts + "/.target", bin + "\n", &err);  // (for "Debug a fuzzing crash…")
+    (void)fs_mkdirs(r.artifacts, &err);  // (what is made in it says if this failed)
+    (void)fs_write(r.artifacts + "/.target", bin + "\n", &err);  // (for "Debug a fuzzing crash…")
     const u64 term = build_command(root, fuzz_command(r), "Fuzz " + name);
     ended_then_[term] = [this, r, name, root](int status) {
         std::string log;

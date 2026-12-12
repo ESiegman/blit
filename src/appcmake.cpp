@@ -58,7 +58,7 @@ void load_active() {
 void save_active() {
     std::string text, err;
     for (const auto& [root, dir] : g_active) text += root + "\t" + dir + "\n";
-    fs_write(active_file(), text, &err);
+    (void)fs_write(active_file(), text, &err);  // (remembered for the next blit only)
 }
 
 }  // namespace

@@ -547,8 +547,9 @@ struct WaveTabs::Impl {
             r.stamp = op.stamp;
             if (op.write) {
                 std::string err;
-                fs_mkdirs(parent_of(op.path), &err);
-                fs_write(op.path, op.text, &err);
+                // (The view's state, kept as it changes for the next time the dump is opened: a failure
+                // loses only that.)
+                if (fs_mkdirs(parent_of(op.path), &err)) (void)fs_write(op.path, op.text, &err);
             } else if (op.stamp) {
                 r.when = fs_remote_stamp(op.path);
             } else {
@@ -698,7 +699,7 @@ std::string scratch_dir() {
     const std::string base = cache_dir();
     const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
     std::string made;
-    fs_mkdirs(dir, &made);
+    (void)fs_mkdirs(dir, &made);  // (what is made in it says if this failed)
     return dir;
 }
 

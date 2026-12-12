@@ -843,7 +843,7 @@ void App::sweep_done() {
             std::vector<std::string> params;
             for (const auto& p : s->sw.params) params.push_back(p.first);
             const std::string base = dir + "/sweep-" + stamp;
-            fs_mkdirs(base, &why);
+            (void)fs_mkdirs(base, &why);  // (what is made in it says if this failed)
             for (size_t i = 0; i < s->fpga.size(); ++i) {
                 ParetoPoint& p = s->fpga[i];
                 if (!p.built) continue;

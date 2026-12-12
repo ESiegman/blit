@@ -266,7 +266,7 @@ void App::scpi_log(ScpiUi& from) {
             if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return notify("Nowhere to keep the readings", 1);
             static u32 made = 0;
             u.vcd_path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-            fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why);
+            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return notify("Cannot write " + u.vcd_path + ": " + why, 1);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;

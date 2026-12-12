@@ -397,7 +397,7 @@ void App::matlab_pump() {
         std::string err;
         if (!m.interactive) {  // (blit's own from now on: runs have MATLABs of their own, and it starts in the project's folder)
             m.interactive = true;
-            fs_write(m.dir + "/interactive", "", &err);
+            (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's)
             const std::string root = build_root();
             std::string host, there = root;
             if (!root.empty() && (!split_remote(root, &host, &there) || host == m.host)) {
@@ -608,8 +608,10 @@ void App::matlab_tick() {
     std::string err, had;
     if (!fs_mkdirs(m.dir, &err)) return;
     for (const FsEntry& e : fs_list(m.dir)) std::remove((m.dir + "/" + e.name).c_str());  // (what one before left)
-    if (!fs_read(helpers + "/blit_session.m", &had) || had != matlab_session_helper()) fs_write(helpers + "/blit_session.m", matlab_session_helper(), &err);
-    if (!fs_read(helpers + "/blit_matlab_run.sh", &had) || had != kRunScript) fs_write(helpers + "/blit_matlab_run.sh", kRunScript, &err);
+    if ((!fs_read(helpers + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(helpers + "/blit_session.m", matlab_session_helper(), &err))
+        notify("Cannot write MATLAB's helpers: " + err, 1);
+    if ((!fs_read(helpers + "/blit_matlab_run.sh", &had) || had != kRunScript) && !fs_write(helpers + "/blit_matlab_run.sh", kRunScript, &err))
+        notify("Cannot write MATLAB's helpers: " + err, 1);
     const std::string fifo = m.dir + "/in";
     if (::mkfifo(fifo.c_str(), 0600) != 0 && errno != EEXIST) return;
     m.in = ::open(fifo.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
@@ -640,7 +642,7 @@ void App::matlab_tick() {
         m.shared->said.clear();
         m.shared->out.clear();
     }
-    fs_write(m.dir + "/starting", "", &err);  // (a run waits for it: blit_matlab_run.sh)
+    (void)fs_write(m.dir + "/starting", "", &err);  // (a run waits for it: blit_matlab_run.sh)
     m.job = m.jobs.start(std::move(spec));
     m.ready = false;
     m.at = MatlabUi::kStarting;
@@ -736,7 +738,7 @@ std::string App::matlab_far_figure(const std::string& there) {
     if (!fs_read(from, &png, 64u << 20) || !fs_write(dir + "/" + name, png, &err)) return from;
     for (const char* more : {".title", ".axes"}) {
         std::string text;
-        if (fs_read(from.substr(0, from.size() - 4) + more, &text, 1u << 20)) fs_write(dir + "/" + stem + more, text, &err);
+        if (fs_read(from.substr(0, from.size() - 4) + more, &text, 1u << 20)) (void)fs_write(dir + "/" + stem + more, text, &err);  // (a file beside it, copied when there: a failure shows as MATLAB's)
     }
     return dir + "/" + name;
 }

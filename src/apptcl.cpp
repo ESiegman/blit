@@ -418,7 +418,7 @@ void App::tcl_sync() {
                 std::fprintf(wb.log, "ERROR: the Vivado session ended\n");
                 std::fclose(wb.log);
                 std::string err;
-                fs_write(wb.base + ".done", "1\n", &err);
+                (void)fs_write(wb.base + ".done", "1\n", &err);  // (a marker for the log's reader)
             }
             u.warm.clear();
             u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
@@ -861,7 +861,7 @@ void App::tcl_warm_take() {
             }
             std::fclose(wb.log);
             std::string err;
-            fs_write(wb.base + ".done", e.ok ? "0\n" : "1\n", &err);
+            (void)fs_write(wb.base + ".done", e.ok ? "0\n" : "1\n", &err);  // (a marker for the log's reader)
             tclui_->lines.push_back({e.ok ? "(the build ended)" : "(the build failed)", static_cast<u8>(e.ok ? 4 : 2), {}, {}});
             tcl_fill(false);
         });

@@ -190,7 +190,7 @@ void Adapter::pump() {
 void Adapter::eval(const std::string& code, bool ours, std::function<void(bool, const std::string&, const std::string&)> done) {
     const std::string id = "d" + std::to_string(++next_);
     std::string err;
-    fs_write(dir_ + "/" + id + ".m", code, &err);
+    (void)fs_write(dir_ + "/" + id + ".m", code, &err);  // (not written: MATLAB says it cannot find it, as the answer)
     push({matlab_eval_line(id, !ours), id, ours, std::move(done), {}, {}});
 }
 
@@ -311,7 +311,7 @@ bool Adapter::start(const json::Value& args, std::string* why) {
     dir_ = cache_dir() + "/matlab/dap-" + std::to_string(::getpid());
     std::string err;
     if (!fs_mkdirs(dir_, &err)) return *why = "cannot make " + dir_ + ": " + err, false;
-    fs_write(dir_ + "/blit_session.m", matlab_session_helper(), &err);
+    if (!fs_write(dir_ + "/blit_session.m", matlab_session_helper(), &err)) return *why = "cannot write " + dir_ + "/blit_session.m: " + err, false;
     // (The program's environment: the run configuration's, and blit_session on MATLAB's path.)
     if (const json::Value env = args["env"]; env.is_object()) {
         for (const json::Value m : env) ::setenv(std::string(m.key()).c_str(), std::string(m.str()).c_str(), 1);
@@ -473,7 +473,7 @@ void Adapter::request(const json::Value& req) {
         respond(req, true);
         ran_ = true;
         std::string err;
-        fs_write(dir_ + "/run.m", statement_, &err);
+        (void)fs_write(dir_ + "/run.m", statement_, &err);  // (not written: MATLAB says it cannot find it, in the console)
         std::string line = matlab_eval_line("run", true);
         line.pop_back();  // (its newline: go's)
         go(line, "breakpoint");

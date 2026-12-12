@@ -184,7 +184,7 @@ void DocLibrary::run(std::stop_token stop) {
 // into the index, a document a transaction), those gone taken out.
 void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& folders) {
     const size_t slash = db_path_.rfind('/');
-    if (std::string err; slash != std::string::npos) fs_mkdirs(db_path_.substr(0, slash), &err);
+    if (std::string err; slash != std::string::npos) (void)fs_mkdirs(db_path_.substr(0, slash), &err);  // (the database's open says if it failed)
     sqlite3* db = open_db(db_path_, true);
     if (!db) {
         std::lock_guard l(status_mu_);

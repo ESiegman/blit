@@ -744,7 +744,7 @@ void App::prof_stat() {
         }
         const std::string folder = cache_dir() + "/perf-stat";
         std::string err;
-        fs_mkdirs(folder, &err);
+        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string path = folder + "/" + name + " perf stat.tsv";
         if (!fs_write(path, tsv, &err)) return [err](App& a) { a.notify("perf stat: " + err); };
         return [path](App& a) { a.table_open(path); };
@@ -800,7 +800,7 @@ void App::prof_topdown() {
         const std::string summary = topdown_summary(shares);
         const std::string folder = cache_dir() + "/topdown";
         std::string err;
-        fs_mkdirs(folder, &err);
+        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string path = folder + "/" + name + " top-down.txt";
         if (!fs_write(path, text, &err)) return [err](App& a) { a.notify("Top-down: " + err, 1); };
         return [path, name, summary](App& a) {
@@ -854,7 +854,7 @@ void App::prof_openmp() {
     }
     const std::string folder = cache_dir() + "/openmp";
     std::string err;
-    fs_mkdirs(folder, &err);
+    (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
     std::string name = whole.program.substr(whole.program.find_last_of('/') + 1);
     for (char& c : name)
         if (c == ' ') c = '_';
@@ -889,7 +889,7 @@ void App::cpu_topology() {
         const std::string text = topology_text(t, prof.get()), summary = topology_summary(t);
         const std::string folder = cache_dir() + "/topology";
         std::string err;
-        fs_mkdirs(folder, &err);
+        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         std::string name = where;
         for (char& c : name)
             if (c == ' ' || c == '/') c = '_';
@@ -3039,8 +3039,8 @@ void App::prof_energy() {
         if (rapl_why(m).empty()) {
             // (Kept for the next time: perf's own lines.)
             const size_t a = out.find("blit: run\n"), b = out.find("blit: idle\n");
-            fs_mkdirs(parent_of(last), &err);
-            if (a != std::string::npos) fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
+            (void)fs_mkdirs(parent_of(last), &err);  // (what is made in it says if this failed)
+            if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
         }
         const std::string why = rapl_why(m);
         return [md, name, why](App& a) {

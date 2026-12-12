@@ -721,7 +721,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             remote_errand([this, dirs, which, coverage](std::stop_token stop) -> std::function<void()> {
                 std::unordered_map<std::string, std::string> caches;
                 std::string why;
-                for (const std::string& d : dirs) fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);
+                for (const std::string& d : dirs) (void)fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);  // (none: that folder is not CMake's)
                 return [this, caches = std::move(caches), which, coverage] {
                     testui_->preparing = false;
                     testui_->caches = std::move(caches);

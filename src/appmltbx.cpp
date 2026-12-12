@@ -51,7 +51,7 @@ void App::matlab_toolbox_package() {
     const std::string id = mltbx_uuid(name);
     const std::string out = root + "/release/" + name + ".mltbx";
     std::string err;
-    fs_mkdirs(root + "/release", &err);
+    (void)fs_mkdirs(root + "/release", &err);  // (what is made in it says if this failed)
     notify("Packaging the toolbox " + name + " " + version + " (MATLAB)\xE2\x80\xA6");
     matlab_question("package", {folder, name, version, id, out, prj}, [this, root, name, version, id](const std::string& json, const std::string& why) {
         unnotify("Packaging the toolbox " + name + " " + version + " (MATLAB)\xE2\x80\xA6");
@@ -125,7 +125,7 @@ void App::matlab_codegen() {
                 if (ignore.find("codegen/") == std::string::npos) {
                     std::string err;
                     if (!ignore.empty() && ignore.back() != '\n') ignore += '\n';
-                    fs_write(git + "/.gitignore", ignore + "# MATLAB Coder's output\ncodegen/\n", &err);
+                    (void)fs_write(git + "/.gitignore", ignore + "# MATLAB Coder's output\ncodegen/\n", &err);  // (a convenience)
                 }
             }
             const std::string busy = "MATLAB Coder: generating " + fn + "\xE2\x80\xA6";
@@ -198,7 +198,7 @@ void App::matlab_codegen_handoff(const std::string& folder, const std::string& f
         if (copied == 0) return notify("Nothing copied from " + folder + ": no C there", 1);
         if (tmw && fs_kind(dest + "/tmwtypes.h") == 0) {
             std::string bytes;
-            if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
+            if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) (void)fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
         }
         std::string cmake;
         if (fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) {

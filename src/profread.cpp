@@ -1243,7 +1243,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     // perf's perf.data, Instruments' .trace: read by the profiler that made it.
     {
         std::string head, ignore;
-        if (!path.ends_with(".trace") && !path.ends_with(".trace/")) fs_read_range(path, 0, 8, 8, &head, &ignore, stop);
+        if (!path.ends_with(".trace") && !path.ends_with(".trace/")) (void)fs_read_range(path, 0, 8, 8, &head, &ignore, stop);  // (not read: no header to know it by)
         if (is_recording(path, head)) return read_recording(path, stop, out, why);
     }
     // Tracy's capture (.tracy): its zones, each run, by tracy-csvexport there.
@@ -1296,7 +1296,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             if (!parse_thread_trace_stats(std::move(text), out, why)) return false;
         } else {
             std::string kernels, ignore;
-            fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
+            (void)fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);  // (not there: left empty, which is said below)
             if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
         }
         if (out->program.empty()) out->program = std::string(base_of(path));

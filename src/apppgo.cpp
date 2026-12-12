@@ -33,7 +33,7 @@ void App::pgo_run() {
     p.bolt = true;
     const std::string script = cache_dir() + "/pgo.sh";
     std::string why;
-    fs_mkdirs(cache_dir(), &why);
+    (void)fs_mkdirs(cache_dir(), &why);  // (what is made in it says if this failed)
     if (!fs_write(script, pgo_script(p), &why)) return notify("Cannot write " + script + ": " + why, 1);
     const u64 term = build_command(p.source, "sh " + sh_word(script), "PGO: " + p.target);
     ended_then_[term] = [this, p](int status) {

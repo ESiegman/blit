@@ -483,7 +483,7 @@ void App::ask_kept(const std::string& key, bool kept) {
         for (const std::string& k : asks_kept_) out += k + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
         std::string err;
-        fs_write(file, out, &err);  // (beside it, then in its place)
+        (void)fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 

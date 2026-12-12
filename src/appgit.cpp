@@ -985,7 +985,7 @@ bool App::git_picture_view(const std::vector<std::string>& args, const std::stri
     d->read_only = true;
     d->image = picture_compare_view({}, {}, {}, {});
     std::string dir = cache_dir() + "/git-pictures", err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string ext = rel.substr(rel.find_last_of('.'));
     PicDiff& p = pic_diffs_[d->id];
     p.a = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(d->id) + "-a" + ext;

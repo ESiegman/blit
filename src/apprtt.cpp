@@ -281,7 +281,7 @@ BoardStreams App::rtt_streams(const BuildTask& c, const std::string& elf, const 
     // (Its files: pyOCD's config, QEMU's output; one set for each board and
     // each blit, in the cache.)
     std::string files = cache_dir() + "/rtt", why, name;
-    fs_mkdirs(files, &why);
+    (void)fs_mkdirs(files, &why);  // (what is made in it says if this failed)
     for (const char ch : c.name) name += (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ? ch : '-';
     files += "/" + std::to_string(::getpid()) + "-" + name;
     return board_streams(c.board, preset, re, fresh_port, files, standalone);
@@ -428,7 +428,7 @@ void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string&
         split_remote(elf, &host, &there);
         // The ELF, here.
         std::string bytes;
-        fs_mkdirs(local_dir, &why);
+        (void)fs_mkdirs(local_dir, &why);  // (what is made in it says if this failed)
         u64 h = 1469598103934665603ull;
         for (const char ch : elf) h = (h ^ static_cast<u8>(ch)) * 1099511628211ull;
         char hex[24];

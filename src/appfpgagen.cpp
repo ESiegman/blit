@@ -478,7 +478,7 @@ void App::hdl_testbench() {
                 const std::string entry = from_dir(path, parent_of(list));
                 if (!text.empty() && !text.ends_with('\n')) text += '\n';
                 text += entry + "\n";
-                fs_write(list, text, &err);
+                if (!fs_write(list, text, &err)) notify("Not added to " + list + ": " + err, 1);
             }
         }
         open_path(path.c_str(), true);
@@ -697,7 +697,7 @@ void App::fpga_clock_wizard() {
             std::string text;
             if (fs_read(list, &text, 1 << 20) && text.find(name + ".v") == std::string::npos) {
                 if (!text.empty() && !text.ends_with('\n')) text += '\n';
-                fs_write(list, text + from_dir(path, parent_of(list)) + "\n", &err);
+                if (!fs_write(list, text + from_dir(path, parent_of(list)) + "\n", &err)) notify("Not added to " + list + ": " + err, 1);
             }
         }
         std::string said = name + ".v:";

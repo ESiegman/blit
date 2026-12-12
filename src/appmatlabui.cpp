@@ -273,8 +273,7 @@ void App::matlab_console_enter(const std::string& typed) {
             std::string all, err;
             for (const std::string& h : u.history)
                 if (h.find('\n') == std::string::npos) all += h + "\n";
-            fs_mkdirs(cache_dir() + "/matlab", &err);
-            fs_write(history_file(), all, &err);
+            if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) notify("MATLAB's command history is not kept: " + err, 1);
         }
     }
     u.hist = u.history.size();
@@ -743,7 +742,7 @@ void App::matlab_release_pick() {
                 if (!l.starts_with("blit.opt.matlab.release")) kept += l + "\n";
             }
             if (!unpin) kept += "blit.opt.matlab.release = \"" + pin + "\"\n";
-            fs_mkdirs(root + "/.blit", &err);
+            (void)fs_mkdirs(root + "/.blit", &err);  // (what is made in it says if this failed)
             if (!fs_write(file, kept, &err)) notify(".blit/init.lua not written: " + err, 1);
         }
         cfg_.matlab_release = pin;

@@ -804,8 +804,8 @@ void App::start_lsp() {
             std::string had;
             if (!fs_read(dir + "/blit.lua", &had, 4u << 20) || had != text) {
                 std::string why;
-                fs_mkdirs(dir, &why);
-                fs_write(dir + "/blit.lua", text, &why);
+                (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
+                (void)fs_write(dir + "/blit.lua", text, &why);  // (without it the server knows blit's API less: the scripts are checked either way)
             }
             return dir;
         });

@@ -116,7 +116,7 @@ bool engine_member_npy(const std::string& host, const std::string& there, const 
 // A program run to its end on `host`, its output and errors kept (the
 // workers' way of asking an engine); false with *why if it could not start
 // or was stopped. *code its exit status.
-bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, std::stop_token stop, std::string* out, std::string* err,
+[[nodiscard]] bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, std::stop_token stop, std::string* out, std::string* err,
                     int* code, std::string* why);
 
 }  // namespace blit

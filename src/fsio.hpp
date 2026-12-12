@@ -49,6 +49,8 @@ int fs_kind(const std::string& path);
 // `most` of them, in order of their paths.
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
 // The file's text (at most `most` bytes); false if it cannot be read.
+// (Not [[nodiscard]], unlike the writes: a file that may not be there is
+// read as empty text, which is often the answer wanted.)
 bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // A whole file, as large as `most` bytes (a picture, a PDF), here or on
 // another machine, whose connection is waited for a while (it may be coming
@@ -56,7 +58,7 @@ bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // comes in parts (Remote::fetch), shown on the bottom row, where a click
 // stops it. False, and why, if it cannot be read, is larger, or was stopped.
 // (modified: another machine's file's change time, as that machine has it.)
-bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why, u64 most, std::stop_token stop, i64* modified = nullptr);
+[[nodiscard]] bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why, u64 most, std::stop_token stop, i64* modified = nullptr);
 // A part of a file, from `offset`, `length` bytes long (~0: to its end; no
 // more than `most`, or it fails as too big), here or on another machine
 // (whose connection is waited for as fs_read_whole's is). A worker's call:
@@ -65,7 +67,7 @@ bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why
 // the bottom row, where a click stops it; progress(done, total) is told on
 // this thread as the parts come. It stops between parts once `stop` is
 // asked for. False, and why, if it cannot be read, is too big, or was stopped.
-bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
+[[nodiscard]] bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
                    const std::function<void(u64 done, u64 total)>& progress = {}, i64* modified = nullptr);
 // Another machine's dump read there by blit's agent (Remote::wave_read:
 // VCD, FST or an ILA capture's CSV, under `most` bytes of memory there),
@@ -81,16 +83,16 @@ i64 fs_remote_stamp(const std::string& path);
 // A file written whole: on this machine beside itself and then put in its
 // place (safewrite.hpp: a read-only file refused unless flags has
 // SafeWrite::kForce); on another, through its agent, which does the same.
-bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags = 0);
+[[nodiscard]] bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags = 0);
 // A file copied, here or to or from another machine, a part of a few MB at
 // a time (a dump or a core of gigabytes is never held here whole), written
 // beside the file named and put in its place once all of it is there. One
 // larger than a few MB is shown on the bottom row as it goes, where a click
 // stops it, as `stop` does. False, and why, if it could not be (the file
 // named is then as it was). A worker's call.
-bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
+[[nodiscard]] bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
-bool fs_mkdirs(const std::string& path, std::string* err);
+[[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
 std::string cache_dir();

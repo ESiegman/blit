@@ -81,7 +81,7 @@ bool history_keep(const std::string& dir, const std::string& path, std::string_v
     }
     if (!fs_mkdirs(dir, err)) return false;
     const std::string where = dir + "/path";
-    if (fs_kind(where) != 1) fs_write(where, path + "\n", err);
+    if (fs_kind(where) != 1 && !fs_write(where, path + "\n", err)) return false;
     i64 when = when_ms;
     if (!have.empty() && when <= have.front().when_ms) when = have.front().when_ms + 1;  // (in order, however fast)
     const std::string file = dir + "/" + std::to_string(when) + (saved ? "-s-" : "-t-") + hex(h) + ".gz";

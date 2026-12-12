@@ -21,7 +21,7 @@ void App::vuln_scan() {
     if (root.empty() || is_remote(root)) return notify("Checking the packages: a project folder on this machine", 1);
     const std::string dir = cache_dir() + "/vulns";
     std::string why;
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     for (const std::string& f : files_under(dir, {".json", ".list", ".err"}, 0, 1000)) ::unlink((f.starts_with("/") ? f : dir + "/" + f).c_str());
     const std::string d = sh_word(dir);
     const std::string pa = "pip-audit -f json --progress-spinner off";

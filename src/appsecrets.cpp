@@ -22,7 +22,7 @@ void App::secret_scan_show() {
     // (gitleaks' report holds the secrets whole: a file of the user's alone,
     // a new name each time, taken away once read.)
     std::string err;
-    fs_mkdirs(cache_dir(), &err);
+    (void)fs_mkdirs(cache_dir(), &err);  // (what is made in it says if this failed)
     std::string report = cache_dir() + "/gitleaks-XXXXXX";
     const int fd = ::mkstemp(report.data());
     if (fd < 0) return notify("Scanning for secrets: no file for gitleaks' report in " + cache_dir(), 1);

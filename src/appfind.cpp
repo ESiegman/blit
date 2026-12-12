@@ -1095,7 +1095,7 @@ void App::command_used(const std::string& title) {
         for (const std::string& t : recent_commands_) out += t + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
         std::string err;
-        fs_write(file, out, &err);  // (beside it, then in its place)
+        (void)fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -1518,7 +1518,8 @@ bool App::files_write(std::vector<FilesUndo::File>& files, bool all, std::vector
         }
         failed->push_back(name(f.path) + " (" + err + ")");
         if (all) {  // (those written put back: none changed)
-            for (const FilesUndo::File& w : written) fs_write(w.path, w.before, &err);
+            for (const FilesUndo::File& w : written)
+                if (std::string back; !fs_write(w.path, w.before, &back)) failed->push_back(name(w.path) + " not put back (" + back + ")");
             written.clear();
             break;
         }

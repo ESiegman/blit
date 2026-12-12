@@ -472,7 +472,7 @@ void App::local_settings_open() {
         fs_read(dir + "/.gitignore", &ignore);
         if (ignore.find("local.lua") == std::string::npos) {
             if (!ignore.empty() && !ignore.ends_with("\n")) ignore += "\n";
-            fs_write(dir + "/.gitignore", ignore + "local.lua\n", &err);
+            (void)fs_write(dir + "/.gitignore", ignore + "local.lua\n", &err);  // (a convenience: local.lua is written either way)
         }
     }
     open_path(file.c_str());

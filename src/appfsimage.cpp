@@ -115,7 +115,7 @@ void App::fs_build() {
         if (const char* idf = std::getenv("IDF_PATH"); idf && *idf && esp) b.idf_path = idf;
         const std::string outdir = root + "/build";
         std::string why;
-        fs_mkdirs(outdir, &why);
+        (void)fs_mkdirs(outdir, &why);  // (what is made in it says if this failed)
         b.out = outdir + "/" + name + ".bin";
         fs_last_ = {kind, b.out, size, offset, esp, name};
         const u64 term = build_command(root, fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")");

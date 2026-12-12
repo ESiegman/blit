@@ -53,7 +53,7 @@ void App::omniprobe_run(const std::string& command, const std::string& cwd) {
     }
     std::string err;
     const std::string state = project_state(root, "gpu");
-    fs_mkdirs(state, &err);
+    (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)
     const std::string out = state + "/omniprobe.json";
     const std::string cmd = "rm -f " + sh_word(out) + " && omniprobe -i -a MemoryAnalysis -t json -o " + sh_word(out) + " -- " + command;
     BuildTask t;
@@ -96,7 +96,7 @@ void App::omniprobe_open(const std::string& path) {
     }
     build_given("Omniprobe: memory accesses", "omniprobe", std::move(found));
     const std::string dir = project_state(root, "gpu");
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string md_path = dir + "/memory-accesses.md";
     const std::string md = omniprobe_report(r, root);
     if (!fs_write(md_path, md, &err)) return notify("Could not write " + md_path + ": " + err, 1);

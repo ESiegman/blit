@@ -664,8 +664,8 @@ void App::define_set_pick() {
             const std::string file = root + "/.blit/defines.json";
             if (fs_kind(file) != 1) {
                 std::string err;
-                fs_mkdirs(root + "/.blit", &err);
-                fs_write(file, "{\n  \"sets\": {\n    \"release\": [\"-DNDEBUG\"],\n    \"feature-x\": [\"-DFEATURE_X=1\", \"-DLOG_LEVEL=2\"]\n  }\n}\n", &err);
+                if (!fs_mkdirs(root + "/.blit", &err) || !fs_write(file, "{\n  \"sets\": {\n    \"release\": [\"-DNDEBUG\"],\n    \"feature-x\": [\"-DFEATURE_X=1\", \"-DLOG_LEVEL=2\"]\n  }\n}\n", &err))
+                    return notify("Cannot write " + file + ": " + err, 1);
             }
             open_path(file.c_str());
             return;
@@ -726,7 +726,7 @@ void App::macro_expand_here() {
     // call between two marks.
     const std::string dir = cache_dir() + "/macro";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string probe = dir + "/probe." + (ext_of(path) == "c" || (c.header && ext_of(c.source) == "c") ? std::string("c") : std::string("cpp"));
     const std::string text = b.text(0, ls) + "\n__blit_expand_begin__ " + call + " __blit_expand_end__\n";
     if (!fs_write(probe, text, &err)) return notify("Cannot write " + probe + ": " + err, 2);
@@ -886,7 +886,7 @@ bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names,
     if (clang.empty()) return *why = "A struct's layout is Clang's (-fdump-record-layouts): no clang on the PATH", false;
     const std::string dir = cache_dir() + "/layout";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string probe = dir + "/probe" + tag + "." + (is_c ? std::string("c") : std::string("cpp"));
     std::string body = text + "\n";
     for (size_t i = 0; i < names.size(); ++i)

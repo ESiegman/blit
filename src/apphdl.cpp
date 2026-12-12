@@ -458,7 +458,7 @@ void App::hdl_server_args(LspServer* s) {
         if (!fs_mkdirs(dir, &err)) return;
         const std::string out = dir + "/vhdl_ls-" + std::to_string(std::hash<std::string>{}(*root)) + ".toml";
         std::string had;
-        if (!fs_read(out, &had) || had != text) fs_write(out, text, &err);
+        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
         s->env.push_back("VHDL_LS_CONFIG=" + out);
         return;
     }
@@ -478,7 +478,7 @@ void App::hdl_server_args(LspServer* s) {
         if (!fs_mkdirs(dir, &err)) return;
         const std::string out = dir + "/slang-" + std::to_string(std::hash<std::string>{}(list)) + ".f";
         std::string had;
-        if (!fs_read(out, &had) || had != text) fs_write(out, text, &err);
+        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
         std::string cmd = R"({"command":"slang.setBuildFile","arguments":[)";
         json::quote(cmd, out);
         s->start_commands.push_back(cmd + "]}");
@@ -494,7 +494,7 @@ void App::hdl_server_args(LspServer* s) {
     if (!fs_mkdirs(dir, &err)) return;
     const std::string out = dir + "/verible-" + std::to_string(std::hash<std::string>{}(list)) + ".filelist";
     std::string had;
-    if (!fs_read(out, &had) || had != text) fs_write(out, text, &err);
+    if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
     s->command.push_back("--file_list_path=" + out);
 }
 

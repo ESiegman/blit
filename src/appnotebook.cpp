@@ -1032,8 +1032,8 @@ void App::nb_jupyter_keep(Doc& d) {
     for (const auto& [k, v] : all) w.key(k).begin_object().key("jupyter").value(v.first).key("kernel").value(v.second).end_object();
     w.end_object();
     std::string err;
-    fs_mkdirs(cache_dir(), &err);
-    fs_write(path, w.out + "\n", &err);
+    (void)fs_mkdirs(cache_dir(), &err);  // (what is made in it says if this failed)
+    (void)fs_write(path, w.out + "\n", &err);  // (remembered for the next time only)
 }
 
 // "Choose the notebook's kernel…": blit's own (the project's Python), a

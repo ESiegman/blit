@@ -252,7 +252,7 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why) {
     std::string said;  // (why the fetch failed: curl's own words, or that there is no curl)
     if (!fresh) {
         std::string err;
-        fs_mkdirs(cache, &err);
+        (void)fs_mkdirs(cache, &err);  // (what is made in it says if this failed)
         const char* own = std::getenv("BLIT_PYPI_URL");  // (another, for the tests)
         std::string url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json";
         if (url.starts_with('/')) url = "file://" + url;

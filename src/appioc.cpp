@@ -509,7 +509,7 @@ void App::ioc_fetch() {
     ui.threads.emplace_back([keep, url, dir, name](std::stop_token) {
         IocUi::Done r;
         std::string why, out;
-        fs_mkdirs(dir, &why);
+        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
         const std::string to = dir + "/" + name + ".xml";
         net_log("CubeMX pin data", url);
         if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000)) {
@@ -556,7 +556,7 @@ void App::ioc_generate() {
     auto go = [this, exe, path = ui.path, project] {
         const std::string dir = cache_dir().empty() ? std::string("/tmp") : cache_dir() + "/cubemx";
         std::string why;
-        fs_mkdirs(dir, &why);
+        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
         const std::string script = dir + "/generate-" + std::to_string(::getpid()) + ".txt";
         // (A path with spaces quoted, for CubeMX's script reader.)
         const std::string at = path.find(' ') != std::string::npos ? "\"" + path + "\"" : path;

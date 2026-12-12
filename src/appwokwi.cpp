@@ -53,13 +53,12 @@ void App::wokwi_scenario() {
     find_choose_item("Run a Wokwi scenario", std::move(shown), [this, found, root](int i) {
         if (i < 0 || static_cast<size_t>(i) >= found->size()) return;
         std::string err;
-        fs_mkdirs(root + "/build", &err);
         WokwiRun r;
         r.scenario = (*found)[static_cast<size_t>(i)];
         r.vcd = "build/wokwi.vcd";
         r.timeout_ms = 120000;
         const std::string vcd = root + "/" + r.vcd;
-        fs_write(vcd, "", &err);
+        if (!fs_mkdirs(root + "/build", &err) || !fs_write(vcd, "", &err)) return notify("Wokwi: cannot write " + vcd + ": " + err, 1);
         const u64 term = build_command(root, wokwi_command(r), "Wokwi: " + r.scenario);
         ended_then_[term] = [this, vcd, name = r.scenario](int status) {
             if (status == 0) notify("Wokwi: " + name + " passed");

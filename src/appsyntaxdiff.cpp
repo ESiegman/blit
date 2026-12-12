@@ -69,7 +69,7 @@ void App::syntax_diff_show(const std::string& full, const std::string& rev) {
         const std::string md = syntax_diff_markdown(rel, rev, rows);
         std::string err;
         const std::string dir = project_state(root, "git");
-        fs_mkdirs(dir, &err);
+        (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
         std::string name = rel;
         std::ranges::replace(name, '/', '-');
         const std::string path = dir + "/syntax-diff-" + name + ".md";

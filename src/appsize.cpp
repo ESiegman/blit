@@ -157,7 +157,7 @@ void App::size_read(const std::string& elf, const std::string& map, const std::s
             // (Kept, where it differs from the last kept: its own copy, by when it was made.)
             if (!keep_in.empty() && !map.empty()) {
                 std::string err;
-                fs_mkdirs(keep_in, &err);
+                (void)fs_mkdirs(keep_in, &err);  // (what is made in it says if this failed)
                 std::vector<std::string> kept;
                 for (const FsEntry& f : fs_list(keep_in))
                     if (!f.dir && f.name.ends_with(".map")) kept.push_back(f.name);
@@ -173,7 +173,7 @@ void App::size_read(const std::string& elf, const std::string& map, const std::s
                         std::snprintf(seq, sizeof seq, "-%02d", k);
                         name = std::string(stamp) + seq + ".map";
                     }
-                    fs_write(keep_in + "/" + name, text, &err);
+                    (void)fs_write(keep_in + "/" + name, text, &err);  // (a map kept for comparing later: the sizes are shown either way)
                     kept.push_back(name);
                     std::ranges::sort(kept);
                 }

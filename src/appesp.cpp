@@ -102,7 +102,7 @@ void App::esp_nvs_read() {
     if (!is_remote(root)) port = esp_port_here(chip, port);
     const std::string dir = cache_dir() + "/nvs";
     std::string why;
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     const std::string out = dir + "/" + nvs->name + ".bin";
     char range[64];
     std::snprintf(range, sizeof range, "0x%x 0x%x", nvs->offset, nvs->size);

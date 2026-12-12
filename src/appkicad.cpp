@@ -50,9 +50,8 @@ void App::kicad_root(std::function<void(const std::string&)> then) {
 void App::kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then) {
     const std::string dir = cache_dir() + "/kicad/" + std::to_string(std::hash<std::string>{}(sch));
     std::string why;
-    fs_mkdirs(dir, &why);
     const std::string net = dir + "/netlist.net";
-    fs_write(net, "", &why);
+    if (!fs_mkdirs(dir, &why) || !fs_write(net, "", &why)) return notify("Cannot write " + net + ": " + why, 1);
     std::string cmd = std::string(kFindCli) + "\"$K\" sch export netlist -o " + sh_word(net) + " " + sh_word(sch);
     if (svg) cmd += " && \"$K\" sch export svg -o " + sh_word(dir) + " " + sh_word(sch);
     const std::string name = sch.substr(sch.rfind('/') + 1);

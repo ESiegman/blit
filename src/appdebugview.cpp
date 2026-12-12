@@ -310,7 +310,7 @@ void App::debug_value_view(bool graph) {
         }
         std::string err;
         const std::string dir = project_state(panel_root() ? *panel_root() : default_workdir(), "debug");
-        fs_mkdirs(dir, &err);
+        (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
         std::string name;
         for (const char c : expr) name += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '-';
         if (name.size() > 60) name.resize(60);

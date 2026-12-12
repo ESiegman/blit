@@ -466,7 +466,7 @@ void App::fwimage_readback() {
     if (iface.empty() || tgt.empty())
         return notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
     spec.argv = {"openocd", "-c", "gdb_port disabled", "-c", "tcl_port disabled", "-c", "telnet_port disabled", "-f", iface};
     if (!openocd_adapter(b).empty()) spec.argv.insert(spec.argv.end(), {"-c", openocd_adapter(b)});
