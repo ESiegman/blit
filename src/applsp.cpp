@@ -2342,16 +2342,16 @@ bool App::format_soon(bool then_save, bool changed_only) {
                     dirty_ = true;
                     Pane* where = nullptr;
                     size_t at = 0;
-                    Doc* d = find_doc(id, &where, &at);
-                    if (!d || !where) return;
+                    Doc* doc = find_doc(id, &where, &at);
+                    if (!doc || !where) return;
                     // (The document in front of its split for now, as a
                     // save takes the one in front: the view as it was after.)
                     Pane* const focused = pane_;
                     Doc* const front = where->doc;
-                    pane_ = where, where->doc = d;
-                    if (d->ed.revision() == rev) {
+                    pane_ = where, where->doc = doc;
+                    if (doc->ed.revision() == rev) {
                         format_changed_ = changed_only;
-                        format_program_take(*d, x, std::move(*out), *err, program, host);
+                        format_program_take(*doc, x, std::move(*out), *err, program, host);
                         format_changed_ = false;
                     } else if (save_after) {
                         notify("Changed while " + program + " formatted it: saved unformatted", 1);
@@ -2361,7 +2361,7 @@ bool App::format_soon(bool then_save, bool changed_only) {
                         save();
                         format_saving_ = false;
                     }
-                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == d) where->doc = front;
+                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == doc) where->doc = front;
                     if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; })) pane_ = focused;
                 });
             }

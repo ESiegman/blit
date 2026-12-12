@@ -260,6 +260,9 @@ def test_fuzz_a_target(t):
     j = " / ".join(got)
     t.check("the target found in the build, libFuzzer's", "build/parse_fuzz  (libFuzzer)" in j, True)
     crashes = os.listdir(t.path("p/fuzz/crashes/parse_fuzz")) if os.path.isdir(t.path("p/fuzz/crashes/parse_fuzz")) else []
+    if not any(c.startswith("crash-") for c in crashes):  # (what the fuzzer said, for the report)
+        log = t.path("cache/fuzz-parse_fuzz.log")
+        print("fuzz log:\n" + (open(log, errors="replace").read()[-3000:] if os.path.isfile(log) else "(none at %s)" % log))
     t.check("the crash kept", any(c.startswith("crash-") for c in crashes), True)
     t.check("the corpus kept", os.path.isdir(t.path("p/fuzz/corpus/parse_fuzz")), True)
     t.check("the page, and said", "Fuzzing parse_fuzz" in j and "1 crash" in j and "crash [fuzz/crashes/parse_fuzz/crash-" in j, True)

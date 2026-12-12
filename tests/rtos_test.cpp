@@ -324,15 +324,15 @@ int main() {
     {
         auto le = [](std::vector<u32> w) {
             std::string b;
-            for (const u32 v : w)
-                for (int k = 0; k < 4; ++k) b += static_cast<char>((v >> (8 * k)) & 0xFF);
+            for (const u32 word : w)
+                for (int k = 0; k < 4; ++k) b += static_cast<char>((word >> (8 * k)) & 0xFF);
             return b;
         };
         std::vector<std::pair<std::string, u64>> regs;
         auto said = [&] {
             std::string out;
-            for (const auto& [n, v] : regs)
-                if (n == "r4" || n == "lr" || n == "pc" || n == "sp") out += n + "=" + std::to_string(v) + " ";
+            for (const auto& [reg, val] : regs)
+                if (reg == "r4" || reg == "lr" || reg == "pc" || reg == "sp") out += reg + "=" + std::to_string(val) + " ";
             return out;
         };
         check("cm3", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0x01000000}), 0x20000100, &regs) ? said() : "no",
