@@ -138,7 +138,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appblitcrash.cpp`: blit's own crashes (crash.cpp)
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
-- `appcallorder.cpp`: "Git: Review the changes in call order…" (callorder.hpp)
+- `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp`: A CAN bus (can.hpp): "Watch the CAN bus…" runs candump on a SocketCAN interface (can0, vcan0), or python-can's logger for an adapter named INTERFACE:CHANNEL...
 - `appcapture.cpp`: "Capture a frame": under a Metal capture preset (run.json's environments, build.hpp), a frame of the program the Run button runs, taken by Apple's gpucapture...
 - `appci.cpp`: CI runs, through GitHub's own command, gh (as pull requests are, apppr.cpp)
@@ -147,10 +147,10 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcmake.cpp`: The project's active CMake configuration
 - `appcommands.cpp`: Every command blit has, with its keys
 - `appcompare.cpp`: Comparing outside git
-- `appcontainer.cpp`: Dev containers: the working folder opened inside the container its devcontainer.json describes (.devcontainer/devcontainer.json, or .devcontainer.json), as a...
+- `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp`: The containers tab (docs/research/blit/native-general.md 7)
 - `appcore.cpp, appcore.hpp`: AppCore: the narrow part of the App a feature talks to.
-- `appcoz.cpp`: "Profile the Profile tab's program with Coz (causal profiling)…" (coz.hpp)
+- `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
 - `appcpp.cpp`: C and C++ depth (milestone 23)
 - `appcrash.cpp`: Crash dumps in a task's or a run's output decoded (crashscan.hpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
@@ -215,7 +215,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appleader.cpp`: The command menu: \ in Normal mode (editor.leader: another key, or none; Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped...
 - `applfs.cpp`: Git LFS (lfs.hpp): a pointer file opened says so (app.cpp's open_path)
-- `applibfuzz.cpp`: "Fuzz a target…" (libfuzz.hpp)
+- `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
 - `applibrary.cpp`: The document library in the app (doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
 - `applog.cpp`: The system log, followed (docs/research/blit/native-general.md 1, row 21's neighbour; TODO.md milestone 24)
@@ -230,12 +230,12 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appmex.cpp`: "Debug the MEX file in MATLAB"
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
-- `appmltbx.cpp`: "Package the MATLAB toolbox (.mltbx)" and "Show what the function needs (files and toolboxes)" (mltbx.hpp)
+- `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnotebook.cpp`: Jupyter notebooks: an .ipynb opened as the script of its cells (each after a "# %%" line, notebook.hpp), saved back as the notebook, its saved outputs shown...
 - `appnumber.cpp`: Numbers in code (calc.hpp)
-- `appomniprobe.cpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" (omniprobe.hpp)
+- `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp`: "Find the pack for this chip…" (milestone 12, packs.hpp)
 - `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
 - `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
@@ -289,7 +289,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.
 - `appstudio.cpp`: The Pro Studio frame
 - `appsv.cpp`: SystemVerilog verification in the app.
-- `appsyntaxdiff.cpp`: "Git: Compare the file by its syntax with a commit…" (syntaxdiff.hpp)
+- `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsysview.cpp`: The RTOS timeline: SEGGER SystemView's packets (a target's "SysView" RTT channel, kept by its tab as they come; or a .SVDat file) read as a trace (sysview.hp...
 - `apptable.cpp`: The table tabs in the app (tabletabs.hpp has what they show and are asked)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.

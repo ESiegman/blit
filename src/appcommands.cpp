@@ -18,6 +18,13 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appcontainer.hpp"
+#include "appmltbx.hpp"
+#include "appsyntaxdiff.hpp"
+#include "applibfuzz.hpp"
+#include "appcoz.hpp"
+#include "appomniprobe.hpp"
+#include "appcallorder.hpp"
 #include "apppyconsole.hpp"
 #include "appslx.hpp"
 #include "appcython.hpp"
@@ -534,8 +541,8 @@ void App::commands_create() {
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
     own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
     own("Show the remote log", {}, [this] { remote_log(); });
-    own("Open in the dev container", {}, [this] { container_open(false); });
-    own("Rebuild the dev container", {}, [this] { container_open(true); });
+    own("Open in the dev container", {}, [this] { dev_container().open(false); });
+    own("Rebuild the dev container", {}, [this] { dev_container().open(true); });
     sent("Save", {key(SDLK_S, kP)});
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
     own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
@@ -954,8 +961,8 @@ void App::commands_create() {
     own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { gpu_hip_pass_toggle(); });
     own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
     own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
-    own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe_check(); });
-    own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe_open_pick(); });
+    own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); });
+    own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); });
     own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
     own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(true); });
     own("Stop the sweep", {}, [this] { sweep_stop(); });
@@ -1006,12 +1013,12 @@ void App::commands_create() {
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
     own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
-    own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff_pick(); });
+    own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff().pick(); });
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
     own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset_narrow(); });
     own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
-    own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { review_calls_pick(); });
-    own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { review_calls_mark(); });
+    own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
+    own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
@@ -1119,15 +1126,15 @@ void App::commands_create() {
     own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
     own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
     own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
-    own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_toolbox_package(); });
-    own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
-    own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_codegen(); });
-    own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_toolbox_install(); });
+    own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_tools().toolbox_package(); });
+    own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_tools().depends(); });
+    own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_tools().codegen(); });
+    own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_tools().toolbox_install(); });
     own("Point clangd at Vitis HLS's headers", {}, [this] { hls().clangd(); });
     own("Show the Simulink model", {}, [this] { slx().show(); });
     own("Run the Simulink model (sim)", {}, [this] { slx().run(); });
-    own("Fuzz a target\xE2\x80\xA6", {}, [this] { cxx_fuzz_pick(); });
-    own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { cxx_fuzz_debug(); });
+    own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
+    own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
     own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
     own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
@@ -1409,8 +1416,8 @@ void App::commands_create() {
         prof_record();
     });
     own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
-    own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz_profile(); });
-    own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz_open_pick(); });
+    own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
+    own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz().open_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
     own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { prof_energy(); });
     own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });

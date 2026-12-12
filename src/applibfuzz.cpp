@@ -8,11 +8,12 @@
 
 #include <memory>
 
-#include "app.hpp"
+#include "applibfuzz.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "libfuzz.hpp"
 #include "missing.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -28,12 +29,12 @@ std::string base(const std::string& p) { return p.substr(p.rfind('/') + 1); }
 
 }  // namespace
 
-void App::cxx_fuzz_pick() {
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("Fuzzing: a project folder on this machine", 1);
-    notify("Looking for fuzz targets in the build\xE2\x80\xA6");
-    host_run({}, {"sh", "-c", kFindTargets}, root, [this, root](int, const std::string& out, const std::string&) {
-        unnotify("Looking for fuzz targets in the build\xE2\x80\xA6");
+void LibFuzzFeature::pick() {
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("Fuzzing: a project folder on this machine", 1);
+    core_.notify("Looking for fuzz targets in the build\xE2\x80\xA6");
+    core_.host_run({}, {"sh", "-c", kFindTargets}, root, [this, root](int, const std::string& out, const std::string&) {
+        core_.unnotify("Looking for fuzz targets in the build\xE2\x80\xA6");
         auto bins = std::make_shared<std::vector<std::string>>();
         std::vector<std::string> shown;
         size_t at = 0;
@@ -50,24 +51,24 @@ void App::cxx_fuzz_pick() {
             shown.push_back(f + (fuzz_kind(bytes) == FuzzKind::kAfl ? "  (AFL++)" : "  (libFuzzer)"));
         }
         if (bins->empty())
-            return notify("No fuzz target in the build: a program with LLVMFuzzerTestOneInput, built with -fsanitize=fuzzer (libFuzzer) or afl-clang-fast (AFL++)", 1);
-        find_choose_item("Fuzz", std::move(shown), [this, bins, root](int i) {
+            return core_.notify("No fuzz target in the build: a program with LLVMFuzzerTestOneInput, built with -fsanitize=fuzzer (libFuzzer) or afl-clang-fast (AFL++)", 1);
+        core_.choose("Fuzz", std::move(shown), [this, bins, root](int i) {
             if (i < 0 || static_cast<size_t>(i) >= bins->size()) return;
             const std::string bin = (*bins)[static_cast<size_t>(i)];
-            find_choose(kFindInput, "Fuzz " + base(bin) + " for how many seconds (0: until stopped)", fuzz_seconds_, [this, bin, root](const std::string& typed) {
+            core_.ask("Fuzz " + base(bin) + " for how many seconds (0: until stopped)", fuzz_seconds_, [this, bin, root](const std::string& typed) {
                 fuzz_seconds_ = typed.empty() ? "600" : typed;
-                cxx_fuzz_run(bin, root, std::atoi(fuzz_seconds_.c_str()));
+                run(bin, root, std::atoi(fuzz_seconds_.c_str()));
             });
         });
     });
 }
 
-void App::cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds) {
+void LibFuzzFeature::run(const std::string& bin, const std::string& root, int seconds) {
     std::string bytes;
     fs_read(bin, &bytes, 512u << 20);
     FuzzRun r;
     r.kind = fuzz_kind(bytes);
-    if (r.kind == FuzzKind::kNone) return notify(base(bin) + " is not a fuzz target", 1);
+    if (r.kind == FuzzKind::kNone) return core_.notify(base(bin) + " is not a fuzz target", 1);
     const std::string name = base(bin);
     r.binary = bin, r.seconds = seconds;
     // (A corpus the project keeps already, by the usual names; else fuzz/corpus/NAME.)
@@ -81,8 +82,7 @@ void App::cxx_fuzz_run(const std::string& bin, const std::string& root, int seco
     std::string err;
     (void)fs_mkdirs(r.artifacts, &err);  // (what is made in it says if this failed)
     (void)fs_write(r.artifacts + "/.target", bin + "\n", &err);  // (for "Debug a fuzzing crash…")
-    const u64 term = build_command(root, fuzz_command(r), "Fuzz " + name);
-    ended_then_[term] = [this, r, name, root](int status) {
+    core_.run_command(root, fuzz_command(r), "Fuzz " + name, [this, r, name, root](int status) {
         std::string log;
         fs_read(r.log, &log, 64u << 20);
         std::vector<FuzzSample> samples = fuzz_samples(log);
@@ -106,17 +106,17 @@ void App::cxx_fuzz_run(const std::string& bin, const std::string& root, int seco
                 if (!c.kind.empty()) crashes.push_back(std::move(c));
             }
         }
-        if (status == 127 && samples.empty()) return notify(r.kind == FuzzKind::kAfl ? "AFL++ is missing: " + not_installed("afl-fuzz", "") : std::string("The fuzz target did not run"), 1);
-        docs_open("Fuzzing " + name, fuzz_markdown(name, r, samples, crashes, root));
+        if (status == 127 && samples.empty()) return core_.notify(r.kind == FuzzKind::kAfl ? "AFL++ is missing: " + not_installed("afl-fuzz", "") : std::string("The fuzz target did not run"), 1);
+        core_.open_page("Fuzzing " + name, fuzz_markdown(name, r, samples, crashes, root));
         const u64 cov = samples.empty() ? 0 : samples.back().cov;
-        notify(name + ": " + (crashes.empty() ? std::string("no crash") : std::to_string(crashes.size()) + (crashes.size() == 1 ? " crash" : " crashes")) + ", coverage " + std::to_string(cov),
+        core_.notify(name + ": " + (crashes.empty() ? std::string("no crash") : std::to_string(crashes.size()) + (crashes.size() == 1 ? " crash" : " crashes")) + ", coverage " + std::to_string(cov),
                crashes.empty() ? 0 : 1);
-    };
+    });
 }
 
-void App::cxx_fuzz_debug() {
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("Fuzzing: a project folder on this machine", 1);
+void LibFuzzFeature::debug() {
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("Fuzzing: a project folder on this machine", 1);
     auto found = std::make_shared<std::vector<std::pair<std::string, std::string>>>();  // (the input, its target)
     std::vector<std::string> shown;
     for (const char* top : {"/fuzz/crashes", "/fuzz/afl"})
@@ -139,12 +139,11 @@ void App::cxx_fuzz_debug() {
                 shown.push_back(t.name + ": " + c.kind + " " + base(in));
             }
         }
-    if (found->empty()) return notify("No fuzzing crash kept in the project (fuzz/crashes, fuzz/afl)", 1);
-    find_choose_item("Debug the fuzz target on", std::move(shown), [this, found, root](int i) {
+    if (found->empty()) return core_.notify("No fuzzing crash kept in the project (fuzz/crashes, fuzz/afl)", 1);
+    core_.choose("Debug the fuzz target on", std::move(shown), [this, found, root](int i) {
         if (i < 0 || static_cast<size_t>(i) >= found->size()) return;
         const auto& [input, bin] = (*found)[static_cast<size_t>(i)];
-        debug_take_once(bin, sh_word(input), root, {});
-        debug_start();
+        core_.debug_once(bin, sh_word(input), root);
     });
 }
 

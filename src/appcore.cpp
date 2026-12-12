@@ -25,6 +25,13 @@
 #include "appcython.hpp"
 #include "appslx.hpp"
 #include "apppyconsole.hpp"
+#include "appcallorder.hpp"
+#include "appomniprobe.hpp"
+#include "appcoz.hpp"
+#include "applibfuzz.hpp"
+#include "appsyntaxdiff.hpp"
+#include "appmltbx.hpp"
+#include "appcontainer.hpp"
 #include "buildscan.hpp"
 
 namespace blit {
@@ -33,19 +40,39 @@ struct App::Lent final : AppCore {
     App& app;
     explicit Lent(App& a) : app(a) {}
 
-    void notify(const std::string& text, int level) override { app.notify(text, level); }
+    const Config& config() override { return app.cfg_; }
+    void notify(const std::string& text, int level, const std::string& detail) override { app.notify(text, level, detail); }
     void unnotify(const std::string& text) override { app.unnotify(text); }
+    void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) override {
+        app.notify_act(text, level, action, std::move(act));
+    }
+    void install_offer(const std::string& key, const std::string& host) override { app.install_offer(key, host); }
     std::string work_root() override { return app.fs_root(); }
     std::string build_root() override { return app.build_root(); }
     const std::string* open_folder() override { return app.panel_root(); }
     std::string git_root() override { return app.git_root(); }
+    GitSummary git_summary() override { return app.git_summary(); }
+    void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool, std::string)> then) override {
+        app.git_ask(std::move(args), label, std::move(then));
+    }
     std::string default_workdir() override { return app.default_workdir(); }
     void when_built(std::function<void()> then) override { app.build_when_ready(std::move(then)); }
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.board_config(); }
+    void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
+    std::string build_program() override { return app.build_program(); }
+    void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
+        app.debug_take_once(program, args, cwd, {});
+        app.debug_start();
+    }
+    const FileCoverage* coverage_of(const std::string& path) override { return app.test_coverage_file(path); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
+    }
+    std::string front_file() override {
+        const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        return d && !d->ed.path.empty() && d->title.empty() ? full_path(d->ed.path) : std::string();
     }
     bool front_save() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
@@ -65,12 +92,39 @@ struct App::Lent final : AppCore {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d ? d->ed.buf.line_of(d->ed.cursor()) : 0;
     }
+    bool front_modified() override {
+        const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
+        return d && d->ed.modified();
+    }
+    void front_edit(u64 at, u64 to, const std::string& with) override {
+        if (app.pane_ && app.pane_->doc) app.pane_->doc->ed.replace(at, to, with);
+    }
+    bool is_open(const std::string& path) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& o : p->docs)
+                if (!o->ed.path.empty() && full_path(o->ed.path) == path) return true;
+        return false;
+    }
+    bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) override {
+        Doc* d = nullptr;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& o : p->docs)
+                if (!d && !o->ed.path.empty() && full_path(o->ed.path) == path) d = o.get();
+        if (!d) return false;
+        const std::string first = d->ed.buf.text(0, d->ed.buf.line_start(1));
+        *lang = d->lang.empty() ? Syntax::language_for(d->ed.path, first, app.cfg_.grammars) : d->lang;
+        if (lang->empty() || !d->syntax.active() || !d->syntax.ask_all(d->ed.buf, defs, 5'000)) return lang->clear(), false;
+        *text = d->ed.buf.text(0, d->ed.buf.size());
+        return true;
+    }
     bool open_file(const std::string& path) override { return app.open_path(path.c_str()); }
-    void open_report(const std::string& path) override {
-        app.reload_changed();
-        if (!app.open_path(path.c_str())) return;
+    bool open_report(const std::string& path, const std::string* written) override {
+        if (written) app.reread_written(path, *written);
+        else app.reload_changed();
+        if (!app.open_path(path.c_str())) return false;
         if (app.pane_->doc) app.pane_->doc->read_only = true;
         app.md_open();
+        return true;
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.build_command(dir, cmd, title);
@@ -79,6 +133,12 @@ struct App::Lent final : AppCore {
     void python_send(std::string code) override { app.py_send(std::move(code)); }
     void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
     void restart_servers() override { app.lsp_restart(); }
+    void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.build_command(dir, cmd, task.name, {}, &task); }
+    void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string&, const std::string&)> done) override {
+        app.matlab_question(what, args, std::move(done));
+    }
+    bool open_project(const std::string& dir) override { return app.project_open(dir); }
+    void forward_port(const std::string& host, const std::string& typed) override { app.forward_open(host, typed); }
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
@@ -114,6 +174,9 @@ struct App::Lent final : AppCore {
         if (!*set) *set = app.next_doc_id_++;
         app.build_crashes(*set, title, std::move(found));
     }
+    void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override {
+        app.build_given(name, kind, std::move(found));
+    }
     void watch_live(const std::vector<std::string>& exprs) override { app.debug_live_add_many(exprs); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
@@ -132,6 +195,13 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    ContainerFeature dev_container{core};
+    MatlabToolsFeature matlab_tools{core};
+    SyntaxDiffFeature syntax_diff{core};
+    LibFuzzFeature libfuzz{core};
+    CozFeature coz{core};
+    OmniprobeFeature omniprobe{core};
+    CallOrderFeature call_order{core};
     PyConsoleFeature py_vars{core};
     SlxFeature slx{core};
     CythonFeature cython{core};
@@ -164,6 +234,13 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+ContainerFeature& App::dev_container() { return features().dev_container; }
+MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
+SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
+LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
+CozFeature& App::coz() { return features().coz; }
+OmniprobeFeature& App::omniprobe() { return features().omniprobe; }
+CallOrderFeature& App::call_order() { return features().call_order; }
 PyConsoleFeature& App::py_vars() { return features().py_vars; }
 SlxFeature& App::slx() { return features().slx; }
 CythonFeature& App::cython() { return features().cython; }

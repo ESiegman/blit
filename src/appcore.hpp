@@ -23,6 +23,9 @@ namespace blit {
 
 class MainQueue;
 class TableSource;
+struct Config;
+struct FileCoverage;
+struct SyntaxStructure;
 struct BuildTask;
 struct BuildProblem;
 
@@ -37,14 +40,33 @@ struct ResultHit {
     u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
 };
 
+// What the status bar says of the repository (appgit.cpp).
+struct GitSummary {
+    bool repo = false, merging = false;
+    std::string root, branch, head;
+    std::string missing;  // (no repository, as git is not installed where the folder is: said)
+    int ahead = 0, behind = 0;
+    size_t changed = 0;    // files that differ from the last commit, or are new
+    size_t untracked = 0;  // (of them, git's untracked: new)
+};
+
 class AppCore {
 public:
     virtual ~AppCore() = default;
 
-    // The user told: 0 information, 1 a warning, 2 an error; a note of what
-    // is under way taken down once it is done.
-    virtual void notify(const std::string& text, int level = 0) = 0;
+    // The user told: 0 information, 1 a warning, 2 an error (`detail`: more
+    // of it, in the messages' log); a note of what is under way taken down
+    // once it is done.
+    virtual void notify(const std::string& text, int level = 0, const std::string& detail = {}) = 0;
     virtual void unnotify(const std::string& text) = 0;
+    // A message with a button, `act` called when it is pressed.
+    virtual void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) = 0;
+    // The user offered to install a tool blit knows (install.hpp's key) on
+    // a machine (host "": this one).
+    virtual void install_offer(const std::string& key, const std::string& host) = 0;
+
+    // The settings (settings.toml and the folder's own), to be read.
+    virtual const Config& config() = 0;
 
     // The folder worked in (the build's, else the file tree's), "" for none;
     // the build's (else the file in front's); the file tree's (null: none
@@ -54,6 +76,10 @@ public:
     virtual std::string build_root() = 0;
     virtual const std::string* open_folder() = 0;
     virtual std::string git_root() = 0;
+    // What git last said of the repository worked in; a git command's
+    // output (`label`: what the user is told it is doing), for code.
+    virtual GitSummary git_summary() = 0;
+    virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
     virtual std::string default_workdir() = 0;
     // `then` once the build's targets and configurations are known; the run
     // configuration chosen (null: none).
@@ -62,30 +88,62 @@ public:
     // The Run button's run configuration if it has a board, else the first
     // that has one (null: none).
     virtual const BuildTask* board_config() = 0;
+    // What Debug and Profile would run (the run configuration's program,
+    // its arguments and folder); the program the folder's build made.
+    virtual void debug_target(std::string* program, std::string* args, std::string* cwd) = 0;
+    virtual std::string build_program() = 0;
+    // A program started in the debugger, once, the run configuration left
+    // as it is.
+    virtual void debug_once(const std::string& program, const std::string& args, const std::string& cwd) = 0;
+    // The lines the last run with coverage ran in a file (null: none).
+    virtual const FileCoverage* coverage_of(const std::string& path) = 0;
 
     // The file in front: its full path ("" for none, or a tab that is no
     // file); saved if it has changes (false: it was not, and the user was
     // told).
     virtual std::string front_path() = 0;
+    // Its path only if the tab shows the file itself ("" for a page or a
+    // version of it, which have titles of their own).
+    virtual std::string front_file() = 0;
     virtual bool front_save() = 0;
     // Its text, and the line the cursor is on ("" for none).
     virtual std::string front_text() = 0;
     virtual std::string front_line() = 0;
     // The cursor's line in it, from 0.
     virtual u64 front_cursor_line() = 0;
+    // Whether it has changes not saved; a change made to its text (bytes
+    // from `at` to `to` replaced), as typing makes one.
+    virtual bool front_modified() = 0;
+    virtual void front_edit(u64 at, u64 to, const std::string& with) = 0;
+    // Whether a file is open in a tab; an open file's text, its language
+    // and its definitions as its syntax tree has them (false: not open, or
+    // no grammar for it).
+    virtual bool is_open(const std::string& path) = 0;
+    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
     // A file opened in a tab (false: it was not, and the user was told); a
-    // report blit has just written there, opened to be read, not edited,
-    // its Markdown shown rendered.
+    // report blit has just written there (`written`: its text, else every
+    // file changed on disk read again), opened to be read, not edited, its
+    // Markdown shown rendered.
     virtual bool open_file(const std::string& path) = 0;
-    virtual void open_report(const std::string& path) = 0;
+    virtual bool open_report(const std::string& path, const std::string* written) = 0;
 
     // A command run in a terminal tab of the build panel, in `dir`, titled
     // `title`; `ended` given its exit status on the main thread.
     virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
+    // A run configuration's command run there as the build runs it (its
+    // problems read as its tool's).
+    virtual void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) = 0;
     // Code run in the folder's Python console, a line in MATLAB's (shown:
     // echoed there; `ended` given its status), each made the first time.
     virtual void python_send(std::string code) = 0;
     virtual void matlab_command(const std::string& line, bool shown, std::function<void(int status)> ended) = 0;
+    // A question of blit's MATLAB helper (matlab.hpp), its JSON answer or
+    // why there is none given to `done`.
+    virtual void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done) = 0;
+    // A folder opened to work in (true: its session came back); a port
+    // forwarded from a machine (as typed in "Forward a port").
+    virtual bool open_project(const std::string& dir) = 0;
+    virtual void forward_port(const std::string& host, const std::string& typed) = 0;
     // Every language server stopped and started again for the open files
     // (a configuration they read has changed).
     virtual void restart_servers() = 0;
@@ -115,6 +173,9 @@ public:
     // A set of problems in the Problems list under `title`, in place of the
     // set's last ones (*set 0: a set made, its number kept there).
     virtual void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // Problems blit found itself, a group of their own named `name`, of a
+    // kind (`kind`: the tool's, for where they came from).
+    virtual void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
     // Hits listed in the quickfix list under `title`, and its tab shown.
     virtual void quickfix(std::string title, std::vector<ResultHit> hits) = 0;
     // Expressions added to the debugger's live watch.

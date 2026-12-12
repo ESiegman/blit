@@ -59,6 +59,13 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class ContainerFeature;
+class MatlabToolsFeature;
+class SyntaxDiffFeature;
+class LibFuzzFeature;
+class CozFeature;
+class OmniprobeFeature;
+class CallOrderFeature;
 class PyConsoleFeature;
 class SlxFeature;
 class CythonFeature;
@@ -265,19 +272,6 @@ class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
 }
-
-// A dev container, as its devcontainer.json says it is made (appcontainer.cpp).
-struct ContainerPlan {
-    std::string root, name, image, dockerfile, context, workspace, mount;
-    std::string host, there;  // the folder's machine ("": this one) and its path there
-    std::vector<std::string> run_args, env, mounts;
-    std::string user, remote_user;                // containerUser (docker run -u), remoteUser (docker exec -u)
-    std::vector<std::string> remote_env, ports;   // remoteEnv, forwardPorts
-    bool override_command = true;                 // (false: the image's own command runs)
-    using Commands = std::vector<std::vector<std::string>>;  // (one of devcontainer.json's commands: a string, a list, or an object of either)
-    Commands initialize, on_create, update_content, post_create, post_start, post_attach;
-    std::vector<std::string> ignored;             // keys blit takes no notice of
-};
 
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
@@ -854,17 +848,7 @@ private:
     void hdl_fuzz_run(const std::string& top, double seconds);
     void fuzz_ended(const std::string& dir, const std::string& name, int status);
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
-    void coz_profile();
-    void coz_run(const std::string& command, const std::string& cwd);
-    void coz_ended(const std::string& dir, const std::string& name, int status);
-    void coz_open_pick();
-    void coz_open(const std::string& path);
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
-    void omniprobe_check();
-    void omniprobe_run(const std::string& command, const std::string& cwd);
-    void omniprobe_ended(const std::string& dir, const std::string& name, int status);
-    void omniprobe_open_pick();
-    void omniprobe_open(const std::string& path);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
     void fpga_clock_wizard();
@@ -1840,8 +1824,6 @@ private:
     std::string pr_dump();
     std::shared_ptr<struct PrUi> pr_;
     // Dev containers (appcontainer.cpp).
-    bool container_plan(const std::string& root, ContainerPlan* plan, std::string* err);
-    void container_open(bool anew);
     // Updates (appupdate.cpp).
     static std::string version();
 public:
@@ -2889,8 +2871,6 @@ private:
     void ppk2_stop();
     void ppk2_done();
     void ppk2_energy();
-    void syntax_diff_pick();  // (appsyntaxdiff.cpp) the file in front against a commit's version, by its syntax
-    void syntax_diff_show(const std::string& full, const std::string& rev);
     void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file
@@ -2931,15 +2911,6 @@ private:
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
     std::string regex_last_;
-    void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
-    void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
-    void matlab_codegen();          // MATLAB Coder's C for the function in front (appmltbx.cpp)
-    void matlab_codegen_handoff(const std::string& folder, const std::string& fn);  // that C copied into a firmware project
-    void matlab_toolbox_install();  // a MATLAB product added with mpm (install.hpp's "matlab:" keys)
-    void cxx_fuzz_pick();   // "Fuzz a target…": the build's fuzz targets, the one picked fuzzed (applibfuzz.cpp)
-    void cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds);
-    void cxx_fuzz_debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
-    std::string fuzz_seconds_ = "600";
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
@@ -3313,9 +3284,6 @@ private:
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
-    void review_calls_pick();                       // "Git: Review the changes in call order…" (appcallorder.cpp)
-    void review_calls_show(const std::string& rev);
-    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (on or off)…"
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
@@ -3594,6 +3562,13 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    ContainerFeature& dev_container();
+    MatlabToolsFeature& matlab_tools();
+    SyntaxDiffFeature& syntax_diff();
+    LibFuzzFeature& libfuzz();
+    CozFeature& coz();
+    OmniprobeFeature& omniprobe();
+    CallOrderFeature& call_order();
     PyConsoleFeature& py_vars();
     SlxFeature& slx();
     CythonFeature& cython();
@@ -4031,15 +4006,6 @@ private:
     void status_pick(int what);
     void set_line_ends(Doc& d, bool crlf);
     void set_language(Doc& d, const std::string& lang);
-    // What the status bar says of the repository (appgit.cpp).
-    struct GitSummary {
-        bool repo = false, merging = false;
-        std::string root, branch, head;
-        std::string missing;  // (no repository, as git is not installed where the folder is: said)
-        int ahead = 0, behind = 0;
-        size_t changed = 0;    // files that differ from the last commit, or are new
-        size_t untracked = 0;  // (of them, git's untracked: new)
-    };
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists

@@ -651,7 +651,7 @@ std::string App::git_forge() const {
     return forge_of(url);
 }
 
-App::GitSummary App::git_summary() const {
+GitSummary App::git_summary() const {
     GitSummary s;
     if (!cfg_.git || !gitui_) return s;
     const GitStatus& st = gitui_->m().status;

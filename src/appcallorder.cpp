@@ -10,7 +10,7 @@
 
 #include <unistd.h>
 
-#include "app.hpp"
+#include "appcallorder.hpp"
 #include "buffer.hpp"
 #include "callorder.hpp"
 #include "fsio.hpp"
@@ -68,9 +68,9 @@ std::string plural(size_t n, const char* one, const char* many) { return std::to
 
 }  // namespace
 
-void App::review_calls_pick() {
-    const GitSummary g = git_summary();
-    if (!g.repo) return notify("Review in call order: not in a git repository", 1);
+void CallOrderFeature::pick() {
+    const GitSummary g = core_.git_summary();
+    if (!g.repo) return core_.notify("Review in call order: not in a git repository", 1);
     // (Against the default branch from another branch; else what is not committed.)
     std::string def = "HEAD";
     if (g.branch != "main" && g.branch != "master" && !g.branch.empty()) {
@@ -79,34 +79,34 @@ void App::review_calls_pick() {
         auto has = [&](const std::string& b) { return ::access((g.root + "/.git/refs/heads/" + b).c_str(), F_OK) == 0 || packed.find(" refs/heads/" + b + "\n") != std::string::npos; };
         def = !has("main") && has("master") ? "master" : "main";
     }
-    find_choose(kFindInput, "Review in call order: the changes since (a branch or a commit; HEAD: those not committed yet)", def, [this](const std::string& rev) {
-        if (!rev.empty()) review_calls_show(rev);
+    core_.ask("Review in call order: the changes since (a branch or a commit; HEAD: those not committed yet)", def, [this](const std::string& rev) {
+        if (!rev.empty()) show(rev);
     });
 }
 
-void App::review_calls_show(const std::string& rev) {
-    const GitSummary g = git_summary();
+void CallOrderFeature::show(const std::string& rev) {
+    const GitSummary g = core_.git_summary();
     if (!g.repo) return;
-    git_ask({"merge-base", rev, "HEAD"}, "merge-base", [this, rev, root = g.root, branch = g.branch](bool ok, std::string base) {
+    core_.git_ask({"merge-base", rev, "HEAD"}, "merge-base", [this, rev, root = g.root, branch = g.branch](bool ok, std::string base) {
         while (!base.empty() && (base.back() == '\n' || base.back() == ' ')) base.pop_back();
         if (!ok || base.empty()) base = rev;
-        git_ask({"diff", "-U0", "--no-color", "--no-ext-diff", base}, "diff " + rev, [this, rev, base, root, branch](bool ok2, std::string diff) {
-            if (!ok2) return notify("Review in call order: git cannot compare with " + rev, 1);
+        core_.git_ask({"diff", "-U0", "--no-color", "--no-ext-diff", base}, "diff " + rev, [this, rev, base, root, branch](bool ok2, std::string diff) {
+            if (!ok2) return core_.notify("Review in call order: git cannot compare with " + rev, 1);
             const std::map<std::string, std::set<u32>> changed = diff_changed_lines(diff);
             // Each changed line's function: the innermost named scope the grammar finds there.
             std::vector<CoFunc> fns;
             size_t files = 0, outside = 0;
             SyntaxOptions so;
-            so.parser_dirs = cfg_.parser_dirs;
-            so.query_dirs = cfg_.query_dirs;
-            so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+            so.parser_dirs = core_.config().parser_dirs;
+            so.query_dirs = core_.config().query_dirs;
+            so.parsers = grammar_parsers(grammar_list(core_.config().grammars));
             so.max_bytes = ~0ull;
             for (const auto& [rel, lines] : changed) {
                 const std::string full = root + "/" + rel;
                 std::string text;
                 if (!fs_read(full, &text, 16u << 20)) continue;
                 const std::string first = text.substr(0, text.find('\n'));
-                const std::string lang = Syntax::language_for(full, first, cfg_.grammars);
+                const std::string lang = Syntax::language_for(full, first, core_.config().grammars);
                 if (lang.empty()) continue;
                 Buffer b;
                 b.load_bytes(text);
@@ -149,13 +149,13 @@ void App::review_calls_show(const std::string& rev) {
                     fns.push_back(std::move(f));
                 }
             }
-            if (fns.empty()) return notify(changed.empty() ? "Review in call order: nothing changed since " + rev : "Review in call order: no changed function the grammars know (\"Install a grammar\" adds one)", 1);
+            if (fns.empty()) return core_.notify(changed.empty() ? "Review in call order: nothing changed since " + rev : "Review in call order: no changed function the grammars know (\"Install a grammar\" adds one)", 1);
             // Their callers outside the change, from git grep.
             std::vector<std::string> args = {"grep", "-n", "-w", "-I", "--no-color"};
             std::set<std::string> names;
             for (const CoFunc& f : fns)
                 if (names.insert(f.name).second && names.size() <= 200) args.insert(args.end(), {"-e", f.name});
-            git_ask(args, "grep", [this, rev, base, root, branch, fns = std::move(fns), files, outside](bool, std::string grep) {
+            core_.git_ask(args, "grep", [this, rev, base, root, branch, fns = std::move(fns), files, outside](bool, std::string grep) {
                 const std::vector<CoReach> reach = co_outside(fns, grep);
                 std::vector<std::vector<size_t>> calls;
                 const std::vector<CoPart> parts = call_order(fns, &calls);
@@ -193,7 +193,7 @@ void App::review_calls_show(const std::string& rev) {
                                 if (c.tests) line += ", " + std::to_string(c.tests) + " in tests";
                             }
                         }
-                        if (const FileCoverage* cov = test_coverage_file(root + "/" + f.path)) {
+                        if (const FileCoverage* cov = core_.coverage_of(root + "/" + f.path)) {
                             any_cov = true;
                             size_t ran = 0, missed = 0;
                             for (const u32 l : f.changed) {
@@ -213,12 +213,9 @@ void App::review_calls_show(const std::string& rev) {
                 const std::string dir = project_state(root, "git");
                 (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
                 const std::string path = dir + "/review-in-call-order.md";
-                if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
-                reread_written(path, md);
-                if (!open_path(path.c_str())) return;
-                if (pane_->doc) pane_->doc->read_only = true;
-                md_open();
-                notify("Review in call order: " + plural(fns.size(), "function", "functions") + ", " + plural(parts.size(), "independent part", "independent parts") + ", " +
+                if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
+                if (!core_.open_report(path, &md)) return;
+                core_.notify("Review in call order: " + plural(fns.size(), "function", "functions") + ", " + plural(parts.size(), "independent part", "independent parts") + ", " +
                        std::to_string(marked) + " reviewed");
             });
         });
@@ -228,12 +225,12 @@ void App::review_calls_show(const std::string& rev) {
 // "Git: Mark a function of the review as reviewed (on or off)…": the last
 // review's functions listed, the one chosen marked (kept for the branch,
 // until its changed lines change), the review shown again.
-void App::review_calls_mark() {
-    const GitSummary g = git_summary();
-    if (!g.repo) return notify("Review in call order: not in a git repository", 1);
+void CallOrderFeature::mark() {
+    const GitSummary g = core_.git_summary();
+    if (!g.repo) return core_.notify("Review in call order: not in a git repository", 1);
     const auto it = reviews().find(g.root);
-    if (it == reviews().end()) return notify("No review yet: \"Git: Review the changes in call order\" first", 1);
-    find_choose_item("Mark as reviewed (or not)", it->second.labels, [this, root = g.root, branch = g.branch](int i) {
+    if (it == reviews().end()) return core_.notify("No review yet: \"Git: Review the changes in call order\" first", 1);
+    core_.choose("Mark as reviewed (or not)", it->second.labels, [this, root = g.root, branch = g.branch](int i) {
         const auto r = reviews().find(root);
         if (r == reviews().end() || i < 0 || static_cast<size_t>(i) >= r->second.keys.size()) return;
         const std::string path = reviewed_file(root, branch);
@@ -243,8 +240,8 @@ void App::review_calls_mark() {
         std::string text, err;
         for (const std::string& k : done) text += k + "\n";
         (void)fs_mkdirs(project_state(root, "git"), &err);  // (what is made in it says if this failed)
-        if (!fs_write(path, text, &err)) return notify("Could not write " + path + ": " + err, 1);
-        review_calls_show(r->second.rev);
+        if (!fs_write(path, text, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
+        show(r->second.rev);
     });
 }
 

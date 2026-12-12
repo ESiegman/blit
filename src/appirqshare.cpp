@@ -35,7 +35,7 @@ void IrqShareFeature::show() {
             if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
             const std::string path = dir + "/shared-globals.md";
             if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-            core_.open_report(path);
+            if (!core_.open_report(path, nullptr)) return;
             const size_t n = report->candidates.size();
             core_.notify(n ? std::to_string(n) + (n == 1 ? " candidate race" : " candidate races") + " among " + std::to_string(report->entries.size()) + " entry points" : "No candidate race among " + std::to_string(report->entries.size()) + " entry points");
         };
