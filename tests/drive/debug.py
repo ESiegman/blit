@@ -480,9 +480,9 @@ def test_value_formats(t):
     # writes it (an integer's, worked out by blit); kept for the next stop.
     setup(t)
     P = program(t)
-    got = run(t, P + ";break:15;key:F5;debugwait:stopped;debugwait:answers;debugpanel;debugpick:vars:total;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4")
-    rows = [l for l in got.split(" ;; ") if "total = " in l]
-    t.check("hex, then binary, then as it was", [re.sub(r".*total = (\S+).*", r"\1", l) for l in rows[-3:]], ["0x1", "0b0001", "1"])
+    got = run(t, P + ";break:15;key:F5;debugwait:stopped;debugwait:answers;debugpanel;debugpick:vars:i;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4;key:x;debugrows:Variables:4")
+    rows = [l for l in got.split(" ;; ") if "| i = " in l]
+    t.check("hex, then binary, then as it was", [re.sub(r".*\| i = (\S+).*", r"\1", l) for l in rows[-3:]], ["0x1", "0b0001", "1"])
 
 
 def test_memory(t):

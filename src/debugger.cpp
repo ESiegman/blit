@@ -7955,6 +7955,7 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
                 if (next == 0) u.formats.erase(key);
                 else u.formats[key] = next;
                 host_.notify(name + (next == 1 ? " in hex" : next == 2 ? " in binary" : " as the debugger shows it") + " (X: the next)");
+                ++gen_;  // (the Debug tab is drawn again only when this moves)
                 host_.redraw();
             }
             return true;
