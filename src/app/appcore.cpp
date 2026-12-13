@@ -128,6 +128,14 @@
 #include "appinstance.hpp"
 #include "appshare.hpp"
 #include "appremote.hpp"
+#include "appserial.hpp"
+#include "appfirmware.hpp"
+#include "appflash.hpp"
+#include "apprtt.hpp"
+#include "appemb.hpp"
+#include "linktab.hpp"
+#include "crashscan.hpp"
+#include "uipaint.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -537,7 +545,7 @@ struct App::Lent final : AppCore {
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
-    void flash_forget() override { app.flash_forget(); }
+    void flash_forget() override { app.flashing().forget(); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
@@ -1356,6 +1364,65 @@ struct App::Lent final : AppCore {
         app.pane_ = keys;
     }
     bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
+    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() override { return app.term_serials(); }
+    u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) override {
+        return app.term_open_serial(id, cfg, ret, crash);
+    }
+    CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
+    const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
+    void term_send(const Doc& d, std::string_view bytes) override { app.term_send(d, bytes); }
+    void term_sync() override { app.term_sync(); }
+    void tab_show_docked(u64 id, bool keys) override {
+        Pane* p = nullptr;
+        size_t i = 0;
+        if (!app.find_doc(id, &p, &i) && app.dock_show(app.pane_)) app.find_doc(id, &p, &i);
+        if (!p) return;
+        Pane* const was = app.pane_;
+        app.pane_ = p;
+        app.tab_show(i);
+        app.pane_ = was;
+        if (keys) app.focus_pane(p);
+    }
+    void firmware_monitor(const BuildTask& task) override { app.firmware().monitor(task); }
+    bool frame_drawn() override { return app.studio_on() && app.chrome_here(); }
+    UiChrome chrome() override { return app.chrome(); }
+    int head_px() override { return app.head_px(); }
+    int pt(float points) override { return app.pt(points); }
+    SplitBox bottom_room(int w, int h) override {
+        if (w <= 0 || h <= 0) w = app.px_w_, h = app.px_h_;
+        SplitBox b;
+        b.x0 = std::min(app.chrome_left(), w);
+        b.x1 = w - app.right_px();
+        b.y1 = h - app.vim_px() - app.status_px();
+        return b;
+    }
+    void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
+    void serial_reclaim() override { app.serial_mon().reclaim(); }
+    void serial_release(const Board& b) override { app.serial_mon().release(b); }
+    void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
+    BuildTask firmware_board(const BuildTask& task) override { return app.firmware().board(task); }
+    u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) override { return app.builds().build_run_on(row, dir, task); }
+    void build_note(const std::string& row, const std::string& words) override { app.builds().build_note(row, words); }
+    std::string build_last_output() override { return app.builds().build_dump("text"); }
+    void build_settle_waiting() override {
+        if (app.build_waiting()) app.builds().build_settle();
+    }
+    void debug_under_reset() override { app.dbg().debug_board_under_reset(); }
+    u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) override { return app.term_open_link(std::move(spec), crash, focus); }
+    std::string debug_board_name() override { return app.dbg().debug_board_name(); }
+    std::shared_ptr<SerialTab> serial_here(Doc** doc, bool say) override { return app.serial_mon().here(doc, say); }
+    std::vector<std::string> serial_decoders() override { return app.script_serial_decoders(); }
+    int serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) override {
+        return app.script_serial_decode(name, bytes, rows, used);
+    }
+    std::string chord_text(u32 key, u16 mod) override { return App::chord_text(static_cast<SDL_Keycode>(key), static_cast<SDL_Keymod>(mod)); }
+    void cursor_shown_jump() override { app.scroll_to_cursor(true); }
+    bool debug_temp_break(u32 line) override { return app.dbg().debug_temp_break(line); }
+    void debug_temp_drop(const std::string& path, u32 line) override { app.dbg().debug_temp_drop(path, line); }
+    void debug_temp_clear() override { app.dbg().debug_temp_clear(); }
+    std::vector<u32> debug_temp_lines(const std::string& path) override { return app.debug_temp_lines(path); }
+    bool debug_stop_place(std::string* path, u32* line) override { return app.debug_stop_place(path, line); }
+    void debug_command(const std::string& what) override { app.dbg().debug_command(what); }
 };
 
 struct App::Features {
@@ -1480,6 +1547,11 @@ struct App::Features {
     HistoryFeature local_history{core};
     DocsFeature docs_tab{core};
     DiagFeature self_diag{core};
+    SerialFeature serial_mon{core};
+    FirmwareFeature firmware{core};
+    FlashFeature flashing{core};
+    RttFeature rtt{core};
+    EmbFeature embedded{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1606,6 +1678,11 @@ TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
 RemoteFeature& App::remote() { return features().remote; }
+SerialFeature& App::serial_mon() { return features().serial_mon; }
+FirmwareFeature& App::firmware() { return features().firmware; }
+FlashFeature& App::flashing() { return features().flashing; }
+RttFeature& App::rtt() { return features().rtt; }
+EmbFeature& App::embedded() { return features().embedded; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1648,6 +1725,9 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "dired") return features_->dired.busy();
     if (which == "man page") return features_->docs_tab.busy();
+    if (which == "serial ports") return features_->serial_mon.busy();
+    if (which == "firmware") return features_->firmware.busy();
+    if (which == "flash") return features_->flashing.busy();
     return false;
 }
 

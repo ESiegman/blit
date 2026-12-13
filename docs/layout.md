@@ -416,12 +416,12 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
 - `appeditorconfig.cpp, appeditorconfig.hpp`: What .editorconfig files say of a file, read and kept to as it is saved (appeditorconfig.cpp)
-- `appemb.cpp`: Embedded tools around a board (embcheck.hpp does their reading)
+- `appemb.cpp, appemb.hpp`: Embedded tools around a board (appemb.cpp, embcheck.hpp)
 - `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appfind.cpp`: Finding things, in a box over the window
-- `appfirmware.cpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (buildsdk.cpp's finders give them: BuildTask::action)
-- `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
+- `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
+- `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
 - `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)
@@ -513,13 +513,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
-- `apprtt.cpp`: A board's RTT channels and semihosting output as tabs (the embedded design's E6; rtt.hpp says what each tool offers, linktab.hpp what a tab is).
+- `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
-- `appserial.cpp`: Serial monitors: "Open a serial port…" lists the ports of the USB devices plugged in here (named as the probe picker names them, probes.cpp; on Linux each wi...
+- `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)

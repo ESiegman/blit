@@ -173,6 +173,11 @@ class DiredFeature;
 class HistoryFeature;
 class DocsFeature;
 class DiagFeature;
+class SerialFeature;
+class FirmwareFeature;
+class FlashFeature;
+class RttFeature;
+class EmbFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -275,6 +280,7 @@ class SerialTab;     // a serial monitor's tab (serialtab.hpp)
 class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
+struct FrameRow;     // a serial port's decoded frame (embcheck.hpp)
 class Lsp;           // the language servers' client (lsp.hpp)
 enum class LspPlaceKind : u8;
 struct LspWorkspaceEdit;
@@ -314,6 +320,7 @@ enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
+struct UiChrome;  // its colours (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
@@ -460,8 +467,6 @@ private:
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
     bool build_live() const;
-    bool firmware_busy() const;
-    bool serial_ports_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
     void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
@@ -618,48 +623,7 @@ private:
     // each with its target: kept for the Inspector's "what the optimiser did".
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
-    // Embedded tools (appemb.cpp, embcheck.hpp): a serial port's binary
-    // frames and send macros (.blit/serial.json, blit.serial.decoder); DWT's
-    // cycle count to the next stop; an STM32H7's DMA buffers checked against
-    // its RAMs, its data cache and its MPU regions; the clock tree; the GPIO
-    // pins at each stop; the udev rules and groups on Linux; CubeMX's USER
-    // CODE blocks (marked, an edit outside them warned of, a generation
-    // previewed); a linker script's outline, definitions and regions.
-    struct EmbUi;
-    std::shared_ptr<EmbUi> embui_;
-    EmbUi& emb();
-    void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
-    void debug_under_reset();       // "Debug the board, connecting under reset": flashed (if it is) and debugged so (appflash.cpp)
-    void serial_frames_pick();      // "Decode the port's frames..."
-    void serial_frames_show();      // "Show the port's frames" (a table)
-    void serial_macro_pick();       // "Send a macro..."
-    bool serial_macro_key(const SDL_KeyboardEvent& k);  // a macro's key, in a serial tab
-    void serial_macro_send(Doc& d, const std::string& name);
-    void emb_tick();                // (Lua decoders given what came; macros sent every so often)
-    int emb_wait_ms();
-    void cycles_start();            // "Count cycles to the next stop (DWT)"
-    void cycles_stopped();          // (a board's stop: the count read)
-    void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
-    void cycles_measure(int which);  // "Measure cycles over the selected lines" (0), "…from this line" (1), "…to this line" (2)
-    void cycles_measure_begin();
-    void cycles_measure_end();
-    void cycles_measure_stop();
-    void cycles_marks(FrameDesc& fd);  // (the count said after the second line)
-    void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
-    void clock_tree_show();         // "Show the clock tree"
-    void gpio_show();               // "Show the GPIO pins"
     const struct Svd* debug_svd_now();  // the board's SVD, if it has one (appdebug.cpp)
-    void emb_stopped(bool stopped); // (a board's session stopped, or ended: the GPIO and clock tabs read again)
-    bool emb_key(const SDL_KeyboardEvent& k);
-    void perms_check();             // "Check the probe and serial port permissions"
-    u32 cubemx_gutter(const Doc& d, u64 line);  // a line in a USER CODE block of a generated file: its mark
-    void cubemx_edited(Doc& d, u64 start);      // (an edit: outside the blocks, warned of once)
-    void cubemx_preview();          // "Preview CubeMX's generation" (into a folder of its own, then compared)
-    bool ldscript_outline();        // a linker script's MEMORY regions and SECTIONS, as the outline
-    bool ldscript_definition();     // its symbol, region or section at the cursor: where it is defined
-    std::vector<std::string> ldscript_hover(u64 off);  // a region's origin, length and use (the newest map's): the hover's lines
-    void ldscript_completions(std::vector<CompletionItem>* out);  // its own names, and ld's keywords and functions, first in the list
-    std::string emb_dump(const std::string& what);
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
     // (The Inspector's: where the program's sizes, as last read, put a
@@ -1810,53 +1774,6 @@ private:
     std::shared_ptr<LinkTab> term_link(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
     std::shared_ptr<StreamTab> term_stream(const Doc& d);
-    // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
-    // devices' ports (listed on a worker), the board's monitor in one step,
-    // and the commands on the tab in front (else one on show): speed and
-    // framing, what Return sends, times, hex, a log, a file sent, DTR and
-    // RTS, resets, a break. Flashing lets go of the board's port and gives
-    // it back (serial_release, serial_reclaim: appflash.cpp).
-    struct SerialUi;
-    std::shared_ptr<SerialUi> serialui_;  // (made the first time)
-    void serial_pick();
-    void serial_sync();
-    // The docked picker, along the bottom: the Serial button with no board's port (appserial.cpp).
-    void serial_dock_show(bool on);
-    bool serial_dock_on() const;
-    void serial_dock_rescan();
-    int serial_dock_px() const;
-    void serial_dock_open();
-    void serial_dock_layout(int w, int h, FrameDesc& fd);
-    bool serial_dock_in(int px, int py);
-    bool serial_dock_hover(int px, int py);
-    bool serial_dock_mouse_down(int px, int py, int clicks);
-    void serial_dock_act(int kind, int arg, int clicks);
-    std::string serial_dock_dump();
-    void serial_settle();  // (the tests: the listing waited for)
-    void serial_board();
-    SerialPortId serial_port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine
-    // A serial tab opened, its crash dumps decoded with the ELF and patterns
-    // of `board` (the run configuration whose board's monitor it is), else
-    // of the one whose board's port it is, else with the newest ELF.
-    void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board);
-    std::shared_ptr<SerialTab> serial_here(Doc** doc = nullptr, bool say = true);  // (say: none is said)
-    void serial_speed_pick();
-    void serial_return_pick();
-    void serial_stamps();
-    void serial_hex();
-    void serial_log_pick();
-    void serial_log_stop();
-    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
-    void stream_plot_stop();
-    void stream_plot_save();  // as CSV
-    void stream_plot_news(const Doc& d);
-    void serial_send_pick();
-    void serial_line(bool dtr);
-    void serial_reset(bool esp);
-    void serial_break();
-    void serial_release(const Board& b);
-    void serial_reclaim();
-    std::string serial_dump();  // (the tests: the tab in front, and the picker's last rows)
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
@@ -1886,34 +1803,6 @@ private:
     // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
     std::string debug_agent_json(std::string_view what);
     std::string wave_state_json(std::string_view at);
-    // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
-    // rtt.hpp): planned for its preset, served with its debug session (the
-    // plan made again as it starts) or by its tool alone ("Open the board's
-    // RTT"); OpenOCD's channels found through its Tcl port, probe-rs's as
-    // DAP events (rtt_sync, on the main thread); the monitor tab in front.
-    struct RttUi;
-    std::shared_ptr<RttUi> rttui_;
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
-    void rtt_serve(const BuildTask& c, const std::string& elf, const BoardStreams& s);
-    u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
-    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
-    void rtt_open();
-    void swo_show();
-    std::string swo_dump();
-    u64 swo_doc_ = 0;
-    void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
-    // A board on another machine (its ELF there): made ready on a worker
-    // (its ELF fetched here, its streams' files there), then `then`.
-    void rtt_far(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then);
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go);
-    std::string rtt_readable(const std::string& elf);
-    void rtt_stop();
-    void rtt_probe_rs(const BuildTask& c, const std::string& elf);
-    void rtt_sync();
-    void rtt_show(u64 doc);
-    std::optional<BuildTask> rtt_config(const std::string& name);
-    std::shared_ptr<StreamTab> stream_here(Doc** doc = nullptr, bool say = true);
-    std::string rtt_dump();
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
@@ -2226,6 +2115,11 @@ private:
     HistoryFeature& history();
     DocsFeature& docs();
     DiagFeature& diag();
+    SerialFeature& serial_mon();
+    FirmwareFeature& firmware();
+    FlashFeature& flashing();
+    RttFeature& rtt();
+    EmbFeature& embedded();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2647,14 +2541,7 @@ private:
     // tool window strip down the left, the tool windows' headers, the run
     // configuration and target chooser; drawn by UiPaint in the UI face.
     struct Studio;
-    struct Chrome {  // the frame's colours, from the theme (rgba)
-        float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
-            green[4], red[4], amber[4], shadow[4];
-        float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
-        float wash[4];     // the accent, faint, over chrome: behind what is lit
-        float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
-        bool dark = true;
-    };
+    using Chrome = UiChrome;  // the frame's colours, from the theme (uipaint.hpp)
     std::shared_ptr<Studio> studio_;
     UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
     bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)
@@ -2933,6 +2820,10 @@ private:
     // (budget_ms: a shorter time than script.timeout_ms for this call, one
     // on the way of typing: script.input_timeout_ms. 0: the usual.)
     bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    // init.lua's serial decoders (blit.serial.decoder): their names; bytes
+    // given to one (applua.cpp): 1, else 0 if it failed, -1 if none is named so.
+    std::vector<std::string> script_serial_decoders();
+    int script_serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used);
     // A handler's, a timer's or a source's call counted (`fails`: its
     // failures in a row): true when it has failed often enough to be
     // turned off now (said); a plugin whose functions keep failing is
@@ -3161,37 +3052,6 @@ private:
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.
-    // Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp):
-    // its image found and hashed on a worker, then the tool run as a task;
-    // the image each board was last flashed with, for "only if changed".
-    struct FlashUi;
-    std::shared_ptr<FlashUi> flashui_;  // (made the first time)
-    // (then: what waits for it, told whether it went well or was not needed;
-    // config: a finder's Flash task, whose firmware it flashes: firmware_board)
-    void flash_board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
-    bool flash_busy() const;  // an image being found, or a flash running
-    void flash_sync();
-    void flash_ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
-    void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
-    bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
-    std::string flash_dump();              // (the tests: the board's flash object as read)
-    // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:
-    // build.hpp's BuildTask::action): Flash, through flash_board, and
-    // Monitor, the board's serial port in a serial tab (with no port known,
-    // the one plugged in that its chip could be on, or a choice of them).
-    // Their firmware is on the board of the run configuration that has one,
-    // if one does, with what that board does not say from the finder's.
-    struct FirmwareUi;
-    std::shared_ptr<FirmwareUi> firmwareui_;  // (made the first time)
-    BuildTask firmware_board(const BuildTask& task);
-    void firmware_monitor(const BuildTask& task);
-    void firmware_sync();
-    void firmware_settle();  // (the tests: the ports listed, waited for)
-    // A finder's task run on the board by its own tool (PlatformIO's upload):
-    // the serial tabs let go of for it given back once its run has ended
-    // (doc: its run's terminal).
-    void firmware_holding(u64 doc);
-    void firmware_ended(u64 doc);
     // Simulation runs (appsim.cpp, simrun.hpp): as one ends, the dump it
     // wrote found on a worker and opened in the wave tab (or read again);
     // "Open the last run's waves".

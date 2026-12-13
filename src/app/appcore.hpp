@@ -49,6 +49,13 @@
 // is, the documentation sets', the library's and a notebook kernel's help,
 // a tab of text, the background jobs and the language servers to read.
 //
+// For the board's serial monitors: their tabs, one opened, what crash
+// dumps are decoded with, bytes sent to a terminal, a tab shown in the
+// terminals' split, and the frame's colours and room for a panel docked
+// along the bottom; for flashing it, its RTT and its embedded tools: the
+// build's runs on a row, the probe chosen, Lua's serial decoders, the
+// debugger's breakpoints of blit's own and where it stopped.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -77,11 +84,13 @@ struct FileCoverage;
 struct SyntaxStructure;
 struct Svd;
 struct BuildTask;
+struct Board;  // (build.hpp)
 struct BuildProblem;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
 class LinkTab;
+struct LinkSpec;  // (linktab.hpp)
 struct TclEvent;
 struct HdlIndex;
 struct FileList;
@@ -111,6 +120,13 @@ struct GitStash;
 struct LspServer;  // (lsp.hpp)
 class Lsp;
 class UiPaint;    // (uipaint.hpp)
+struct UiChrome;
+struct SerialPortId;  // (serial.hpp)
+struct SerialConfig;
+class SerialTab;  // (serialtab.hpp)
+enum class SerialReturn : u8;
+struct CrashOptions;  // (crashscan.hpp)
+struct FrameRow;  // (embcheck.hpp)
 class Renderer;
 struct ThemeColors;
 
@@ -1292,6 +1308,97 @@ public:
     virtual bool nb_help_value(Doc& d, const std::string& expr) = 0;
     virtual void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
     virtual void find_close(bool chosen) = 0;
+
+    // The serial monitors' tabs (serialtab.hpp), hidden ones too, each with
+    // its document; one opened in the terminals' split with the keyboard on
+    // it (the device on the port, at that speed and framing, Return sending
+    // `ret`, its crash dumps decoded as `crash` says): its tab's number; what
+    // a run configuration's crash dumps are decoded with (null: the newest
+    // ELF the build made, and no patterns); the run configuration whose
+    // board is on a port (null: none).
+    virtual std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() = 0;
+    virtual u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) = 0;
+    virtual CrashOptions crash_options(const BuildTask* config) = 0;
+    virtual const BuildTask* board_config_on(const SerialPortId& id) = 0;
+    // Bytes to a terminal tab's program, as typing goes (a serial tab's
+    // device); what the terminals have to say taken in, their tabs drawn
+    // again.
+    virtual void term_send(const Doc& d, std::string_view bytes) = 0;
+    virtual void term_sync() = 0;
+    // A tab brought to the front of its split, the terminals' split shown
+    // first if it is hidden (keys: its split given the keyboard too).
+    virtual void tab_show_docked(u64 id, bool keys) = 0;
+    // An ESP-IDF or PlatformIO project's Monitor run (appfirmware.cpp): its
+    // board's port in a serial tab.
+    virtual void firmware_monitor(const BuildTask& task) = 0;
+    // The frame's tool windows (appstudio.cpp), for a panel a feature docks
+    // along the bottom (the serial picker): whether the frame is drawn in the
+    // window drawn now (not distraction-free, not a second window); its
+    // colours; a header's height; points in pixels at the interface's scale;
+    // the room along the bottom of a window w by h pixels (0 by 0: blit's
+    // window), above the command line and the status bar: its left (x0), its
+    // right (x1) and its bottom (y1).
+    virtual bool frame_drawn() = 0;
+    virtual UiChrome chrome() = 0;
+    virtual int head_px() = 0;
+    virtual int pt(float points) = 0;
+    virtual SplitBox bottom_room(int w, int h) = 0;
+    // A serial monitor opened on a port (appserial.cpp), its crash dumps
+    // decoded with the ELF and patterns of `board` (a run configuration's;
+    // null: the one whose port it is, else the newest ELF); the serial tabs
+    // let go of a port for a flash given it back.
+    virtual void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) = 0;
+    virtual void serial_reclaim() = 0;
+    // For flashing the board (appflash.cpp): the serial tabs on a board's
+    // port let go of it while its tool runs (serial_reclaim gives it back);
+    // the probe chosen for the board ("Choose the probe"; `after`: once the
+    // run configurations have it); a finder's Flash task's firmware on the
+    // run configuration's board (appfirmware.cpp); a task run as a run of a
+    // Build tab's row (`row`: its task_key) in the build's output terminal,
+    // its tab's number (0: it could not be run); a word said on a row in
+    // place of a run; the last run's output, its lines each after a "|"
+    // ("no output": none); the folder's run configurations read now, if
+    // something waits for them (the tests); F5's board debugged with its
+    // probe connecting under reset.
+    virtual void serial_release(const Board& b) = 0;
+    virtual void probe_choose(std::function<void()> after) = 0;
+    virtual BuildTask firmware_board(const BuildTask& task) = 0;
+    virtual u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) = 0;
+    virtual void build_note(const std::string& row, const std::string& words) = 0;
+    virtual std::string build_last_output() = 0;
+    virtual void build_settle_waiting() = 0;
+    virtual void debug_under_reset() = 0;
+    // A board's stream's tab (linktab.hpp: an RTT channel, its semihosting
+    // output) in the terminals' split, its crash dumps decoded as `crash`
+    // says (focus: the keyboard on it): its tab's number; the board F5's
+    // session debugs, by its run configuration's name ("": none).
+    virtual u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) = 0;
+    virtual std::string debug_board_name() = 0;
+    // For the embedded tools (appemb.cpp): the serial tab in front, else
+    // the one on show, else the only one open (doc: its document; say: none
+    // is said); init.lua's serial decoders (blit.serial.decoder), by name,
+    // and bytes given to one, the frames it made of them and the bytes it
+    // used (1; 0: it failed, which is said; -1: there is none of that name);
+    // a key and its modifiers as the commands' keys are written; the view in
+    // front scrolled to its cursor as a jump's place is shown (out of view: a
+    // third of the way down).
+    virtual std::shared_ptr<SerialTab> serial_here(Doc** doc, bool say) = 0;
+    virtual std::vector<std::string> serial_decoders() = 0;
+    virtual int serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) = 0;
+    virtual std::string chord_text(u32 key, u16 mod) = 0;
+    virtual void cursor_shown_jump() = 0;
+    // The debugger's breakpoints of blit's own (a measurement's): one put on
+    // a line (from 0) of the file in front (false: one is there already),
+    // one taken away (a file's line, from 0, where it is now), all of them
+    // taken away, the lines of a file they are on now; where the program
+    // stopped (the top frame's file and line, from 1; false: not known); a
+    // command run as the debug console runs one ("continue").
+    virtual bool debug_temp_break(u32 line) = 0;
+    virtual void debug_temp_drop(const std::string& path, u32 line) = 0;
+    virtual void debug_temp_clear() = 0;
+    virtual std::vector<u32> debug_temp_lines(const std::string& path) = 0;
+    virtual bool debug_stop_place(std::string* path, u32* line) = 0;
+    virtual void debug_command(const std::string& what) = 0;
 };
 
 }  // namespace blit

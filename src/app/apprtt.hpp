@@ -1,0 +1,54 @@
+#pragma once
+// A board's RTT channels, semihosting output and SWO trace as tabs
+// (apprtt.cpp, rtt.hpp): planned for its preset, served with its debug
+// session or by its tool alone ("Open the board's RTT"), OpenOCD's channels
+// found through its Tcl port, probe-rs's as DAP events: a feature of its
+// own, through AppCore.
+#include <functional>
+#include <memory>
+#include <optional>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+struct BoardDebug;
+struct BoardStreams;
+struct StreamPlan;
+
+class RttFeature {
+public:
+    explicit RttFeature(AppCore& core) : core_(core) {}
+    // The streams a board's session (or its tool alone) serves, from its ELF.
+    BoardStreams streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
+    // The board's session's streams, as it starts: the plan made again, the
+    // tabs opened before the debugger starts.
+    void session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
+    // Whether a board's session can begin now (false: a board on another
+    // machine made ready first, `go` called again then).
+    bool session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go);
+    void open();  // "Open the board's RTT"
+    void stop();  // "Stop the board's RTT server"
+    void swo_show();  // "Show the SWO trace's exceptions and PC samples"
+    std::string swo_dump();
+    void sync();  // (the drivers' news, the servers ended, probe-rs's events: on the main thread)
+    std::string dump();  // (the tests: the link tabs, and the drivers' steps)
+
+private:
+    struct RttUi;
+    void serve(const BuildTask& c, const std::string& elf, const BoardStreams& s);
+    u64 tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
+    void start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
+    // A board on another machine (its ELF there): made ready on a worker
+    // (its ELF fetched here, its streams' files there), then `then`.
+    void make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then);
+    std::string readable(const std::string& elf);
+    void probe_rs(const BuildTask& c, const std::string& elf);
+    void show(u64 doc);
+    std::optional<BuildTask> config(const std::string& name);
+    AppCore& core_;
+    std::shared_ptr<RttUi> rttui_;
+    u64 swo_doc_ = 0;
+};
+
+}  // namespace blit

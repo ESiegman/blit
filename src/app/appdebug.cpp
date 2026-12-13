@@ -16,6 +16,9 @@
 
 #include "app.hpp"
 #include "appdocs.hpp"
+#include "appemb.hpp"
+#include "apprtt.hpp"
+#include "appflash.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
 #include "appnotebook.hpp"
@@ -177,13 +180,13 @@ struct App::DebugUi final : Debugger::Host {
     void build_first_settle() override { app.build_first_settle(); }
     bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
-    void flash_board(std::function<void(bool)> then) override { app.flash_board(FlashMode::kFlash, false, std::move(then)); }
-    bool flash_busy() override { return app.flash_busy(); }
-    void flash_forget() override { app.flash_forget(); }
+    void flash_board(std::function<void(bool)> then) override { app.flashing().board(FlashMode::kFlash, false, std::move(then)); }
+    bool flash_busy() override { return app.flashing().busy(); }
+    void flash_forget() override { app.flashing().forget(); }
     void probe_choose() override { app.probe_picker().choose(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
-    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt_session_ready(c, elf, preset, std::move(go)); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
+    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
@@ -196,7 +199,7 @@ struct App::DebugUi final : Debugger::Host {
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override {
         app.rtos().stopped(stopped);
-        app.emb_stopped(stopped);
+        app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
     }
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
@@ -367,7 +370,7 @@ void App::debug_marks(FrameDesc& fd) {
 void App::debug_wait(const std::string& state) {
     build_first_settle();  // (what F5 builds first, and the session after it)
     // (F5 on a board: its flash, then the session.)
-    settle_until([&] { return !(debugui_->dbg.debug_board_waiting() && (flash_busy() || build_first_busy())); }, 120'000);
+    settle_until([&] { return !(debugui_->dbg.debug_board_waiting() && (feature_busy("flash") || build_first_busy())); }, 120'000);
     settle_until([&] { return debugui_->dbg.debug_settled(state); }, 20'000);
     // (And every request then made answered: the variables' values.)
     settle_until([&] { return debugui_->dbg.debug_answered(); }, 2'000);

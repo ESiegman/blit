@@ -16,7 +16,7 @@
 // OpenOCD's driver, connects to its port there through blit's agent run
 // as a TCP pump (forward_dial: blit-agent --connect). Its ELF is fetched
 // here first, on a worker, with its files there (pyOCD's config) written
-// (rtt_far), so that nothing waits on the main thread.
+// (make_ready), so that nothing waits on the main thread.
 //
 // OpenOCD's channels are not known until the control block is read, so a
 // driver (RttDriver) talks to its Tcl port: it sets RTT up, starts it again
@@ -35,13 +35,12 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
-#include "appcrash.hpp"
+#include "apprtt.hpp"
 #include "boarddebug.hpp"
-#include "builds.hpp"
+#include "build.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
-#include "debugger.hpp"
+#include "doc.hpp"
 #include "elf.hpp"
 #include "flash.hpp"
 #include "forward.hpp"
@@ -237,7 +236,7 @@ struct RttServer {
     }
 };
 
-// A board on another machine, made ready on a worker (rtt_far): its ELF
+// A board on another machine, made ready on a worker (make_ready): its ELF
 // fetched here, its streams planned (their files there), and what to do
 // next on the main thread.
 struct RttFar {
@@ -248,7 +247,7 @@ struct RttFar {
 
 }  // namespace
 
-struct App::RttUi {
+struct RttFeature::RttUi {
     // Boards on another machine: ready on a worker, for the main thread
     // (mu); and their ELFs' copies here, by their paths there.
     std::mutex mu;
@@ -270,13 +269,13 @@ struct App::RttUi {
 // The streams a board's session (or server) serves, from its ELF here (an
 // ELF on another machine: none, for now; the agent's TCP pump will reach
 // its ports later).
-BoardStreams App::rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) {
+BoardStreams RttFeature::streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) {
     RttElf re;
     std::string host, there;
     if (!split_remote(elf, &host, &there)) {
         std::string why;
         if (const auto e = Elf::read_file(elf, &why)) re = rtt_elf(*e);
-    } else if (rttui_) {  // (its copy here, fetched by rtt_far)
+    } else if (rttui_) {  // (its copy here, fetched by make_ready)
         std::string why;
         if (const auto it = rttui_->elves.find(elf); it != rttui_->elves.end())
             if (const auto e = Elf::read_file(it->second, &why)) re = rtt_elf(*e);
@@ -293,15 +292,15 @@ BoardStreams App::rtt_streams(const BuildTask& c, const std::string& elf, const 
 // The tabs a board's streams have, opened (or found open, and pointed at
 // this session's ports), the OpenOCD driver started, pyOCD's config
 // written, and what this preset cannot give said.
-void App::rtt_serve(const BuildTask& c, const std::string& elf, const BoardStreams& s) {
+void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardStreams& s) {
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
     RttUi& u = *rttui_;
-    for (const std::string& n : s.notes) notify(n, 1);
+    for (const std::string& n : s.notes) core_.notify(n, 1);
     std::string why, host, there;
-    const bool far = split_remote(elf, &host, &there);  // (its files there written on the worker that made it ready: rtt_far)
-    if (!far && !s.pyocd_config.empty() && !fs_write(s.pyocd_path, s.pyocd_config, &why)) notify("Cannot write " + s.pyocd_path + " for pyOCD's RTT: " + why, 1);
-    if (!far && !s.server_out.empty() && !fs_write(s.server_out, "", &why)) notify("Cannot write " + s.server_out + " for the board's output: " + why, 1);  // (emptied: this session's alone)
-    for (const StreamPlan& p : s.tabs) rtt_tab(c, elf, p);
+    const bool far = split_remote(elf, &host, &there);  // (its files there written on the worker that made it ready: make_ready)
+    if (!far && !s.pyocd_config.empty() && !fs_write(s.pyocd_path, s.pyocd_config, &why)) core_.notify("Cannot write " + s.pyocd_path + " for pyOCD's RTT: " + why, 1);
+    if (!far && !s.server_out.empty() && !fs_write(s.server_out, "", &why)) core_.notify("Cannot write " + s.server_out + " for the board's output: " + why, 1);  // (emptied: this session's alone)
+    for (const StreamPlan& p : s.tabs) tab(c, elf, p);
     // OpenOCD's driver: one for each board, pointed at this OpenOCD's Tcl port.
     std::erase_if(u.drivers, [&](const std::shared_ptr<RttDriver>& d) { return d->board == c.name; });
     if (s.tcl_port) {
@@ -310,7 +309,7 @@ void App::rtt_serve(const BuildTask& c, const std::string& elf, const BoardStrea
         d->base = s.rtt_base;
         RttElf re;
         std::string unread;
-        if (const auto e = Elf::read_file(rtt_readable(elf), &unread)) re = rtt_elf(*e);
+        if (const auto e = Elf::read_file(readable(elf), &unread)) re = rtt_elf(*e);
         d->addr = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
         d->size = re.size;
         RttDriver* raw = d.get();
@@ -342,8 +341,8 @@ void App::rtt_serve(const BuildTask& c, const std::string& elf, const BoardStrea
 
 // A stream's tab: the open one of that board, kind and channel (pointed at
 // this plan's port), else a new one.
-u64 App::rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p) {
-    for (const auto& [d, t] : term_links())
+u64 RttFeature::tab(const BuildTask& c, const std::string& elf, const StreamPlan& p) {
+    for (const auto& [d, t] : core_.term_links())
         if (t->is(c.name, p.kind, p.channel)) {
             t->retarget(p);
             if (t->spec().plan.name != p.name && p.kind == "rtt") t->rename(p.name);
@@ -355,21 +354,21 @@ u64 App::rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p
     spec.board = c.name;
     spec.plan = p;
     spec.pushed = p.pushed;
-    spec.elf = rtt_readable(elf);  // (defmt-print's, here: an ELF there by its copy here)
-    spec.dir = build_root();
+    spec.elf = readable(elf);  // (defmt-print's, here: an ELF there by its copy here)
+    spec.dir = core_.build_root();
     std::string host, there;
     if (split_remote(elf, &host, &there) && !p.pushed) spec.dial = forward_dial(host);  // (its port there, through the agent)
-    return term_open_link(std::move(spec), crash_decode().options_of(&c), false);
+    return core_.link_tab_open(std::move(spec), core_.crash_options(&c), false);
 }
 
 // What the SWO trace's DWT packets have said (itm.hpp): the exceptions by
 // entries, and where the PC samples fell, by the functions of the board's
 // ELF; in a tab of its own, made again each time it is asked for.
-void App::swo_show() {
+void RttFeature::swo_show() {
     std::shared_ptr<LinkTab> swo;
-    for (const auto& [d, l] : term_links())
-        if (l->swo() && (!swo || d == pane_->doc)) swo = l;
-    if (!swo) return notify("No SWO tab is open: board.swo in the run configuration, then a session through OpenOCD (F5)");
+    for (const auto& [d, l] : core_.term_links())
+        if (l->swo() && (!swo || d == core_.front_doc())) swo = l;
+    if (!swo) return core_.notify("No SWO tab is open: board.swo in the run configuration, then a session through OpenOCD (F5)");
     std::string why;
     std::shared_ptr<const Elf> elf;
     if (!swo->spec().elf.empty() && !is_remote(swo->spec().elf)) elf = Elf::read_file(swo->spec().elf, &why);
@@ -378,7 +377,7 @@ void App::swo_show() {
         const ElfSymbol* f = elf->function_at(pc & ~1u);
         return f ? std::string(f->name) : std::string();
     });
-    Doc* d = debug_tab(swo_doc_, "SWO trace");
+    Doc* d = core_.view_open(&swo_doc_, "SWO trace");
     if (!d) return;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -389,11 +388,11 @@ void App::swo_show() {
         if (end > at && text[at] != ' ') off.push_back(static_cast<u32>(at)), style.push_back(3), off.push_back(static_cast<u32>(end)), style.push_back(0);
         at = end + 1;
     }
-    debug_tab_fill(*d, text + (elf ? std::string() : "\n(No ELF to name the functions by" + (why.empty() ? std::string(")") : ": " + why + ")")), off, style, 0, 0);
+    core_.view_fill(d->id, text + (elf ? std::string() : "\n(No ELF to name the functions by" + (why.empty() ? std::string(")") : ": " + why + ")")), off, style, 0, 0);
 }
 
-std::string App::swo_dump() {
-    for (const auto& [d, l] : term_links())
+std::string RttFeature::swo_dump() {
+    for (const auto& [d, l] : core_.term_links())
         if (l->swo()) {
             std::string r = l->swo_report({});
             while (!r.empty() && r.back() == '\n') r.pop_back();
@@ -403,20 +402,20 @@ std::string App::swo_dump() {
 }
 
 // An ELF's path to read here: its copy here when it is on another machine
-// and has been fetched (rtt_far), else itself.
-std::string App::rtt_readable(const std::string& elf) {
+// and has been fetched (make_ready), else itself.
+std::string RttFeature::readable(const std::string& elf) {
     if (!is_remote(elf) || !rttui_) return elf;
     const auto it = rttui_->elves.find(elf);
     return it == rttui_->elves.end() ? elf : it->second;
 }
 
 // A board on another machine made ready on a worker, then `then` on the
-// main thread (rtt_sync): its ELF fetched to a file here (for the block's
+// main thread (sync): its ELF fetched to a file here (for the block's
 // address, defmt-print and crash dumps), its streams planned with their
 // files there (pyOCD's config written there, a folder of the agent's
 // cache), and what cannot be reached there said: a tool that writes its
 // output to a file there (QEMU's), or connects out to blit.
-void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then) {
+void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then) {
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
     RttUi& u = *rttui_;
     std::erase_if(u.workers, [](const std::jthread& w) { return !w.joinable(); });
@@ -481,7 +480,7 @@ void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string&
 // again with the ELF the build just made (its block's address may have
 // moved), the tabs opened before the debugger starts (QEMU connects to
 // blit's port as it starts).
-void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) {
+void RttFeature::session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) {
     const Board& b = c.board;
     if (!b.rtt && !b.semihosting && !b.swo) return;
     // (Live watch's connection, as the plan had it: kept in the streams made again here.)
@@ -491,30 +490,30 @@ void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, B
         if (live_port) board_live(s, plan->preset, [live_port] { return live_port; }, &why);
     };
     std::string host, there;
-    if (split_remote(elf, &host, &there)) {  // (made ready before the session began: rtt_session_ready)
+    if (split_remote(elf, &host, &there)) {  // (made ready before the session began: session_ready)
         if (!rttui_ || !rttui_->far.contains(c.name)) return;
         BoardStreams s = rttui_->far[c.name].streams;
         keep_live(&s);
         rttui_->far.erase(c.name);  // (the next session fetches the ELF again: it may have been built anew)
         *plan = board_debug(b, there, attach, flash_tool_for(b).empty(), &s);  // (as its machine has it)
-        rtt_serve(c, elf, s);
+        serve(c, elf, s);
         return;
     }
-    BoardStreams s = rtt_streams(c, elf, plan->preset, false);
+    BoardStreams s = streams(c, elf, plan->preset, false);
     keep_live(&s);
     *plan = board_debug(b, elf, attach, flash_tool_for(b).empty(), &s);
-    board_add_symbols(b, build_root(), plan);
-    rtt_serve(c, elf, s);
+    board_add_symbols(b, core_.build_root(), plan);
+    serve(c, elf, s);
 }
 
 // Whether a board's session can begin now: true, unless its RTT or
 // semihosting is on and it is on another machine, whose ELF and streams
-// are made ready first (rtt_far), `go` then called again.
-bool App::rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) {
+// are made ready first (make_ready), `go` then called again.
+bool RttFeature::session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) {
     const Board& b = c.board;
     if ((!b.rtt && !b.semihosting && !b.swo) || !is_remote(elf)) return true;
     if (rttui_ && rttui_->far.contains(c.name)) return true;
-    rtt_far(c, elf, preset, false, std::move(go));
+    make_ready(c, elf, preset, false, std::move(go));
     return false;
 }
 
@@ -523,55 +522,55 @@ bool App::rtt_session_ready(const BuildTask& c, const std::string& elf, const st
 // "Open the board's RTT": the tabs of a board whose session serves them
 // already shown; else its tool started for RTT alone (the board as it
 // runs: not halted, not reset), and its tabs.
-void App::rtt_open() {
-    if (!build_root().empty() && !builds().build_ready_for(build_root())) return builds().build_when_ready([this] { rtt_open(); });
-    const BuildTask* found = builds().board_config();
-    if (!found) return notify("No run configuration has a board");
+void RttFeature::open() {
+    if (!core_.build_root().empty() && !core_.built_for(core_.build_root())) return core_.when_built([this] { open(); });
+    const BuildTask* found = core_.board_config();
+    if (!found) return core_.notify("No run configuration has a board");
     const BuildTask c = *found;
     const Board& b = c.board;
-    const std::string root = build_root();
+    const std::string root = core_.build_root();
     const std::string elf = b.elf.empty() ? c.program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     std::string host, there;
     const bool far = split_remote(root, &host, &there);
     const std::string preset = board_preset(b);
-    if (preset.empty()) return notify(c.name + "'s board names no debug preset (board.debug), and its probe says none", 1);
+    if (preset.empty()) return core_.notify(c.name + "'s board names no debug preset (board.debug), and its probe says none", 1);
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
     RttUi& u = *rttui_;
-    if (dbg().debug_running() && dbg().debug_board_name() == c.name) {  // (its session serves them)
+    if (core_.debug_running() && core_.debug_board_name() == c.name) {  // (its session serves them)
         bool any = false;
-        for (const auto& [d, t] : term_links())
-            if (t->spec().board == c.name) any = true, rtt_show(d->id);
-        if (!any) notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
+        for (const auto& [d, t] : core_.term_links())
+            if (t->spec().board == c.name) any = true, show(d->id);
+        if (!any) core_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
         return;
     }
     Board rb = b;
     rb.rtt = true;
     BuildTask rc = c;
     rc.board = rb;
-    if (preset == "probe-rs" && far) return notify("probe-rs's RTT comes as its DAP server's events, which blit reads here: on " + host + " use the openocd, jlink or pyocd preset", 1);
-    if (preset == "probe-rs") return rtt_probe_rs(rc, elf);
-    if (preset == "qemu" || preset == "renode" || preset == "blackmagic") return notify("The " + preset + " preset has no RTT blit reaches", 1);
+    if (preset == "probe-rs" && far) return core_.notify("probe-rs's RTT comes as its DAP server's events, which blit reads here: on " + host + " use the openocd, jlink or pyocd preset", 1);
+    if (preset == "probe-rs") return probe_rs(rc, elf);
+    if (preset == "qemu" || preset == "renode" || preset == "blackmagic") return core_.notify("The " + preset + " preset has no RTT blit reaches", 1);
     if (far) {  // (its ELF and files made ready on a worker first)
-        if (!u.far.contains(c.name)) return rtt_far(rc, elf, preset, true, [this] { rtt_open(); });
+        if (!u.far.contains(c.name)) return make_ready(rc, elf, preset, true, [this] { open(); });
         const BoardStreams s = u.far[c.name].streams;
         u.far.erase(c.name);
-        return rtt_start(rc, elf, preset, s);
+        return start(rc, elf, preset, s);
     }
-    rtt_start(rc, elf, preset, rtt_streams(rc, elf, preset, true));
+    start(rc, elf, preset, streams(rc, elf, preset, true));
 }
 
 // A board's tool started for RTT alone, on the machine it is on, with its
 // streams' words; and its tabs.
-void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::string& preset, const BoardStreams& s) {
+void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::string& preset, const BoardStreams& s) {
     BuildTask c = rc;
-    probe_locate(&c.board, build_root());  // (an ST-LINK V2: where it is, and its serial number now)
+    probe_locate(&c.board, core_.build_root());  // (an ST-LINK V2: where it is, and its serial number now)
     const Board& b = c.board;
     RttUi& u = *rttui_;
-    const std::string root = build_root();
+    const std::string root = core_.build_root();
     std::string host, there;
     const bool far = split_remote(root, &host, &there);
     if (!s.any()) {
-        for (const std::string& n : s.notes) notify(n, 1);
+        for (const std::string& n : s.notes) core_.notify(n, 1);
         return;
     }
     // The tool: as the debug preset starts its server, but for RTT alone.
@@ -579,20 +578,20 @@ void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::stri
     std::string tool;
     if (preset == "openocd" || preset == "esp") {
         const std::string iface = openocd_interface(b), tgt = openocd_target(b);
-        if (iface.empty() || tgt.empty()) return notify("OpenOCD needs the probe's interface and the chip's target script (flash.interface, flash.target)", 1);
+        if (iface.empty() || tgt.empty()) return core_.notify("OpenOCD needs the probe's interface and the chip's target script (flash.interface, flash.target)", 1);
         tool = preset == "esp" || esp_chip(b.chip) ? "openocd-esp32 openocd" : "openocd";
         sh += "S=$(pick " + tool + ") || { echo \"blit-missing: " + tool + "\" >&2; exit 127; }; exec \"$S\" -c 'gdb_port disabled' -c 'telnet_port disabled'" + s.openocd_words.substr(0, s.openocd_words.find(" -c init")) +
               " -f " + sh_word(iface) + (openocd_adapter(b).empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(tgt) +
               (s.openocd_words.find(" -c init") != std::string::npos ? s.openocd_words.substr(s.openocd_words.find(" -c init")) : std::string(" -c init"));
     } else if (preset == "jlink") {
         const std::string device = !b.flash_device.empty() ? b.flash_device : b.chip;
-        if (device.empty()) return notify("The J-Link GDB Server needs the board's chip (its device), or flash.device", 1);
+        if (device.empty()) return core_.notify("The J-Link GDB Server needs the board's chip (its device), or flash.device", 1);
         tool = "JLinkGDBServerCLExe JLinkGDBServer";
         // (-nohalt: connected without halting it; -noir: its registers left as they are.)
         sh += "S=$(pick " + tool + ") || { echo \"blit-missing: " + tool + "\" >&2; exit 127; }; exec \"$S\" -device " + sh_word(device) + " -if SWD -speed 4000 -nohalt -noir -nogui" +
               (b.probe.empty() ? std::string() : " -select " + sh_word("USB=" + b.probe)) + s.server_words;
     } else if (preset == "pyocd") {
-        if (b.chip.empty()) return notify("pyOCD needs the board's chip (its target type)", 1);
+        if (b.chip.empty()) return core_.notify("pyOCD needs the board's chip (its target type)", 1);
         std::string type;
         for (const char ch : b.chip) type += ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
         tool = "pyocd";
@@ -608,8 +607,8 @@ void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::stri
     std::string why;
     if (far) {  // (there, through the agent: its errors read, its output too, so that it never waits to write)
         srv->conn = remote_for(root, &there, 0);
-        if (!srv->conn) return notify("Cannot start " + tool + " on " + host + ": " + remote_error(root), 1);
-        if (!srv->conn->spawn({"/bin/sh", "-c", sh}, there, {}, &srv->rproc, &why)) return notify("Cannot start " + tool + " on " + host + ": " + why, 1);
+        if (!srv->conn) return core_.notify("Cannot start " + tool + " on " + host + ": " + remote_error(root), 1);
+        if (!srv->conn->spawn({"/bin/sh", "-c", sh}, there, {}, &srv->rproc, &why)) return core_.notify("Cannot start " + tool + " on " + host + ": " + why, 1);
         RttServer* raw = srv.get();
         srv->reader = std::jthread([raw](std::stop_token stop) {
             char buf[4096];
@@ -638,12 +637,12 @@ void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::stri
             wake();
         });
         u.servers.push_back(std::move(srv));
-        rtt_serve(rc, elf, s);
-        notify("RTT on " + c.name + "'s board through " + preset + " on " + host);
+        serve(rc, elf, s);
+        core_.notify("RTT on " + c.name + "'s board through " + preset + " on " + host);
         return;
     }
     srv->proc = spawn_piped({"/bin/sh", "-c", sh}, root, false, false, true, &why);
-    if (srv->proc.pid < 0) return notify("Cannot start " + tool + ": " + why, 1);
+    if (srv->proc.pid < 0) return core_.notify("Cannot start " + tool + ": " + why, 1);
     RttServer* raw = srv.get();
     srv->reader = std::jthread([raw](std::stop_token stop) {
         char buf[4096];
@@ -668,12 +667,12 @@ void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::stri
         }
     });
     u.servers.push_back(std::move(srv));
-    rtt_serve(rc, elf, s);
-    notify("RTT on " + c.name + "'s board through " + preset);
+    serve(rc, elf, s);
+    core_.notify("RTT on " + c.name + "'s board through " + preset);
 }
 
-void App::rtt_stop() {
-    if (!rttui_) return notify("No RTT server is running");
+void RttFeature::stop() {
+    if (!rttui_) return core_.notify("No RTT server is running");
     RttUi& u = *rttui_;
     const bool any = !u.servers.empty() || u.prs;
     u.servers.clear();
@@ -682,55 +681,55 @@ void App::rtt_stop() {
         u.prs->stop(500);
         u.prs.reset();
         for (const auto& [ch, doc] : u.prs_tabs)
-            for (const auto& [d, t] : term_links())
+            for (const auto& [d, t] : core_.term_links())
                 if (d->id == doc) t->push_gone("probe-rs stopped");
     }
     u.drivers.clear();
-    notify(any ? "RTT server stopped" : "No RTT server is running");
+    core_.notify(any ? "RTT server stopped" : "No RTT server is running");
 }
 
 // probe-rs: its DAP server attached to the board as it runs, RTT on
 // (probe-rs 0.32.0 cmd/dap_server/server/configuration.rs: chip, probe,
 // coreConfigs[].programBinary and rttEnabled; its RTT comes as events).
-void App::rtt_probe_rs(const BuildTask& c, const std::string& elf) {
+void RttFeature::probe_rs(const BuildTask& c, const std::string& elf) {
     RttUi& u = *rttui_;
     const Board& b = c.board;
-    if (b.chip.empty()) return notify("probe-rs needs the board's chip", 1);
+    if (b.chip.empty()) return core_.notify("probe-rs needs the board's chip", 1);
     if (u.prs) {
         u.prs->stop(300);
         u.prs.reset();
     }
     u.prs = std::make_unique<Dap>();
     std::string err;
-    if (!u.prs->start({"probe-rs", "dap-server"}, build_root(), [] { wake(); }, &err)) {
+    if (!u.prs->start({"probe-rs", "dap-server"}, core_.build_root(), [] { wake(); }, &err)) {
         u.prs.reset();
-        return notify(err.find("No such file") != std::string::npos || err.empty() ? not_installed("probe-rs", {}) : "Cannot start probe-rs: " + err, 1);
+        return core_.notify(err.find("No such file") != std::string::npos || err.empty() ? not_installed("probe-rs", {}) : "Cannot start probe-rs: " + err, 1);
     }
     u.prs_board = c.name;
     u.prs_said.clear();
     const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
-    std::string args = "{\"chip\":" + json::quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + json::quoted(probe)) + ",\"cwd\":" + json::quoted(build_root()) +
+    std::string args = "{\"chip\":" + json::quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + json::quoted(probe)) + ",\"cwd\":" + json::quoted(core_.build_root()) +
                        ",\"flashingConfig\":{\"flashingEnabled\":false},\"coreConfigs\":[{\"coreIndex\":0,\"programBinary\":" + json::quoted(elf) + ",\"rttEnabled\":true}]}";
     u.prs->request("initialize", "{\"clientID\":\"blit\",\"clientName\":\"blit\",\"adapterID\":\"probe-rs-debug\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"pathFormat\":\"path\"}",
                    [this, args](const Dap::Message& m) {
                        RttUi& v = *rttui_;
                        if (!v.prs) return;
-                       if (!m.success) return notify("probe-rs would not start: " + m.message, 1);
+                       if (!m.success) return core_.notify("probe-rs would not start: " + m.message, 1);
                        v.prs->request("attach", args, [this](const Dap::Message& r) {
                            RttUi& w = *rttui_;
                            if (!w.prs) return;
-                           if (!r.success) return notify("probe-rs could not attach: " + r.message, 1);
+                           if (!r.success) return core_.notify("probe-rs could not attach: " + r.message, 1);
                            w.prs->request("configurationDone");
                        });
                    });
-    notify("RTT on " + c.name + "'s board through probe-rs");
+    core_.notify("RTT on " + c.name + "'s board through probe-rs");
 }
 
 // ---------------------------------------------------------------- the main thread
 
 // What the drivers found (a tab for each channel), the servers that ended
 // (and why), probe-rs's events.
-void App::rtt_sync() {
+void RttFeature::sync() {
     if (!rttui_) return;
     RttUi& u = *rttui_;
     std::vector<RttFar> ready;
@@ -756,15 +755,15 @@ void App::rtt_sync() {
             ports.swap(d->ports);
             said.swap(d->said);
         }
-        for (const std::string& s : said) notify(s, 1);
-        const std::optional<BuildTask> named = rtt_config(d->board);
+        for (const std::string& s : said) core_.notify(s, 1);
+        const std::optional<BuildTask> named = config(d->board);
         if (!named) continue;
         const BuildTask* c = &*named;
-        const std::string root = build_root();
+        const std::string root = core_.build_root();
         const std::string elf = c->board.elf.empty() ? c->program : c->board.elf[0] == '/' ? c->board.elf : root + "/" + c->board.elf;
         RttElf re;
         std::string why;
-        if (const auto e = Elf::read_file(rtt_readable(elf), &why)) re = rtt_elf(*e);
+        if (const auto e = Elf::read_file(readable(elf), &why)) re = rtt_elf(*e);
         for (size_t i = 0; i < found.size() && i < ports.size(); ++i) {
             const RttChannel& ch = found[i];
             StreamPlan p;
@@ -777,7 +776,7 @@ void App::rtt_sync() {
             if (p.sysview) p.defmt = false;
             p.input = !p.defmt;
             p.name = "RTT " + std::to_string(ch.number) + (ch.name.empty() ? std::string() : ": " + ch.name);
-            rtt_tab(*c, elf, p);
+            tab(*c, elf, p);
         }
     }
     for (auto it = u.servers.begin(); it != u.servers.end();) {
@@ -801,7 +800,7 @@ void App::rtt_sync() {
             while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
             why = s.preset + " ended (exit " + std::to_string(s.code) + ")" + (err.empty() ? std::string() : ": " + err.substr(err.rfind('\n') == std::string::npos ? 0 : err.rfind('\n') + 1));
         }
-        notify(why, 1);
+        core_.notify(why, 1);
         it = u.servers.erase(it);
     }
     if (u.prs) {
@@ -816,7 +815,7 @@ void App::rtt_sync() {
                 const i64 ch = b["channelNumber"].integer(-1);
                 const std::string name(b["channelName"].str());
                 const bool semi = ch >= 1024;
-                const std::optional<BuildTask> named = rtt_config(u.prs_board);
+                const std::optional<BuildTask> named = config(u.prs_board);
                 if (!named) continue;
                 const BuildTask* c = &*named;
                 StreamPlan p;
@@ -826,88 +825,58 @@ void App::rtt_sync() {
                 p.input = false;  // (probe-rs 0.32's DAP server takes nothing for a down-channel)
                 p.sysview = name == "SysView";  // (the target starts it itself here: SEGGER_SYSVIEW_Start())
                 u64 doc = 0;
-                for (const auto& [d, t] : term_links())
+                for (const auto& [d, t] : core_.term_links())
                     if (t->is(c->name, p.kind, p.channel)) doc = d->id, t->rename(p.name), t->push_back();
                 if (!doc) {
                     LinkSpec spec;
                     spec.board = c->name;
                     spec.plan = p;
                     spec.pushed = true;
-                    spec.dir = build_root();
-                    doc = term_open_link(std::move(spec), crash_decode().options_of(c), false);
+                    spec.dir = core_.build_root();
+                    doc = core_.link_tab_open(std::move(spec), core_.crash_options(c), false);
                 }
                 u.prs_tabs[ch] = doc;
                 u.prs->request("rttWindowOpened", "{\"channelNumber\":" + std::to_string(ch) + ",\"windowIsOpen\":true}");
             } else if (m.name == "probe-rs-rtt-data") {
                 const auto t = u.prs_tabs.find(b["channelNumber"].integer(-1));
                 if (t == u.prs_tabs.end()) continue;
-                for (const auto& [d, l] : term_links())
+                for (const auto& [d, l] : core_.term_links())
                     if (d->id == t->second) l->push(b["data"].str());
             } else if (m.name == "probe-rs-show-message" || (m.name == "output" && b["category"].str() == "important")) {
                 std::string text(b["message"].exists() ? b["message"].str() : b["output"].str());
                 while (!text.empty() && text.back() == '\n') text.pop_back();
-                if (!text.empty()) notify("probe-rs: " + text, 1);
+                if (!text.empty()) core_.notify("probe-rs: " + text, 1);
             }
         }
         if (u.prs->ended()) {
             std::string why = u.prs->errors();
             while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
             if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-            notify("probe-rs ended" + (why.empty() ? std::string() : ": " + why), 1);
+            core_.notify("probe-rs ended" + (why.empty() ? std::string() : ": " + why), 1);
             for (const auto& [ch, doc] : u.prs_tabs)
-                for (const auto& [d, t] : term_links())
+                for (const auto& [d, t] : core_.term_links())
                     if (d->id == doc) t->push_gone("probe-rs ended");
             u.prs.reset();
         }
     }
-    term_sync();
-}
-
-// The stream tab in front (a serial port's or a board stream's), else the
-// one on show, else the only one open.
-std::shared_ptr<StreamTab> App::stream_here(Doc** doc, bool say) {
-    std::shared_ptr<StreamTab> s;
-    Doc* at = nullptr;
-    if (pane_->doc && (s = term_stream(*pane_->doc))) at = pane_->doc;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (!s && p->doc && (s = term_stream(*p->doc))) at = p->doc;
-    if (!s) {
-        const auto serials = term_serials();
-        const auto links = term_links();
-        if (serials.size() + links.size() == 1) {
-            if (!serials.empty()) at = serials.front().first, s = serials.front().second;
-            else at = links.front().first, s = links.front().second;
-        }
-    }
-    if (!s && say) notify("No serial or RTT tab is open");
-    if (doc) *doc = at;
-    return s;
+    core_.term_sync();
 }
 
 // The run configuration of that name, as the folder has it now.
-std::optional<BuildTask> App::rtt_config(const std::string& name) {
-    for (const BuildTask& t : builds().build_tasks())
+std::optional<BuildTask> RttFeature::config(const std::string& name) {
+    for (const BuildTask& t : core_.build_tasks())
         if (t.config && t.name == name) return t;
     return std::nullopt;
 }
 
 // A stream's tab brought to the front of its split (shown, if hidden).
-void App::rtt_show(u64 doc) {
-    Pane* p = nullptr;
-    size_t i = 0;
-    if (!find_doc(doc, &p, &i) && dock_show(pane_)) find_doc(doc, &p, &i);
-    if (!p) return;
-    Pane* const was = pane_;
-    pane_ = p;
-    tab_show(i);
-    pane_ = was;
-}
+void RttFeature::show(u64 doc) { core_.tab_show_docked(doc, false); }
 
 // (The tests: the link tabs, each "TITLE: dump", and the drivers' steps.)
-std::string App::rtt_dump() {
-    term_sync();
+std::string RttFeature::dump() {
+    core_.term_sync();
     std::string out;
-    for (const auto& [d, t] : term_links()) out += (out.empty() ? "" : " | ") + d->title + ": " + t->dump();
+    for (const auto& [d, t] : core_.term_links()) out += (out.empty() ? "" : " | ") + d->title + ": " + t->dump();
     if (rttui_)
         for (const std::shared_ptr<RttDriver>& d : rttui_->drivers) {
             std::lock_guard lock(d->mu);

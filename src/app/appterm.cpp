@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "apppython.hpp"
 #include "apptcl.hpp"
 #include "appforward.hpp"
@@ -379,7 +380,7 @@ void App::term_sync() {
                     builds().build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
-                stream_plot_news(d);
+                serial_mon().plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));

@@ -19,6 +19,10 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appemb.hpp"
+#include "apprtt.hpp"
+#include "appflash.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -1085,15 +1089,15 @@ void App::commands_create() {
     own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
-    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
-    own("Open the board's serial monitor", {}, [this] { serial_board(); });
-    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_speed_pick(); });
-    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_return_pick(); });
-    own("Show or hide the serial port's times", {}, [this] { serial_stamps(); });
-    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
-    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
-    own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
-    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });
+    own("Open the board's serial monitor", {}, [this] { serial_mon().board(); });
+    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_mon().speed_pick(); });
+    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_mon().return_pick(); });
+    own("Show or hide the serial port's times", {}, [this] { serial_mon().stamps(); });
+    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_mon().hex(); });
+    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(); });
+    own("Stop logging the serial port", {}, [this] { serial_mon().log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { serial_mon().plot(); });
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2().stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); });
@@ -1111,30 +1115,30 @@ void App::commands_create() {
     own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); });
     // Embedded tools (appemb.cpp).
-    own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
-    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
-    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
-    own("Show the port's frames", {}, [this] { serial_frames_show(); });
-    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
-    own("Count cycles between stops (DWT), or stop counting", {}, [this] { cycles_start(); });
-    own("Measure cycles over the selected lines (DWT)", {}, [this] { cycles_measure(0); });
-    own("Measure cycles from this line (DWT)", {}, [this] { cycles_measure(1); });
-    own("Measure cycles to this line (DWT)", {}, [this] { cycles_measure(2); });
-    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
-    own("Show the clock tree", {}, [this] { clock_tree_show(); });
-    own("Show the GPIO pins", {}, [this] { gpio_show(); });
+    own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { flashing().debug_under_reset(); });
+    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { embedded().frames_pick(); });
+    own("Show the port's frames", {}, [this] { embedded().frames_show(); });
+    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { embedded().macro_pick(); });
+    own("Count cycles between stops (DWT), or stop counting", {}, [this] { embedded().cycles_start(); });
+    own("Measure cycles over the selected lines (DWT)", {}, [this] { embedded().cycles_measure(0); });
+    own("Measure cycles from this line (DWT)", {}, [this] { embedded().cycles_measure(1); });
+    own("Measure cycles to this line (DWT)", {}, [this] { embedded().cycles_measure(2); });
+    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { embedded().dma_check(); });
+    own("Show the clock tree", {}, [this] { embedded().clock_tree_show(); });
+    own("Show the GPIO pins", {}, [this] { embedded().gpio_show(); });
     own("Show the PIO state machines", {}, [this] { pio().show(); });
-    own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
-    own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
+    own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); });
+    own("Preview CubeMX's generation", {}, [this] { embedded().cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
-    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
-    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
-    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
-    own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
-    own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });
-    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_reset(true); });
-    own("Reset the board through DTR (Arduino)", {}, [this] { serial_reset(false); });
-    own("Send a break to the serial port", {}, [this] { serial_break(); });
+    own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); });
+    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); });
+    own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); });
+    own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); });
+    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); });
+    own("Reset the board through DTR (Arduino)", {}, [this] { serial_mon().reset(false); });
+    own("Send a break to the serial port", {}, [this] { serial_mon().send_break(); });
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });
@@ -1159,11 +1163,11 @@ void App::commands_create() {
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
-    own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Open the board's RTT", {}, [this] { rtt().open(); });
     own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); });
     own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
-    own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
-    own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
+    own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); });
+    own("Stop the board's RTT server", {}, [this] { rtt().stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
     in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
     own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
@@ -1302,10 +1306,10 @@ void App::commands_create() {
     own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
     own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); });
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
-    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flash_board(FlashMode::kFlash, false); });
-    own("Flash anyway", {}, [this] { flash_board(FlashMode::kFlash, true); });
-    own("Program the FPGA (SRAM)", {}, [this] { flash_board(FlashMode::kSram, false); });
-    own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
+    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); });
+    own("Flash anyway", {}, [this] { flashing().board(FlashMode::kFlash, true); });
+    own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); });
+    own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); });
     own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
@@ -1807,8 +1811,8 @@ u32 App::front_have() const {
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
-    if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
-    else if (self.stream_here(nullptr, false)) have |= kNeedStream;
+    if (self.serial_mon().here(nullptr, false)) have |= kNeedSerial | kNeedStream;
+    else if (self.serial_mon().stream_here(nullptr, false)) have |= kNeedStream;
     if (front.has_own_text()) have |= kNeedText;
     return have;
 }

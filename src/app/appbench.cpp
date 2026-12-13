@@ -18,6 +18,12 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appemb.hpp"
+#include "apppio.hpp"
+#include "apprtt.hpp"
+#include "appflash.hpp"
+#include "appfirmware.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -2155,11 +2161,12 @@ void App::run_script(const char* script) {
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
         } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover
-            std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
+            std::fprintf(stderr, "emb: %s\n", (arg == "pio" ? pio().dump() : embedded().dump(arg)).c_str());  // (pio: the PIO view's, apppio.cpp)
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
             const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
-            if (!settle_until([&] { return emb_dump(what).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
+            auto dump = [&] { return what == "pio" ? pio().dump() : embedded().dump(what); };  // (pio: the PIO view's, apppio.cpp)
+            if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
@@ -2205,7 +2212,7 @@ void App::run_script(const char* script) {
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
         } else if (verb == "swodump") {  // what the SWO tab's DWT packets have said (itm.hpp's report, addresses unnamed)
-            std::fprintf(stderr, "%s\n", swo_dump().c_str());
+            std::fprintf(stderr, "%s\n", rtt().swo_dump().c_str());
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
         } else if (verb == "wavenamesagain") {  // wavenamesagain[:held], the design's names asked again of the open dumps (as when its index comes); held: with the wave tab in front's dump locked meanwhile, as its load locks it for each piece
@@ -2305,12 +2312,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%d\n", build_wait_ms());
         } else if (verb == "serial") {  // serial:PATH[,BAUD], a serial tab on that port (as "Open a serial port…" with a path typed: ssh://host/dev/... there)
             const size_t comma = arg.find(',');
-            const SerialPortId id = serial_port_at(arg.substr(0, comma));
+            const SerialPortId id = serial_mon().port_at(arg.substr(0, comma));
             SerialConfig cfg;
             cfg.baud = comma == std::string::npos ? cfg_.serial_baud : static_cast<u32>(std::atol(arg.c_str() + comma + 1));
             SerialReturn ret = SerialReturn::kCR;
             serial_return_parse(cfg_.serial_line_end, &ret);
-            serial_open(id, cfg, ret, nullptr);
+            serial_mon().open(id, cfg, ret, nullptr);
         } else if (verb == "link") {  // link:KIND,PORT[,listen][,defmt=ELF][,channel=N][,jlink=N][,file=PATH], a board stream's tab on a port here (or a file), opened by hand
             LinkSpec spec;
             size_t at = 0;
@@ -2331,15 +2338,15 @@ void App::run_script(const char* script) {
             spec.dir = build_root().empty() ? default_workdir() : build_root();
             term_open_link(std::move(spec), crash_decode().options_of(nullptr), true);
         } else if (verb == "rttdump") {  // the board streams' tabs (each "TITLE: state kind port kept gaps ..."), and OpenOCD's drivers' steps
-            rtt_sync();
-            std::fprintf(stderr, "%s\n", rtt_dump().c_str());
+            rtt().sync();
+            std::fprintf(stderr, "%s\n", rtt().dump().c_str());
         } else if (verb == "rttwait") {  // rttwait:TEXT, what rttdump prints has TEXT in it (10 s at most)
-            if (!settle_until([&] { return rtt_dump().find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt_dump().c_str());
+            if (!settle_until([&] { return rtt().dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
-            serial_settle();
+            serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
-            std::fprintf(stderr, "%s\n", serial_dump().c_str());
+            std::fprintf(stderr, "%s\n", serial_mon().dump().c_str());
         } else if (verb == "serialstate") {  // serialstate:STATE, the serial tab (as serialdump's) is open, gone, released or opening (10 s at most)
             // (The main loop run meanwhile, as when one waits for it: a tab
             // asked for before the folder's tasks were read opens once they
@@ -2347,20 +2354,20 @@ void App::run_script(const char* script) {
             const bool there = settle_until(
                 [&] {
                     term_sync();  // (the tabs' titles from their state, as it is read just after)
-                    const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
+                    const std::shared_ptr<SerialTab> s = serial_mon().here(nullptr, false);
                     return s && s->dump().starts_with(arg + " ");
                 },
                 10'000);
-            if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_dump().c_str());
+            if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_mon().dump().c_str());
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;
             (arg.starts_with("/") ? b.port : b.probe) = arg;
-            serial_release(b);
+            serial_mon().release(b);
         } else if (verb == "serialreclaim") {  // and given back, as the flash's end does
-            serial_reclaim();
+            serial_mon().reclaim();
         } else if (verb == "serialrtt") {  // serialrtt:N, N keys typed one at a time to a board that echoes them, each waited for: the round trip's median and 90th percentile (for measuring)
             Doc* d = nullptr;
-            const std::shared_ptr<SerialTab> s = serial_here(&d, false);
+            const std::shared_ptr<SerialTab> s = serial_mon().here(&d, false);
             std::vector<double> ms;
             for (int i = 0; s && d && i < std::max(1, std::atoi(arg.c_str())); ++i) {
                 const u64 had = s->came(), t0 = now_ns();
@@ -2438,9 +2445,9 @@ void App::run_script(const char* script) {
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen
             probe_picker().settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
-            if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
+            if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
-            firmware_settle();
+            firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
             const int n = std::max(1, std::atoi(arg.c_str()));
             std::vector<double> ms;
@@ -2455,7 +2462,7 @@ void App::run_script(const char* script) {
             std::ranges::sort(later);
             std::fprintf(stderr, "buildlook: first %.3f ms, median %.3f ms of %d\n", first, later.empty() ? first : later[later.size() / 2], n);
         } else if (verb == "flashdump") {  // the flash object of the board flashed, as read back from run.json
-            std::fprintf(stderr, "%s\n", flash_dump().c_str());
+            std::fprintf(stderr, "%s\n", flashing().dump().c_str());
         } else if (verb == "capturewait") {  // "Capture a frame": the capture waited for (60 s at most)
             frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts
@@ -2621,8 +2628,8 @@ void App::run_script(const char* script) {
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
             std::fprintf(stderr, "%s\n", studio_dump().c_str());
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
-            if (arg == "?") std::fprintf(stderr, "%s\n", serial_dock_dump().c_str());
-            else serial_dock_show(!serial_dock_on());
+            if (arg == "?") std::fprintf(stderr, "%s\n", serial_mon().dock_dump().c_str());
+            else serial_mon().dock_show(!serial_mon().dock_on());
         } else if (verb == "outlinewait") {  // the right strip's Outline has the file in front's symbols as its text is now, asked and answered, the cursor's marked (10 s at most)
             if (!settle_until([&] { return right_outline_ready(); }, 10'000)) std::fprintf(stderr, "outlinewait: still waiting\n");
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
