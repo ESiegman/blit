@@ -121,6 +121,7 @@
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
+#include "appinstance.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -136,6 +137,9 @@
 #include "timingpaths.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 
 namespace blit {
 
@@ -1168,6 +1172,18 @@ struct App::Lent final : AppCore {
         };
     }
     void open_data_picture(const std::string& path) override { app.image_open(path, true); }
+    std::string script_answer(const InstanceAsk& ask) override { return app.remote_answer(ask); }
+    u64 compare_open(const std::string& how, const std::vector<std::string>& files) override { return app.compare_open(how, files); }
+    void text_new(const std::string& text) override { app.text_new(text); }
+    void window_raise() override {
+        if (!app.win_) return;
+        if (SDL_GetWindowFlags(app.win_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(app.win_);
+        SDL_RaiseWindow(app.win_);
+#if defined(__APPLE__)
+        blit_mac_activate();
+#endif
+    }
+    bool tab_find(u64 id, Pane** in, size_t* at) override { return id && app.find_doc(id, in, at); }
 };
 
 struct App::Features {
@@ -1285,6 +1301,7 @@ struct App::Features {
     MachineFeature machine{core};
     PdfFeature pdfs{core};
     TableFeature tables{core};
+    InstanceFeature instances{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1408,6 +1425,7 @@ InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
 PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
+InstanceFeature& App::instances() { return features().instances; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();

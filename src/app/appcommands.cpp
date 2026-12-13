@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appinstance.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -1477,7 +1478,7 @@ void App::commands_create() {
         if (!panel_px()) panel_toggle();
         panel_show_tests();
     });
-    own("Put the blit command on the PATH", {}, [this] { install_command(); });
+    own("Put the blit command on the PATH", {}, [this] { instances().install_command(); });
     // Profiling.
     own("Record a profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);

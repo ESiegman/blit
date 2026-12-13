@@ -1,0 +1,35 @@
+#pragma once
+// One blit takes the files (appinstance.cpp, over instance.hpp): those a
+// later `blit` hands over, EDITOR's in a terminal on another machine, a
+// notification clicked, and `blit` on the PATH: a feature of its own,
+// through AppCore.
+#include <mutex>
+#include <memory>
+#include <vector>
+
+#include "appcore.hpp"
+#include "instance.hpp"
+
+namespace blit {
+
+class InstanceFeature {
+public:
+    explicit InstanceFeature(AppCore& core) : core_(core) {}
+    void start();         // listening for a later `blit` (a window's blit, or the tests' socket)
+    void stop();          // and no longer: those waiting on their tabs are told
+    void remote_edits();  // EDITOR on another machine's, and a notification clicked, taken in
+    void take();          // (Wake::kInstance) the files handed over are opened
+    void check_waits();   // the askers whose tabs have all closed are told
+    bool waiting() const { return !waits_.empty(); }  // some asker waits for its tabs to close
+    bool edits_opened();  // (the tests: all handed over opened, and some asker waiting)
+    void install_command();  // `blit` on the PATH: a link to this program
+
+private:
+    AppCore& core_;
+    std::mutex mu_;
+    std::vector<InstanceAsk> in_;     // handed over, not opened yet (under mu_)
+    std::vector<InstanceAsk> waits_;  // opened; their askers wait for the tabs to close
+    std::unique_ptr<InstanceServer> server_;  // (declared after what it fills, so it goes first)
+};
+
+}  // namespace blit

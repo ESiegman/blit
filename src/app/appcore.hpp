@@ -89,6 +89,7 @@ struct TextPlace;
 struct PyFound;
 struct MatlabSaid;      // (matlabsession.hpp)
 struct InspectRemote;   // (inspect.hpp)
+struct InstanceAsk;     // (instance.hpp)
 struct CompletionItem;  // (lsp.hpp)
 struct GitStatus;       // (git.hpp)
 struct GitCommit;
@@ -1125,6 +1126,19 @@ public:
     virtual bool report_cell_source(u64 doc, const std::string& cell) = 0;
     virtual std::function<std::string()> python_for_reader(const std::string& dir) = 0;
     virtual void open_data_picture(const std::string& path) = 0;
+
+    // For the files a later `blit` hands over: a script's ask (blit
+    // --remote-*) answered, as a line of JSON; git's difftool or mergetool
+    // ("diff" or "merge" of `files`) in a tab, its number (0: none); a new
+    // tab, never saved, with this text in it; the window brought to the
+    // front (restored, raised, the app made active), if there is one.
+    virtual std::string script_answer(const InstanceAsk& ask) = 0;
+    virtual u64 compare_open(const std::string& how, const std::vector<std::string>& files) = 0;
+    virtual void text_new(const std::string& text) = 0;
+    virtual void window_raise() = 0;
+    // The split and place of a tab by its number, the keyboard's split
+    // looked in first (false: it is closed).
+    virtual bool tab_find(u64 id, Pane** in, size_t* at) = 0;
 };
 
 }  // namespace blit

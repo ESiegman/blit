@@ -167,6 +167,7 @@ class InstallFeature;
 class MachineFeature;
 class PdfFeature;
 class TableFeature;
+class InstanceFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -754,6 +755,7 @@ private:
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
+    bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in (app.cpp; a later `blit`'s, dropped on the window)
     void open_named(std::string name);
     bool save();  // false: not written (nor on its way to another machine)
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
@@ -2392,6 +2394,7 @@ private:
     MachineFeature& machine();
     PdfFeature& pdfs();
     TableFeature& tables();
+    InstanceFeature& instances();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3532,20 +3535,6 @@ private:
     // Startup timeline (steady clock ns), for --bench startup.
     u64 t_sdl_ = 0, t_window_ = 0, t_gpu_ = 0, t_font_ = 0, t_file_ = 0;
     u64 t_script_ns_ = 0;  // how long init.lua and the plugins took
-
-    // Files a later `blit` hands over, and folders dropped on the window
-    // (appinstance.cpp).
-    void instance_start();
-    void instance_stop();
-    void instance_remote_edits();
-    void instance_take();         // (user event 21) the files handed over are opened
-    void instance_check_waits();  // the askers whose tabs have all closed are told
-    bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in
-    void install_command();       // `blit` on the PATH: a link to this program
-    std::mutex instance_mu_;
-    std::vector<InstanceAsk> instance_in_;     // handed over, not opened yet (under instance_mu_)
-    std::vector<InstanceAsk> instance_waits_;  // opened; their askers wait for the tabs to close
-    std::unique_ptr<InstanceServer> instance_;  // (declared after what it fills, so it goes first)
 };
 
 }  // namespace blit

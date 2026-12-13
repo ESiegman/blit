@@ -22,6 +22,7 @@
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
+#include "appinstance.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
@@ -307,7 +308,7 @@ int App::run(const Options& opt) {
     watch_quit_signals();
     loop();
     clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
-    instance_stop();  // (those waiting on their tabs are told)
+    instances().stop();  // (those waiting on their tabs are told)
     ide_stop();  // (the lock files gone, here and on the other machines)
     session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
@@ -560,8 +561,8 @@ bool App::init(std::string* err) {
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
-    instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instance_start();  // (files from a later `blit` come here)
+    instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
+    instances().start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
@@ -1033,6 +1034,22 @@ bool npy_as_table(const std::string& full) {
 }
 
 }  // namespace
+
+// A file at a line (and column), or a folder to work in. False when it could
+// not be opened.
+bool App::open_place(const OpenAsk& f) {
+    if (f.path.empty()) return false;
+    if (!is_remote(f.path)) {
+        if (struct stat st; ::stat(f.path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            if (!project_open(full_path(f.path)) && !panel_px()) panel_toggle();  // (the folder, shown)
+            dirty_ = true;
+            return true;
+        }
+    }
+    if (!open_path(f.path.c_str())) return false;
+    if (f.line > 0) show_place(f.line - 1, f.col > 0 ? f.col - 1 : 0);
+    return true;
+}
 
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
@@ -2877,7 +2894,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
-                instance_take();
+                instances().take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kIde)) {  // Claude Code has connected, asked something, or gone (appide.cpp)
@@ -3536,7 +3553,7 @@ bool App::loop_once(int block_ms) {
     } else {
         gpu_->release();
     }
-    if (!instance_waits_.empty()) instance_check_waits();
+    if (instances().waiting()) instances().check_waits();
     if (ide_) ide_tick();  // (the selection told to Claude Code as it changes, the folders, the diffs closed)
     return happened;
 }

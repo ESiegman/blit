@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appinstance.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -2377,12 +2378,7 @@ void App::run_script(const char* script) {
         } else if (verb == "jobsdump") {  // the Jobs section's rows, and the status bar's word
             std::fprintf(stderr, "%s\n", slurm().jobs_dump().c_str());
         } else if (verb == "editwait") {  // files asked for by an EDITOR (blit -w, or blit-agent --edit there) opened, and waited on
-            settle_until(
-                [&] {
-                    std::lock_guard lock(instance_mu_);
-                    return instance_in_.empty() && !instance_waits_.empty();
-                },
-                30'000);
+            settle_until([&] { return instances().edits_opened(); }, 30'000);
         } else if (verb == "forwardwait") {  // each -R port listening there, or failed (and said)
             settle_until([&] { return forwards().forward_settled(); }, 30'000);
             forwards().forward_sync();
