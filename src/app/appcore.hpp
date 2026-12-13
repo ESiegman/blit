@@ -37,6 +37,12 @@
 // filled again, init.lua's words for an instruction, CMake's clangd
 // command, a place in the file in front shown.
 //
+// For a folder edited as text, local history, the Docs tab and what blit
+// says of itself: threads of the copies' kind, files renamed on disk, a
+// workspace edit's tabs and their saving, a tab shown in its split as it
+// is, the documentation sets', the library's and a notebook kernel's help,
+// a tab of text, the background jobs and the language servers to read.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -95,6 +101,7 @@ struct GitCommit;
 struct GitBranch;
 struct GitStash;
 struct LspServer;  // (lsp.hpp)
+class Lsp;
 class UiPaint;    // (uipaint.hpp)
 class Renderer;
 struct ThemeColors;
@@ -1139,6 +1146,17 @@ public:
     virtual Doc* edit_doc(const std::string& path) = 0;
     virtual std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) = 0;
     virtual bool vim_normal_bare() = 0;
+    // What blit says of itself (appdiag.hpp): a read-only tab of text (the
+    // one of that title made again, if it is open); what is working in the
+    // background (each its words, and whether it can be stopped from here);
+    // the memory init.lua's and the plugins' Lua holds (false: none runs);
+    // the language servers' client, to read their state from; the servers
+    // that would not start, or stopped working.
+    virtual void text_tab(const std::string& title, const std::string& text) = 0;
+    virtual std::vector<std::pair<std::string, bool>> jobs_working() = 0;
+    virtual bool lua_memory(u64* bytes) = 0;
+    virtual const Lsp& language_servers() = 0;
+    virtual std::vector<std::string> lsp_failed() = 0;
     // A tab shown in its split, the keyboard staying where it is (its place in
     // the tab bar shown even if it is in front already).
     virtual void tab_revealed(u64 id) = 0;

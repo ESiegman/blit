@@ -408,7 +408,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdebugview.cpp`: A debugged program's value in a view of its own
 - `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt), or on...
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
-- `appdiag.cpp`: What blit says about itself
+- `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
@@ -468,7 +468,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp`: The language servers' side of the editor
-- `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp, appemb.cp...
+- `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appinstance.cpp, appem...
 - `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
 - `appmarkdown.cpp`: The Markdown preview
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)

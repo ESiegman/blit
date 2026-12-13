@@ -22,10 +22,12 @@
 // stopped by the count hook, and a handler, timer or source that keeps
 // failing is turned off (script_strike). blit --clean runs no Lua at all.
 //
-// The functions scripts call are in src/editor/luaapi.cpp.
+// The functions scripts call are in src/editor/luaapi.cpp. Messages (as
+// blit.notify and blit itself send them) can be muted by kind.
 #include "applibrary.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
+#include "appdiag.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -427,7 +429,7 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     }
     const int rc = lua_pcall(L, nargs, nres, base);
     if (--s.depth == 0) {
-        slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
+        diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
         for (const u64 id : s.grouped)
@@ -3101,6 +3103,109 @@ std::string App::toast_boxes_dump() {
                (t.held ? " held" : "");
     }
     return out;
+}
+
+// ---------------------------------------------------------------- muting messages by kind
+
+// A message's kind: its first line, numbers as #, a path (a word with a
+// slash in it) and a quoted word as ..., so that "Built in 3.2 s" and
+// "Built in 41 s" are one kind, as are two files' "x/y.c: saved".
+std::string App::notify_kind(const std::string& text) {
+    const std::string line = text.substr(0, text.find('\n'));
+    std::string out;
+    for (size_t i = 0; i < line.size() && out.size() < 100;) {
+        const char c = line[i];
+        if (c >= '0' && c <= '9') {
+            while (i < line.size() && ((line[i] >= '0' && line[i] <= '9') || ((line[i] == '.' || line[i] == ',') && i + 1 < line.size() && line[i + 1] >= '0' && line[i + 1] <= '9'))) ++i;
+            out += '#';
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            const size_t close = line.find(c, i + 1);
+            if (close != std::string::npos && close - i < 80) {
+                out += c, out += "...", out += c;
+                i = close + 1;
+                continue;
+            }
+        }
+        if (c != ' ') {
+            const size_t end = std::min(line.find(' ', i), line.size());
+            const std::string_view word(line.data() + i, end - i);
+            if (word.find('/') != std::string_view::npos && word.size() > 1) {
+                out += "...";
+                if (word.back() == ':' || word.back() == ',') out += word.back();
+                i = end;
+                continue;
+            }
+        }
+        out += c;
+        ++i;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+// Muted: its kind is one of notify.muted, or it starts with one of them
+// ("Git:" mutes every message that starts so).
+bool App::notify_muted(const std::string& text) const {
+    if (cfg_.notify_muted.empty()) return false;
+    const std::string kind = notify_kind(text);
+    for (const std::string& m : cfg_.notify_muted)
+        if (!m.empty() && (kind == m || text.starts_with(m))) return true;
+    return false;
+}
+
+// Kept in the settings (init.lua's notify.muted), as the settings screen keeps one.
+void App::notify_mute(const std::string& kind, bool mute) {
+    if (kind.empty()) return;
+    ConfigValue v;
+    v.kind = ConfigValue::kList;
+    v.list = cfg_.notify_muted;
+    std::erase(v.list, kind);
+    if (mute) v.list.push_back(kind);
+    settings_write("notify.muted", &v);
+    if (script_) std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return mute && !t.act && notify_kind(t.text) == kind; });
+    keep_message(mute ? "Muted messages like \"" + kind + "\" (they stay in the messages' history; Unmute messages\xE2\x80\xA6 brings them back)" : "Unmuted messages like \"" + kind + "\"");
+    dirty_ = true;
+}
+
+// The kinds of the messages kept, newest first, to mute one.
+void App::mute_choose() {
+    std::vector<std::string> kinds;
+    if (script_)
+        for (size_t i = script_->messages.size(); i-- > 0 && kinds.size() < 60;) {
+            const std::string k = notify_kind(script_->messages[i]);
+            if (!k.empty() && std::ranges::find(kinds, k) == kinds.end() && std::ranges::find(cfg_.notify_muted, k) == cfg_.notify_muted.end()) kinds.push_back(k);
+        }
+    if (kinds.empty()) return notify("No messages to mute yet");
+    find_choose_item("Mute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], true);
+    });
+}
+
+void App::unmute_choose() {
+    const std::vector<std::string> kinds = cfg_.notify_muted;
+    if (kinds.empty()) return notify("No kind of message is muted");
+    find_choose_item("Unmute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], false);
+    });
+}
+
+// A right click on a message: a menu to mute its kind (or see them all).
+bool App::toast_menu(const SDL_MouseButtonEvent& b) {
+    if (!script_ || b.button != SDL_BUTTON_RIGHT) return false;
+    const int x = static_cast<int>(b.x * density_), y = static_cast<int>(b.y * density_);
+    for (size_t i = script_->toasts.size(); i-- > 0;) {
+        const ScriptUi::Toast& t = script_->toasts[i];
+        if (t.w <= 0 || x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
+        const std::string kind = notify_kind(t.text);
+        std::vector<ContextItem> items;
+        items.push_back({"Mute messages like this", {}, [this, kind] { notify_mute(kind, true); }});
+        items.push_back({"Show the messages", {}, [this] { messages_show(); }});
+        context_open("toast", x, y, std::move(items));
+        return true;
+    }
+    return false;
 }
 
 }  // namespace blit

@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdiag.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"

@@ -169,6 +169,7 @@ class TableFeature;
 class DiredFeature;
 class HistoryFeature;
 class DocsFeature;
+class DiagFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -318,9 +319,6 @@ class Value;
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
-u64 resident_bytes();       // this process's resident memory now, and the most it has been (appdiag.cpp; 0: not known here)
-u64 peak_resident_bytes();
-u64 own_memory_bytes();     // resident, without files' pages mapped (a Mac's footprint)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
@@ -2126,11 +2124,11 @@ private:
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
     std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
     std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
-    // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
+    // The keys' conflicts (appcommands.cpp).
     std::string keys_conflict_text();
     void keys_conflicts();
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
-    // Messages muted by kind (notify.muted): a kind is the message's first
+    // Messages muted by kind (notify.muted, applua.cpp): a kind is the message's first
     // line with its numbers, paths and quoted words made general.
     static std::string notify_kind(const std::string& text);
     bool notify_muted(const std::string& text) const;
@@ -2138,7 +2136,7 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // A folder's own files wait for trust (trust.hpp, appsession.cpp): offered once a run,
     // without stopping anything, in a message whose button opens a box with
     // Trust and Not now; trusted, they are read again.
     void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
@@ -2148,7 +2146,7 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
-    // Layouts by name (appdiag.cpp): the splits, their tabs, the side panel
+    // Layouts by name (appsession.cpp): the splits, their tabs, the side panel
     // and the dock, kept per project folder in blit's cache (not in the
     // project); "debug" switched in while a debug session runs (layout.debug).
     std::vector<std::string> layout_names();
@@ -2164,34 +2162,18 @@ private:
     bool layout_applying_ = false;        // (session_apply: the files not in the layout stay, in the split with the keyboard)
     bool layout_debugging_ = false;       // (the debug layout is in, since a session began)
     std::string layout_before_debug_;     // (what to go back to when it ends)
-    // The self-diagnostics view, the background jobs, the slow-operation log.
-    struct SlowOp {
-        i64 when_ms = 0;
-        double ms = 0;
-        std::string what;
-    };
-    std::vector<SlowOp> slow_ops_;  // (the last 200)
-    void slow_note(const std::string& what, u64 ns);
+    // The background jobs; an event taken in, timed (app.cpp: the slow ones
+    // logged by DiagFeature, appdiag.hpp).
     void handle_timed(const SDL_Event& e);
-    std::string diag_text();
-    void diag_show();
     struct JobItem {
         std::string what;
         std::function<void()> cancel;  // (null: cannot be stopped from here)
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
-    std::string net_log_text();
-    void net_log_show();
-    // The language servers: all of them, each with its state, log and restart; the files they could not read.
-    std::string lsp_servers_text();
-    void lsp_servers_show();
-    void lsp_servers_choose();
-    std::string index_failures_text();
-    void index_failures_show();
-    // The file (or folder) shown in the system's file manager.
+    // The file (or folder) shown in the system's file manager (appdesktop.cpp).
     void reveal_in_file_manager(const std::string& path);
-    // The instance socket's scripts (blit --remote-*): a command run, Lua
+    // The instance socket's scripts (blit --remote-*, appinstance.cpp): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
@@ -2337,6 +2319,7 @@ private:
     DiredFeature& dired();
     HistoryFeature& history();
     DocsFeature& docs();
+    DiagFeature& diag();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3458,7 +3441,7 @@ private:
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved
     bool saving_all_ = false;        // (Save all: a second file to ask about waits for the first's answer)
-    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (apphistory.cpp)
+    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (appdesktop.cpp)
     u64 close_after_ask_ = 0;        // the tab that closes once its save's question is answered "Save over it"
     bool quit_after_ask_ = false;    // and quitting, once each file asked about is
     bool lsp_pending_ = false;  // start a language server after the next frame

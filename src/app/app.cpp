@@ -3,6 +3,8 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdiag.hpp"
+#include "notify.hpp"
 #include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appdired.hpp"
@@ -2577,7 +2579,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader_mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
-                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
+                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (applua.cpp)
                 if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
                 if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
@@ -3508,9 +3510,9 @@ bool App::loop_once(int block_ms) {
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough
-        slow_note("plugins' timers and events", now_ns() - t0);
+        diag().slow_note("plugins' timers and events", now_ns() - t0);
     }
-    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appdiag.cpp)
+    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();
         const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
@@ -3534,7 +3536,7 @@ bool App::loop_once(int block_ms) {
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
         frame();
-        slow_note("drawing a frame", now_ns() - t0);
+        diag().slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
         gpu_->release();
@@ -3801,6 +3803,68 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
         k = t;
     }
 
+}
+
+// ---------------------------------------------------------------- jobs, and the system's notifications of them
+
+void App::job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) {
+    if (front_ || cfg_.notify_job_seconds <= 0) return;
+    if (started_ns && static_cast<double>(now_ns() - started_ns) * 1e-9 < static_cast<double>(cfg_.notify_job_seconds)) return;
+    if (notify_missing().empty()) system_notify(title, body, doc);
+}
+
+// What is working in the background that can be stopped from here, and
+// the rest of what is working (busy_now's words), which cannot.
+std::vector<App::JobItem> App::jobs_list() {
+    std::vector<JobItem> out;
+    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
+    if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
+    if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
+    if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
+    if (script_ && script_->jobs && script_->jobs->running() > 0)
+        out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
+                           if (script_ && script_->jobs) script_->jobs->stop_all();
+                       }});
+    for (const std::string& b : busy_now())
+        if (b != "build" && b != "profile") out.push_back({"Working: " + b, nullptr});
+    return out;
+}
+
+void App::jobs_cancel_choose() {
+    std::vector<JobItem> all = jobs_list();
+    std::erase_if(all, [](const JobItem& j) { return !j.cancel; });
+    if (all.empty()) return notify("Nothing in the background that can be stopped");
+    std::vector<std::string> names;
+    for (const JobItem& j : all) names.push_back("Stop: " + j.what);
+    find_choose_item("Stop a background job", names, [all](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
+    });
+}
+
+// ---------------------------------------------------------------- the slow operations, timed (the log is DiagFeature's)
+
+// An event taken in, timed: one that held the main thread past diag.slow_ms
+// goes in the log, by what it was.
+void App::handle_timed(const SDL_Event& e) {
+    const u64 t0 = now_ns();
+    handle(e);
+    const u64 took = now_ns() - t0;
+    if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
+    std::string what;
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN: what = "the key " + chord_text(e.key.key, e.key.mod); break;
+        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + std::string(e.text.text ? e.text.text : "") + "\""; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: what = "a click"; break;
+        case SDL_EVENT_MOUSE_WHEEL: what = "scrolling"; break;
+        case SDL_EVENT_MOUSE_MOTION: what = "the mouse moving"; break;
+        case SDL_EVENT_DROP_FILE: what = "a file dropped"; break;
+        default:
+            if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) what = "the window changing";
+            else if (e.type >= SDL_EVENT_USER) what = "a worker's news (wake " + std::to_string(e.user.code) + ")";
+            else what = "an event (" + std::to_string(e.type) + ")";
+            break;
+    }
+    diag().slow_note(what, took);
 }
 
 }  // namespace blit

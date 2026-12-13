@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdiag.hpp"
 #include "appdocs.hpp"
 #include "appasm.hpp"
 #include "appclang.hpp"
@@ -5317,12 +5318,12 @@ void App::lsp_restart_server(const std::string& shown, const std::string& root) 
 // or every server's state.
 void App::lsp_down_choose() {
     const Lsp::Down* d = lsp_->down_of(pane_->doc->id);
-    if (!d) return lsp_servers_show();
+    if (!d) return diag().servers_show();
     const std::string name = d->name, shown = d->shown;
     find_choose_item(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
         if (i == 0) lsp_restart_one();
         else if (i == 1) lsp_log_of(name);
-        else if (i == 2) lsp_servers_show();
+        else if (i == 2) diag().servers_show();
     });
 }
 

@@ -1,6 +1,6 @@
 #pragma once
 // What the scripting's code shares (src/app/applua.cpp runs the scripts,
-// src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp,
+// src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appinstance.cpp,
 // appemb.cpp and appdebugview.cpp read Lua values): Lua's
 // headers and small helpers over them. The state and the events, which the
 // rest of App uses too, are in src/editor/scripthooks.hpp, which has no Lua.

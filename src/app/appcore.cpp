@@ -11,6 +11,7 @@
 #include "appdired.hpp"
 #include "apphistory.hpp"
 #include "appdocs.hpp"
+#include "appdiag.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
@@ -131,6 +132,7 @@
 #include "inspect.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
+#include <lua.hpp>
 #include "matlabui.hpp"
 #include "missing.hpp"
 #include "scripthooks.hpp"
@@ -1200,6 +1202,19 @@ struct App::Lent final : AppCore {
         app.find_live_items(prompt, std::move(typed), std::move(chose));
     }
     void find_close(bool chosen) override { app.find_close(chosen); }
+    void text_tab(const std::string& title, const std::string& text) override { app.text_tab(title, text); }
+    std::vector<std::pair<std::string, bool>> jobs_working() override {
+        std::vector<std::pair<std::string, bool>> out;
+        for (const App::JobItem& j : app.jobs_list()) out.emplace_back(j.what, j.cancel != nullptr);
+        return out;
+    }
+    bool lua_memory(u64* bytes) override {
+        if (!app.script_ || !app.script_->L) return false;
+        *bytes = static_cast<u64>(lua_gc(app.script_->L, LUA_GCCOUNT, 0)) * 1024;
+        return true;
+    }
+    const Lsp& language_servers() override { return *app.lsp_; }
+    std::vector<std::string> lsp_failed() override { return app.lsp_failed(); }
     void tab_revealed(u64 id) override {
         Pane* where = nullptr;
         size_t at = 0;
@@ -1330,6 +1345,7 @@ struct App::Features {
     DiredFeature dired{core};
     HistoryFeature local_history{core};
     DocsFeature docs_tab{core};
+    DiagFeature self_diag{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1456,6 +1472,7 @@ TableFeature& App::tables() { return features().tables; }
 DiredFeature& App::dired() { return features().dired; }
 HistoryFeature& App::history() { return features().local_history; }
 DocsFeature& App::docs() { return features().docs_tab; }
+DiagFeature& App::diag() { return features().self_diag; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();
