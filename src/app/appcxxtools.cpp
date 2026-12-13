@@ -17,11 +17,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <tuple>
 #include <map>
 #include <set>
 
-#include "app.hpp"
+#include "appcxxtools.hpp"
+#include "appclang.hpp"
+#include "builds.hpp"
+#include "buildscan.hpp"
+#include "doc.hpp"
 #include "strutil.hpp"
 #include "asmtab.hpp"
 #include "build.hpp"
@@ -96,11 +101,11 @@ std::string build_dir_of(const std::string& root) {
 
 // ---------------------------------------------------------------- CMake's cache
 
-void App::cmake_cache_show() {
-    const std::string root = build_root();
+void CxxToolsFeature::cmake_cache_show() {
+    const std::string root = core_.build_root();
     const std::string build = build_dir_of(root);
     std::string text;
-    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &text, 64u << 20)) return notify("No CMakeCache.txt: configure the project first", 1);
+    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &text, 64u << 20)) return core_.notify("No CMakeCache.txt: configure the project first", 1);
     std::string tsv = "Name\tValue\tType\tAdvanced\tHelp\n";
     size_t n = 0;
     for (const CacheEntry& e : read_cmake_cache(text)) {
@@ -109,44 +114,44 @@ void App::cmake_cache_show() {
         ++n;
     }
     ui_of(cxxtools_).last_said = std::to_string(n) + " variables";
-    table_open_source(
+    core_.open_table(
         "CMake cache: " + leaf(build),
         [tsv](std::stop_token stop, std::function<void()>, std::string* why) { return tsv_source(tsv, "cache.tsv", stop, why); },
         [this](const std::string& name) { cmake_cache_edit(name); });
-    notify("CMake's cache (" + build + "): Enter on a variable changes it, and configures again");
+    core_.notify("CMake's cache (" + build + "): Enter on a variable changes it, and configures again");
 }
 
 // A cache variable given a value: configured again with -D (in the output
 // terminal, its problems read), as cmake-gui's Configure does.
-void App::cmake_cache_edit(const std::string& name) {
-    const std::string root = build_root();
+void CxxToolsFeature::cmake_cache_edit(const std::string& name) {
+    const std::string root = core_.build_root();
     const std::string build = build_dir_of(root);
     std::string text;
-    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &text, 64u << 20)) return notify("No CMakeCache.txt: configure the project first", 1);
+    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &text, 64u << 20)) return core_.notify("No CMakeCache.txt: configure the project first", 1);
     CacheEntry entry;
     for (const CacheEntry& e : read_cmake_cache(text))
         if (e.name == name) entry = e;
-    if (entry.name.empty()) return notify(name + " is not in the cache", 1);
+    if (entry.name.empty()) return core_.notify(name + " is not in the cache", 1);
     auto go = [this, root, build, entry](const std::string& value) {
         if (value == entry.value) return;
         const std::string cmd = "cmake " + sh_word("-D" + entry.name + ":" + entry.type + "=" + value) + " -S " + sh_word(root) + " -B " + sh_word(build);
         ui_of(cxxtools_).last_said = cmd;
-        build_command(root, cmd, "Configure (" + entry.name + ")");
+        core_.run_command(root, cmd, "Configure (" + entry.name + ")");
     };
     if (entry.type == "BOOL") {
         const bool on = entry.value == "ON" || entry.value == "TRUE" || entry.value == "1" || entry.value == "YES";
-        find_choose_item(entry.name + (entry.help.empty() ? std::string() : " (" + entry.help + ")"), {on ? "\xE2\x97\x8F ON" : "  ON", on ? "  OFF" : "\xE2\x97\x8F OFF"},
+        core_.choose(entry.name + (entry.help.empty() ? std::string() : " (" + entry.help + ")"), {on ? "\xE2\x97\x8F ON" : "  ON", on ? "  OFF" : "\xE2\x97\x8F OFF"},
                          [go](int i) {
                              if (i == 0) go("ON");
                              else if (i == 1) go("OFF");
                          });
         return;
     }
-    find_choose(kFindInput, entry.name + " =", entry.value, go);
+    core_.ask(entry.name + " =", entry.value, go);
 }
 
-void App::cmake_variable_show() {
-    Doc& d = *pane_->doc;
+void CxxToolsFeature::cmake_variable_show() {
+    Doc& d = *core_.front_doc();
     const Buffer& b = d.ed.buf;
     const u64 cur = d.ed.cursor(), line = b.line_of(cur), ls = b.line_start(line);
     const std::string text = b.text(ls, d.ed.line_end(line) - ls);
@@ -158,23 +163,23 @@ void App::cmake_variable_show() {
         while (z < text.size() && w(text[z])) ++z;
         name = text.substr(a, z - a);
     }
-    if (name.empty()) return notify("No CMake variable at the cursor", 1);
-    const std::string build = build_dir_of(build_root());
+    if (name.empty()) return core_.notify("No CMake variable at the cursor", 1);
+    const std::string build = build_dir_of(core_.build_root());
     std::string cache;
-    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &cache, 64u << 20)) return notify("No CMakeCache.txt: configure the project first", 1);
+    if (build.empty() || !fs_read(build + "/CMakeCache.txt", &cache, 64u << 20)) return core_.notify("No CMakeCache.txt: configure the project first", 1);
     for (const CacheEntry& e : read_cmake_cache(cache))
         if (e.name == name) {
             std::vector<std::string> lines{e.value.empty() ? "(empty)" : e.value, e.type + (e.advanced ? ", advanced" : "")};
             if (!e.help.empty()) lines.push_back(e.help);
             ui_of(cxxtools_).last_said = name + " = " + e.value;
-            return vim_float(name + " (" + leaf(build) + "'s cache)", std::move(lines));
+            return core_.float_box(name + " (" + leaf(build) + "'s cache)", std::move(lines), false);
         }
     ui_of(cxxtools_).last_said = name + " not cached";
-    notify(name + " is not in the cache (a variable the CMakeLists.txt sets, not cached)");
+    core_.notify(name + " is not in the cache (a variable the CMakeLists.txt sets, not cached)");
 }
 
-void App::genex_eval_here() {
-    Doc& d = *pane_->doc;
+void CxxToolsFeature::genex_eval_here() {
+    Doc& d = *core_.front_doc();
     const Buffer& b = d.ed.buf;
     const u64 cur = d.ed.cursor(), line = b.line_of(cur), ls = b.line_start(line);
     const std::string text = b.text(ls, d.ed.line_end(line) - ls);
@@ -192,9 +197,9 @@ void App::genex_eval_here() {
         if (from == std::string::npos || (at >= s && at <= e)) from = s, to = e + 1;
         if (at >= s && at <= e) break;
     }
-    if (from == std::string::npos) return notify("No generator expression ($<...>) on this line", 1);
+    if (from == std::string::npos) return core_.notify("No generator expression ($<...>) on this line", 1);
     const std::string expr = text.substr(from, to - from);
-    const std::string root = build_root(), build = build_dir_of(root);
+    const std::string root = core_.build_root(), build = build_dir_of(root);
     std::string cache;
     GenexContext c;
     c.language = "CXX";
@@ -211,17 +216,17 @@ void App::genex_eval_here() {
     bool complete = true;
     const std::string out = eval_genex(expr, c, &complete);
     ui_of(cxxtools_).last_said = out;
-    vim_float("Generator expression" + (c.config.empty() ? std::string() : " (" + c.config + ", " + c.platform + ")"),
-              {expr, "= " + (out.empty() ? std::string("(empty)") : out), complete ? std::string() : "(what is left as written depends on what blit cannot know here)"});
+    core_.float_box("Generator expression" + (c.config.empty() ? std::string() : " (" + c.config + ", " + c.platform + ")"),
+                    {expr, "= " + (out.empty() ? std::string("(empty)") : out), complete ? std::string() : "(what is left as written depends on what blit cannot know here)"}, false);
 }
 
 // ---------------------------------------------------------------- CMake's targets
 
-void App::cmake_targets_show() {
-    const std::string root = build_root(), build = build_dir_of(root);
+void CxxToolsFeature::cmake_targets_show() {
+    const std::string root = core_.build_root(), build = build_dir_of(root);
     CmakeModel m;
     std::string why;
-    if (build.empty() || !cmake_read(build, &m, &why)) return notify(why.empty() ? std::string("No CMake build folder configured: configure the project first") : why, 1);
+    if (build.empty() || !cmake_read(build, &m, &why)) return core_.notify(why.empty() ? std::string("No CMake build folder configured: configure the project first") : why, 1);
     std::string tsv = "Source\tTarget\tType\tMakes\n";
     size_t n = 0;
     for (const CmakeTarget& t : m.targets) {
@@ -233,20 +238,20 @@ void App::cmake_targets_show() {
         }
     }
     ui_of(cxxtools_).last_said = std::to_string(m.targets.size()) + " targets, " + std::to_string(n) + " sources";
-    table_open_source(
+    core_.open_table(
         "CMake targets",
         [tsv](std::stop_token stop, std::function<void()>, std::string* no) { return tsv_source(tsv, "targets.tsv", stop, no); },
         [this, root](const std::string& source) {
             if (source.empty()) return;
             const std::string path = source.starts_with('/') ? source : root + "/" + source;
-            open_path(path.c_str());
+            core_.open_file(path.c_str());
         });
 }
 
-void App::cmake_add_to_target() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || is_remote(d.ed.path)) return notify("Add a file to a target: a saved file of a CMake project on this machine", 1);
-    const std::string path = full_path(d.ed.path), root = build_root(), build = build_dir_of(root);
+void CxxToolsFeature::cmake_add_to_target() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || is_remote(d.ed.path)) return core_.notify("Add a file to a target: a saved file of a CMake project on this machine", 1);
+    const std::string path = full_path(d.ed.path), root = core_.build_root(), build = build_dir_of(root);
     CmakeModel m;
     std::string why;
     std::vector<std::string> names;
@@ -268,10 +273,10 @@ void App::cmake_add_to_target() {
                     if (z > a) names.push_back(text.substr(a, z - a));
                 }
         }
-    if (names.empty()) return notify("No targets found in the project's CMakeLists.txt", 1);
+    if (names.empty()) return core_.notify("No targets found in the project's CMakeLists.txt", 1);
     std::ranges::sort(names);
     names.erase(std::unique(names.begin(), names.end()), names.end());
-    find_choose_item("Add " + leaf(path) + " to the target", names, [this, names, lists, path](int i) {
+    core_.choose("Add " + leaf(path) + " to the target", names, [this, names, lists, path](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         const std::string target = names[static_cast<size_t>(i)];
         // The CMakeLists.txt that makes it (nearest the file first), the
@@ -288,54 +293,48 @@ void App::cmake_add_to_target() {
             if (!fs_read(f, &text, 4u << 20)) continue;
             const std::string dir = parent_of(f);
             std::string rel = path.starts_with(dir + "/") ? path.substr(dir.size() + 1) : path;
-            if (!path.starts_with(dir + "/")) rel = "${PROJECT_SOURCE_DIR}/" + (path.starts_with(build_root() + "/") ? path.substr(build_root().size() + 1) : path);
+            if (!path.starts_with(dir + "/")) rel = "${PROJECT_SOURCE_DIR}/" + (path.starts_with(core_.build_root() + "/") ? path.substr(core_.build_root().size() + 1) : path);
             if (!cmake_add_source(&text, target, rel, &no)) {
                 if (first_why.empty() && no.find("no add_") == std::string::npos && no.find("No ") == std::string::npos) first_why = no;
                 continue;
             }
             // (Open: as one change of its text, which undo takes back; else written.)
             Doc* open = nullptr;
-            for (const std::unique_ptr<Pane>& p : panes_)
-                for (const std::shared_ptr<Doc>& x : p->docs)
-                    if (!x->ed.path.empty() && full_path(x->ed.path) == f) open = x.get();
+            for (Doc* x : core_.open_docs())
+                if (!x->ed.path.empty() && full_path(x->ed.path) == f) open = x;
             if (open) {
                 open->ed.begin_group();
                 open->ed.replace(0, open->ed.buf.size(), text);
                 open->ed.end_group();
-                Pane* const keep = pane_;
-                for (const std::unique_ptr<Pane>& p : panes_)
-                    for (const std::shared_ptr<Doc>& x : p->docs)
-                        if (x.get() == open) pane_ = p.get();
-                save();
-                pane_ = keep;
+                core_.save_in_pane_of(open);
             } else {
                 std::string err;
-                if (!fs_write(f, text, &err)) return notify("Cannot write " + f + ": " + err, 2);
+                if (!fs_write(f, text, &err)) return core_.notify("Cannot write " + f + ": " + err, 2);
             }
             ui_of(cxxtools_).last_said = "added " + rel + " to " + target + " in " + leaf(parent_of(f)) + "/CMakeLists.txt";
-            return notify("Added " + rel + " to " + target + " (" + f + ")");
+            return core_.notify("Added " + rel + " to " + target + " (" + f + ")");
         }
-        notify(first_why.empty() ? "No add_executable, add_library or target_sources of " + target + " in a CMakeLists.txt here" : first_why, 1);
+        core_.notify(first_why.empty() ? "No add_executable, add_library or target_sources of " + target + " in a CMakeLists.txt here" : first_why, 1);
     });
 }
 
-void App::conan_install() {
-    const std::string root = build_root();
-    if (fs_kind(root + "/conanfile.txt") != 1 && fs_kind(root + "/conanfile.py") != 1) return notify("No conanfile.txt or conanfile.py in " + root, 1);
-    if (!build_run_named("Conan install", false)) notify("No \"Conan install\" task here", 1);
+void CxxToolsFeature::conan_install() {
+    const std::string root = core_.build_root();
+    if (fs_kind(root + "/conanfile.txt") != 1 && fs_kind(root + "/conanfile.py") != 1) return core_.notify("No conanfile.txt or conanfile.py in " + root, 1);
+    if (!core_.build_run_named("Conan install")) core_.notify("No \"Conan install\" task here", 1);
 }
 
 // ---------------------------------------------------------------- a compiler cache's hits
 
 // The run's start: if its build goes through ccache or sccache (a launcher
 // in its CMake cache, or named in its command), the cache's counts now.
-void App::cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd) {
+void CxxToolsFeature::cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd) {
     if (is_remote(dir)) return;
     std::string tool;
     for (const char* t : {"sccache", "ccache"})
         if (cmd.find(t) != std::string::npos) tool = t;
     if (tool.empty()) {
-        const std::string root = build_root();
+        const std::string root = core_.build_root();
         std::string cache;
         const std::string build = root.empty() ? std::string() : build_dir_of(root);
         if (!build.empty() && fs_read(build + "/CMakeCache.txt", &cache, 64u << 20))
@@ -347,7 +346,7 @@ void App::cache_stats_start(u64 doc, const std::string& dir, const std::string& 
     if (tool.empty() || on_path(tool).empty()) return;
     CxxToolsUi& u = ui_of(cxxtools_);
     u.stats[doc] = {tool, {}, false, false};
-    script_run({tool, tool == "ccache" ? "--print-stats" : "--show-stats"}, dir, [this, doc](int, const std::string& out, const std::string&) {
+    core_.host_run({}, {tool, tool == "ccache" ? "--print-stats" : "--show-stats"}, dir, [this, doc](int, const std::string& out, const std::string&) {
         CxxToolsUi& x = ui_of(cxxtools_);
         const auto it = x.stats.find(doc);
         if (it == x.stats.end()) return;
@@ -357,7 +356,7 @@ void App::cache_stats_start(u64 doc, const std::string& dir, const std::string& 
     });
 }
 
-void App::cache_stats_end(u64 doc) {
+void CxxToolsFeature::cache_stats_end(u64 doc) {
     if (!cxxtools_) return;
     CxxToolsUi& u = *cxxtools_;
     const auto it = u.stats.find(doc);
@@ -369,14 +368,14 @@ void App::cache_stats_end(u64 doc) {
     const CxxToolsUi::Stats was = it->second;
     u.stats.erase(it);
     if (!was.before.known) return;
-    script_run({was.tool, was.tool == "ccache" ? "--print-stats" : "--show-stats"}, build_root(), [this, doc, was](int, const std::string& out, const std::string&) {
+    core_.host_run({}, {was.tool, was.tool == "ccache" ? "--print-stats" : "--show-stats"}, core_.build_root(), [this, doc, was](int, const std::string& out, const std::string&) {
         const CompilerCacheStats now = read_cache_stats(out);
         if (!now.known || now.hits < was.before.hits || now.misses < was.before.misses) return;
         const u64 hits = now.hits - was.before.hits, misses = now.misses - was.before.misses;
         if (hits + misses == 0) return;
         const std::string words = was.tool + " " + std::to_string(hits) + "/" + std::to_string(hits + misses) + " hits (" + std::to_string(hits * 100 / (hits + misses)) + "%)";
         ui_of(cxxtools_).last_said = words;
-        build_results(doc, words);
+        core_.build_results(doc, words);
     });
 }
 
@@ -450,21 +449,21 @@ std::map<std::string, u64> sizes_of(const Elf& e, bool sections) {
 
 }  // namespace
 
-void App::elf_inspect(const std::string& given) {
+void CxxToolsFeature::elf_inspect(const std::string& given) {
     std::string path = given;
-    if (path.empty() && pane_->doc && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) {  // (the file in front, if it is one)
+    if (path.empty() && core_.front_doc() && !core_.front_doc()->ed.path.empty() && !is_remote(core_.front_doc()->ed.path)) {  // (the file in front, if it is one)
         std::string head;
-        if (fs_read(full_path(pane_->doc->ed.path), &head, 1u << 30) && head.starts_with("\x7f" "ELF")) path = full_path(pane_->doc->ed.path);
+        if (fs_read(full_path(core_.front_doc()->ed.path), &head, 1u << 30) && head.starts_with("\x7f" "ELF")) path = full_path(core_.front_doc()->ed.path);
     }
     if (path.empty() || is_remote(path)) {
-        return find_choose(kFindOpen, "Inspect the ELF file", build_dir_of(build_root()) + "/", [this](const std::string& p) {
+        return core_.ask_file("Inspect the ELF file", build_dir_of(core_.build_root()) + "/", [this](const std::string& p) {
             if (!p.empty()) elf_inspect(full_path(p));
         });
     }
-    cpp_job([path](std::stop_token) -> std::function<void(App&)> {
+    core_.job([this, path](std::stop_token) -> std::function<void()> {
         std::string why;
         std::shared_ptr<const Elf> e = Elf::read_file(path, &why);
-        if (!e) return [path, why](App& app) { app.notify(leaf(path) + ": not an ELF file (" + why + ")", 1); };
+        if (!e) return [this, path, why] { core_.notify(leaf(path) + ": not an ELF file (" + why + ")", 1); };
         std::string tsv = "Kind\tName\tAddress\tSize\tType\tFlags\n";
         for (const ElfSection& s : e->sections())
             if (!s.name.empty()) tsv += "section\t" + cell(std::string(s.name)) + "\t" + hex(s.addr) + "\t" + std::to_string(s.size) + "\t" + section_type(s.type) + "\t" + section_flags(s.flags) + "\n";
@@ -486,30 +485,30 @@ void App::elf_inspect(const std::string& given) {
             tsv += std::string("symbol\t") + cell(std::string(s->name)) + "\t" + hex(s->value) + "\t" + std::to_string(s->size) + "\t" + (s->type == 2 ? "FUNC" : "OBJECT") + "\t" +
                    (s->bind == 0 ? "local" : s->bind == 2 ? "weak" : "global") + "\n";
         const std::string head = e->machine_name() + (e->wide() ? ", 64-bit" : ", 32-bit") + (e->type() == 1 ? ", object" : e->type() == 3 ? ", shared or PIE" : e->type() == 2 ? ", executable" : "");
-        return [path, tsv, head](App& app) {
-            ui_of(app.cxxtools_).last_said = head;
-            app.table_open_source("ELF: " + leaf(path), [tsv](std::stop_token stop, std::function<void()>, std::string* no) { return tsv_source(tsv, "elf.tsv", stop, no); });
-            app.notify(leaf(path) + ": " + head);
+        return [this, path, tsv, head] {
+            ui_of(cxxtools_).last_said = head;
+            core_.open_table("ELF: " + leaf(path), [tsv](std::stop_token stop, std::function<void()>, std::string* no) { return tsv_source(tsv, "elf.tsv", stop, no); }, {});
+            core_.notify(leaf(path) + ": " + head);
         };
     });
 }
 
-void App::elf_compare(const std::string& a, const std::string& b) {
+void CxxToolsFeature::elf_compare(const std::string& a, const std::string& b) {
     if (a.empty()) {
-        std::string here = pane_->doc && !pane_->doc->ed.path.empty() ? full_path(pane_->doc->ed.path) : build_dir_of(build_root()) + "/";
-        return find_choose(kFindOpen, "Compare the sizes of (the older build)", here, [this](const std::string& p) {
+        std::string here = core_.front_doc() && !core_.front_doc()->ed.path.empty() ? full_path(core_.front_doc()->ed.path) : build_dir_of(core_.build_root()) + "/";
+        return core_.ask_file("Compare the sizes of (the older build)", here, [this](const std::string& p) {
             if (!p.empty()) elf_compare(full_path(p), {});
         });
     }
     if (b.empty()) {
-        return find_choose(kFindOpen, "with (the newer build)", parent_of(a) + "/", [this, a](const std::string& p) {
+        return core_.ask_file("with (the newer build)", parent_of(a) + "/", [this, a](const std::string& p) {
             if (!p.empty()) elf_compare(a, full_path(p));
         });
     }
-    cpp_job([a, b](std::stop_token) -> std::function<void(App&)> {
+    core_.job([this, a, b](std::stop_token) -> std::function<void()> {
         std::string why;
         std::shared_ptr<const Elf> x = Elf::read_file(a, &why), y = x ? Elf::read_file(b, &why) : nullptr;
-        if (!x || !y) return [why](App& app) { app.notify("Not an ELF file: " + why, 1); };
+        if (!x || !y) return [this, why] { core_.notify("Not an ELF file: " + why, 1); };
         std::string tsv = "Kind\tName\tBefore\tAfter\tChange\n";
         i64 total = 0;
         for (const bool sections : {true, false}) {
@@ -529,64 +528,64 @@ void App::elf_compare(const std::string& a, const std::string& b) {
             for (const auto& [d, n, p, q] : rows)
                 tsv += std::string(sections ? "section" : "symbol") + "\t" + cell(n) + "\t" + (p ? std::to_string(p) : "-") + "\t" + (q ? std::to_string(q) : "-") + "\t" + (d > 0 ? "+" : "") + std::to_string(d) + "\n";
         }
-        return [a, b, tsv, total](App& app) {
+        return [this, a, b, tsv, total] {
             const std::string said = leaf(b) + " vs " + leaf(a) + ": " + (total > 0 ? "+" : "") + std::to_string(total) + " bytes allocated";
-            ui_of(app.cxxtools_).last_said = said;
-            app.table_open_source("Sizes: " + leaf(a) + " \xE2\x86\x92 " + leaf(b), [tsv](std::stop_token stop, std::function<void()>, std::string* no) { return tsv_source(tsv, "sizes.tsv", stop, no); });
-            app.notify(said);
+            ui_of(cxxtools_).last_said = said;
+            core_.open_table("Sizes: " + leaf(a) + " \xE2\x86\x92 " + leaf(b), [tsv](std::stop_token stop, std::function<void()>, std::string* no) { return tsv_source(tsv, "sizes.tsv", stop, no); }, {});
+            core_.notify(said);
         };
     });
 }
 
 // ---------------------------------------------------------------- undefined references
 
-void App::link_symbol_find() {
+void CxxToolsFeature::link_symbol_find() {
     std::string symbol;
     std::string from;  // the file whose link failed (its target is the one to link the library to)
-    if (const i64 i = build_problem_here(); i >= 0) {
-        const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
+    if (const i64 i = core_.build_problem_here(); i >= 0) {
+        const BuildProblem& p = core_.build_problems()[static_cast<size_t>(i)];
         symbol = undefined_symbol(p.message);
         from = p.path;
     }
     if (symbol.empty())
-        for (const BuildProblem& p : build_problems())
+        for (const BuildProblem& p : core_.build_problems())
             if (!(symbol = undefined_symbol(p.message)).empty()) {
                 from = p.path;
                 break;
             }
     if (symbol.empty()) {  // (the linker's line, in the output of a run that failed: GCC's collect2 says only that ld failed)
         std::set<u64> runs;
-        for (size_t i = 0; i < build_problems().size(); ++i)
-            if (const u64 id = build_problem_doc(i)) runs.insert(id);
+        for (size_t i = 0; i < core_.build_problems().size(); ++i)
+            if (const u64 id = core_.build_problem_doc(i)) runs.insert(id);
         for (const u64 id : runs) {
-            Doc* d = find_doc(id);
+            Doc* d = core_.find_doc(id);
             TermLines tl;
-            if (!d || !d->term || !term_lines(*d, &tl)) continue;
+            if (!d || !d->term || !core_.term_lines(*d, &tl)) continue;
             for (size_t at = 0; at < tl.text.size() && symbol.empty();) {
                 size_t nl = tl.text.find('\n', at);
                 if (nl == std::string::npos) nl = tl.text.size();
                 const std::string line = tl.text.substr(at, nl - at);
                 symbol = undefined_symbol(line);
-                if (!symbol.empty() && line.find(":(") != std::string::npos) from = full_path(build_root() + "/" + line.substr(0, line.find(":(")));
+                if (!symbol.empty() && line.find(":(") != std::string::npos) from = full_path(core_.build_root() + "/" + line.substr(0, line.find(":(")));
                 at = nl + 1;
             }
             if (!symbol.empty()) break;
         }
     }
-    if (symbol.empty()) return notify("No undefined reference among the build's problems", 1);
-    const std::string root = build_root(), build = build_dir_of(root);
-    if (build.empty()) return notify("No build folder to look for " + symbol + " in", 1);
-    if (on_path("nm").empty()) return notify("nm is not installed", 1);
-    notify("Looking for " + symbol + " in the build's objects and libraries\xE2\x80\xA6");
+    if (symbol.empty()) return core_.notify("No undefined reference among the build's problems", 1);
+    const std::string root = core_.build_root(), build = build_dir_of(root);
+    if (build.empty()) return core_.notify("No build folder to look for " + symbol + " in", 1);
+    if (on_path("nm").empty()) return core_.notify("nm is not installed", 1);
+    core_.notify("Looking for " + symbol + " in the build's objects and libraries\xE2\x80\xA6");
     const std::string script = "find . \\( -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.so' -o -name '*.so.*' -o -name '*.dylib' \\) -type f -print0 | xargs -0 nm -A -C --defined-only 2>/dev/null";
-    script_run({"sh", "-c", script}, build, [this, symbol, from, root, build](int, const std::string& out, const std::string&) {
+    core_.host_run({}, {"sh", "-c", script}, build, [this, symbol, from, root, build](int, const std::string& out, const std::string&) {
         const std::string bare = symbol.substr(0, symbol.find('('));
         std::vector<NmSymbol> hits;
         for (NmSymbol& s : read_nm_defined(out))
             if (s.name == symbol || s.name == bare || s.name.substr(0, s.name.find('(')) == bare) hits.push_back(std::move(s));
         if (hits.empty()) {
             ui_of(cxxtools_).last_said = "not defined";
-            return notify(symbol + " is defined in none of the build's objects or libraries: a library from outside the project (find_package), or a definition not written yet", 1);
+            return core_.notify(symbol + " is defined in none of the build's objects or libraries: a library from outside the project (find_package), or a definition not written yet", 1);
         }
         // Each file to a target: a library it makes, or the target whose objects folder it is in.
         CmakeModel m;
@@ -621,169 +620,14 @@ void App::link_symbol_find() {
             if (items.size() >= 40) break;
         }
         ui_of(cxxtools_).last_said = items.front();
-        find_choose_item(symbol + " is defined in (Enter copies the line)", items, [this, lines](int i) {
+        core_.choose(symbol + " is defined in (Enter copies the line)", items, [this, lines](int i) {
             if (i < 0 || static_cast<size_t>(i) >= lines.size() || lines[static_cast<size_t>(i)].empty()) return;
             SDL_SetClipboardText(lines[static_cast<size_t>(i)].c_str());
-            notify("Copied: " + lines[static_cast<size_t>(i)]);
+            core_.notify("Copied: " + lines[static_cast<size_t>(i)]);
         });
     });
 }
 
-// ---------------------------------------------------------------- compilers compared
-
-// The C and C++ compilers on the PATH, versioned ones too (g++-14, clang++-18).
-std::vector<std::string> App::compilers_found() {
-    std::vector<std::string> found;
-    for (const char* base : {"g++", "clang++", "gcc", "clang", "c++", "cc"}) {
-        if (!on_path(base).empty()) found.emplace_back(base);
-        for (int v = 30; v >= 9; --v)
-            if (!on_path(std::string(base) + "-" + std::to_string(v)).empty()) found.push_back(std::string(base) + "-" + std::to_string(v));
-    }
-    return found;
-}
-
-// "Compare compilers' assembly…": two to start with; "Add a compiler to the
-// comparison…" adds a column (another compiler, or one already there with
-// other options: g++ -O0 beside g++ -O3), "Remove the compiler from the
-// comparison" takes one out, and "Change the compiler's options…" in a
-// column changes its options. Each column is an assembly tab of the file
-// (appasm.cpp), made from its text as it is, again when it is saved, and
-// linked to it and to the other columns line by line as that tab is.
-void App::compilers_compare() {
-    Doc& d = *pane_->doc;
-    if (d.term || d.read_only || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
-    const std::vector<std::string> found = compilers_found();
-    if (found.size() < 2) return notify("Fewer than two compilers on the PATH (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
-    find_choose_item("The first compiler", found, [this, found](int i) {
-        if (i < 0) return;
-        const std::string first = found[static_cast<size_t>(i)];
-        std::vector<std::string> rest;
-        for (const std::string& c : found)
-            if (c != first) rest.push_back(c);
-        find_choose_item("Beside " + first + ", the compiler", rest, [this, first, rest](int k) {
-            if (k < 0) return;
-            compilers_compare_with({first, rest[static_cast<size_t>(k)]});
-        });
-    });
-}
-
-// One column more for the file: an assembly tab with the compiler (and
-// these options of its own), in a split to the right of `left`.
-Doc* App::compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left) {
-    const std::string& path = src.ed.path;
-    const size_t dot = path.find_last_of('.'), slash = path.find_last_of('/');
-    const std::string ext = path.empty() || dot == std::string::npos || (slash != std::string::npos && dot < slash) ? std::string(".cpp") : path.substr(dot);
-    const std::string dir = cache_dir() + "/compilers";
-    std::string err;
-    if (!fs_mkdirs(dir, &err)) return notify("Cannot make " + dir + ": " + err, 2), nullptr;
-    Pane* const editing = pane_;
-    Pane* into = split_pane(left, kEdgeRight);
-    if (!into) into = left;
-    pane_ = into;
-    Doc* tab = add_doc(pane_->tab + 1);
-    tab->title = cc;
-    tab->read_only = true;
-    tab->asmv = std::make_shared<AsmTab>();
-    AsmTab& t = *tab->asmv;
-    t.source = src.id;
-    t.cc = cc;
-    t.extra = extra;
-    t.of = path.empty() || is_remote(path) ? std::string() : full_path(path);
-    t.path = dir + "/" + std::to_string(src.id) + "-" + std::to_string(tab->id) + ext;  // (the file's text, written there each time it is made)
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == tab) tab_show(i);
-    pane_ = editing;
-    asm_ask(*tab);
-    return tab;
-}
-
-// The file in front (as it is, saved or not) made into assembly by each
-// compiler, side by side, each in a split to the right of the one before.
-void App::compilers_compare_with(const std::vector<std::string>& compilers) {
-    Doc& d = *pane_->doc;
-    if (d.term || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
-    if (is_remote(d.ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
-    Pane* const editing = pane_;
-    Pane* left = editing;
-    for (const std::string& cc : compilers) {
-        Doc* tab = compilers_column(d, cc, {}, left);
-        if (!tab) break;
-        if (Pane* p = nullptr; find_doc(tab->id, &p)) left = p;
-    }
-    focus_pane(editing);
-    pane_ = editing;
-    std::string names;
-    for (size_t i = 0; i < compilers.size(); ++i) names += (i == 0 ? "" : i + 1 == compilers.size() ? " and " : ", ") + compilers[i];
-    notify("The assembly of " + names + ", side by side (made again when the file is saved; Add a compiler to the comparison\xE2\x80\xA6 for more)");
-}
-
-// A column more: a compiler (one already there too, for other options),
-// then its options besides the file's own (-O3, -march=native, -DNDEBUG).
-// The file in front, or the one whose column is in front.
-void App::compilers_add(const std::string& cc, const std::string& options) {
-    Doc* src = pane_->doc->asmv ? find_doc(pane_->doc->asmv->source) : pane_->doc;
-    if (!src || src->term || src->asmv) return notify("Add a compiler to the comparison: in a C or C++ file, or one of its columns", 1);
-    if (is_remote(src->ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
-    if (cc.empty()) {
-        const std::vector<std::string> found = compilers_found();
-        if (found.empty()) return notify("No C or C++ compiler on the PATH", 1);
-        return find_choose_item("The compiler to add", found, [this, found, id = src->id](int i) {
-            if (i < 0) return;
-            const std::string pick = found[static_cast<size_t>(i)];
-            find_choose(kFindInput, pick + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
-                Doc* s = find_doc(id);
-                if (!s) return;
-                Pane* p = nullptr;
-                if (find_doc(id, &p)) focus_pane(p);
-                compilers_add(pick, typed);
-            });
-        });
-    }
-    std::vector<std::string> extra = command_words(options);
-    // (To the right of the file's last column, else of the file.)
-    Pane* left = nullptr;
-    Pane* home = nullptr;
-    find_doc(src->id, &home);
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == src->id && !x->asmv->cc.empty()) left = p.get();
-    Pane* const editing = pane_;
-    Doc* tab = compilers_column(*src, cc, extra, left ? left : home ? home : pane_);
-    focus_pane(editing);
-    pane_ = editing;
-    if (tab) notify("Added " + tab->title + " to the comparison");
-}
-
-// The column in front taken out (its tab closed, and its split if it was
-// the only tab there); with the file in front, one of its columns chosen.
-void App::compilers_remove() {
-    Doc& d = *pane_->doc;
-    auto close = [this](u64 id) {
-        Pane* p = nullptr;
-        size_t at = 0;
-        if (!find_doc(id, &p, &at)) return;
-        Pane* const keep = pane_;
-        pane_ = p;
-        const std::string title = p->docs[at]->title;
-        tab_close(at, true);
-        bool still = false;
-        for (const std::unique_ptr<Pane>& q : panes_) still |= q.get() == keep;
-        if (still && keep != p) pane_ = keep;
-        notify("Took " + title + " out of the comparison");
-    };
-    if (d.asmv && !d.asmv->cc.empty()) return close(d.id);
-    std::vector<u64> ids;
-    std::vector<std::string> names;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == d.id && !x->asmv->cc.empty()) ids.push_back(x->id), names.push_back(x->title);
-    if (ids.empty()) return notify("No compilers compared for this file (Compare compilers' assembly\xE2\x80\xA6)", 1);
-    if (ids.size() == 1) return close(ids[0]);
-    find_choose_item("Take out of the comparison", names, [ids, close](int i) {
-        if (i >= 0) close(ids[static_cast<size_t>(i)]);
-    });
-}
-
-std::string App::cxxtools_dump() { return cxxtools_ ? cxxtools_->last_said : std::string(); }
+std::string CxxToolsFeature::cxxtools_dump() { return cxxtools_ ? cxxtools_->last_said : std::string(); }
 
 }  // namespace blit

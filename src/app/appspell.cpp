@@ -9,12 +9,17 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
-#include "app.hpp"
+#include "appspell.hpp"
+#include "doc.hpp"
+#include "frame.hpp"
+#include "fsio.hpp"
+#include "grid.hpp"
 #include "spell.hpp"
 #include "wake.hpp"
 
@@ -133,15 +138,15 @@ bool prose_style(Prose kind, std::string_view name) {
 
 }  // namespace
 
-void App::spell_marks(FrameDesc& fd) {
-    if (!cfg_.spell || focus_view_ >= fd.view_count || !pane_ || !pane_->doc) return;
-    Doc& d = *pane_->doc;
+void SpellFeature::marks(FrameDesc& fd) {
+    if (!core_.config().spell || core_.front_view() >= fd.view_count || !core_.front_doc()) return;
+    Doc& d = *core_.front_doc();
     if (!spell_checkable(d)) return;
-    if (!spell_work_) spell_work_ = std::make_shared<SpellWork>();
-    if (spell_work_->ready == 0) return;
+    if (!work_) work_ = std::make_shared<SpellWork>();
+    if (work_->ready == 0) return;
     if (!spell_) spell_ = std::make_shared<SpellUi>();
     SpellUi& u = *spell_;
-    GridSpec& g = fd.views[focus_view_].grid;
+    GridSpec& g = fd.views[core_.front_view()].grid;
     const u64 now = now_ns();
     if (u.doc != d.id) {
         u = SpellUi{};
@@ -158,9 +163,9 @@ void App::spell_marks(FrameDesc& fd) {
         std::copy(std::begin(key), std::end(key), std::begin(u.key));
         u.due_ns = std::max<u64>(u.due_ns, now + 100'000'000ull);  // (once the view has been still a moment: not while it scrolls)
     }
-    if (u.due_ns && now >= u.due_ns && spell_work_->ready == 1) {
+    if (u.due_ns && now >= u.due_ns && work_->ready == 1) {
         u.due_ns = 0;
-        const std::string lang = file_language();
+        const std::string lang = core_.front_language();
         const Prose kind = lang == "markdown" ? kProseMarkdown : d.syntax.active() ? kProseCode : (lang.empty() || lang == "text") ? kProseAll : kProseNone;
         if (kind != kProseNone) {
             SpellWork::Ask a;
@@ -222,12 +227,12 @@ void App::spell_marks(FrameDesc& fd) {
                     }
             }
             // (The project's name and the file's own.)
-            for (std::string n : {build_root().substr(build_root().find_last_of('/') + 1), d.ed.path.substr(d.ed.path.find_last_of('/') + 1)}) {
+            for (std::string n : {core_.build_root().substr(core_.build_root().find_last_of('/') + 1), d.ed.path.substr(d.ed.path.find_last_of('/') + 1)}) {
                 n = n.substr(0, n.find('.'));
                 for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 if (!n.empty()) a.code.insert(n);
             }
-            spell_work_->ask(std::move(a));
+            work_->ask(std::move(a));
         }
     }
     // What is known to be wrong, underlined.
@@ -245,17 +250,17 @@ void App::spell_marks(FrameDesc& fd) {
 }
 
 // The worker has answered: the newest answer for the file in front is what is wrong.
-void App::spell_take() {
-    if (!spell_work_) return;
+void SpellFeature::take() {
+    if (!work_) return;
     std::vector<SpellWork::Answer> got;
     {
-        std::lock_guard lock(spell_work_->mu);
-        got.swap(spell_work_->answers);
+        std::lock_guard lock(work_->mu);
+        got.swap(work_->answers);
     }
     if (spell_)
         for (SpellWork::Answer& a : got)
             if (a.doc == spell_->doc && a.tag == spell_->tag) spell_->wrong = std::move(a.wrong);
-    dirty_ = true;
+    core_.redraw();
 }
 
 // When the words on show are next asked about: -1 while nothing is due,
@@ -263,9 +268,9 @@ void App::spell_take() {
 // a terminal is, the checker is not known to be there: each wakes the main
 // loop itself when it changes). Due with nothing to ask, the loop would be
 // woken at once every turn, for good.
-int App::spell_wait_ms() const {
-    if (!spell_ || !spell_->due_ns || !cfg_.spell || !spell_work_ || spell_work_->ready != 1) return -1;
-    if (!pane_ || !pane_->doc || pane_->doc->id != spell_->doc || !spell_checkable(*pane_->doc)) return -1;
+int SpellFeature::wait_ms() const {
+    if (!spell_ || !spell_->due_ns || !core_.config().spell || !work_ || work_->ready != 1) return -1;
+    if (!core_.front_doc() || !core_.tab_in_front(spell_->doc) || !spell_checkable(*core_.front_doc())) return -1;
     const u64 now = now_ns();
     return spell_->due_ns <= now ? 0 : static_cast<int>((spell_->due_ns - now) / 1'000'000 + 1);
 }
@@ -274,26 +279,26 @@ int App::spell_wait_ms() const {
 // added to the dictionary. False: the cursor is not on one.
 // Why spelling is not checked here, once the checker has been looked for
 // ("" while it is not known, or it is there); the worker started if not yet.
-std::string App::spell_not_checked() {
-    if (!cfg_.spell) return {};
-    if (!spell_work_) spell_work_ = std::make_shared<SpellWork>();
-    return spell_work_->ready == 0 ? spell_missing() : std::string();
+std::string SpellFeature::not_checked() {
+    if (!core_.config().spell) return {};
+    if (!work_) work_ = std::make_shared<SpellWork>();
+    return work_->ready == 0 ? spell_missing() : std::string();
 }
 
-bool App::spell_fix() {
+bool SpellFeature::fix() {
     // Asked for on a word where nothing checks spelling: why, said (and
     // the language server's actions, if any, still offered).
-    if (const std::string why = spell_not_checked(); !why.empty()) {
-        const Editor& ed = pane_->doc->ed;
+    if (const std::string why = not_checked(); !why.empty()) {
+        const Editor& ed = core_.front_doc()->ed;
         const u64 cur = ed.cursor();
         char c[2] = {};
         ed.buf.read(cur > 0 ? cur - 1 : 0, c, cur > 0 ? 2 : 1);
         const bool word = std::isalpha(static_cast<u8>(c[0])) || std::isalpha(static_cast<u8>(c[1]));
-        if (word) notify("Spelling is not checked: " + why + " (editor.spell_check in Settings)", 1);
+        if (word) core_.notify("Spelling is not checked: " + why + " (editor.spell_check in Settings)", 1);
         return false;
     }
-    if (!spell_ || spell_->doc != pane_->doc->id || spell_->rev != pane_->doc->ed.revision()) return false;
-    Editor& ed = pane_->doc->ed;
+    if (!spell_ || spell_->doc != core_.front_doc()->id || spell_->rev != core_.front_doc()->ed.revision()) return false;
+    Editor& ed = core_.front_doc()->ed;
     const u64 cur = ed.cursor();
     for (const auto& [at, n] : spell_->wrong) {
         if (cur < at || cur > at + n) continue;
@@ -301,20 +306,20 @@ bool App::spell_fix() {
         std::vector<std::string> guesses = spell_suggest(word);
         std::vector<std::string> rows = guesses;
         rows.push_back("Add \xE2\x80\x9C" + word + "\xE2\x80\x9D to the dictionary");
-        const u64 doc = pane_->doc->id, rev = ed.revision();
-        lsp_close(kPopAll);
-        find_choose_item("Spelling of \xE2\x80\x9C" + word + "\xE2\x80\x9D", std::move(rows), [this, guesses, word, at, n, doc, rev](int i) {
-            if (i < 0 || pane_->doc->id != doc || pane_->doc->ed.revision() != rev) return;
+        const u64 doc = core_.front_doc()->id, rev = ed.revision();
+        core_.popups_close();
+        core_.choose("Spelling of \xE2\x80\x9C" + word + "\xE2\x80\x9D", std::move(rows), [this, guesses, word, at, n, doc, rev](int i) {
+            if (i < 0 || !core_.tab_in_front(doc) || core_.front_doc()->ed.revision() != rev) return;
             if (static_cast<size_t>(i) < guesses.size()) {
-                if (cfg_.modal) vim_attach();
-                pane_->doc->ed.replace(at, at + n, guesses[static_cast<size_t>(i)]);
+                if (core_.config().modal) core_.vim_attach();
+                core_.front_doc()->ed.replace(at, at + n, guesses[static_cast<size_t>(i)]);
             } else {
                 spell_learn(word);
-                if (spell_work_) spell_work_->forget(word);
-                std::erase_if(spell_->wrong, [&](const std::pair<u64, u32>& w) { return pane_->doc->ed.buf.text(w.first, w.second) == word; });
+                if (work_) work_->forget(word);
+                std::erase_if(spell_->wrong, [&](const std::pair<u64, u32>& w) { return core_.front_doc()->ed.buf.text(w.first, w.second) == word; });
             }
             spell_->due_ns = now_ns();
-            dirty_ = true;
+            core_.redraw();
         });
         return true;
     }
@@ -323,25 +328,25 @@ bool App::spell_fix() {
 
 // For the tests: the words underlined as wrong in the split in front
 // (once the checker has looked), or why there are none.
-std::string App::spell_dump() {
-    if (!cfg_.spell) return "off";
+std::string SpellFeature::dump() {
+    if (!core_.config().spell) return "off";
     // (The words on show asked about as a frame is drawn, and checked: until
     // the checker has nothing left and nothing is due.)
-    frame();
-    settle_until(
+    core_.frame_now();
+    core_.settle_until(
         [&] {
-            bool idle = spell_work_ && spell_work_->ready != -1;
-            if (idle && spell_work_) {
-                std::lock_guard lock(spell_work_->mu);
-                idle = spell_work_->asks.empty() && !spell_work_->busy;
+            bool idle = work_ && work_->ready != -1;
+            if (idle && work_) {
+                std::lock_guard lock(work_->mu);
+                idle = work_->asks.empty() && !work_->busy;
             }
-            return idle && spell_ && !spell_->due_ns && !dirty_;
+            return idle && spell_ && !spell_->due_ns && !core_.redraw_due();
         },
         5'000);
-    spell_take();
-    if (!spell_work_ || spell_work_->ready != 1) return "no checker";
+    take();
+    if (!work_ || work_->ready != 1) return "no checker";
     std::string out;
-    for (const auto& [at, n] : spell_ ? spell_->wrong : std::vector<std::pair<u64, u32>>{}) out += (out.empty() ? "" : " ") + pane_->doc->ed.buf.text(at, n);
+    for (const auto& [at, n] : spell_ ? spell_->wrong : std::vector<std::pair<u64, u32>>{}) out += (out.empty() ? "" : " ") + core_.front_doc()->ed.buf.text(at, n);
     return out.empty() ? "none" : out;
 }
 

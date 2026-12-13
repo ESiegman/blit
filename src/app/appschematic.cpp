@@ -17,13 +17,16 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "apphdl.hpp"
 #include "diagram.hpp"
+#include "doc.hpp"
 #include "engine.hpp"
 #include "filelist.hpp"
+#include "frame.hpp"
 #include "fsm.hpp"
 #include "hdlindex.hpp"
 #include "hdlyosys.hpp"
@@ -32,6 +35,7 @@
 #include "missing.hpp"
 #include "netlist.hpp"
 #include "picturestore.hpp"
+#include "remote.hpp"
 #include "schematic.hpp"
 #include "wake.hpp"
 
@@ -70,7 +74,7 @@ struct SchView {
     std::string choose_module, choose_name;  // (shown first: the source's module, and its signal's or instance's node chosen once laid out)
 };
 
-struct App::SchUi {
+struct HdlFeature::SchUi {
     struct Done {
         u64 doc = 0;
         bool painted = false;  // (else a netlist)
@@ -117,30 +121,30 @@ const NlModule* shown_module(const SchView& v);
 // else another machine's sources as read there, else the file in front's
 // folder's; its top the list's, else the module of the file in front that
 // nothing instantiates, else that file's first. False (and said) if none.
-bool App::hdl_sources(HdlSources* out) {
+bool HdlFeature::hdl_sources(HdlSources* out) {
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
-    const std::string here = full_path(pane_->doc->ed.path);
+    const std::string here = full_path(core_.front_doc()->ed.path);
     out->listed = fl && !fl->files.empty();
-    const std::string* proot = panel_root();
+    const std::string* proot = core_.open_folder();
     if (fl && !fl->files.empty()) {
         out->root = list.substr(0, list.rfind('/'));
         out->files = fl->files, out->incdirs = fl->incdirs, out->defines = fl->defines, out->top = fl->top;
     } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
         out->files = hdl_far_files();
         out->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
-        if (out->files.empty()) return notify("No Verilog, SystemVerilog or VHDL files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
+        if (out->files.empty()) return core_.notify("No Verilog, SystemVerilog or VHDL files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
     } else {
-        const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
+        const std::string dir = here.empty() ? (core_.open_folder() ? *core_.open_folder() : core_.default_workdir()) : here.substr(0, here.rfind('/'));
         out->root = dir;
         for (const FsEntry& e : fs_list(dir))
             if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || vhdl_source_name(e.name))) out->files.push_back(dir + "/" + e.name);
-        if (out->files.empty()) return notify("No Verilog, SystemVerilog or VHDL files in " + dir + ", and no file list (files.f) in the working folder", 1), false;
+        if (out->files.empty()) return core_.notify("No Verilog, SystemVerilog or VHDL files in " + dir + ", and no file list (files.f) in the working folder", 1), false;
     }
     // (the top: the list's, else the module of the file in front that no
     // other module instantiates, else the file's first module)
     if (out->top.empty() && (here.ends_with(".sv") || here.ends_with(".v") || vhdl_source_name(here)) && std::ranges::find(out->files, here) != out->files.end()) {
-        const std::string text = pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 1u << 20));
+        const std::string text = core_.front_doc()->ed.buf.text(0, std::min<u64>(core_.front_doc()->ed.buf.size(), 1u << 20));
         if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
             for (const std::string& t : ix->tops)
                 if (const auto it = ix->modules.find(t); it != ix->modules.end() && it->second.at.file == here) {
@@ -152,7 +156,7 @@ bool App::hdl_sources(HdlSources* out) {
     return true;
 }
 
-void App::schematic_open(bool fsm, std::string cone, std::string module, std::string name) {
+void HdlFeature::schematic_open(bool fsm, std::string cone, std::string module, std::string name) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
     if (hdl_wait_far([this, fsm, cone, module, name] { schematic_open(fsm, cone, module, name); })) return;  // (another machine's design: once it has been read)
@@ -161,32 +165,30 @@ void App::schematic_open(bool fsm, std::string cone, std::string module, std::st
     // (A schematic of the design open already, made and not a cone: that one,
     // the module asked for gone into and the name chosen in it.)
     if (cone.empty())
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (size_t i = 0; i < p->docs.size(); ++i) {
-                Doc& d = *p->docs[i];
-                if (!d.sch || d.sch->fsm_mode != fsm || d.sch->gate || d.sch->making || !d.sch->nl || d.sch->root != src.root || d.sch->top != src.top) continue;
-                SchView& v = *d.sch;
-                focus_pane(p.get());
-                tab_show(i);
-                const NlModule* shown = shown_module(v);
-                if (!module.empty() && !fsm && shown && source_module(shown->name) != module) {
-                    const auto it = std::ranges::find_if(v.nl->modules, [&](const NlModule& m) { return source_module(m.name) == module; });
-                    if (it == v.nl->modules.end()) return notify(module + " is not in the netlist of " + shown->shown, 1);
-                    v.stack.push_back(it->name);
-                    v.lit = -1;
-                    d.title = "Schematic: " + it->shown;
-                    v.choose_name = std::move(name);  // (chosen once it is laid out: schematic_done)
-                    ++schui_->busy;
-                    schematic_paint(d.id, v, true);
-                    return;
-                }
-                if (!name.empty() && !fsm && v.sch) {
-                    v.choose_name = std::move(name);
-                    schematic_choose(d, v);
-                }
-                dirty_ = true;
+        for (Doc* dp : core_.open_docs()) {
+            Doc& d = *dp;
+            if (!d.sch || d.sch->fsm_mode != fsm || d.sch->gate || d.sch->making || !d.sch->nl || d.sch->root != src.root || d.sch->top != src.top) continue;
+            SchView& v = *d.sch;
+            core_.show_doc(d.id);
+            const NlModule* shown = shown_module(v);
+            if (!module.empty() && !fsm && shown && source_module(shown->name) != module) {
+                const auto it = std::ranges::find_if(v.nl->modules, [&](const NlModule& m) { return source_module(m.name) == module; });
+                if (it == v.nl->modules.end()) return core_.notify(module + " is not in the netlist of " + shown->shown, 1);
+                v.stack.push_back(it->name);
+                v.lit = -1;
+                d.title = "Schematic: " + it->shown;
+                v.choose_name = std::move(name);  // (chosen once it is laid out: schematic_done)
+                ++schui_->busy;
+                schematic_paint(d.id, v, true);
                 return;
             }
+            if (!name.empty() && !fsm && v.sch) {
+                v.choose_name = std::move(name);
+                schematic_choose(d, v);
+            }
+            core_.redraw();
+            return;
+        }
     auto v = std::make_shared<SchView>();
     v->cone_at = std::move(cone);
     v->choose_module = std::move(module), v->choose_name = std::move(name);
@@ -195,23 +197,23 @@ void App::schematic_open(bool fsm, std::string cone, std::string module, std::st
     v->making = true;
     v->fsm_mode = fsm;
     if (fsm) v->message = "Finding the state machines with yosys\xE2\x80\xA6";
-    Doc* d = add_doc(pane_->tab + 1);
+    Doc* d = core_.new_doc();
     d->title = std::string(fsm ? "FSM: " : "Schematic: ") + (v->top.empty() ? std::string("design") : v->top);
     d->read_only = true;
     d->sch = v;
     v->picture = "schematic:" + std::to_string(d->id) + ":0";
     static const u8 kClear[4] = {0, 0, 0, 0};
-    picture_made(v->picture, kClear, 1, 1);
-    d->image = picture_view(v->picture);
-    tab_show(pane_->tab + 1);
-    dirty_ = true;
+    core_.picture_made(v->picture, kClear, 1, 1);
+    d->image = core_.picture_view(v->picture);
+    core_.show_doc(d->id);
+    core_.redraw();
 
     schematic_make(d->id, *v, fsm ? 1 : 0);
 }
 
 // yosys, on a thread: its front end asked about once, then the netlist
 // (mode 0 the RTL view's, 1 for the state machines, 2 the gate view's).
-void App::schematic_make(u64 id, const SchView& v, int mode) {
+void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
     std::shared_ptr<SchUi> keep = schui_;
     ++schui_->busy;
     const std::string root = v.root;
@@ -373,10 +375,9 @@ const char* title_of(const SchView& v) { return v.gate ? "Gates: " : "Schematic:
 // A state machine on show follows the waves: when the wave tab's cursor (or
 // the row chosen, or what is read) has changed, the state its signal is in
 // there is the one chosen and lit.
-void App::schematic_wave_follow() {
-    if (!schui_ || !waves_) return;
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        Doc* d = p->doc;
+void HdlFeature::schematic_wave_follow() {
+    if (!schui_ || core_.wave_views(false).empty()) return;
+    for (Doc* d : core_.front_docs()) {
         if (!d || !d->sch || !d->sch->fsm_mode || d->sch->fsm < 0) continue;
         SchView& v = *d->sch;
         const Fsm& f = v.fsms[static_cast<size_t>(v.fsm)];
@@ -403,7 +404,7 @@ void App::schematic_wave_follow() {
     }
 }
 
-void App::schematic_done() {
+void HdlFeature::schematic_done() {
     if (!schui_) return;
     std::vector<SchUi::Done> done;
     {
@@ -412,15 +413,15 @@ void App::schematic_done() {
     }
     for (SchUi::Done& r : done) {
         --schui_->busy;
-        Doc* d = find_doc(r.doc);
+        Doc* d = core_.find_doc(r.doc);
         if (!d || !d->sch) continue;
         SchView& v = *d->sch;
         if (!r.painted) {  // a netlist
             v.making = false;
-            if (v.message.ends_with("\xE2\x80\xA6")) unnotify(v.message);  // (its "Making ...": done)
+            if (v.message.ends_with("\xE2\x80\xA6")) core_.unnotify(v.message);  // (its "Making ...": done)
             if (!r.why.empty()) {
                 v.message = r.why;
-                notify(r.why, 2);
+                core_.notify(r.why, 2);
                 continue;
             }
             if (r.gate) {  // the gate view's netlist: the module shown as a cone in it
@@ -500,11 +501,11 @@ void App::schematic_done() {
                 }
                 if (v.fsms.empty()) {
                     v.message = "yosys found no state machine in it";
-                    notify(v.message, 1);
+                    core_.notify(v.message, 1);
                     continue;
                 }
                 auto show = [this, id = d->id](int which) {
-                    Doc* dd = find_doc(id);
+                    Doc* dd = core_.find_doc(id);
                     if (!dd || !dd->sch || which < 0) return;
                     SchView& vv = *dd->sch;
                     vv.fsm = which, vv.state = vv.fsms[static_cast<size_t>(which)].reset;
@@ -518,7 +519,7 @@ void App::schematic_done() {
                 } else {
                     std::vector<std::string> items;
                     for (const Fsm& f : v.fsms) items.push_back(f.module + "." + f.signal + " (" + std::to_string(f.states.size()) + " states)");
-                    find_choose_item("Which state machine", std::move(items), show);
+                    core_.choose("Which state machine", std::move(items), show);
                 }
                 continue;
             }
@@ -526,7 +527,7 @@ void App::schematic_done() {
                 v.stack.push_back(m->name);
                 d->title = "Schematic: " + m->shown;
             }
-            if (!r.said.empty()) notify(r.said, 1);
+            if (!r.said.empty()) core_.notify(r.said, 1);
             if (!v.choose_module.empty()) {  // (from the source: its module, gone into from the top)
                 const NlModule* top = shown_module(v);
                 if (top && source_module(top->name) != v.choose_module) {
@@ -535,7 +536,7 @@ void App::schematic_done() {
                         v.stack.push_back(it->name);
                         d->title = "Schematic: " + it->shown;
                     } else {
-                        notify(v.choose_module + " is not in the netlist of " + top->shown, 1);
+                        core_.notify(v.choose_module + " is not in the netlist of " + top->shown, 1);
                         v.choose_name.clear();
                     }
                 }
@@ -569,7 +570,7 @@ void App::schematic_done() {
                     v.lit = -1;
                     v.making = true;
                     v.message = "Making the gate netlist with yosys\xE2\x80\xA6";
-                    notify(v.message, 0);
+                    core_.notify(v.message, 0);
                     schematic_make(d->id, v, 2);
                     continue;
                 }
@@ -587,7 +588,7 @@ void App::schematic_done() {
         if (r.gen != v.gen) continue;  // (another since)
         if (r.sch) v.sch = std::move(r.sch);
         v.picture = "schematic:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
-        picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
+        core_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
         if (d->image) ImageTabs::repoint(*d->image, v.picture);
         v.message = v.sch && !v.sch->note.empty() ? v.sch->note : std::string();
         // (Its bottom row: what is shown and chosen, and its own keys, not a picture's.)
@@ -615,10 +616,10 @@ void App::schematic_done() {
                 v.message = "Gates: " + std::to_string(in) + " of " + std::to_string(m->cells.size()) + " cells, back from " + (from.empty() ? std::string("its outputs") : from) +
                             (v.message.empty() ? "" : " \xC2\xB7 " + v.message);
             }
-        pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
+        core_.pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
         if (!v.choose_name.empty() && v.sch && !v.gate && !v.fsm_mode) schematic_choose(*d, v);
     }
-    dirty_ = true;
+    core_.redraw();
 }
 
 // The node of the name asked for (v.choose_name: a signal's or an
@@ -640,21 +641,21 @@ SchPlace sch_place(const Schematic& s, const TabLooks& lk) {
 
 }  // namespace
 
-void App::schematic_choose(Doc& d, SchView& v) {
+void HdlFeature::schematic_choose(Doc& d, SchView& v) {
     const std::string want = std::exchange(v.choose_name, {});
     int found = -1;
     for (size_t i = 0; i < v.sch->nodes.size() && found < 0; ++i)
         if (v.sch->nodes[i].name == want) found = static_cast<int>(i);
     for (size_t i = 0; i < v.sch->wires.size() && found < 0; ++i)
         if (v.sch->wires[i].net == want || v.sch->wires[i].net == "\\" + want) found = v.sch->wires[i].from;
-    if (found < 0) return notify(want + " is not drawn in the schematic: yosys optimised it away", 1);
+    if (found < 0) return core_.notify(want + " is not drawn in the schematic: yosys optimised it away", 1);
     if (found != v.lit) {
         v.lit = found;
         ++schui_->busy;
         schematic_paint(d.id, v, false);
     }
     if (!d.image) return;
-    const TabLooks lk = tab_looks();
+    const TabLooks lk = core_.tab_looks();
     const SchPlace at = sch_place(*v.sch, lk);
     const SchNode& n = v.sch->nodes[static_cast<size_t>(found)];
     const float W = v.sch->w + 2 * at.margin, H = v.sch->h + 2 * at.margin;
@@ -665,12 +666,12 @@ void App::schematic_choose(Doc& d, SchView& v) {
 // (gd then goes to its source, Enter into it); a click off the nodes is
 // the picture's (it is dragged). Not a state machine's diagram: Mermaid's
 // layout, not the schematic's.
-bool App::schematic_click(Doc& d, float px, float py) {
+bool HdlFeature::schematic_click(Doc& d, float px, float py) {
     if (!d.sch || !d.image || !d.sch->sch || d.sch->fsm_mode) return false;
     SchView& v = *d.sch;
     double ix = 0, iy = 0;
     if (!ImageTabs::picture_at(*d.image, px, py, &ix, &iy)) return false;
-    const SchPlace at = sch_place(*v.sch, tab_looks());
+    const SchPlace at = sch_place(*v.sch, core_.tab_looks());
     const int node = schematic_hit(*v.sch, static_cast<float>(ix / at.scale) - at.margin, static_cast<float>(iy / at.scale) - at.margin);
     if (node < 0) return false;
     if (node != v.lit) {
@@ -681,16 +682,16 @@ bool App::schematic_click(Doc& d, float px, float py) {
     return true;
 }
 
-bool App::schematic_node_at(const std::string& name, float* x, float* y) {
-    Doc* d = pane_->doc;
+bool HdlFeature::schematic_node_at(const std::string& name, float* x, float* y) {
+    Doc* d = core_.front_doc();
     if (!d || !d->sch || !d->sch->sch || !d->image) return false;
     const Schematic& s = *d->sch->sch;
-    const SchPlace at = sch_place(s, tab_looks());
+    const SchPlace at = sch_place(s, core_.tab_looks());
     for (const SchNode& n : s.nodes) {
         if (n.name != name) continue;
         float wx = 0, wy = 0;
         if (!ImageTabs::window_at(*d->image, (n.x + n.w / 2 + at.margin) * at.scale, (n.y + n.h / 2 + at.margin) * at.scale, &wx, &wy)) return false;
-        *x = wx / density_, *y = wy / density_;
+        *x = wx / core_.density(), *y = wy / core_.density();
         return true;
     }
     return false;
@@ -714,9 +715,9 @@ void over_background(RasterImage& img, const DiagramPalette& pal) {
 
 // The view's module laid out (when it is another) and painted with its
 // chosen node lit, on a thread; its picture comes back as Wake::kSchematic.
-void App::schematic_paint(u64 id, SchView& v, bool relayout) {
+void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
     std::shared_ptr<SchUi> ui = schui_;
-    const TabLooks lk = tab_looks();
+    const TabLooks lk = core_.tab_looks();
     const NlModule* m = shown_module(v);
     if (!m) {
         v.message = "No module in the netlist";
@@ -808,8 +809,8 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
     });
 }
 
-bool App::schematic_key(const SDL_KeyboardEvent& k) {
-    Doc* d = pane_->doc;
+bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {
+    Doc* d = core_.front_doc();
     if (!d || !d->sch || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     SchView& v = *d->sch;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
@@ -841,7 +842,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             if (v.state < 0) return;
             std::string file;
             u32 line = 0, col = 0;
-            if (!netlist_src(f.src, &file, &line, &col)) return notify("No source place for it in the netlist", 1);
+            if (!netlist_src(f.src, &file, &line, &col)) return core_.notify("No source place for it in the netlist", 1);
             file = src_path(v, file);
             // (its case item: the state's name and a colon, after the declaration)
             std::string text;
@@ -857,13 +858,13 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
                             const bool start = p == 0 || !(std::isalnum(static_cast<unsigned char>(l[p - 1])) || l[p - 1] == '_');
                             size_t q = p + name.size();
                             while (q < l.size() && (l[q] == ' ' || l[q] == '\t')) ++q;
-                            if (start && q < l.size() && l[q] == ':' && (q + 1 >= l.size() || l[q + 1] != ':')) return void(go_to_place(file, ln, static_cast<u32>(p + 1)));
+                            if (start && q < l.size() && l[q] == ':' && (q + 1 >= l.size() || l[q + 1] != ':')) return void(core_.go_to(file, ln, static_cast<u32>(p + 1)));
                         }
                     ++ln;
                     at = nl + 1;
                 }
             }
-            go_to_place(file, line, col);  // (no case item found: its declaration)
+            core_.go_to(file, line, col);  // (no case item found: its declaration)
         };
         if (v.g) {
             v.g = false;
@@ -897,7 +898,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
                         }
             }
             if (!m || net.empty()) {
-                notify("No named net to add: it is yosys's own", 1);
+                core_.notify("No named net to add: it is yosys's own", 1);
                 return true;
             }
             net = net.substr(0, net.find('['));
@@ -908,11 +909,11 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             std::string file;
             u32 line = 0, col = 0;
             if (!netlist_src(v.sch->nodes[static_cast<size_t>(v.lit)].src, &file, &line, &col)) {
-                notify("No source place for it in the netlist", 1);
+                core_.notify("No source place for it in the netlist", 1);
                 return true;
             }
             file = src_path(v, file);
-            go_to_place(file, line, col);
+            core_.go_to(file, line, col);
             return true;
         }
         return true;
@@ -931,7 +932,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             if (!v.sch || v.lit < 0) return true;
             const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
             if (n.kind != SchNode::kSub) {
-                notify("Not a submodule", 1);
+                core_.notify("Not a submodule", 1);
                 return true;
             }
             into(n.type);
@@ -948,7 +949,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_R:
             if (shift) return false;
-            notify("The netlist is made again when the schematic is shown again (Show the schematic)", 0);
+            core_.notify("The netlist is made again when the schematic is shown again (Show the schematic)", 0);
             return true;
         case SDLK_V: {  // the gate view, a cone back from what is chosen; or back to the RTL view
             if (shift || v.making) return !shift;
@@ -976,7 +977,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             if (!v.gate_nl) {
                 v.making = true;
                 v.message = "Making the gate netlist with yosys\xE2\x80\xA6";
-                notify(v.message, 0);
+                core_.notify(v.message, 0);
                 schematic_make(d->id, v, 2);
                 return true;
             }
@@ -1004,7 +1005,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             const size_t before = static_cast<size_t>(std::ranges::count(v.cone, true));
             schematic_cone_behind(*m, static_cast<size_t>(n.index), &v.cone);
             if (static_cast<size_t>(std::ranges::count(v.cone, true)) == before) {
-                notify("Nothing more drives it in this module", 0);
+                core_.notify("Nothing more drives it in this module", 0);
                 return true;
             }
             v.lit = -1;
@@ -1017,12 +1018,12 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
     return false;
 }
 
-void App::schematic_here() {
+void HdlFeature::schematic_here() {
     std::string module, name;
     if (hdl_name_here(&module, &name, true)) schematic_open(false, {}, module, name);
 }
 
-void App::schematic_cone(SchView& v, bool fresh) {
+void HdlFeature::schematic_cone(SchView& v, bool fresh) {
     const NlModule* m = shown_module(v);
     if (!m || !v.gate) return;
     if (!fresh && v.cone.size() == m->cells.size()) return;
@@ -1051,10 +1052,10 @@ void App::schematic_cone(SchView& v, bool fresh) {
     }
 }
 
-bool App::schematic_idle() const { return !schui_ || schui_->busy == 0; }
+bool HdlFeature::schematic_idle() const { return !schui_ || schui_->busy == 0; }
 
-std::string App::schematic_dump() {
-    Doc* d = pane_->doc;
+std::string HdlFeature::schematic_dump() {
+    Doc* d = core_.front_doc();
     if (!d || !d->sch) return "no schematic";
     SchView& v = *d->sch;
     if (v.fsm_mode) {

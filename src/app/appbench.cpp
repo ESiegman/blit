@@ -18,6 +18,26 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcxxtools.hpp"
+#include "appcpp.hpp"
+#include "apptest.hpp"
+#include "appclang.hpp"
+#include "appcmake.hpp"
+#include "appprojbox.hpp"
+#include "appspell.hpp"
+#include "appmachine.hpp"
+#include "appinstall.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -45,6 +65,7 @@
 #include "apprtos.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -1033,7 +1054,7 @@ void App::run_script(const char* script) {
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
-            std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", cmake().dump(arg).c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
             std::fprintf(stderr, "%s\n", project_env_dump(arg).c_str());
         } else if (verb == "texdump") {  // texdump:PATH[,X,Y]...: the file read as data (texdata.hpp): format, size, range, NaN and Inf, the finite values' sum, and at each X,Y its values and the display transform's colour
@@ -1467,7 +1488,7 @@ void App::run_script(const char* script) {
             remote_sync();
         } else if (verb == "clock") {
             clock_ns = now_ns();
-            nb_spent_ns_ = 0;
+            notebooks().spent_ns = 0;
         } else if (verb == "lap") {  // (for measuring: not for tests, whose output must not change from run to run)
             const u64 now = now_ns();
             std::fprintf(stderr, "%s %.3f ms\n", arg.c_str(), static_cast<double>(now - clock_ns) / 1e6);
@@ -1510,7 +1531,7 @@ void App::run_script(const char* script) {
                 archives().extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "worksetdump") {  // the branch's working set: its files, the latest first, and the places in each
-            std::fprintf(stderr, "%s\n", workset_dump().c_str());
+            std::fprintf(stderr, "%s\n", workset().dump().c_str());
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
@@ -1619,23 +1640,23 @@ void App::run_script(const char* script) {
         } else if (verb == "missing") {  // missing:KEY[@HOST], a feature found KEY not installed there (as not_installed says it)
             const size_t at = arg.find('@');
             not_installed(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
-            install_sync();
+            installs().sync();
         } else if (verb == "install") {  // install:KEY[@HOST], as its offer's Install was clicked; then installwait
             const size_t at = arg.find('@');
-            install_offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
+            installs().offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
-            if (!settle_until([&] { return install_idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
+            if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
         } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
-            hdl_go_path(arg);
+            hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
-            std::fprintf(stderr, "%s\n", hdl_wave_marks_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().hdl_wave_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
-            if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+            if (!settle_until([&] { return hdl().schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
         } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn
             float x = 0, y = 0;
-            if (!schematic_node_at(arg, &x, &y)) {
+            if (!hdl().schematic_node_at(arg, &x, &y)) {
                 std::fprintf(stderr, "schematicclick: no node %s on show\n", arg.c_str());
             } else {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1646,12 +1667,12 @@ void App::run_script(const char* script) {
                 handle(e);
             }
         } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
-            std::fprintf(stderr, "%s\n", schematic_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
             const size_t at = arg.find('@');
-            std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
+            std::fprintf(stderr, "%s\n", installs().plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
         } else if (verb == "installdump") {  // what has been offered, each one's state
-            std::fprintf(stderr, "%s\n", install_dump().c_str());
+            std::fprintf(stderr, "%s\n", installs().dump().c_str());
         } else if (verb == "memdump") {  // this process's memory, MB: its own (no file's pages), resident, resident at most (bench/scenarios.py's session_memory)
             size_t docs = 0;
             for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();
@@ -1709,12 +1730,12 @@ void App::run_script(const char* script) {
             if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
             else prof_attach(std::atoll(arg.c_str()), name);
         } else if (verb == "vcpkgstate") {  // vcpkgstate:ROOT, "Show vcpkg's state" for that folder (tablewait waits for it)
-            vcpkg_state_open(arg);
+            cpp_depth().vcpkg_state_open(arg);
         } else if (verb == "vcpkgchain") {  // vcpkgchain:ROOT:PRESET, "Chain-load a preset's toolchain through vcpkg…" with that preset chosen
             const size_t c = arg.rfind(':');
-            vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
+            cpp_depth().vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
-            build_times_open(arg);
+            cpp_depth().build_times_open(arg);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
             prof_insns();
         } else if (verb == "profstop") {
@@ -1753,34 +1774,34 @@ void App::run_script(const char* script) {
             frame();
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
-            py_settle();  // (the Python console starts once its Python is known)
+            python().settle();  // (the Python console starts once its Python is known)
             if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
             term_sync();
         } else if (verb == "debugattach") {  // debugattach:PID, the debugger attached to that process
-            debug_attach(std::atoll(arg.c_str()));
+            dbg().debug_attach(std::atoll(arg.c_str()));
         } else if (verb == "debugcore") {  // debugcore:PROGRAM:CORE, a core file opened
             const size_t sep = arg.find(':');
-            debug_core(arg.substr(0, sep), sep == std::string::npos ? std::string() : arg.substr(sep + 1));
+            dbg().debug_core(arg.substr(0, sep), sep == std::string::npos ? std::string() : arg.substr(sep + 1));
         } else if (verb == "debug") {  // debug:what=value (program, args, cwd)
             const size_t eq = arg.find('=');
-            debug_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
+            dbg().debug_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
         } else if (verb == "break") {  // break:N, a breakpoint on line N of the file in front (F9 there)
             Editor& ed = pane_->doc->ed;
             ed.move_to(ed.buf.line_start(std::min<u64>(static_cast<u64>(std::max(1, std::atoi(arg.c_str()))) - 1, ed.buf.line_count() - 1)), false);
-            debug_toggle_break();
+            dbg().debug_toggle_break();
         } else if (verb == "breakif") {  // breakif:N, what Shift+F9 does on line N of the file in front (its boxes then take what is typed)
             Editor& ed = pane_->doc->ed;
             ed.move_to(ed.buf.line_start(std::min<u64>(static_cast<u64>(std::max(1, std::atoi(arg.c_str()))) - 1, ed.buf.line_count() - 1)), false);
-            debug_edit_break();
+            dbg().debug_edit_break();
         } else if (verb == "debugbreaks") {  // the breakpoints, where they are now and what they wait for
-            std::fprintf(stderr, "%s\n", debug_breaks_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_breaks_dump().c_str());
         } else if (verb == "debugpanel") {  // the side panel's Debug tab
             if (!panel_px()) panel_toggle();
             panel_show_debug();
         } else if (verb == "rrreplay") {  // rrreplay:TRACE, "Replay an rr recording…" with that one chosen
-            debug_rr_replay(arg);
+            dbg().debug_rr_replay(arg);
         } else if (verb == "reverse") {  // reverse:next|step|finish|continue, a replay stepped back
-            debug_reverse(arg);
+            dbg().debug_reverse(arg);
         } else if (verb == "origin") {  // origin:EXPR, "Where did this value come from?" of that expression
             dbg().debug_origin(arg);
         } else if (verb == "sweep") {  // sweep:N, "Run the logpoint over the whole recording" on line N of the file in front
@@ -1790,21 +1811,21 @@ void App::run_script(const char* script) {
             frame();  // (its rows as they are now)
             const std::string which = sep == std::string::npos ? "1" : arg.substr(sep + 1);  // (a number, or a variable's name)
             const bool named = !which.empty() && !std::isdigit(static_cast<unsigned char>(which[0]));
-            if (!debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
+            if (!dbg().debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
                 std::fprintf(stderr, "debugpick: no %s\n", arg.c_str());
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
-            py_settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
+            python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug_wait(arg);
         } else if (verb == "debugdump") {
-            std::fprintf(stderr, "%s\n", debug_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
             frame();
             const size_t sep = arg.rfind(':');
-            std::fprintf(stderr, "%s\n", debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
-            std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", py_tools().pytools_dump(arg).c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
-            std::fprintf(stderr, "%s\n", test_failure_dump().c_str());
+            std::fprintf(stderr, "%s\n", testing().failure_dump().c_str());
         } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
             settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
             std::fprintf(stderr, "%s\n", dbg().debug_mixed_dump().c_str());
@@ -1814,13 +1835,13 @@ void App::run_script(const char* script) {
         } else if (verb == "debugchanged") {  // the variables and watches changed since the stop before, and the values in the code lit so (after a frame)
             std::fprintf(stderr, "%s\n", dbg().debug_changed_dump().c_str());
         } else if (verb == "debuginline") {  // the notes after the lines of the first view while stopped (where, the values), as last drawn
-            std::fprintf(stderr, "%s\n", debug_inline_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_inline_dump().c_str());
         } else if (verb == "debugfault") {  // a board's fault: the Debug tab's line (debugfault:report, the report's lines, " | " between them), or "no fault"
-            std::fprintf(stderr, "%s\n", debug_fault_dump(arg == "report").c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_fault_dump(arg == "report").c_str());
         } else if (verb == "debugfaultline") {  // debugfaultline:NAME, the fault report's cursor on the line of that register (PC, LR, mepc, EPC1)
-            if (!debug_fault_line(arg)) std::fprintf(stderr, "debugfaultline: no %s\n", arg.c_str());
+            if (!dbg().debug_fault_line(arg)) std::fprintf(stderr, "debugfaultline: no %s\n", arg.c_str());
         } else if (verb == "debugdisasm") {  // the disassembly tab's line at its cursor, or "no disassembly"
-            std::fprintf(stderr, "%s\n", debug_disasm_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_disasm_dump().c_str());
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
         } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
@@ -1861,11 +1882,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", asm_dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
-            std::fprintf(stderr, "%s\n", nb_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
         } else if (verb == "celldump") {  // the cells of the script in front, each its kind and first line, the cursor's starred
-            std::printf("%s\n", nb_cell_dump().c_str());
+            std::printf("%s\n", notebooks().cell_dump().c_str());
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
-            std::fputs(nb_cells_dump().c_str(), stderr);
+            std::fputs(notebooks().cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
             std::fputs(nb_view_dump().c_str(), stderr);
         } else if (verb == "nbset") {  // nbset:CELL,COUNT,FILE, the cell (from 1) given the outputs in FILE (JSON) and that count, as a kernel would
@@ -1873,37 +1894,37 @@ void App::run_script(const char* script) {
             char file[1024] = "";
             std::string text;
             if (std::sscanf(arg.c_str(), "%d,%d,%1023[^\n]", &cell, &count, file) == 3 && fs_read(file, &text, 64u << 20) && cell > 0) {
-                if (!nb_set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
+                if (!notebooks().set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
             }
         } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output;
                                         // nbwait:ended, until no notebook has a kernel (one that ended heard of, and said)
-            py_settle();  // (a kernel starts once its Python is known)
-            if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
+            python().settle();  // (a kernel starts once its Python is known)
+            if (!(arg == "ended" ? notebooks().kernel_end_wait() : notebooks().kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
-            const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
+            const u64 ms = notebooks().spent_ns / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
             if (ms <= most * drive_slowdown()) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
-            std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
-            matlab_tick();
-            matlab_settle(60000);
+            matlab().tick();
+            matlab().settle(60000);
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
-            std::fprintf(stderr, "%s\n", matlab_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().dump().c_str());
         } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
-            matlab_console_enter(arg);
+            matlab().console_enter(arg);
             dirty_ = true;
         } else if (verb == "matlabanswered") {  // what was asked of MATLAB answered (or it has stopped in its debugger)
-            matlab_answered(30000);
+            matlab().answered(30000);
             dirty_ = true;
         } else if (verb == "matlabconsole") {  // MATLAB's command window
-            std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
-            py_settle();
+            python().settle();
             dirty_ = true;
         } else if (verb == "pydump") {  // each folder asked about: the root it takes and its Python; then blit's copies of debugpy
-            std::fprintf(stderr, "%s\n", py_dump().c_str());
+            std::fprintf(stderr, "%s\n", python().dump().c_str());
         } else if (verb == "nbclick") {  // nbclick:ROW, a click on that row of the notebook's view (as nbview counts them, from 0)
             md_wait();
             float x = 0, y = 0;
@@ -1951,7 +1972,7 @@ void App::run_script(const char* script) {
             for (const auto& [at, n] : spell_words(arg)) words += (words.empty() ? "" : " ") + arg.substr(at, n);
             std::fprintf(stderr, "%s\n", words.empty() ? "none" : words.c_str());
         } else if (verb == "spelldump") {  // the words underlined as wrong in the split in front, once checked
-            std::fprintf(stderr, "%s\n", spell_dump().c_str());
+            std::fprintf(stderr, "%s\n", spelling().dump().c_str());
         } else if (verb == "wrapdump") {  // the split in front's soft wrap: its width and rows, and each row on show (line@column), or off
             frame();
             std::fprintf(stderr, "%s\n", wrap_dump().c_str());
@@ -1960,7 +1981,7 @@ void App::run_script(const char* script) {
                 loop_once(5);
             }
             frame();
-            std::fprintf(stderr, "%s\n", pr_dump().c_str());
+            std::fprintf(stderr, "%s\n", prs().dump().c_str());
         } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's inside the frame's strips, in hundredths
             frame();
             const int room = px_w_ - strip_px() - rstrip_px();
@@ -1985,14 +2006,14 @@ void App::run_script(const char* script) {
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
-            sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
+            sv().why_failed(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
         } else if (verb == "explain") {  // explain:FILE:LINE or explain:PROPERTY, "Explain the failed assertion in the waves" of it
-            sv_explain(arg);
+            sv().explain(arg);
         } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
-            std::fprintf(stderr, "%s\n", sv_dump().c_str());
+            std::fprintf(stderr, "%s\n", sv().dump_text().c_str());
         } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after
-            settle_until([&] { return !sv_busy(); }, 60'000);
-            if (svui_) sv_regress_fill();
+            settle_until([&] { return !sv().busy(); }, 60'000);
+            if (sv().started()) sv().regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", system_log().dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
@@ -2002,9 +2023,9 @@ void App::run_script(const char* script) {
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
-            machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
+            machine().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
-            std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", machine().dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
@@ -2099,21 +2120,21 @@ void App::run_script(const char* script) {
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
-            std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
             std::fprintf(stderr, "pareto: %s\n", sweep_pareto_dump().c_str());
         } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
-            std::fprintf(stderr, "probes: %s\n", debug_probe_dump().c_str());
+            std::fprintf(stderr, "probes: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)
-            if (!settle_until([&] { return debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", debug_probe_dump().c_str());
+            if (!settle_until([&] { return dbg().debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
-            std::fprintf(stderr, "scope: %s\n", debug_live_scope_dump().c_str());
+            std::fprintf(stderr, "scope: %s\n", dbg().debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
-            const std::string was = debug_live_dump();
-            if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
+            const std::string was = dbg().debug_live_dump();
+            if (!settle_until([&] { const std::string now = dbg().debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "livewait: %s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage().dump().c_str());
         } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
@@ -2147,16 +2168,16 @@ void App::run_script(const char* script) {
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
             std::fprintf(stderr, "%s\n", size_view().treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
-            std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
-            std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
+            std::fprintf(stderr, "%s\n", plots().axes_dump().c_str());
         } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
             const std::string want = "@" + arg;
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
-            plots_dump(&d);
+            plots().dump(&d);
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "pdfdump") {  // the PDF tab in front: what it shows, and how
             std::fprintf(stderr, "%s\n", pdf_dump().c_str());
@@ -2187,16 +2208,16 @@ void App::run_script(const char* script) {
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
             if (!wave_until(arg)) std::fprintf(stderr, "waveuntil: %s never came\n", arg.c_str());
         } else if (verb == "tcldump") {  // the Tcl session's tool, whether it runs, and its tab's lines (an error's marked !, an object's @)
-            std::fprintf(stderr, "%s\n", tcl_dump().c_str());
+            std::fprintf(stderr, "%s\n", tcl().dump().c_str());
         } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
-            settle_until([&] { return !tcl_busy() && (arg.empty() || tcl_dump().find(arg) != std::string::npos); }, 20'000);
+            settle_until([&] { return !tcl().busy() && (arg.empty() || tcl().dump().find(arg) != std::string::npos); }, 20'000);
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
         } else if (verb == "pintabdump") {  // the Pins tab: its title and its lines
-            std::fprintf(stderr, "%s\n", pintab_dump().c_str());
+            std::fprintf(stderr, "%s\n", pins().pintab_dump().c_str());
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
-            settle_until([&] { return !pins_busy(); }, 180'000);
+            settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
@@ -2242,29 +2263,29 @@ void App::run_script(const char* script) {
             if (!panel_px()) panel_toggle();
             panel_show_build();
         } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
-            std::fprintf(stderr, "%s\n", proj_dump().c_str());
+            std::fprintf(stderr, "%s\n", proj_boxes().dump().c_str());
         } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))
-            test_dump();
-            std::fprintf(stderr, "%s\n", test_located_dump().c_str());
+            testing().dump();
+            std::fprintf(stderr, "%s\n", testing().located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
-            std::fprintf(stderr, "%s\n", coverage_dump().c_str());
+            std::fprintf(stderr, "%s\n", testing().coverage_dump().c_str());
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
-            std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
-            build_settle();
+            builds().build_settle();
             if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
-            build_settle();
+            builds().build_settle();
             const BuildTask* t = run_config();
             std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
-            std::fprintf(stderr, "%s\n", build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
+            std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
-            if (!settle_until([&] { return build_dump("text").find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), build_dump("text").c_str());
+            if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
-            build_older(std::atoi(arg.c_str()));
+            builds().build_older(std::atoi(arg.c_str()));
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -2422,7 +2443,7 @@ void App::run_script(const char* script) {
             for (int i = 0; i < n; ++i) {
                 build_changed();
                 const u64 t0 = now_ns();
-                build_settle();
+                builds().build_settle();
                 ms.push_back(static_cast<double>(now_ns() - t0) / 1e6);
             }
             const double first = ms.front();
@@ -2434,10 +2455,10 @@ void App::run_script(const char* script) {
         } else if (verb == "capturewait") {  // "Capture a frame": the capture waited for (60 s at most)
             frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts
-            build_settle();
-            std::fprintf(stderr, "%s\n", debug_board_dump(arg == "attach").c_str());
+            builds().build_settle();
+            std::fprintf(stderr, "%s\n", dbg().debug_board_dump(arg == "attach").c_str());
         } else if (verb == "boarddump") {  // the board of the run configuration chosen, as read back from run.json
-            build_settle();
+            builds().build_settle();
             const BuildTask* t = run_config();
             if (!t || !t->board.set) {
                 std::fprintf(stderr, "no board\n");
@@ -2449,12 +2470,12 @@ void App::run_script(const char* script) {
         } else if (verb == "buildmarks") {  // the build's problems underlined in the split in front (line:columns and kind), and the cursor line's words
             std::fprintf(stderr, "%s\n", build_marks_dump().c_str());
         } else if (verb == "buildrun") {  // buildrun:name runs that task (buildrun alone: the Run button's)
-            build_settle();
-            if (!build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
+            builds().build_settle();
+            if (!builds().build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
-            coverage_open(arg);
+            cpp_depth().coverage_open(arg);
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
-            remarks_open(arg);
+            cpp_depth().remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
             build_read(arg);
         } else if (verb == "settle") {  // settle[:MS], the main loop run until nothing is working off it and nothing more comes (20 s at most), else what still is
@@ -2464,7 +2485,7 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "settle: still busy: %s\n", what.empty() ? "nothing, but events still coming" : what.c_str());
             }
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
-            build_settle();
+            builds().build_settle();
             settle_until([&] { return !lab_busy(); }, 10'000);
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
             if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
@@ -2542,8 +2563,8 @@ void App::run_script(const char* script) {
                 const bool in = root && p.size() > root->size() + 1 && p.starts_with(*root) && p[root->size()] == '/';
                 return (in ? p.substr(root->size() + 1) : p) + ":" + std::to_string(line) + (col ? ":" + std::to_string(col) : "");
             };
-            std::string out = "problems: " + std::to_string(build_problems().size());
-            for (const BuildProblem& p : build_problems()) {
+            std::string out = "problems: " + std::to_string(builds().build_problems().size());
+            for (const BuildProblem& p : builds().build_problems()) {
                 out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + (p.path.empty() ? std::string("(no file)") : shown(p.path, p.line, p.col)) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += "\n  note " + (n.path.empty() ? "" : shown(n.path, n.line, n.col) + " ") + n.message;
             }
@@ -2552,7 +2573,7 @@ void App::run_script(const char* script) {
             term_sync();
             std::string out;
             auto place = [](const std::string& path, u32 line, u32 col) { return path + ":" + std::to_string(line) + (col ? ":" + std::to_string(col) : ""); };
-            for (const BuildProblem& p : build_problems()) {
+            for (const BuildProblem& p : builds().build_problems()) {
                 out += (out.empty() ? "" : " | ") + std::string(p.severity == 1 ? "E " : "W ") + place(p.path, p.line, p.col) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += " < " + (n.path.empty() ? "" : place(n.path, n.line, n.col) + " ") + n.message;
             }
@@ -2629,7 +2650,7 @@ void App::run_script(const char* script) {
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
             else answer_save_ = arg == "save";
         } else if (verb == "clangwait") {  // clangwait:TEXT, what the last C and C++ command said (appclang.cpp, appcxxtools.cpp) has TEXT in it (20 s at most), then it
-            const auto said = [&] { return clang_dump() + " | " + cxxtools_dump(); };
+            const auto said = [&] { return clang_tools().dump() + " | " + cxx_tools().cxxtools_dump(); };
             if (!settle_until([&] { return said().find(arg) != std::string::npos; }, 20'000)) std::fprintf(stderr, "clangwait: nothing said with \"%s\" in it\n", arg.c_str());
             std::fprintf(stderr, "clang: %s\n", said().c_str());
         } else if (verb == "cppwait") {  // the jobs cpp_job ran (a C and C++ tool's, the Python console's asks) done and heard (25 s at most)

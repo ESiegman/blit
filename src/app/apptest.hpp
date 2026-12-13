@@ -1,0 +1,90 @@
+#pragma once
+// Testing: the side panel's Tests tab (apptest.cpp): the project's tests
+// found (CTest's, pytest's, a framework's own), run, debugged, their
+// failures, coverage and the gutter's marks: a feature of its own, through
+// AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "appcore.hpp"
+#include "buildscan.hpp"
+
+namespace blit {
+
+class TestsFeature {
+public:
+    explicit TestsFeature(AppCore& core) : core_(core) {}
+    void create();
+    void find();
+    void sync();
+    void run(const std::vector<size_t>& which, bool coverage = false);
+    void run_touched();  // the tests the change touches (testpick.hpp)
+    void run_failed();
+    void run_here();
+    void debug_here();
+    void ended(u64 doc);
+    void locate_fault();
+    void feature_lines();
+    void hypothesis_show();
+    std::string located_dump();
+    void reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
+    void tests_changed();  // looked for again (init.lua's runners changed)
+    void waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
+    void output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
+    void task_ended(const std::string& task, int status, bool stopped);  // (a Build tab task the Tests tab lists, as `make test`: how it went)
+    void live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
+    void saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
+    void on_save_toggle();
+    std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
+    double suspect_in(const std::string& path, u32 first, u32 last, u32* line);
+    u64 gen() const;
+    u64 shown_gen() const { return gen_; }  // (what the Tests tab shows: counts up whenever it may have changed)
+    u32 gutter(const Doc& d, u64 line);
+    bool gutter_click(const SDL_MouseButtonEvent& b);
+    void panel_draw(struct TextBox& box, bool focused);
+    void panel_click(int row, int col, const SDL_MouseButtonEvent& b);
+    bool panel_key(const SDL_KeyboardEvent& k);
+    std::string dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
+    const struct FileCoverage* coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
+    void coverage_toggle();
+    const struct FileCoverage* coverage_file(const std::string& full);  // (the lines the last run with coverage ran in a file, shown or not)
+    void junit_pick();
+    void junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
+    u32 take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
+    size_t take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
+    std::string coverage_dump();
+    void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
+    void until_fails(size_t times = 0);  // (0: as test.repeat says)
+    void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
+    std::string failure_dump();  // (the tests: the failure tab's lines)
+    void after_build(u64 doc, int status);
+
+private:
+    struct TestUi;
+    bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
+    bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
+    void debug(size_t i);
+    void debug_cocotb(size_t i);
+    void take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void take_run(std::vector<std::string> texts);
+    void each(std::vector<size_t> which, std::function<void()> done);  // (done: with what each ran, until it returns)
+    void each_next();
+    void take_hypothesis(const std::string& jsonl);
+    void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
+    std::vector<size_t> at_cursor();
+    const std::vector<std::pair<u32, int>>& defs(const Doc& d);
+    std::vector<size_t> row_tests(u32 row);
+    bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
+    void failure_show(size_t i);
+    AppCore& core_;
+    std::shared_ptr<TestUi> testui_;
+    u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
+};
+
+}  // namespace blit

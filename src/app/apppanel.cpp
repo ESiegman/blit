@@ -19,11 +19,14 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
+#include "apppython.hpp"
 #include "apparchive.hpp"
 #include "appvalidusage.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
+#include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -659,11 +662,11 @@ size_t App::panel_problem() const { return side_->problem; }
 // with none, the next of the language servers', from the cursor on, across
 // files (in the order the Problems tab has them), round the ends.
 void App::problem_step(int by) {
-    if (build_step(by)) return;
+    if (builds().build_step(by)) return;
     const std::vector<ProblemFile>& files = lsp_->problems();
     const size_t n = count_problems(files);
     if (n == 0) {
-        if (const std::string failed = build_failure(); !failed.empty()) notify(failed, 1);
+        if (const std::string failed = builds().build_failure(); !failed.empty()) notify(failed, 1);
         else notify("No problems");
         return;
     }
@@ -694,7 +697,7 @@ void App::problem_step(int by) {
     }
     if (!found_file) pick = by > 0 ? 0 : n - 1;
     lsp_go_problem(pick);
-    panel_problem_seen(build_problems().size() + pick);
+    panel_problem_seen(builds().build_problems().size() + pick);
     const ProblemFile* file = nullptr;
     if (const ProblemFile::Item* it = lsp_problem(files, pick, &file))
         notify("Problem " + std::to_string(pick + 1) + " of " + std::to_string(n) + ": " + it->message.substr(0, it->message.find('\n')));
@@ -730,8 +733,8 @@ void App::lsp_go_problem(size_t i) {
 // b.cpp:2:6 declared here").
 std::string App::problems_dump() {
     term_sync();
-    const std::vector<BuildProblem>& bp = build_problems();
-    const std::vector<BuildGroup>& groups = build_groups();
+    const std::vector<BuildProblem>& bp = builds().build_problems();
+    const std::vector<BuildGroup>& groups = builds().build_groups();
     const std::vector<ProblemFile>& files = lsp_->problems();
     const size_t n = count_problems(files);
     std::string out = "button: " + build_label() + " | " + (!groups.empty() ? group_words(groups[0]) : "file " + std::to_string(n));
@@ -1014,7 +1017,7 @@ void App::watch_take() {
         const bool tree = list == &heard.trees;
         for (std::string dir : *list) {
             if (!watch_real_.empty() && watch_real_ != root && dir.starts_with(watch_real_)) dir = root + dir.substr(watch_real_.size());
-            py_heard(dir);  // (a venv made or taken away: the project's Python looked for again)
+            python().heard(dir);  // (a venv made or taken away: the project's Python looked for again)
             if (dir == cache || (dir.starts_with(cache) && dir[cache.size()] == '/')) {
                 FileTree::Node* node = s.tree.find(dir);
                 if (!node || !node->dir || !node->loaded) continue;
@@ -1164,7 +1167,7 @@ void App::project_files_check(const std::string& saved) {
         const bool git_was = project_sig_.find(".git:") != std::string::npos, git_now = sig.find(".git:") != std::string::npos;
         project_sig_ = std::move(sig);
         build_changed();  // (its tasks and run configurations read again)
-        test_find();      // (its tests found again)
+        testing().find();      // (its tests found again)
         if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
     }
     if (db != project_db_) {
@@ -1308,7 +1311,7 @@ void App::panel_marks() {
     };
     for (const ProblemFile& f : lsp_->problems())
         for (const ProblemFile::Item& it : f.items) problems(f.path, it.severity);
-    for (const BuildProblem& b : build_problems()) problems(b.path, b.severity);
+    for (const BuildProblem& b : builds().build_problems()) problems(b.path, b.severity);
 }
 
 int App::watch_wait_ms() const {
@@ -1722,9 +1725,9 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     }
     if (s.tab == kTabGit) return !cmd;
     if (s.tab == kTabProfile) return prof_panel_key(k) || !cmd;
-    if (s.tab == kTabDebug) return debug_panel_key(k) || !cmd;
-    if (s.tab == kTabBuild) return build_panel_key(k) || !cmd;
-    if (s.tab == kTabTests) return test_panel_key(k) || !cmd;
+    if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
+    if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
+    if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
     if (s.tab == kTabScript) return script_panel_key(panel_script_id_, k) || !cmd;
 
@@ -1733,7 +1736,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         // as in the Files tab, Right opens a problem's notes (and, open,
         // goes to the first), Left goes from a note to its problem and
         // closes an open one.
-        const std::vector<BuildProblem>& bp = build_problems();
+        const std::vector<BuildProblem>& bp = builds().build_problems();
         const std::vector<ProblemFile>& files = lsp_->problems();
         const u32 nb = static_cast<u32>(bp.size()), n = nb + static_cast<u32>(count_problems(files));
         const auto notes = [&](u32 i) { return static_cast<i32>(i < n ? note_count(bp, files, i) : 0); };
@@ -1741,7 +1744,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         i32& note = s.problem_note;
         if (note >= 0 && (!is_open(s.problem) || note >= notes(s.problem))) note = -1;
         // (Up and Down go by the rows as listed: merged, or with a chain shut, not in the problems' own order.)
-        const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
         const auto selectable = [](const ProblemRow& r) {
             return r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag || r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore;
         };
@@ -1803,7 +1806,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                         if (go_to_place(path, line, col)) panel_focus(false);
                     }
                 } else if (s.problem < nb) {
-                    if (!valid_usage().row(s.problem)) build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
+                    if (!valid_usage().row(s.problem)) builds().build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
                     panel_focus(false);
                 } else if (s.problem < n) {
                     lsp_go_problem(s.problem - nb);
@@ -2004,15 +2007,15 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabDebug) {
-        debug_panel_click(row, col, b);
+        dbg().debug_panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabBuild) {
-        build_panel_click(row, col, b);
+        builds().build_panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabTests) {
-        test_panel_click(row, col, b);
+        testing().panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabTargets) {
@@ -2024,9 +2027,9 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabProblems) {
-        const std::vector<BuildProblem>& bp = build_problems();
+        const std::vector<BuildProblem>& bp = builds().build_problems();
         const std::vector<ProblemFile>& files = lsp_->problems();
-        const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
         const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
         if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
             ProblemRow r = pr[i];
@@ -2050,7 +2053,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
                     go_to_place(path, it.line, it.col);
                 }
             } else if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild) {  // (a file's row: its first)
-                if (!valid_usage().row(r.index)) build_go(r.index);
+                if (!valid_usage().row(r.index)) builds().build_go(r.index);
             } else if (r.kind == ProblemRow::kDiag) {
                 s.problem = static_cast<u32>(bp.size()) + r.index;
                 s.problem_note = -1;
@@ -2196,7 +2199,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
     } else if (s.tab == kTabGit) {
         git_panel_wheel(w.y);
     } else if (s.tab == kTabDebug) {
-        debug_panel_wheel(w.y);
+        dbg().debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
         // (A name being typed for something new is one more row.)
         const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);
@@ -2204,7 +2207,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         s.top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(rows, s.body_rows)));
     } else {
         const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(w.y * 3));
-        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(build_groups(), build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
+        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(builds().build_groups(), builds().build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
     }
     s.touch();
     dirty_ = true;
@@ -2243,7 +2246,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
-                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_) ||
+                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
                        (s.drawn_script != script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
@@ -2259,7 +2262,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_debug = debug_gen_;
         s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
-        s.drawn_tests = test_gen_;
+        s.drawn_tests = testing().shown_gen();
         s.drawn_script = script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
@@ -2497,11 +2500,11 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         } else if (s.tab == kTabProfile) {
             prof_panel_draw(box, s.focus);
         } else if (s.tab == kTabDebug) {
-            debug_panel_draw(box, s.focus);
+            dbg().debug_panel_draw(box, s.focus);
         } else if (s.tab == kTabBuild) {
-            build_panel_draw(box, s.focus);
+            builds().build_panel_draw(box, s.focus);
         } else if (s.tab == kTabTests) {
-            test_panel_draw(box, s.focus);
+            testing().panel_draw(box, s.focus);
         } else if (s.tab == kTabTargets) {
             // (The cards are drawn in the UI face, over the panel: below.)
         } else if (s.tab == kTabScript) {
@@ -2511,8 +2514,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         } else {
             // The build's problems, each open run's under its heading, across
             // files, then what the language servers report, across files too.
-            const std::vector<BuildProblem>& bp = build_problems();
-            const std::vector<BuildGroup>& groups = build_groups();
+            const std::vector<BuildProblem>& bp = builds().build_problems();
+            const std::vector<BuildGroup>& groups = builds().build_groups();
             const std::vector<ProblemFile>& files = lsp_->problems();
             const size_t nl = count_problems(files);
             auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
@@ -2783,7 +2786,7 @@ namespace blit {
 
 i64 App::problem_picked() const {
     const Side& s = *side_;
-    if (!s.open || !s.focus || s.tab != kTabProblems || s.problem_note >= 0 || s.problem >= build_problems().size()) return -1;
+    if (!s.open || !s.focus || s.tab != kTabProblems || s.problem_note >= 0 || s.problem >= builds().build_problems().size()) return -1;
     return s.problem;
 }
 

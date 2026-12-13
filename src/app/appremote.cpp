@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
 #include "appforward.hpp"
 #include "remotewatch.hpp"
 #include "gitpanel.hpp"
@@ -115,7 +117,7 @@ void App::remote_save(Doc& d, bool over) {
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
-    if (d.nb && !nb_script(d)) s.text = nb_json(d);  // (a notebook: written as one)
+    if (d.nb && !NotebookFeature::script(d)) s.text = notebooks().json_of(d);  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     remote_->files.save(std::move(s));
@@ -521,7 +523,7 @@ void App::remote_sync() {
             if (!container_host(r->host())) remote_room_check(r->host());  // (the room left on its disk: said if low)
             std::erase_if(remote_->answered, [&](const std::string& k) { return k.starts_with("ssh " + r->host() + " "); });  // (what the keychain answered was right)
         }
-        if (st == Remote::kFailed && was != Remote::kFailed) nb_connections();  // (a kernel there went with it)
+        if (st == Remote::kFailed && was != Remote::kFailed) notebooks().connections();  // (a kernel there went with it)
         was = st;
     }
     if (up) {
@@ -616,8 +618,8 @@ void App::remote_sync() {
         switch (x.status) {
             case 0:
                 d->ed.open_bytes(x.path, x.bytes);
-                if (is_notebook_path(x.path)) nb_load(*d);  // (a notebook: the script of its cells)
-                if (is_mlx_path(x.path) || is_mlapp_path(x.path)) mlx_load(*d);      // (a live script: its script)
+                if (is_notebook_path(x.path)) notebooks().load(*d);  // (a notebook: the script of its cells)
+                if (is_mlx_path(x.path) || is_mlapp_path(x.path)) matlab().mlx_load(*d);      // (a live script: its script)
                 d->disk_stamp = x.modified;
                 remote_opened(*where, *d, false);
                 if (d->nb && where->doc == d && !restoring_) {  // (and drawn beside it; the keyboard stays where it is now)

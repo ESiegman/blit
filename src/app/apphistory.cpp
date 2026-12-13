@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "secretscan.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -112,7 +113,7 @@ bool App::history_wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!win_ && !(own && *own)) return false;
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
-    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
+    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || NotebookFeature::script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
 
 u64 App::history_written() const { return history_work_ ? history_work_->written.load(std::memory_order_acquire) : 0; }
@@ -465,7 +466,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    diff_text(disk, src->nb && !nb_script(*src) ? nb_json(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
+    diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
     Pane* const keep = pane_;

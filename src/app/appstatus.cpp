@@ -28,10 +28,17 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "apparch.hpp"
+#include "apppython.hpp"
 #include "appslurm.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appencoding.hpp"
+#include "builds.hpp"
+#include "debugger.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -240,7 +247,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.loading ? 1 : 0);
     mix(remote_gen_);
     mix(cfg_.host_colors ? 1 : 2);
-    const std::string ci = cfg_.git ? ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
+    const std::string ci = cfg_.git ? git_more().ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
     mix(std::hash<std::string>{}(ci));
     for (const std::shared_ptr<Remote>& r : Remote::all()) mix(static_cast<u64>(r->latency_ms() + 2));  // (each connection's latency, as shown)
     mix(path_hash);
@@ -251,7 +258,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(colours);
     mix(ed.crlf() ? 1 : 0);
     mix(git_gen_);
-    mix(arch_gen_);
+    mix(arch().gen());
     mix(d.hunks_gen);
     mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
     mix(build_counts_.prob_gen);
@@ -266,16 +273,16 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(ui ? 1 : 0);
     mix(root ? std::hash<std::string>{}(*root) : 0);
     bool kernel_lost = false;
-    const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
+    const std::string kernel = start ? std::string() : notebooks().kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
-    mix(py_gen_);  // (the project's Python, named for a Python file)
+    mix(python().gen());  // (the project's Python, named for a Python file)
     const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
     const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));
     const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
-    const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
+    const std::string focus = dbg().debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
     mix(std::hash<std::string>{}(focus));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
@@ -523,7 +530,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
                 if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.wave)
-                    if (const std::string n = arch_note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
+                    if (const std::string n = arch().note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
             }
 
             // On the right, what is least needed first to go.
@@ -547,7 +554,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     u.errors = u.warnings = 0;
                     const std::string file = is_remote(ed.path) ? ed.path : full_path(ed.path);
                     std::vector<std::pair<u32, u8>> built;  // (line from 1, severity)
-                    for (const BuildProblem& p : build_problems())
+                    for (const BuildProblem& p : builds().build_problems())
                         if (p.path == file) built.emplace_back(p.line, p.severity);
                     std::ranges::sort(built);
                     std::vector<bool> taken(built.size());
@@ -580,7 +587,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             }
             if (!kernel.empty()) u.right.push_back({kernel, kernel_lost ? ink::kError : ink::kMuted, kNone, 2, 3});
             bool py_missing = false;
-            if (const std::string py = start ? std::string() : py_status(d, &py_missing); !py.empty())
+            if (const std::string py = start ? std::string() : python().status_text(d, &py_missing); !py.empty())
                 u.right.push_back({py, py_missing ? ink::kWarning : ink::kMuted, kPython, 2, 3});  // (a click: another chosen)
             if (text && !page) {
                 // (Room kept for the file's longest line number and a column of
@@ -803,7 +810,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
             if (col >= s.c0 && col < s.c1) {
                 if (s.action == kGitTab) panel_show_git();
                 else if (s.action == kCiChecks) {
-                    if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) pr_tab(n);
+                    if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) prs().tab(n);
                 }
                 else if (s.action == kProblemsTab) panel_show_problems();
                 else if (s.action == kReconnect) remote_reconnect();
@@ -814,7 +821,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kEncoding) encodings().pick();
                 else if (s.action == kLanguage) status_pick(2);
                 else if (s.action == kGrammar) grammar_install();
-                else if (s.action == kPython) py_choose();
+                else if (s.action == kPython) python().choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 else if (s.action == kScript) script_status_click(std::string(s.script));
                 else if (s.action == kServers) lsp_servers_show();

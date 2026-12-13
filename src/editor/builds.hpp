@@ -162,7 +162,7 @@ public:
     void build_option(int row);
 
     // Runs.
-    u64 build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
+    u64 build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems = {}, const BuildTask* task = nullptr);
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
@@ -174,7 +174,7 @@ public:
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
     void build_forget(u64 doc);
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config);
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr);
     bool build_first_busy() const;
     void build_first_take();
     int build_wait_ms() const;
@@ -223,7 +223,7 @@ public:
     bool build_mouse_down(const SDL_MouseButtonEvent& b, int px, int py);
 
     // (The tests.)
-    std::string build_dump(const std::string& what);
+    std::string build_dump(const std::string& what = {});
     std::string build_progress_dump(int window_w);
     std::string build_wait_left() const;
     bool build_busy() const;

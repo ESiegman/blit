@@ -30,9 +30,13 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 
-#include "app.hpp"
+#include "appclang.hpp"
+#include "builds.hpp"
+#include "buildscan.hpp"
+#include "doc.hpp"
 #include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
@@ -60,11 +64,11 @@ struct IncludeIndex {
     std::vector<std::string> units;
 };
 
-struct App::ClangUi {
+struct ClangFeature::ClangUi {
     u64 command_tab = 0, tree_tab = 0;
     std::shared_ptr<const IncludeIndex> index;
     bool indexing = false;
-    std::vector<std::function<void(App&)>> after_index;  // (what waits for it)
+    std::vector<std::function<void()>> after_index;  // (what waits for it)
     std::string last_said;  // (the tests': what the last of these said, in a line)
 };
 
@@ -274,7 +278,7 @@ void with_member(std::string* object, const std::string& key, const std::string&
 
 }  // namespace
 
-App::ClangUi& App::clang_ui() {
+ClangFeature::ClangUi& ClangFeature::ui() {
     if (!clang_) clang_ = std::make_shared<ClangUi>();
     return *clang_;
 }
@@ -283,8 +287,8 @@ App::ClangUi& App::clang_ui() {
 // header's through its context (chosen, else a source that includes it,
 // else the source of its name). `as_header`: a header's own command (as
 // clangd reads it), else its source's.
-bool App::cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header) {
-    const std::string root = build_root();
+bool ClangFeature::cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header) {
+    const std::string root = core_.build_root();
     const std::string db = compile_database_path(file, root);
     if (db.empty()) {
         *why = "No compile_commands.json for " + leaf(file) + ": configure the project (or choose its CMake configuration)";
@@ -328,8 +332,8 @@ bool App::cpp_command(const std::string& file, CppCommand* out, std::string* why
     return false;
 }
 
-std::vector<std::string> App::define_flags() {
-    const std::string root = build_root();
+std::vector<std::string> ClangFeature::define_flags() {
+    const std::string root = core_.build_root();
     if (root.empty() || is_remote(root)) return {};
     const std::string set = cmake_choice(root, "defines");
     if (set.empty()) return {};
@@ -340,87 +344,87 @@ std::vector<std::string> App::define_flags() {
 
 // ---------------------------------------------------------------- compile this file
 
-void App::compile_this_file() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return notify("Compile this file: a C or C++ file on this machine", 1);
+void ClangFeature::compile_this_file() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return core_.notify("Compile this file: a C or C++ file on this machine", 1);
     const std::string path = full_path(d.ed.path);
-    if (d.ed.modified()) save();  // (the compiler reads the file from disk)
+    if (d.ed.modified()) core_.front_save();  // (the compiler reads the file from disk)
     auto go = [this, path] {
         CppCommand c;
         std::string why;
-        if (!cpp_command(path, &c, &why, false)) return notify(why, 1);
+        if (!cpp_command(path, &c, &why, false)) return core_.notify(why, 1);
         std::vector<std::string> extra{"-fdiagnostics-parseable-fixits"};
         for (const std::string& f : define_flags()) extra.push_back(f);
         const std::vector<std::string> words = compile_only_command(c.words, extra);
         const std::string title = "Compile " + leaf(path) + (c.header ? " (through " + leaf(c.source) + ")" : "");
-        clang_ui().last_said = title + ": " + command_line(words);
-        build_command(c.dir, "cd " + sh_word(c.dir) + " && " + command_line(words), title);
+        ui().last_said = title + ": " + command_line(words);
+        core_.run_command(c.dir, "cd " + sh_word(c.dir) + " && " + command_line(words), title);
     };
     // (A header with no context kept: the index first, for a source that includes it.)
-    if (header_file(path) && compile_database_path(path, build_root()) != "" && !clang_ui().index && header_contexts(build_root()).count(path) == 0)
-        return include_index_then([go](App&) { go(); });
+    if (header_file(path) && compile_database_path(path, core_.build_root()) != "" && !ui().index && header_contexts(core_.build_root()).count(path) == 0)
+        return include_index_then([go] { go(); });
     go();
 }
 
-void App::compile_command_show() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || is_remote(d.ed.path)) return notify("A file's compile command: a C or C++ file on this machine", 1);
+void ClangFeature::compile_command_show() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || is_remote(d.ed.path)) return core_.notify("A file's compile command: a C or C++ file on this machine", 1);
     const std::string path = full_path(d.ed.path);
     auto go = [this, path] {
         CppCommand c;
         std::string why;
-        if (!cpp_command(path, &c, &why, true)) return notify(why, 1);
+        if (!cpp_command(path, &c, &why, true)) return core_.notify(why, 1);
         std::vector<std::string> words = c.words;
         for (const std::string& f : define_flags()) words.push_back(f);
         std::string text = command_line(words) + "\n\nFolder: " + c.dir + "\nFrom: " + c.db + "\n";
         if (c.header) text += "Read through: " + c.source + " (the header's context)\n";
-        if (const std::string set = cmake_choice(build_root(), "defines"); !set.empty()) text += "Define set: " + set + "\n";
-        ClangUi& u = clang_ui();
-        Doc* tab = debug_tab(u.command_tab, ("Compile command: " + leaf(path)).c_str());
+        if (const std::string set = cmake_choice(core_.build_root(), "defines"); !set.empty()) text += "Define set: " + set + "\n";
+        ClangUi& u = ui();
+        Doc* tab = core_.view_open(&u.command_tab, ("Compile command: " + leaf(path)).c_str());
         tab->title = "Compile command: " + leaf(path);
         const u32 head = static_cast<u32>(text.find('\n'));
-        debug_tab_fill(*tab, text, {0, head}, {0, 4}, 0, 0);
+        core_.view_fill(tab->id, text, {0, head}, {0, 4}, 0, 0);
         u.last_said = command_line(words);
     };
-    if (header_file(path) && !clang_ui().index && header_contexts(build_root()).count(path) == 0) return include_index_then([go](App&) { go(); });
+    if (header_file(path) && !ui().index && header_contexts(core_.build_root()).count(path) == 0) return include_index_then([go] { go(); });
     go();
 }
 
 // ---------------------------------------------------------------- the include index
 
 // The index made (or made again, the database having changed), then `then`.
-void App::include_index_then(std::function<void(App&)> then) {
-    ClangUi& u = clang_ui();
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("The include graph is made of a folder's files on this machine", 1);
+void ClangFeature::include_index_then(std::function<void()> then) {
+    ClangUi& u = ui();
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("The include graph is made of a folder's files on this machine", 1);
     std::string db;
-    if (pane_->doc && !pane_->doc->ed.path.empty()) db = compile_database_path(full_path(pane_->doc->ed.path), root);
+    if (core_.front_doc() && !core_.front_doc()->ed.path.empty()) db = compile_database_path(full_path(core_.front_doc()->ed.path), root);
     if (db.empty()) db = compile_database_path(root + "/CMakeLists.txt", root);
-    if (u.index && u.index->root == root && u.index->db == db) return then(*this);
+    if (u.index && u.index->root == root && u.index->db == db) return then();
     u.after_index.push_back(std::move(then));
     if (u.indexing) return;
     u.indexing = true;
-    notify("Reading the project's #include lines\xE2\x80\xA6");
-    cpp_job([root, db](std::stop_token stop) -> std::function<void(App&)> {
+    core_.notify("Reading the project's #include lines\xE2\x80\xA6");
+    core_.job([this, root, db](std::stop_token stop) -> std::function<void()> {
         std::shared_ptr<IncludeIndex> x = make_index(root, db, stop);
-        return [x](App& app) {
-            ClangUi& c = app.clang_ui();
+        return [this, x] {
+            ClangUi& c = ui();
             c.indexing = false;
             c.index = x;
-            std::vector<std::function<void(App&)>> after;
+            std::vector<std::function<void()>> after;
             after.swap(c.after_index);
-            for (auto& f : after) f(app);
+            for (auto& f : after) f();
         };
     });
 }
 
-void App::includers_show() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty()) return notify("Who includes this: a file of the project's", 1);
+void ClangFeature::includers_show() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty()) return core_.notify("Who includes this: a file of the project's", 1);
     const std::string path = full_path(d.ed.path);
-    clang_ui().index.reset();  // (made again: the files may have changed)
-    include_index_then([path](App& app) {
-        const IncludeIndex& x = *app.clang_ui().index;
+    ui().index.reset();  // (made again: the files may have changed)
+    include_index_then([this, path] {
+        const IncludeIndex& x = *ui().index;
         std::set<std::string> all;
         std::vector<std::string> units;
         ancestors(x, path, &all, &units);
@@ -464,20 +468,20 @@ void App::includers_show() {
         const std::string what = leaf(path);
         const std::string said = what + ": included by " + std::to_string(direct) + (direct == 1 ? " file" : " files") + " directly, " + std::to_string(all.size()) +
                                  " in all; a change rebuilds " + std::to_string(units.size()) + (units.size() == 1 ? " translation unit" : " translation units");
-        app.clang_ui().last_said = said;
-        if (hits.empty()) return app.notify("Nothing in the project includes " + what + " (" + std::to_string(units.size()) + " translation units rebuild)");
-        app.results_show("Who includes " + what, std::move(hits), nullptr);
-        app.notify(said);
+        ui().last_said = said;
+        if (hits.empty()) return core_.notify("Nothing in the project includes " + what + " (" + std::to_string(units.size()) + " translation units rebuild)");
+        core_.results_show("Who includes " + what, std::move(hits));
+        core_.notify(said);
     });
 }
 
-void App::include_tree_show() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty()) return notify("The include tree: a file of the project's", 1);
+void ClangFeature::include_tree_show() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty()) return core_.notify("The include tree: a file of the project's", 1);
     const std::string path = full_path(d.ed.path);
-    clang_ui().index.reset();
-    include_index_then([path](App& app) {
-        const IncludeIndex& x = *app.clang_ui().index;
+    ui().index.reset();
+    include_index_then([this, path] {
+        const IncludeIndex& x = *ui().index;
         std::string text = shown(path, x.root) + "\n";
         std::vector<u32> off{0};
         std::vector<u8> style{0};
@@ -506,22 +510,22 @@ void App::include_tree_show() {
         ancestors(x, path, &all, &units);
         text += "\n" + std::to_string(done.size() - 1) + " project headers reached; a change to " + leaf(path) + " rebuilds " + std::to_string(units.size()) +
                 (units.size() == 1 ? " translation unit\n" : " translation units\n");
-        ClangUi& u = app.clang_ui();
-        Doc* tab = app.debug_tab(u.tree_tab, ("Includes: " + leaf(path)).c_str());
+        ClangUi& u = ui();
+        Doc* tab = core_.view_open(&u.tree_tab, ("Includes: " + leaf(path)).c_str());
         tab->title = "Includes: " + leaf(path);
-        app.debug_tab_fill(*tab, text, std::move(off), std::move(style), 0, 0);
+        core_.view_fill(tab->id, text, std::move(off), std::move(style), 0, 0);
         u.last_said = std::to_string(done.size() - 1) + " headers";
     });
 }
 
 // ---------------------------------------------------------------- the header's context
 
-void App::header_context_pick() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || !header_file(d.ed.path)) return notify("A header's context: the source a header is read with (open a header)", 1);
-    const std::string path = full_path(d.ed.path), root = build_root();
-    include_index_then([path, root](App& app) {
-        const IncludeIndex& x = *app.clang_ui().index;
+void ClangFeature::header_context_pick() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || !header_file(d.ed.path)) return core_.notify("A header's context: the source a header is read with (open a header)", 1);
+    const std::string path = full_path(d.ed.path), root = core_.build_root();
+    include_index_then([this, path, root] {
+        const IncludeIndex& x = *ui().index;
         std::set<std::string> all;
         std::vector<std::string> units;
         ancestors(x, path, &all, &units);
@@ -531,26 +535,26 @@ void App::header_context_pick() {
                 if (std::ranges::find(x.units, who) != x.units.end() && std::ranges::find(sources, who) == sources.end()) sources.push_back(who);
         for (const std::string& u : units)
             if (std::ranges::find(sources, u) == sources.end()) sources.push_back(u);
-        if (sources.empty()) return app.notify("No translation unit includes " + leaf(path) + " (as far as its #include lines tell)", 1);
+        if (sources.empty()) return core_.notify("No translation unit includes " + leaf(path) + " (as far as its #include lines tell)", 1);
         const auto kept = header_contexts(root);
         const std::string now = kept.contains(path) ? kept.at(path) : std::string();
         std::vector<std::string> items{(now.empty() ? "\xE2\x97\x8F " : "  ") + std::string("As clangd chooses (its own guess)")};
         for (const std::string& s : sources) items.push_back((s == now ? "\xE2\x97\x8F " : "  ") + shown(s, root));
-        app.find_choose_item("Read " + leaf(path) + " as part of", std::move(items), [&app, path, root, sources](int i) {
+        core_.choose("Read " + leaf(path) + " as part of", std::move(items), [this, path, root, sources](int i) {
             if (i < 0 || static_cast<size_t>(i) > sources.size()) return;
             auto m = header_contexts(root);
             if (i == 0) m.erase(path);
             else m[path] = sources[static_cast<size_t>(i - 1)];
             header_contexts_set(root, m);
-            app.header_context_tell(path);
-            app.notify(i == 0 ? leaf(path) + ": read as clangd chooses" : leaf(path) + ": read as part of " + leaf(sources[static_cast<size_t>(i - 1)]));
+            header_context_tell(path);
+            core_.notify(i == 0 ? leaf(path) + ": read as clangd chooses" : leaf(path) + ": read as part of " + leaf(sources[static_cast<size_t>(i - 1)]));
         });
     });
 }
 
 // clangd told of one header's context now (its command, or none: its own guess again).
-void App::header_context_tell(const std::string& header) {
-    const std::string root = build_root();
+void ClangFeature::header_context_tell(const std::string& header) {
+    const std::string root = core_.build_root();
     auto m = header_contexts(root);
     std::map<std::string, std::string> one;
     std::string changes;
@@ -562,17 +566,17 @@ void App::header_context_tell(const std::string& header) {
         json::quote(k, header);
         changes = "{" + k + ":{\"workingDirectory\":\"\",\"compilationCommand\":[]}}";  // (clangd's guess again: an empty command)
     }
-    lsp_->notify_named("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
+    core_.lsp_notify("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
 }
 
 // clangd, as it starts: the headers' contexts in its initializationOptions,
 // and the define set chosen laid over its database (a copy in blit's
 // cache; with none, its fallbackFlags).
-void App::clangd_overrides(LspServer* s) {
+void ClangFeature::clangd_overrides(LspServer* s) {
     if (s->name != "clangd" || s->command.empty()) return;
     // (build_root: the folder open, else the project of the file in front:
     // clangd can start before a folder is chosen, and isn't told again.)
-    const std::string root = build_root();
+    const std::string root = core_.build_root();
     if (root.empty() || is_remote(root)) return;
     if (const auto m = header_contexts(root); !m.empty()) {
         const std::string changes = database_changes(root, m);
@@ -644,12 +648,12 @@ void App::clangd_overrides(LspServer* s) {
 
 // ---------------------------------------------------------------- define sets
 
-void App::define_set_pick() {
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("Define sets are a project's (.blit/defines.json in its folder)", 1);
+void ClangFeature::define_set_pick() {
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("Define sets are a project's (.blit/defines.json in its folder)", 1);
     std::string why;
     const auto sets = define_sets(root, &why);
-    if (!why.empty()) return notify(why, 1);
+    if (!why.empty()) return core_.notify(why, 1);
     const std::string now = cmake_choice(root, "defines");
     std::vector<std::string> items{(now.empty() ? "\xE2\x97\x8F " : "  ") + std::string("None (the build's own flags)")};
     for (const auto& [name, flags] : sets) {
@@ -658,22 +662,22 @@ void App::define_set_pick() {
         items.push_back((name == now ? "\xE2\x97\x8F " : "  ") + name + "  \xC2\xB7 " + f);
     }
     items.push_back("  Edit the define sets (.blit/defines.json)");
-    find_choose_item("Preprocessor defines", std::move(items), [this, root, sets](int i) {
+    core_.choose("Preprocessor defines", std::move(items), [this, root, sets](int i) {
         if (i < 0) return;
         if (static_cast<size_t>(i) == sets.size() + 1) {
             const std::string file = root + "/.blit/defines.json";
             if (fs_kind(file) != 1) {
                 std::string err;
                 if (!fs_mkdirs(root + "/.blit", &err) || !fs_write(file, "{\n  \"sets\": {\n    \"release\": [\"-DNDEBUG\"],\n    \"feature-x\": [\"-DFEATURE_X=1\", \"-DLOG_LEVEL=2\"]\n  }\n}\n", &err))
-                    return notify("Cannot write " + file + ": " + err, 1);
+                    return core_.notify("Cannot write " + file + ": " + err, 1);
             }
-            open_path(file.c_str());
+            core_.open_file(file.c_str());
             return;
         }
         const std::string name = i == 0 ? std::string() : sets[static_cast<size_t>(i - 1)].first;
         cmake_choice_set(root, "defines", name);
-        notify(name.empty() ? "Defines: the build's own" : "Defines: " + name + " (clangd started again with them)");
-        if (cfg_.lsp) lsp_restart();
+        core_.notify(name.empty() ? "Defines: the build's own" : "Defines: " + name + " (clangd started again with them)");
+        if (core_.config().lsp) core_.restart_servers();
     });
 }
 
@@ -705,16 +709,16 @@ std::vector<std::string> preprocess_words(const std::vector<std::string>& words,
 
 }  // namespace
 
-void App::macro_expand_here() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return notify("Expand a macro: in a C or C++ file on this machine", 1);
+void ClangFeature::macro_expand_here() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return core_.notify("Expand a macro: in a C or C++ file on this machine", 1);
     const std::string path = full_path(d.ed.path);
     const Buffer& b = d.ed.buf;
     const u64 cur = d.ed.cursor(), line = b.line_of(cur), ls = b.line_start(line);
     const std::string rest = b.text(ls, std::min<u64>(b.size() - ls, 8192));
     std::string name;
     size_t c0 = 0, c1 = 0;
-    if (!macro_call_at(rest, static_cast<size_t>(cur - ls), &name, &c0, &c1)) return notify("No macro at the cursor", 1);
+    if (!macro_call_at(rest, static_cast<size_t>(cur - ls), &name, &c0, &c1)) return core_.notify("No macro at the cursor", 1);
     const std::string call = rest.substr(c0, c1 - c0);
     CppCommand c;
     std::string why;
@@ -729,7 +733,7 @@ void App::macro_expand_here() {
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string probe = dir + "/probe." + (ext_of(path) == "c" || (c.header && ext_of(c.source) == "c") ? std::string("c") : std::string("cpp"));
     const std::string text = b.text(0, ls) + "\n__blit_expand_begin__ " + call + " __blit_expand_end__\n";
-    if (!fs_write(probe, text, &err)) return notify("Cannot write " + probe + ": " + err, 2);
+    if (!fs_write(probe, text, &err)) return core_.notify("Cannot write " + probe + ": " + err, 2);
     std::vector<std::string> whole = preprocess_words(c.words, c.header ? c.source : path, probe, {"-P", "-w"});
     if (c.header) {  // (a header's command reads it as a header: the probe as one too)
         whole = preprocess_words(c.words, path, probe, {"-P", "-w"});
@@ -737,16 +741,16 @@ void App::macro_expand_here() {
     std::vector<std::string> defs = whole;
     defs.insert(defs.end() - 3, "-dM");
     const std::string head = name + (call.size() > name.size() ? call.substr(name.size()) : std::string());
-    script_run(whole, c.dir, [this, defs, dir = c.dir, call, name, head](int, const std::string& out, const std::string& errs) {
+    core_.host_run("", whole, c.dir, [this, defs, dir = c.dir, call, name, head](int, const std::string& out, const std::string& errs) {
         const size_t a = out.find("__blit_expand_begin__"), z = out.find("__blit_expand_end__");
         if (a == std::string::npos || z == std::string::npos || z < a) {
             std::string first = errs.substr(0, errs.find('\n'));
-            return notify("The preprocessor did not expand " + name + (first.empty() ? std::string() : ": " + first), 1);
+            return core_.notify("The preprocessor did not expand " + name + (first.empty() ? std::string() : ": " + first), 1);
         }
         std::string full = out.substr(a + 21, z - a - 21);
         while (!full.empty() && (full.front() == ' ' || full.front() == '\n')) full.erase(0, 1);
         while (!full.empty() && (full.back() == ' ' || full.back() == '\n')) full.pop_back();
-        script_run(defs, dir, [this, call, name, head, full](int, const std::string& dm, const std::string&) {
+        core_.host_run("", defs, dir, [this, call, name, head, full](int, const std::string& dm, const std::string&) {
             const auto macros = read_defines(dm);
             std::vector<std::string> lines{"  " + head};
             if (!macros.contains(name)) {
@@ -762,18 +766,8 @@ void App::macro_expand_here() {
                 }
             }
             lines.push_back("= " + full);
-            clang_ui().last_said = lines.back();
-            if (!script_ensure()) return;
-            ScriptUi& s = *script_;
-            ScriptUi::Float f;
-            f.id = s.next_float++;
-            f.lines = std::move(lines);
-            f.title = name + ": a step at a time, then whole";
-            f.at = kAtCursor;
-            f.doc = pane_->doc->id;
-            f.cursor = pane_->doc->ed.cursor();
-            s.floats.push_back(std::move(f));
-            dirty_ = true;
+            ui().last_said = lines.back();
+            core_.float_box(name + ": a step at a time, then whole", std::move(lines), true);
         });
     });
 }
@@ -867,7 +861,7 @@ std::string tsv_cell(std::string s) {
 // size, and its record's layout under it). `then` gets every layout Clang
 // wrote, and the first error that is not the probe's own. False (why in
 // *why): nothing could be asked. `tag` keeps two askers' probes apart.
-bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
+bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
                             std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why) {
     if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return *why = "A struct's layout: in a C or C++ file on this machine", false;
     const std::string path = full_path(d.ed.path);
@@ -916,7 +910,7 @@ bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names,
     for (const char* w : {"-fsyntax-only", "-w", "-Wno-error", "-Xclang", "-fdump-record-layouts", "-iquote"}) words.emplace_back(w);
     words.push_back(parent_of(path));
     words.push_back(probe);
-    script_run(words, c.dir, [then = std::move(then)](int, const std::string& out, const std::string& errs) {
+    core_.host_run("", words, c.dir, [then = std::move(then)](int, const std::string& out, const std::string& errs) {
         std::string first;
         for (size_t at = 0; at < errs.size();) {
             const size_t nl = errs.find('\n', at);
@@ -933,8 +927,8 @@ bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names,
     return true;
 }
 
-void App::struct_layout_show() {
-    Doc& d = *pane_->doc;
+void ClangFeature::struct_layout_show() {
+    Doc& d = *core_.front_doc();
     const Buffer& b = d.ed.buf;
     const u64 cur = d.ed.cursor();
     // The type: the word at the cursor if it names one (a struct's name, a
@@ -948,7 +942,7 @@ void App::struct_layout_show() {
         word = text.substr(a, z - a);
     }
     const std::string inside = enclosing_record(text, static_cast<size_t>(cur));
-    if (word.empty() && inside.empty()) return notify("No struct at the cursor: on its name, or in its body", 1);
+    if (word.empty() && inside.empty()) return core_.notify("No struct at the cursor: on its name, or in its body", 1);
     std::vector<std::string> names;
     for (const std::string& n : {word, inside})
         if (!n.empty() && std::ranges::find(names, n) == names.end()) names.push_back(n);
@@ -960,7 +954,7 @@ void App::struct_layout_show() {
                 if (x.name == n || x.name.ends_with("::" + n)) r = &x;
             if (r) break;
         }
-        if (!r) return notify(names[0] + ": no layout" + (first.empty() ? std::string(" (not a complete struct, class or union here)") : ": " + first), 1);
+        if (!r) return core_.notify(names[0] + ": no layout" + (first.empty() ? std::string(" (not a complete struct, class or union here)") : ": " + first), 1);
         std::string tsv = "Offset\tSize\tField\tType\tNote\n";
         for (const LayoutRow& row : r->rows) {
             std::string off = std::to_string(row.offset), note;
@@ -973,27 +967,27 @@ void App::struct_layout_show() {
         }
         const u64 pad = r->padding();
         const std::string title = "Layout: " + r->name;
-        clang_ui().last_said = r->kind + " " + r->name + ": " + std::to_string(r->size) + " bytes, align " + std::to_string(r->align) + ", " + std::to_string(pad) + " of padding";
-        table_open_source(title, [tsv](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
+        ui().last_said = r->kind + " " + r->name + ": " + std::to_string(r->size) + " bytes, align " + std::to_string(r->align) + ", " + std::to_string(pad) + " of padding";
+        core_.open_table(title, [tsv](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(tsv, "layout.tsv", stop, [](u64, u64) {}, no);
-        });
-        notify(clang_ui().last_said);
+        }, {});
+        core_.notify(ui().last_said);
     }, &why);
-    if (!asked) return notify(why, 1);
-    notify("Laying out " + (names.size() == 1 ? names[0] : names[0] + " (or " + names[1] + ")") + "\xE2\x80\xA6");
+    if (!asked) return core_.notify(why, 1);
+    core_.notify("Laying out " + (names.size() == 1 ? names[0] : names[0] + " (or " + names[1] + ")") + "\xE2\x80\xA6");
 }
 
 // ---------------------------------------------------------------- the build's problems
 
 // The build's problem in hand: the one picked in the Problems tab while it
 // has the keyboard, else the first on the cursor's line (-1: none).
-i64 App::build_problem_here() {
-    if (const i64 picked = problem_picked(); picked >= 0) return picked;
-    const Doc* d = pane_->doc;
+i64 ClangFeature::build_problem_here() {
+    if (const i64 picked = core_.problem_picked(); picked >= 0) return picked;
+    const Doc* d = core_.front_doc();
     if (!d || d->ed.path.empty()) return -1;
     const std::string path = full_path(d->ed.path);
     const u32 line = static_cast<u32>(d->ed.buf.line_of(d->ed.cursor()) + 1);
-    const std::vector<BuildProblem>& bp = build_problems();
+    const std::vector<BuildProblem>& bp = core_.build_problems();
     i64 near = -1;
     for (size_t i = 0; i < bp.size(); ++i) {
         if (bp[i].path != path) continue;
@@ -1004,13 +998,13 @@ i64 App::build_problem_here() {
     return near;
 }
 
-void App::overload_table_show() {
+void ClangFeature::overload_table_show() {
     const i64 i = build_problem_here();
-    if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
+    if (i < 0) return core_.notify("No build problem here: on its line, or picked in the Problems tab", 1);
+    const BuildProblem& p = core_.build_problems()[static_cast<size_t>(i)];
     const std::vector<OverloadCandidate> cands = overload_candidates(p.notes, line_of_file);
-    if (cands.empty()) return notify("This problem names no candidates (not an overload that was not resolved)", 1);
-    const std::string root = build_root();
+    if (cands.empty()) return core_.notify("This problem names no candidates (not an overload that was not resolved)", 1);
+    const std::string root = core_.build_root();
     std::string tsv = "#\tCandidate\tWhere\tWhy not\n";
     for (size_t k = 0; k < cands.size(); ++k) {
         const OverloadCandidate& c = cands[k];
@@ -1018,7 +1012,7 @@ void App::overload_table_show() {
                tsv_cell(short_type_names(c.why)) + "\n";
     }
     auto places = std::make_shared<std::vector<OverloadCandidate>>(cands);
-    clang_ui().last_said = std::to_string(cands.size()) + " candidates";
+    ui().last_said = std::to_string(cands.size()) + " candidates";
     // (The title: the message's first line, its first 48 characters, not cut
     // inside one: GCC's quotes are three bytes each in a UTF-8 locale.)
     std::string head = p.message.substr(0, p.message.find('\n'));
@@ -1027,7 +1021,7 @@ void App::overload_table_show() {
             head.resize(at);
             break;
         }
-    table_open_source(
+    core_.open_table(
         "Candidates: " + head,
         [tsv](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(tsv, "candidates.tsv", stop, [](u64, u64) {}, why);
@@ -1036,15 +1030,15 @@ void App::overload_table_show() {
             const size_t k = static_cast<size_t>(std::atoi(first.c_str()));
             if (k == 0 || k > places->size()) return;
             const OverloadCandidate& c = (*places)[k - 1];
-            if (!c.path.empty()) go_to_place(c.path, c.line, c.col ? c.col : 1);
+            if (!c.path.empty()) core_.go_to(c.path, c.line, c.col ? c.col : 1);
         });
 }
 
-void App::build_fix_apply() {
+void ClangFeature::build_fix_apply() {
     const i64 i = build_problem_here();
-    if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
-    if (p.fixes.empty()) return notify("The compiler gave no fix for this problem (it writes them with -fdiagnostics-parseable-fixits: \"Compile this file\" asks for them)", 1);
+    if (i < 0) return core_.notify("No build problem here: on its line, or picked in the Problems tab", 1);
+    const BuildProblem& p = core_.build_problems()[static_cast<size_t>(i)];
+    if (p.fixes.empty()) return core_.notify("The compiler gave no fix for this problem (it writes them with -fdiagnostics-parseable-fixits: \"Compile this file\" asks for them)", 1);
     LspWorkspaceEdit e;
     e.utf16 = false;
     for (const BuildFix& f : p.fixes) {
@@ -1055,20 +1049,18 @@ void App::build_fix_apply() {
         file->edits.push_back({f.l0 ? f.l0 - 1 : 0, f.c0 ? f.c0 - 1 : 0, f.l1 ? f.l1 - 1 : 0, f.c1 ? f.c1 - 1 : 0, f.text});
     }
     std::string said;
-    lsp_apply(e, &said);
-    clang_ui().last_said = "fixed: " + said;
-    notify("The compiler's fix: " + said);
+    core_.lsp_apply(e, &said);
+    ui().last_said = "fixed: " + said;
+    core_.notify("The compiler's fix: " + said);
 }
 
-void App::build_output_show() {
+void ClangFeature::build_output_show() {
     const i64 i = build_problem_here();
-    if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
-    const u64 id = build_problem_doc(static_cast<size_t>(i));
-    Pane* where = nullptr;
-    size_t at = 0;
-    Doc* d = id ? find_doc(id, &where, &at) : nullptr;
-    if (!d || !d->term) return notify("The output this problem was read from is gone", 1);
+    if (i < 0) return core_.notify("No build problem here: on its line, or picked in the Problems tab", 1);
+    const BuildProblem& p = core_.build_problems()[static_cast<size_t>(i)];
+    const u64 id = core_.build_problem_doc(static_cast<size_t>(i));
+    Doc* d = id ? core_.find_doc(id) : nullptr;
+    if (!d || !d->term) return core_.notify("The output this problem was read from is gone", 1);
     TermLines tl;
     TermTabs::lines(*d->term, &tl);
     // (Its line: the place and what it says, as the compiler wrote them; the
@@ -1077,9 +1069,9 @@ void App::build_output_show() {
     if (!p.path.empty()) place = leaf(p.path) + ":" + std::to_string(p.line) + (p.col ? ":" + std::to_string(p.col) : std::string()) + ":";
     std::string m = p.message.substr(0, std::min<size_t>(p.message.find('\n'), 40));
     size_t nth = 0;
-    const std::vector<BuildProblem>& bp = build_problems();
+    const std::vector<BuildProblem>& bp = core_.build_problems();
     for (size_t k = 0; k < static_cast<size_t>(i); ++k)
-        if (bp[k].path == p.path && bp[k].line == p.line && bp[k].col == p.col && build_problem_doc(k) == id) ++nth;
+        if (bp[k].path == p.path && bp[k].line == p.line && bp[k].col == p.col && core_.build_problem_doc(k) == id) ++nth;
     size_t found = std::string::npos;
     for (const std::string& what : {place, m}) {
         if (what.size() < 4) continue;
@@ -1087,42 +1079,40 @@ void App::build_output_show() {
         while ((found = tl.text.find(what, from)) != std::string::npos && seen < nth) from = found + 1, ++seen;
         if (found != std::string::npos) break;
     }
-    if (found == std::string::npos) return notify("This problem's line is no longer in the output (it keeps the last lines only)", 1);
+    if (found == std::string::npos) return core_.notify("This problem's line is no longer in the output (it keeps the last lines only)", 1);
     const u64 row = static_cast<u64>(std::upper_bound(tl.rows.begin(), tl.rows.end(), found) - tl.rows.begin()) - 1;
-    if (where) {
-        focus_pane(where);
-        tab_show(at);
-    }
-    panel_focus(false);
+    core_.show_doc(id);
+    core_.panel_focus(false);
     TermTabs::view_line(*d->term, tl.first + row, true);
-    clang_ui().last_said = "output line " + std::to_string(row);
-    dirty_ = true;
+    ui().last_said = "output line " + std::to_string(row);
+    core_.redraw();
 }
 
 // ---------------------------------------------------------------- includes, through the server
 
-void App::include_unused_remove() {
-    Doc& d = *pane_->doc;
-    if (lsp_->front() != d.id) return notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
+void ClangFeature::include_unused_remove() {
+    Doc& d = *core_.front_doc();
+    std::vector<Diagnostic> diags;
+    if (!core_.lsp_diagnostics(d.id, &diags)) return core_.notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
     // (clangd's "included header ... is not used directly", code "unused-includes".)
     std::vector<u64> lines;
     const Buffer& b = d.ed.buf;
-    for (const Diagnostic& x : lsp_->diagnostics())
+    for (const Diagnostic& x : diags)
         if (x.code == "unused-includes" || x.message.find("not used directly") != std::string::npos) lines.push_back(b.line_of(x.start));
     std::ranges::sort(lines);
     lines.erase(std::unique(lines.begin(), lines.end()), lines.end());
-    if (lines.empty()) return notify("No unused includes (as clangd says)");
+    if (lines.empty()) return core_.notify("No unused includes (as clangd says)");
     d.ed.begin_group();
     for (size_t k = lines.size(); k-- > 0;) {
         const u64 a = b.line_start(lines[k]), z = lines[k] + 1 < b.line_count() ? b.line_start(lines[k] + 1) : b.size();
         d.ed.replace(a, z, {});
     }
     d.ed.end_group();
-    clang_ui().last_said = std::to_string(lines.size()) + " removed";
-    notify("Removed " + std::to_string(lines.size()) + (lines.size() == 1 ? " unused include" : " unused includes"));
-    dirty_ = true;
+    ui().last_said = std::to_string(lines.size()) + " removed";
+    core_.notify("Removed " + std::to_string(lines.size()) + (lines.size() == 1 ? " unused include" : " unused includes"));
+    core_.redraw();
 }
 
-std::string App::clang_dump() { return clang_ui().last_said; }
+std::string ClangFeature::dump() { return ui().last_said; }
 
 }  // namespace blit

@@ -19,6 +19,9 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "apppython.hpp"
 #include "applibrary.hpp"
 #include "appdocsets.hpp"
 #include "appdevdocs.hpp"
@@ -810,7 +813,7 @@ void App::pydoc_open(const std::string& name) {
     std::string where = pane_ && pane_->doc && !pane_->doc->docs ? pane_->doc->ed.path : std::string();
     if (where.empty() && panel_root()) where = *panel_root();
     const std::string folder = where.empty() ? default_workdir() : parent_of(where);
-    const std::optional<PyFound> py = py_known(folder);
+    const std::optional<PyFound> py = python().known(folder);
     auto job = std::make_shared<ManJob>();
     job->title = job->name = name;
     job->what = "Python documentation";
@@ -870,7 +873,7 @@ void App::matlab_help(const std::string& name) {
     if (matlab_program().empty()) return notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
     notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
     auto said = std::make_shared<std::string>();
-    matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
+    matlab().eval("help " + name, [this, name, said](const MatlabSaid& e) {
         if (e.kind == MatlabSaid::kText) *said += e.text;
         if (e.kind != MatlabSaid::kEnd) return;
         // (Its links, <a href="matlab:...">x</a>, as their text.)
@@ -931,7 +934,7 @@ bool App::docs_lookup(u64 off) {
         if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return notify(word + " is a keyword of the language: no documentation of its own", 1), true;
         return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
     }
-    if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
+    if (py && notebooks().help_value(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
     } else if (py && docset_pages().lookup(word)) {
     } else if (py) pydoc_open(word);

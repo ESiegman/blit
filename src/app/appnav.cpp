@@ -13,6 +13,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "datafile.hpp"
@@ -94,7 +95,7 @@ void App::qf_set(std::string title, std::vector<ResultHit> items, const void* fr
 // The build's problems (those with a file) as the list.
 void App::qf_from_problems() {
     std::vector<ResultHit> items;
-    for (const BuildProblem& p : build_problems()) {
+    for (const BuildProblem& p : builds().build_problems()) {
         if (p.path.empty()) continue;
         ResultHit h;
         h.path = p.path, h.line = p.line ? p.line - 1 : 0, h.col = p.col ? p.col - 1 : 0;

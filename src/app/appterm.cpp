@@ -15,7 +15,10 @@
 #include <functional>
 
 #include "app.hpp"
+#include "apppython.hpp"
+#include "apptcl.hpp"
 #include "appforward.hpp"
+#include "builds.hpp"
 #include "buildscan.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -177,12 +180,12 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (command.empty() && !console) ide_term_env(s.dir, &s.env);  // (a shell's: `claude` run in it finds blit: appide.cpp)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
-    if (!command.empty() && !console) tcl_warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
+    if (!command.empty() && !console) tcl().warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).
     if (command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -192,7 +195,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     // there first) builds a pybind11 module for the project's Python, not
     // the system's (its .so then not one the project's Python can load).
     if (!command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (!is_remote(venv) ? fs_kind(venv + "/bin") == 2 : true) s.env.push_back("VIRTUAL_ENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -362,7 +365,7 @@ void App::term_sync() {
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
                 notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { term_report_problems(id); });
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
-                if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {
                     d.term_closed = true;
                     terms().tabs.say_ended(v, n.status, {});
@@ -373,15 +376,15 @@ void App::term_sync() {
                 for (auto& [text, level] : n.notices) notify(text, level);
                 if (d.title != n.title) {
                     d.title = std::move(n.title);
-                    build_crashes(d.id, d.title, {});
+                    builds().build_crashes(d.id, d.title, {});
                 }
-                if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 stream_plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
             if (!n.results.empty() || n.outcome) build_outcome(d.id, std::move(n.results), n.outcome ? &*n.outcome : nullptr);
-            if (n.progress) build_progress(d.id, *n.progress);
+            if (n.progress) builds().build_progress(d.id, *n.progress);
             if (!n.title.empty() && d.title != n.title) d.title = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;
@@ -729,9 +732,9 @@ TermView* App::py_console(bool keyboard) {
     std::string dir = root ? *root : default_workdir();
     if (const std::string& p = editing->doc->ed.path; !editing->doc->term && (p.ends_with(".py") || p.ends_with(".pyi")))
         if (const std::string near = parent_of(is_remote(p) ? p : full_path(p)); near.starts_with(dir + "/")) dir = near;
-    const std::optional<PyFound> py = py_known(dir);
+    const std::optional<PyFound> py = python().known(dir);
     if (!py) {
-        py_when(dir, [this, keyboard] {
+        python().when(dir, [this, keyboard] {
             TermView* v = py_console(keyboard);
             if (!v || py_code_.empty()) return;
             terms().tabs.python_code(*v, std::exchange(py_code_, {}));
@@ -1090,7 +1093,7 @@ void App::build_show_first_problem(u64 doc) {
     TermLines tl;
     TermTabs::lines(*d->term, &tl);
     u64 best = ~0ull;
-    const std::vector<BuildProblem>& found = build_problems();
+    const std::vector<BuildProblem>& found = builds().build_problems();
     for (size_t i = 0; i < found.size() && i < 64; ++i) {
         const BuildProblem& p = found[i];
         std::vector<std::string> said;
@@ -1158,7 +1161,7 @@ void App::term_report_problems(u64 doc) {
     std::vector<BuildProblem> found = std::move(scan.found());
     if (found.empty()) return notify("Nothing in " + from->title + "'s lines reads as a problem", 1);
     const size_t n = found.size();
-    build_given("Terminal: " + from->title, "terminal", std::move(found));
+    builds().build_given("Terminal: " + from->title, "terminal", std::move(found));
     notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + from->title + ", in the Problems tab");
 }
 

@@ -46,6 +46,9 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "apptest.hpp"
+#include "appclang.hpp"
+#include "appinstall.hpp"
 #include "appsize.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
@@ -999,7 +1002,7 @@ void App::lab_follow() {
     const bool live = build_live();
     if (u.was_live && !live) {  // a run ended: when, and how
         u.built_at = static_cast<i64>(std::time(nullptr));
-        u.built_failed = build_failed() != 0 || build_counts_.errors > 0;
+        u.built_failed = builds().build_failed() != 0 || build_counts_.errors > 0;
         ++u.gen;
     }
     if (live != u.was_live) ++u.gen;
@@ -1093,7 +1096,7 @@ bool App::lab_ready(int kind) const {
 
 bool App::lab_run(const std::string& command) {
     if (command.starts_with("\x04")) {
-        install_offer(command.substr(1), "");
+        installs().offer(command.substr(1), "");
         return true;
     }
     return command_by_title(command);
@@ -1374,11 +1377,11 @@ void App::events_tick() {
     if (u.ev_live && !live) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
-        if ((errors || build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
+        if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
-    const bool stopped = debug_stopped(), running = debug_running();
+    const bool stopped = debug_stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {
         u.saved_open = panel_px() > 0;
         u.saved_tab = panel_tab();
@@ -1420,7 +1423,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
         for (int i = 0; i < 3; ++i) card[i] = c.bg[i];
     }
     card[3] = 1;
-    const std::vector<BuildGroup>& groups = build_groups();
+    const std::vector<BuildGroup>& groups = builds().build_groups();
     (void)groups;
     // A heading: how many, and how many boards are plugged in.
     {
@@ -2235,7 +2238,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         const Doc* asm_doc = asm_tab_of(&d);
         for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
-                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, test_gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
+                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
     }
     if (key != u.insp_key) {
@@ -2397,7 +2400,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     if (u.periph_key != pkey) {
                         u.periph_key = pkey;
                         u.periph_lines.clear();
-                        debug_periph_hover(periph, reg, [this, pkey](std::vector<std::string> lines) {
+                        dbg().debug_periph_hover(periph, reg, [this, pkey](std::vector<std::string> lines) {
                             if (!lab_ || lab_->periph_key != pkey) return;
                             lab_->periph_lines = std::move(lines);
                             ++lab_->more_gen;
@@ -2651,7 +2654,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                         u.layouts.clear();
                         u.layout_why.clear();
                         std::string why;
-                        u.layout_busy = struct_layout_ask(d, names, types, "-inspector", [this, lk](std::vector<RecordLayout> all, std::string first) {
+                        u.layout_busy = clang_tools().struct_layout_ask(d, names, types, "-inspector", [this, lk](std::vector<RecordLayout> all, std::string first) {
                             if (!lab_) return;
                             LabUi& v = *lab_;
                             v.layout_busy = false;
@@ -3218,7 +3221,7 @@ bool App::lab_mouse_down(int px, int py) {
             break;
         }
         if (s.command == "\x06layout") {  // the record's every row: the command's table
-            struct_layout_show();
+            clang_tools().struct_layout_show();
             break;
         }
         if (s.command.starts_with("\x06")) {  // the other sections' things to do: "\x06NAME[:ARG]"
@@ -3229,16 +3232,16 @@ bool App::lab_mouse_down(int px, int py) {
             if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
             else if (what == "stack") stack_depth().show();
             else if (what == "asm") asm_open();
-            else if (what == "watch") debug_watch_add(arg);
-            else if (what == "live") debug_live_add_many({arg});
+            else if (what == "watch") dbg().debug_watch_add(arg);
+            else if (what == "live") dbg().debug_live_add_many({arg});
             else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
             else if (what == "actions") lsp_actions();
             else if (what == "include") lsp_actions_only(2);
-            else if (what == "test") test_run({std::strtoul(arg.c_str(), nullptr, 10)});
+            else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
             else if (what == "commit") git_open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
             else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
-            else if (what == "includers") includers_show();
-            else if (what == "compile") compile_command_show();
+            else if (what == "includers") clang_tools().includers_show();
+            else if (what == "compile") clang_tools().compile_command_show();
             else if (what == "imports") py_imports().show();
             break;
         }
@@ -3327,9 +3330,9 @@ const App::CompileFacts* App::compile_facts(const std::string& path) {
     if (kept.path == path) return kept.ok ? &kept : nullptr;
     kept = {};
     kept.path = path;
-    CppCommand c;
+    ClangFeature::CppCommand c;
     std::string why;
-    if (!cpp_command(path, &c, &why, false)) {
+    if (!clang_tools().cpp_command(path, &c, &why, false)) {
         kept.why = why;
         return nullptr;
     }
@@ -3432,7 +3435,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 };
             };
             // (Asked again at the next change when the debugger cannot be asked yet: its frames not in.)
-            if (debug_inspect_value(word, [this, key, word, gen](bool ok, std::string value, std::string type) {
+            if (dbg().debug_inspect_value(word, [this, key, word, gen](bool ok, std::string value, std::string type) {
                 if (!lab_ || lab_->live_key != key) return;
                 LabUi& v = *lab_;
                 if (!ok) {
@@ -3451,8 +3454,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             // each in the debugger's own language. One a value cannot answer is not said.)
             const LiveAsk ask = live_asks(f.lang, word);
             if (u.live_key == key) {
-                if (!ask.where.empty()) debug_inspect_value(ask.where, set(&LabUi::live_addr));
-                if (!ask.size.empty()) debug_inspect_value(ask.size, set(&LabUi::live_size));
+                if (!ask.where.empty()) dbg().debug_inspect_value(ask.where, set(&LabUi::live_addr));
+                if (!ask.size.empty()) dbg().debug_inspect_value(ask.size, set(&LabUi::live_size));
             }
         }
         f.head("Live", "stopped");
@@ -3617,7 +3620,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     }
     {
         size_t shown = 0;
-        const std::vector<BuildProblem>& probs = build_problems();
+        const std::vector<BuildProblem>& probs = builds().build_problems();
         for (const BuildProblem& bp : probs) {
             if (shown >= 4 || f.word.size() < 2) break;
             const bool linky = bp.message.find("undefined reference") != std::string::npos || bp.message.find("multiple definition") != std::string::npos ||
@@ -3683,7 +3686,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // Its tests: how much of it the last run with coverage ran, the most
     // suspect line a located fault found in it, the tests about it.
     {
-        const FileCoverage* cov = body ? test_coverage_file(f.path) : nullptr;
+        const FileCoverage* cov = body ? testing().coverage_file(f.path) : nullptr;
         std::vector<u32> hit, missed;
         if (cov) {
             for (const u32 l : cov->hit)
@@ -3692,8 +3695,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 if (l >= ext.first && l <= ext.second) missed.push_back(l);
         }
         u32 suspect_line = 0;
-        const double suspect = body ? test_suspect_in(f.path, ext.first, ext.second, &suspect_line) : 0;
-        const auto tests = tests_about(f.word, f.path, 6);
+        const double suspect = body ? testing().suspect_in(f.path, ext.first, ext.second, &suspect_line) : 0;
+        const auto tests = testing().tests_about(f.word, f.path, 6);
         if (!hit.empty() || !missed.empty() || suspect > 0 || !tests.empty()) {
             f.head("Tests", tests.empty() ? std::string() : std::to_string(tests.size()) + " about it");
             if (!hit.empty() || !missed.empty()) {
@@ -3731,7 +3734,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         std::set<std::string> remark_codes;
         if (remarks_kept_)
             for (const auto& [tgt, r] : *remarks_kept_) remark_codes.insert(r.pass + "/" + r.name);
-        for (const BuildProblem& bp : build_problems())
+        for (const BuildProblem& bp : builds().build_problems())
             if (bp.path == f.path && bp.line >= ext.first && bp.line <= ext.second && !remark_codes.contains(bp.code) &&
                 std::ranges::none_of(found, [&](const Found& x) { return x.line == bp.line && x.text == bp.message; }))
                 found.push_back({bp.line, bp.severity, bp.message, bp.code});

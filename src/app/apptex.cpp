@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "pdftabs.hpp"
@@ -98,7 +99,7 @@ void App::tex_build_root(const std::string& file) {
     tex_built_.insert(root);
     const std::string cmd = tex_build_command(leaf(root), program);
     const Pane* const editing = pane_;
-    const u64 term = build_command(folder_of(root), cmd, (tex_is_typst(root) ? "Typst: " : "LaTeX: ") + leaf(root));
+    const u64 term = builds().build_command(folder_of(root), cmd, (tex_is_typst(root) ? "Typst: " : "LaTeX: ") + leaf(root));
     if (pane_ != editing) focus_pane(const_cast<Pane*>(editing));
     ended_then_[term] = [this, root](int status) {
         const bool again = tex_building_[root];

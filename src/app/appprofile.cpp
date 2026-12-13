@@ -22,7 +22,10 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appcoz.hpp"
+#include "builds.hpp"
+#include "debugger.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -462,7 +465,7 @@ void App::prof_take(const std::string& program, const std::string& args, const s
 }
 
 void App::folder_left(const std::string& was, const std::string& now) {
-    debug_forget(was, now);
+    dbg().debug_forget(was, now);
     const ProfUi& u = *profui_;
     auto in = [](const std::string& p, const std::string& dir) { return !dir.empty() && (p == dir || p.starts_with(dir + "/")); };
     const std::string& p = u.program.empty() ? u.matlab : u.program;
@@ -546,7 +549,7 @@ void App::prof_record(bool built) {
     }
     std::string program = u.program;
     if (u.job || program.empty()) return;
-    if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
+    if (!built) return builds().build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
     if (u.matlab.empty() && !u.given) {
@@ -577,7 +580,7 @@ void App::prof_record(bool built) {
     // (A Python program: its Python's profilers, with the project's Python.)
     if (python_program(program)) {
         const std::string dir = !u.cwd.empty() ? u.cwd : !build_root().empty() ? build_root() : program.starts_with("-m ") ? build_root() : parent_of(program);
-        const std::optional<PyFound> py = py_known(dir);
+        const std::optional<PyFound> py = python().known(dir);
         r.python = py && !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
     }

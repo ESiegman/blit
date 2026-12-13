@@ -1,0 +1,116 @@
+#pragma once
+// The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp,
+// apphdlcheck.cpp, appschematic.cpp): its index and file list (here or on
+// another machine), the hierarchy, its signals in the waves, the netlist,
+// its blocks and clock domains, its checks and lint, instances put in, and
+// the schematic: a feature of its own, through AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+class Font;
+struct LspServer;
+struct FileList;
+struct FrameDesc;
+struct HdlIndex;
+struct HdlNetUi;
+struct HdlWaveMap;
+struct Netlist;
+struct SchView;
+struct WaveView;
+
+// A row of a signal's drivers and loads from beyond its module's own lines
+// (HdlFeature::hdl_drivers_text's `more`): 0 drives, 1 wired, 2 reads.
+struct HdlDriverRow {
+    u8 kind = 0;
+    std::string item, file;
+    u32 line = 0, col = 0;
+};
+
+// The design's sources, as yosys reads them (HdlFeature::hdl_sources).
+struct HdlSources {
+    std::string root;  // where yosys runs, and the sources' paths are from
+    std::vector<std::string> files, incdirs, defines;
+    std::string top;   // (empty: the one yosys finds)
+    bool listed = false;  // (from the project's file list)
+};
+
+class HdlFeature {
+public:
+    explicit HdlFeature(AppCore& core) : core_(core) {}
+    void hdl_list_check(const std::string& path);
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
+    std::shared_ptr<const HdlIndex> hdl_index_now();
+    void file_gone(const std::string& path);  // apphdl.cpp: a file no longer on disk: the problems found in it (a file list's) gone
+    void hdl_far_done();                                                     // (Wake::kHdl)
+    bool hdl_far_busy() const;
+    bool hdl_wait_far(std::function<void()> then);  // (true: the design is another machine's, still to come; then run once it has)
+    bool hdl_text(const std::string& file, std::string* text);
+    void hdl_hierarchy();
+    void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
+    void hdl_server_args(LspServer* s);
+    void bd_show();  // "Show the block design…"
+    void hdl_lint_done();  // (Wake::kHdlLint)
+    void hdl_insert_instance();
+    void hdl_connect_ports(bool all);
+    void hdl_wave_add(const std::string& module, const std::string& name);
+    void hdl_wave_add_here();
+    void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
+    bool hdl_net_busy() const;
+    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
+    void hdl_drivers_here();
+    void hdl_drivers_path(const std::string& path);
+    void hdl_wave_marks(FrameDesc& fd, Font& font);
+    void schematic_wave_follow();  // (each frame) a state machine on show lit at the state the waves' cursor is in
+    std::string hdl_wave_marks_dump();
+    void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)
+    void schematic_here();  // the module the cursor is in, the signal or instance at the cursor chosen
+    void schematic_done();                         // (Wake::kSchematic)
+    bool schematic_key(const SDL_KeyboardEvent& k);
+    bool schematic_idle() const;                   // (tests) nothing being made
+    std::string schematic_dump();                  // (tests) the tab in front's schematic
+    bool schematic_click(Doc& d, float px, float py);  // a click on a node (window pixels): it chosen
+    bool schematic_node_at(const std::string& name, float* x, float* y);  // (tests) where a node is in the window, in points
+    void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
+    void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
+
+private:
+    struct HdlCheckUi;
+    struct HdlWaves;
+    struct SchUi;
+    struct HdlUi;
+    bool hdl_far(const std::string& root, std::function<void()> then = {}, bool again = false);  // another machine's design read (false: still to come; again: read once more first)
+    void hdl_list_problems(const std::string& list, const struct FileList& fl);
+    std::vector<std::string> hdl_far_files();  // another machine's design's sources, as last read  // a source's text: its tab's, another machine's as read, else the disk's
+    std::vector<std::string> hdl_hier_texts();
+    bool hdl_hier_side(int index, bool right);
+    void hdl_hier_tops();
+    void hdl_source_check(const std::string& path);
+    const struct HdlWaveMap* hdl_wave_map(struct WaveView& v, u64 doc, std::shared_ptr<const struct HdlIndex> ix = nullptr);
+    bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
+    void hdl_drivers(const std::string& module, const std::string& name);       // through the design, else as hdl_drivers_text
+    void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
+    void hdl_flat_netlist(std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
+    bool hdl_sources(HdlSources* out);
+    bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
+    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
+    void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
+    AppCore& core_;
+    std::shared_ptr<HdlCheckUi> hdlcheck_;
+    std::shared_ptr<HdlWaves> hdlw_;
+    std::shared_ptr<SchUi> schui_;
+    std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs
+    std::shared_ptr<HdlUi> hdl_;
+};
+
+}  // namespace blit

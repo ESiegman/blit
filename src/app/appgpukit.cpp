@@ -30,6 +30,9 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appcmake.hpp"
+#include "builds.hpp"
+#include "appmachine.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
@@ -306,7 +309,7 @@ void App::gpu_devices_set(const std::string& root, std::string ids) {
     notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->machine) machine_fill(*d);
+            if (d->machine) machine().fill(*d);
 }
 
 // The GPUs the project's runs see, in words for the Machine tab ("" all).
@@ -635,7 +638,7 @@ void App::port_lint_text(const std::string& path, const std::string& text, bool 
         p.path = path, p.line = h.line, p.col = h.col, p.severity = 2, p.code = h.code, p.message = h.message;
         found.push_back(std::move(p));
     }
-    build_given("Porting lint: " + file_name(path), "porting lint", std::move(found));
+    builds().build_given("Porting lint: " + file_name(path), "porting lint", std::move(found));
 }
 
 // ---------------------------------------------------------------- sweeps
@@ -897,7 +900,7 @@ std::string App::gpukit_dump(const std::string& what) {
         LspServer s;
         s.name = "clangd";
         s.command = {"clangd"};
-        cmake_server_args(&s);
+        cmake().server_args(&s);
         std::string out;
         for (const std::string& w : s.command) out += (out.empty() ? "" : " ") + w;
         for (const std::string& w : s.command)

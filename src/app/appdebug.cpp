@@ -15,10 +15,15 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
+#include "appcmake.hpp"
+#include "appnotebook.hpp"
+#include "apppython.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
+#include "builds.hpp"
 #include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
@@ -164,13 +169,13 @@ struct App::DebugUi final : Debugger::Host {
     std::string term_tty(u64 doc) override { return app.term_tty(doc); }
     const BuildTask* run_config() override { return app.run_config(); }
     std::string build_program() override { return app.build_program(); }
-    std::vector<std::string> build_programs() override { return app.build_programs(); }
-    const BuildTask* board_config() override { return app.board_config(); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
+    std::vector<std::string> build_programs() override { return app.cmake().programs(); }
+    const BuildTask* board_config() override { return app.builds().board_config(); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
     bool build_first_busy() override { return app.build_first_busy(); }
     void build_first_settle() override { app.build_first_settle(); }
-    bool build_ready_for(const std::string& root) override { return app.build_ready_for(root); }
-    void build_when_ready(std::function<void()> go) override { app.build_when_ready(std::move(go)); }
+    bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
+    void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
     void flash_board(std::function<void(bool)> then) override { app.flash_board(FlashMode::kFlash, false, std::move(then)); }
     bool flash_busy() override { return app.flash_busy(); }
     void flash_forget() override { app.flash_forget(); }
@@ -178,11 +183,11 @@ struct App::DebugUi final : Debugger::Host {
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
     bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt_session_ready(c, elf, preset, std::move(go)); }
-    std::string py_adapter(const std::string& dir, std::string* python) override { return app.py_adapter(dir, python); }
-    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.py_debug_ready(dir, std::move(then)); }
-    std::string py_debugpy_why(const std::string& remote) override { return app.py_debugpy_why(remote); }
+    std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
+    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
+    std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
     std::string python_exe(const std::string& root) override {
-        const std::optional<PyFound> py = app.py_known(root);
+        const std::optional<PyFound> py = app.python().known(root);
         return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string();
     }
     std::vector<std::string> pytest_args() override { return command_words(app.cfg_.python_pytest_args); }
@@ -295,12 +300,12 @@ bool App::debug_gutter_click(const SDL_MouseButtonEvent& b) {
     const u64 line = line_of_row(static_cast<u64>(y / ch));
     if (line >= d.ed.buf.line_count()) return false;
     if (!debug_gutter(d, line)) {
-        if (test_gutter(d, line)) return false;
+        if (testing().gutter(d, line)) return false;
         if (const Folds* f = folds_on(); f && f->header(line)) return false;
     }
     // (With Alt, a breakpoint there disabled or enabled again.)
-    if (!disasm && (SDL_GetModState() & SDL_KMOD_ALT) && std::ranges::contains(debug_break_lines(d), line)) return debug_enable_break(static_cast<i64>(line)), true;
-    debug_toggle_break(static_cast<i64>(line));
+    if (!disasm && (SDL_GetModState() & SDL_KMOD_ALT) && std::ranges::contains(debug_break_lines(d), line)) return dbg().debug_enable_break(static_cast<i64>(line)), true;
+    dbg().debug_toggle_break(static_cast<i64>(line));
     return true;
 }
 // The debug console's tab, the keyboard on it: in the terminals' split
@@ -343,7 +348,7 @@ void App::debug_console(bool toggle) {
     focus_pane(where);
     panel_focus(false);
     u.dbg.debug_console_typing();
-    debug_console_fill(true);
+    dbg().debug_console_fill(true);
     dirty_ = true;
 }
 // The line it stopped on and the values, in each view.
@@ -387,49 +392,29 @@ bool App::debug_board_holding(const std::string& what, bool again, std::function
     // ST's shared ST-LINK server, write under the session.)
     find_choose_item("Debugging " + name + " holds the probe", {"Don't", "Stop debugging, " + what + (again ? ", then debug again" : "")}, [this, again, go](int i) {
         if (i != 1) return;
-        debug_end();
-        if (again) return debug_board(false);  // (built, flashed, debugged: once the probe is let go of)
+        dbg().debug_end();
+        if (again) return dbg().debug_board(false);  // (built, flashed, debugged: once the probe is let go of)
         debug_board_free(go);
     });
     return true;
 }
-void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
-    debugui_->dbg.debug_take(program, args, cwd, env, how, from);
-}
-void App::debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) { debugui_->dbg.debug_take_once(program, args, cwd, env); }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
-void App::debug_forget(const std::string& was, const std::string& now) { debugui_->dbg.debug_forget(was, now); }
 
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 
-bool App::debug_running() const { return debugui_->dbg.debug_running(); }
 u64 App::debug_stops() const { return debugui_ ? debugui_->dbg.debug_stops() : 0; }
 bool App::debug_stopped() const { return debugui_ && debugui_->dbg.debug_stopped(); }
-std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
-void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
-void App::debug_edit_break(int part) { debugui_->dbg.debug_edit_break(part); }
-void App::debug_breaks_every(bool remove) { debugui_->dbg.debug_breaks_every(remove); }
-void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
-bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debugui_->dbg.debug_chosen_break(at, path, line); }
-void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }
-bool App::debug_temp_break(u32 line) { return debugui_->dbg.debug_temp_break(line); }
-void App::debug_temp_clear() { debugui_->dbg.debug_temp_clear(); }
-void App::debug_temp_drop(const std::string& path, u32 line) { debugui_->dbg.debug_temp_drop(path, line); }
 std::vector<u32> App::debug_temp_lines(const std::string& path) const { return debugui_ ? debugui_->dbg.debug_temp_lines(path) : std::vector<u32>{}; }
 bool App::debug_stop_place(std::string* path, u32* line) const { return debugui_ && debugui_->dbg.debug_stop_place(path, line); }
-void App::debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message) { debugui_->dbg.debug_breaks_said(path, asked, ok, answers, message); }
-void App::debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves) { debugui_->dbg.debug_breaks_moved(path, moves); }
-void App::debug_break_event(const json::Value& body) { debugui_->dbg.debug_break_event(body); }
-std::string App::debug_session_text() const { return debugui_->dbg.debug_session_text(); }
 void App::debug_session_take(const std::vector<std::string>& lines) {
     if (debugui_) debugui_->dbg.debug_session_take(lines);
 }
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
-    if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    if (const BuildTask* c = run_config(); c && c->foreign && !dbg().debug_running() && !trusted_for(build_root(), *c)) return;
     // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,
     // what it gives the debugger shown; Not now debugs without it, trust.hpp.)
-    if (const std::string* root = panel_root(); root && !root->empty() && !is_remote(*root) && !debug_running() && folder_held_back(*root))
+    if (const std::string* root = panel_root(); root && !root->empty() && !is_remote(*root) && !dbg().debug_running() && folder_held_back(*root))
         for (const char* f : {".gdbinit", ".lldbinit"}) {
             std::string text;
             if (!fs_read(*root + "/" + f, &text, 2048)) continue;
@@ -441,14 +426,14 @@ void App::debug_start() {
     // F5 in a Python file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.
-    if (const BuildTask* c = run_config(); c && !debug_running() && pane_ && pane_->doc && pane_->doc->ed.path.ends_with(".py") && !debug_break_lines(*pane_->doc).empty()) {
+    if (const BuildTask* c = run_config(); c && !dbg().debug_running() && pane_ && pane_->doc && pane_->doc->ed.path.ends_with(".py") && !debug_break_lines(*pane_->doc).empty()) {
         const std::string path = full_path(pane_->doc->ed.path);
         const bool python = c->program.starts_with("-m ") || c->program.ends_with(".py");
         if (python && c->program != path) {
             const std::string name = path.substr(path.find_last_of('/') + 1);
             find_choose_item("Debug", {"This file, " + name, "The run configuration " + c->name}, [this, path](int i) {
                 if (i == 0) {
-                    debug_take_once(path, "", parent_of(path), {});
+                    dbg().debug_take_once(path, "", parent_of(path), {});
                     debugui_->dbg.debug_start();
                 } else if (i == 1) {
                     debugui_->dbg.debug_start();
@@ -459,30 +444,7 @@ void App::debug_start() {
     }
     debugui_->dbg.debug_start();
 }
-bool App::debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter) { return debugui_->dbg.debug_open(near, dir, python, adapter); }
-void App::debug_pytest(const std::string& root, const std::string& id) { debugui_->dbg.debug_pytest(root, id); }
-void App::debug_begin(const std::string& request, const std::string& arguments) { debugui_->dbg.debug_begin(request, arguments); }
-void App::debug_send_after() { debugui_->dbg.debug_send_after(); }
-void App::debug_launch() { debugui_->dbg.debug_launch(); }
-const BuildTask* App::debug_board_config() { return debugui_->dbg.debug_board_config(); }
-void App::debug_board(bool attach) { debugui_->dbg.debug_board(attach); }
-void App::debug_board_under_reset() { debugui_->dbg.debug_board_under_reset(); }
-bool App::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) { return debugui_->dbg.debug_board_plan(attach, c, elf, plan); }
-std::string App::debug_board_dump(bool attach) { return debugui_->dbg.debug_board_dump(attach); }
-void App::debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach) { debugui_->dbg.debug_board_begin(c, plan, elf, attach); }
-std::string App::debug_board_name() const { return debugui_->dbg.debug_board_name(); }
 bool App::debug_board_stopped(const json::Value& body) { return debugui_->dbg.debug_board_stopped(body); }
-void App::debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then) { debugui_->dbg.debug_variables(ref, named, std::move(then)); }
-void App::debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then) { debugui_->dbg.debug_registers(frame, std::move(then)); }
-void App::debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then) { debugui_->dbg.debug_read_words(addr, count, std::move(then)); }
-void App::debug_fault_look() { debugui_->dbg.debug_fault_look(); }
-void App::debug_fault_cm(u64 gen) { debugui_->dbg.debug_fault_cm(gen); }
-void App::debug_fault_done(u64 gen) { debugui_->dbg.debug_fault_done(gen); }
-void App::debug_fault_take() { debugui_->dbg.debug_fault_take(); }
-void App::debug_fault_open() { debugui_->dbg.debug_fault_open(); }
-void App::debug_fault_fill(bool fresh) { debugui_->dbg.debug_fault_fill(fresh); }
-void App::debug_fault_relayout() { debugui_->dbg.debug_fault_relayout(); }
-bool App::debug_fault_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_fault_key(k); }
 void App::debug_periph_open() {
     debugui_->dbg.debug_periph_open();
     // (No SVD for the chip: its core's registers alone. The chip's pack has
@@ -495,21 +457,14 @@ bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
     term_drop_text_ = true;  // (a key's text, h, r, p or /, is not typed after it)
     return true;
 }
-std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
 bool App::debug_board_stopped() { return debugui_ && debugui_->dbg.debug_board_stopped(); }
 std::string App::debug_fault_title() { return debugui_ ? debugui_->dbg.debug_fault_title() : std::string(); }
 const Svd* App::debug_svd_now() { return debugui_ && debugui_->dbg.debug_board_stopped() ? debugui_->dbg.debug_svd() : nullptr; }
-void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) { debugui_->dbg.debug_read_bytes(addr, len, std::move(then)); }
-void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }
-void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
-void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
-void App::debug_live_add_many(const std::vector<std::string>& exprs) { debugui_->dbg.debug_live_add_many(exprs); }
 bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     if (!debugui_->dbg.debug_live_key(k) && !debugui_->dbg.debug_signals_key(k)) return false;  // (the live watch's, the signals tab's)
     term_drop_text_ = true;
     return true;
 }
-std::string App::debug_live_dump() { return debugui_->dbg.debug_live_dump(); }
 std::string App::debug_agent_json(std::string_view what) {
     if (!debugui_) return R"({"ok":true,"state":"idle","note":"no debug session"})";
     return debugui_->dbg.agent_json(what);
@@ -536,28 +491,7 @@ void App::debug_probe_here() {
     }
     debugui_->dbg.debug_probe(e);
 }
-void App::debug_probes_clear() { debugui_->dbg.debug_probes_clear(); }
-std::string App::debug_probe_dump() { return debugui_->dbg.debug_probe_dump(); }
 std::vector<Debugger::ProbeNote> App::debug_probe_notes(u32 vi) const { return debugui_ ? debugui_->dbg.debug_probe_notes(vi) : std::vector<Debugger::ProbeNote>{}; }
-void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
-void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
-std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }
-bool App::debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then) { return debugui_->dbg.debug_inspect_value(expr, std::move(then)); }
-bool App::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) { return debugui_->dbg.debug_hover_value(expr, std::move(then)); }
-bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
-void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }
-std::string App::debug_fault_dump(bool report) { return debugui_->dbg.debug_fault_dump(report); }
-bool App::debug_fault_line(const std::string& name) { return debugui_->dbg.debug_fault_line(name); }
-std::string App::debug_disasm_dump() { return debugui_->dbg.debug_disasm_dump(); }
-void App::debug_restart() { debugui_->dbg.debug_restart(); }
-std::string App::debug_in_terminal(const std::string& arguments) { return debugui_->dbg.debug_in_terminal(arguments); }
-void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
-void App::debug_ranks() { debugui_->dbg.debug_ranks(); }
-void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
-void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
-void App::debug_pyspy_pick() { debugui_->dbg.debug_pyspy_pick(); }
-void App::debug_py_listen_pick() { debugui_->dbg.debug_py_listen_pick(); }
-void App::debug_py_listen_wait(const std::string& host, i64 port, int wait_s) { debugui_->dbg.debug_py_listen(host, port, wait_s); }
 // "Debug the CMake configure": the active build folder's (else build/) configured under CMake's debugger.
 void App::cmake_debug() {
     const std::string root = build_root();
@@ -566,70 +500,17 @@ void App::cmake_debug() {
     if (build.empty()) build = root + "/build";
     debugui_->dbg.debug_cmake(root, build);
 }
-void App::debug_py_attach_pick() { debugui_->dbg.debug_py_attach_pick(); }
-void App::debug_native_too() { debugui_->dbg.debug_native_too(); }
-void App::debug_rr_record() { debugui_->dbg.debug_rr_record(); }
-void App::debug_rr_pick() { debugui_->dbg.debug_rr_pick(); }
-void App::debug_rr_replay(const std::string& trace) { debugui_->dbg.debug_rr_replay(trace); }
-void App::debug_reverse(const std::string& how) { debugui_->dbg.debug_reverse(how); }
-void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }
-void App::debug_send_functions() { debugui_->dbg.debug_send_functions(); }
-void App::debug_break_function() { debugui_->dbg.debug_break_function(); }
-void App::debug_set_value(u32 var) { debugui_->dbg.debug_set_value(var); }
-void App::debug_watch_writes(u32 var) { debugui_->dbg.debug_watch_writes(var); }
-void App::debug_send_data() { debugui_->dbg.debug_send_data(); }
-void App::debug_run_to_cursor() { debugui_->dbg.debug_run_to_cursor(); }
-void App::debug_jump_to_cursor() { debugui_->dbg.debug_jump_to_cursor(); }
-bool App::debug_disasm_front() const { return debugui_->dbg.debug_disasm_front(); }
-void App::debug_disasm_open() { debugui_->dbg.debug_disasm_open(); }
-void App::debug_log_open() { debugui_->dbg.debug_log_open(); }
-void App::debug_waves_open() { debugui_->dbg.debug_waves_open(); }
-void App::debug_vregs_open() { debugui_->dbg.debug_vregs_open(); }
-void App::debug_lanevals_open() { debugui_->dbg.debug_lanevals_open(); }
-void App::debug_disp_open() { debugui_->dbg.debug_disp_open(); }
-bool App::debug_waves_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_waves_key(k); }
-void App::debug_toggle_hip_errors() { debugui_->dbg.debug_toggle_hip_errors(); }
-void App::debug_disasm_ask(bool from_ip) { debugui_->dbg.debug_disasm_ask(from_ip); }
-void App::debug_send_instructions() { debugui_->dbg.debug_send_instructions(); }
-void App::debug_memory_pick() { debugui_->dbg.debug_memory_pick(); }
-void App::debug_memory_at(const std::string& expr, const std::string& name) { debugui_->dbg.debug_memory_at(expr, name); }
 void App::debug_target(std::string* program, std::string* args, std::string* cwd) const {
     if (debugui_) debugui_->dbg.debug_target(program, args, cwd);
 }
-void App::debug_memory_open(u64 addr, const std::string& name) { debugui_->dbg.debug_memory_open(addr, name); }
-void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) { debugui_->dbg.debug_memory_show(addr, std::move(now), line, byte); }
-void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }
-void App::debug_memory_ask(i64 line, i32 byte) { debugui_->dbg.debug_memory_ask(line, byte); }
-void App::debug_memory_write() { debugui_->dbg.debug_memory_write(); }
-void App::debug_memory_type() { debugui_->dbg.debug_memory_type(); }
-void App::debug_memory_as(bool picture) { debugui_->dbg.debug_memory_as(picture); }
-void App::debug_memory_units() { debugui_->dbg.debug_memory_units(); }
-void App::debug_memory_save() { debugui_->dbg.debug_memory_save(); }
-void App::debug_disasm_at() { debugui_->dbg.debug_disasm_at(); }
-void App::debug_end() { debugui_->dbg.debug_end(); }
-void App::debug_park() { debugui_->dbg.debug_park(); }
-void App::debug_switch(size_t i) { debugui_->dbg.debug_switch(i); }
-void App::debug_each_other(const std::function<void()>& fn) { debugui_->dbg.debug_each_other(fn); }
-void App::debug_start_another() { debugui_->dbg.debug_start_another(); }
-void App::debug_sync_session(bool* stopped) { debugui_->dbg.debug_sync_session(stopped); }
-void App::debug_command(const std::string& what) { debugui_->dbg.debug_command(what); }
-void App::debug_frame(u32 i, bool show) { debugui_->dbg.debug_frame(i, show); }
-void App::debug_stack() { debugui_->dbg.debug_stack(); }
-void App::debug_thread(u32 i) { debugui_->dbg.debug_thread(i); }
-void App::debug_name_waves() { debugui_->dbg.debug_name_waves(); }
-void App::debug_watch_eval() { debugui_->dbg.debug_watch_eval(); }
-void App::debug_watch_add(const std::string& expr) { debugui_->dbg.debug_watch_add(expr); }
-void App::debug_expand(u32 i) { debugui_->dbg.debug_expand(i); }
-void App::debug_sync() { debugui_->dbg.debug_sync(); }
-void App::debug_evaluate(const std::string& start) { debugui_->dbg.debug_evaluate(start); }
 
 // "Show the array at the cursor as a picture": paused under debugpy, the
 // array saved by the program itself in the frame chosen (Debugger::
 // debug_picture); else a notebook's kernel's (nb_value_at_cursor). It opens
 // in the inspector (inspect.hpp).
 void App::array_picture() {
-    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? nb_value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? notebooks().value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     notify("Working out " + expr + "\xE2\x80\xA6");
     debugui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
@@ -660,7 +541,7 @@ void App::value_table(const std::string& expr, bool plot) {
 // list, a Series) as a table, its values plotted under it.
 void App::value_plot() {
     if (!debugui_ || !debugui_->dbg.debug_python_paused()) return notify("No Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     value_table(expr, true);
 }
@@ -669,35 +550,14 @@ void App::value_plot() {
 // else a notebook's kernel's.
 void App::value_at_cursor() {
     if (debugui_ && debugui_->dbg.debug_python_paused() && !pane_->doc->nb) {
-        const std::string expr = expr_at_cursor();
+        const std::string expr = notebooks().expr_at_cursor();
         if (expr.empty()) return notify("No name at the cursor", 1);
         return value_table(expr);
     }
-    nb_value_at_cursor();
+    notebooks().value_at_cursor();
 }
 
-void App::debug_complete(const std::string& typed) { debugui_->dbg.debug_complete(typed); }
-void App::debug_panel_draw(struct TextBox& box, bool focused) { debugui_->dbg.debug_panel_draw(box, focused); }
-void App::debug_do(u32 i) { debugui_->dbg.debug_do(i); }
-void App::debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { debugui_->dbg.debug_panel_click(row, col, b); }
-bool App::debug_panel_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_panel_key(k); }
-void App::debug_panel_wheel(float dy) { debugui_->dbg.debug_panel_wheel(dy); }
-void App::debug_set(const std::string& what, const std::string& value) { debugui_->dbg.debug_set(what, value); }
-std::string App::debug_dump() { return debugui_->dbg.debug_dump(); }
-std::string App::debug_breaks_dump() { return debugui_->dbg.debug_breaks_dump(); }
-std::string App::debug_inline_dump() { return debugui_->dbg.debug_inline_dump(); }
-Debugger& App::dbg() { return debugui_->dbg; }
-std::string App::debug_rows_dump(const std::string& from, u32 n) { return debugui_->dbg.debug_rows_dump(from, n); }
-bool App::debug_pick(const std::string& section, u32 n, const std::string& name) { return debugui_->dbg.debug_pick(section, n, name); }
-void App::debug_send_exceptions() { debugui_->dbg.debug_send_exceptions(); }
-void App::debug_exception_info(i64 thread) { debugui_->dbg.debug_exception_info(thread); }
-bool App::debug_console_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_console_key(k); }
-bool App::debug_console_text(const char* text) { return debugui_->dbg.debug_console_text(text); }
-void App::debug_console_fill(bool to_input) { debugui_->dbg.debug_console_fill(to_input); }
-void App::debug_console_line() { debugui_->dbg.debug_console_line(); }
-void App::debug_console_send() { debugui_->dbg.debug_console_send(); }
-void App::debug_console_complete() { debugui_->dbg.debug_console_complete(); }
-void App::debug_console_value(u64 id) { debugui_->dbg.debug_console_value(id); }
+Debugger& App::dbg() const { return debugui_->dbg; }
 
 // ---------------------------------------------------------------- a bundle to share
 
@@ -731,13 +591,13 @@ void App::debug_bundle() {
         std::vector<std::pair<std::string, std::string>> files;
         std::string readme = "A debugging session's state, saved by blit to be shared.\n\nProject: " + root + "\nTask: " + build_chosen() + "\n";
         if (debugui_) {
-            readme += "Session: " + debug_dump() + "\n";
+            readme += "Session: " + dbg().debug_dump() + "\n";
             files.push_back({"debug-tab.txt", debugui_->dbg.debug_rows_text()});
         }
         // (blit's own record of them, with each breakpoint written as a
         // person reads it: the file and its line counted from 1.)
         std::string marks;
-        const std::string kept = debug_session_text();
+        const std::string kept = dbg().debug_session_text();
         for (std::string_view rest = kept; !rest.empty();) {
             const size_t nl = rest.find('\n');
             const std::string_view line = rest.substr(0, nl);
@@ -769,7 +629,7 @@ void App::debug_bundle() {
                 if (fs_read(root + "/" + f, &text)) files.push_back({std::string("project/") + f, text});
             }
         files.push_back({"build.txt", build});
-        files.push_back({"last-run-output.txt", tail(build_dump("text"), 400)});
+        files.push_back({"last-run-output.txt", tail(builds().build_dump("text"), 400)});
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)
                 if (debug_console_doc(*d)) files.push_back({"debug-console.txt", tail(d->ed.buf.text(0, d->ed.buf.size()), 400)});

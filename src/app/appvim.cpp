@@ -12,6 +12,7 @@
 #include "app.hpp"
 #include "applibrary.hpp"
 #include "appnumber.hpp"
+#include "builds.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -1273,7 +1274,7 @@ bool App::vim_list(const VimRequest& q) {
         return true;
     }
     if (is({"mak", "make"})) {  // the build task; with arguments, make with them in a terminal
-        if (q.arg.empty()) return build_run(-1), true;
+        if (q.arg.empty()) return builds().build_run(-1), true;
         const std::string* root = panel_root();
         if (Pane* dock = dock_show(pane_)) focus_pane(dock);
         term_open(root ? *root : std::string(), "make " + q.arg, "make " + q.arg);

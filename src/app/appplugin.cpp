@@ -22,6 +22,8 @@
 #include <cstdlib>
 
 #include "applua.hpp"
+#include "apptest.hpp"
+#include "debugger.hpp"
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
@@ -298,7 +300,7 @@ void App::plugin_teardown(const std::string& owner) {
     if (!keys.empty() && std::erase_if(script_settings_, [&](const ConfigSetting& c) { return std::ranges::find(keys, c.key) != keys.end(); }))
         apply_config(make_config(all_settings()));
     if (builds) build_changed();
-    if (s.test_runners.size() != runners) tests_changed();
+    if (s.test_runners.size() != runners) testing().tests_changed();
     dirty_ = true;
 }
 
@@ -1435,7 +1437,7 @@ void App::editor_context(float mx, float my) {
     if (!ed.path.empty()) {
         items.push_back({});
         own("Add or remove a breakpoint");
-        if (debug_running()) own("Run to the cursor");
+        if (dbg().debug_running()) own("Run to the cursor");
     }
     const u64 here = ed.buf.line_of(ed.cursor());
     if (std::ranges::any_of(d.hunks, [&](const GitHunk& h) {

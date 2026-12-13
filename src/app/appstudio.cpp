@@ -30,6 +30,8 @@
 #include <tuple>
 
 #include "app.hpp"
+#include "builds.hpp"
+#include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "keymap.hpp"
@@ -589,7 +591,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const int cx = x + pt(2) + ww + pt(2), ch = pt(13);
         float idle[4];
         mix(idle, c.toolbar, c.accent, 0.55f);
-        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : idle);
+        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || dbg().debug_running() ? c.accent : idle);
         x = cx + pt(6) + pt(8);
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
         x += pt(4);
@@ -608,7 +610,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     // project and its branch are cut to what is left rather than drawn under
     // them: a narrow window has the search as a button, then the branch's
     // name shorter, then none.
-    const bool running = build_live(), debugging = debug_running();
+    const bool running = build_live(), debugging = dbg().debug_running();
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     const bool flash_button = board && (!lab_scanned() || lab_ready(static_cast<int>(tk)));
@@ -841,7 +843,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                     seen_lsp = lsp_->diagnostics_generation(), seen_build = build_counts_.prob_gen;
                     lsp_errors = lsp_warnings = 0;
                     std::multiset<std::tuple<std::string, u32, u8>> built;
-                    for (const BuildProblem& p : build_problems()) built.emplace(p.path, p.line, p.severity);
+                    for (const BuildProblem& p : builds().build_problems()) built.emplace(p.path, p.line, p.severity);
                     for (const ProblemFile& f : lsp_->problems())
                         for (const ProblemFile::Item& it : f.items) {
                             if (it.severity > 2) continue;
@@ -1112,7 +1114,7 @@ void App::studio_chooser(int which) {
     if (which == 1) {
         const std::string chosen = build_chosen();
         std::string system;
-        for (const BuildTask& t : build_tasks()) {
+        for (const BuildTask& t : builds().build_tasks()) {
             const std::string heading = t.config ? std::string("Run configurations") : t.system;
             if (heading != system) s.rows.push_back({UiIcon::kDot, system = heading, "", "", true});
             const std::string key = t.system + "\t" + t.name;
@@ -1171,7 +1173,7 @@ void App::studio_choose(int i) {
     const App::Studio::Row r = s.rows[static_cast<size_t>(i)];
     const int which = s.menu;
     s.menu = 0;
-    if (which == 1 && !r.key.empty()) build_choose(r.key);
+    if (which == 1 && !r.key.empty()) builds().build_choose(r.key);
     if (which == 2 && !r.key.empty()) {
         s.target = static_cast<size_t>(std::stoul(r.key));
         lab_select(s.target);  // (the Targets cards pick the same)
@@ -1302,9 +1304,9 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHTask: studio_chooser(1); break;
         case kHTarget: studio_chooser(2); break;
         case kHBuild:
-            if (!build_run_named("Build")) build_run(-1);
+            if (!builds().build_run_named("Build")) builds().build_run(-1);
             break;
-        case kHRun: build_run(-1); break;
+        case kHRun: builds().build_run(-1); break;
         case kHDebug: command_by_title("Start or continue debugging"); break;
         case kHFlash: {
             const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
@@ -1312,8 +1314,8 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             break;
         }
         case kHStop:
-            if (debug_running()) command_by_title("Stop debugging");
-            else build_stop();
+            if (dbg().debug_running()) command_by_title("Stop debugging");
+            else builds().build_stop();
             break;
         case kHSearch: find_open(kFindAll); break;
         case kHPanel: panel_toggle(); break;

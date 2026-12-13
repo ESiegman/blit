@@ -1,7 +1,24 @@
 #include <SDL3/SDL.h>
 
+#include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apptest.hpp"
+#include "appprojbox.hpp"
+#include "appspell.hpp"
+#include "appmachine.hpp"
+#include "appinstall.hpp"
+#include "appupdate.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
+#include "apppython.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -39,6 +56,7 @@
 #include "appble.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
+#include "debugger.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -58,6 +76,7 @@
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "datafile.hpp"
+#include "uipaint.hpp"
 #include "vim.hpp"
 #include "wavetabs.hpp"
 
@@ -328,8 +347,8 @@ bool App::init(std::string* err) {
 #if !defined(_WIN32)
     adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
 #endif
-    plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
-    matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
+    plots().start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
+    plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;
@@ -342,7 +361,7 @@ bool App::init(std::string* err) {
     prof_start();
     debug_create();
     build_create();
-    test_create();
+    testing().create();
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
@@ -356,8 +375,8 @@ bool App::init(std::string* err) {
                 return;
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
-            if (file_ok && is_notebook_path(opt_.file)) nb_load(*pane_->doc);  // (a notebook: the script of its cells)
-            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) mlx_load(*pane_->doc);       // (a live script: its script)
+            if (file_ok && is_notebook_path(opt_.file)) notebooks().load(*pane_->doc);  // (a notebook: the script of its cells)
+            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) matlab().mlx_load(*pane_->doc);       // (a live script: its script)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
             if (file_ok) start_syntax(opt_.goto_line > 0 ? opt_.goto_line - 1 : 0, true);
@@ -398,7 +417,7 @@ bool App::init(std::string* err) {
     // folder made and emptied, just after it starts) woke nothing: there was
     // no SDL to wake. Taken, so the next figure wakes blit, as each one does
     // (a watch wakes only for the first change since the last taken).
-    plots_take();
+    plots().take();
 
     // The font is found, loaded and rasterized on another thread while the
     // window is being created. That needs the display scale before there is
@@ -529,7 +548,7 @@ bool App::init(std::string* err) {
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
     if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
-    if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
+    if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -540,7 +559,7 @@ bool App::init(std::string* err) {
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
-    update_check(false);  // (a newer release, once a day: appupdate.cpp)
+    updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
 }
@@ -905,7 +924,7 @@ void App::apply_config(Config next) {
     cfg_ = std::move(next);
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) own_crashes().start();
-    if (python_changed) py_pin();  // (every folder's Python looked for again)
+    if (python_changed) python().pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
     vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
@@ -1068,8 +1087,8 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->must_exist = must_exist;
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
-        if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
-        if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
+        if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)
+        if (is_mlx_path(full) || is_mlapp_path(full)) matlab().mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
@@ -1128,7 +1147,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
-    hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
+    hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
 
@@ -1287,7 +1306,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb || nb_script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -1301,8 +1320,8 @@ bool App::save() {
         if (!fs_mkdirs(dir, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot make the folder " + dir + ": " + err).c_str()), false;
         notify("Made the folder " + dir + " for it", 1);
     }
-    const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
-    const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
+    const bool notebook = (pane_->doc->nb && !NotebookFeature::script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && notebooks().made_new(*pane_->doc));  // (a script run in a kernel: its text)
+    const bool saved = notebook ? notebooks().save(*pane_->doc, &err, force)  // (a notebook: written as one)
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
@@ -1325,9 +1344,9 @@ bool App::save() {
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         asm_saved(path);     // (its assembly made again)
-        hdl_list_check(path);  // (a Verilog file list: checked again)
+        hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
-        test_saved(path);    // (the tests run again, when that is on)
+        testing().saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
@@ -2020,7 +2039,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
-    debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
+    dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
     ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
@@ -2052,7 +2071,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
-    machine_marks(fd);  // (and a Machine tab's meters)
+    if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -2081,23 +2100,23 @@ void App::layout(int w, int h, FrameDesc& fd) {
     asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
-    nb_marks(fd);       // a notebook's saved outputs
-    proj_marks(fd);     // a Python function's values as its example ran
+    notebooks().marks(fd, *font_);       // a notebook's saved outputs
+    proj_boxes().marks(fd);     // a Python function's values as its example ran
     lens_marks(fd);     // how many references each definition on show has
-    pr_marks(fd);       // a pull request's comments, after their lines
+    prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
         history_tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
     }
-    spell_marks(fd);    // words not known, underlined
+    spelling().marks(fd);    // words not known, underlined
     if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     isa_marks(fd);   // GPU kernels' registers and memory after their definitions
-    hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
-    sv_cov_marks(fd);    // a coverpoint's functional coverage after its line (appsv.cpp)
+    hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
+    sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
-        schematic_wave_follow();
-        plots_size();  // (the size a figure is drawn at: the Plots tab's)
+        hdl().schematic_wave_follow();
+        plots().size();  // (the size a figure is drawn at: the Plots tab's)
     }
     debug_marks(fd);  // and where the program being debugged has stopped
     if (keys) {
@@ -2360,7 +2379,7 @@ void App::device_tick() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
-    workset_note();  // (the file and place in front: a visit, for the branch's working set)
+    workset().note();  // (the file and place in front: a visit, for the branch's working set)
     if (scoped_ && win_on_ != (win_ ? 0 : drive_window_)) {  // (asked for while another window's event is handled: drawn after it)
         dirty_ = true;
         return Renderer::kSkipped;
@@ -2375,7 +2394,7 @@ Renderer::Result App::frame(FrameStats* st) {
     for_each_pane([this] { sync_syntax(); });
     desktop_sync();
     sync_lsp();
-    matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
+    matlab().tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
     windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
@@ -2426,7 +2445,7 @@ Renderer::Result App::frame(FrameStats* st) {
     }
     undo_later_take();  // (and the undo histories a session's tabs came back without)
     git_follow();  // and git, about the file in front
-    build_follow();  // and what the working folder builds with
+    builds().build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
         // window to be had): settle instead of spinning.
@@ -2513,7 +2532,7 @@ void App::handle_event(const SDL_Event& e) {
             panel_refresh();  // files that came or went
             find_stale();
             reload_changed(); // and open files that were written
-            py_again(false);  // and the projects' Pythons (a venv made or taken away)
+            python().again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_->refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
@@ -2590,7 +2609,7 @@ void App::handle_event(const SDL_Event& e) {
             pdf_mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
-                if (text_press_ && pins_mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
+                if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
                 if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;
@@ -2651,7 +2670,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPlots)) {  // a figure shown by a Python process
-                plots_take();
+                plots().take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
@@ -2674,11 +2693,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
-                hdl_far_done();
+                hdl().hdl_far_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
-                hdl_lint_done();
+                hdl().hdl_lint_done();
                 pio().check_done();
                 break;
             }
@@ -2723,8 +2742,8 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
-                schematic_done();
-                hdl_net_done();
+                hdl().schematic_done();
+                hdl().hdl_net_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
@@ -2737,7 +2756,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
-                install_done();
+                installs().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGrammar)) {  // a grammar has finished installing, or failed to
@@ -2782,11 +2801,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDebug)) {  // the debugger has said something
-                debug_sync();
+                dbg().debug_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBuild)) {  // what the working folder builds with has been found
-                build_sync();
+                builds().build_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
@@ -2802,7 +2821,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSpell)) {  // the spelling of the words on show has been checked
-                spell_take();
+                spelling().take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kAsm)) {  // a file's assembly has been read
@@ -2810,7 +2829,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
-                test_sync();
+                testing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read
@@ -2834,7 +2853,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
-                tcl_sync();
+                tcl().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLab)) {  // the project's targets found, or the USB devices listed
@@ -2850,7 +2869,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kUpdate)) {  // an hour has passed: a newer release, if a day has
-                update_tick();
+                updates().tick();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
@@ -2866,11 +2885,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
-                nb_sync();
+                notebooks().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
-                py_sync();
+                python().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
@@ -2916,9 +2935,9 @@ void App::handle_event(const SDL_Event& e) {
 void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
-    if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
-    if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
-    if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
+    if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
+    if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
+    if (matlab().console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2983,8 +3002,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
-        if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
-        if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
+        if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
@@ -2997,18 +3016,18 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
-        if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
+        if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
-        if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
+        if (machine().key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
-        if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
+        if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
-        if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
+        if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
         if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
         if (table_key(k)) return;  // a table's (apptable.cpp)
@@ -3026,15 +3045,15 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         // (F5 to F7, F10, F11, with Shift or Cmd) are its, in a terminal too:
         // a build's output tab often has the keyboard when a breakpoint is met.
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
-            debug_running() && command_key(k))
+            dbg().debug_running() && command_key(k))
             return;
         if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
-        if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
-        if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
-        if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
-        if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
-        if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
+        if (dbg().debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
+        if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
+        if (matlab().console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
+        if (dbg().debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
+        if (dbg().debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
@@ -3096,7 +3115,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
     if (lsp_key(k)) return;    // a popup, or a language-server command, took it
     if (snippet_key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
-    if (nb_key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
+    if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
@@ -3447,7 +3466,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3461,22 +3480,22 @@ bool App::loop_once(int block_ms) {
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
         if (term_guess_due_ns_ && now_ns() >= term_guess_due_ns_) term_guess_due_ns_ = 0, dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
-        if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
+        if (spelling().wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)
-        nb_tick();     // (a running cell's outputs since the model was last given them)
-        proj_tick();   // (typing paused in a function with projection boxes: its example run again)
+        notebooks().tick();     // (a running cell's outputs since the model was last given them)
+        proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
-        if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
+        if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
-        matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
-    install_sync();  // (a program found missing since: offered)
+    installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
@@ -3566,16 +3585,16 @@ std::vector<std::string> App::busy_now() const {
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
     add(feature_busy("fpga"), "fpga results");
-    add(tcl_busy(), "tcl");
+    add(feature_busy("tcl"), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");
     add(remote_busy() || remote_listing_busy(), "remote");
     add(!git_->idle() || git_due_ns_ != 0, "git");
-    add(py_busy(), "python");
+    add(feature_busy("python"), "python");
     add(project_busy(), "project");
     add(prof_busy(), "profile");
-    add(hdl_far_busy(), "design there");
+    add(feature_busy("design there"), "design there");
     add(man_busy(), "man page");
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
@@ -3597,9 +3616,184 @@ std::vector<std::string> App::busy_now() const {
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
-    add(hdl_net_busy(), "the design's nets");
+    add(feature_busy("hdl nets"), "the design's nets");
     for (const char* f : features_busy()) add(true, f);
     return out;
+}
+
+// What this blit is (appupdate.cpp, where the version is known).
+std::string App::version() { return UpdateFeature::version(); }
+std::string App::build_line() { return UpdateFeature::build_line(); }
+
+// Bars and sparklines written in block characters, in a text blit wrote
+// itself (a tab of the debugger's or the timing report's, read only; a report
+// written to the cache and opened: the top-down shares, OpenMP's threads):
+// drawn over their cells as the Machine tab's meters are. A bar is █ cells and
+// an eighth (▏ to ▉) at its end, then its track (·), or what is stacked after
+// it (░: the rest of a whole, as an OpenMP thread's waiting); a sparkline is
+// three or more of ▁ to █ with heights that differ.
+void App::glyph_marks(FrameDesc& fd) {
+    if (!ui_ || !ui_->ok()) return;
+    UiPaint& ui = *ui_;
+    static const std::string cache = cache_dir();
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        const TextView& v = fd.views[vi];
+        Doc* d = find_doc(v.grid.doc);
+        if (!d || d->machine || d->drawn_over() || d->loading) continue;
+        // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
+        for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
+            if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;
+            const i64 r0 = v.grid.row_of(n.line);
+            if (r0 < 0) continue;
+            u32 r = static_cast<u32>(r0);
+            while (v.grid.row_cols && r + 1 < v.grid.rows && v.grid.line_at(r + 1) == n.line) ++r;
+            const u32 at = v.grid.col_at(r);
+            const u32 width = width_of(n.text);
+            if (n.col < at || n.col + width > at + v.grid.cols) continue;  // (moved back to be read, or cut: left as it is)
+            const Font& f = v.font ? *v.font : *font_;
+            const int cw = f.cell_w(), ch = f.cell_h();
+            ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
+            glyph_line(n.text, v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead + n.col - at) * cw, v.y - static_cast<int>(v.origin[1]) + static_cast<int>(r) * ch, cw, ch);
+            ui.unclip();
+        }
+        if (!d->read_only && (cache.empty() || !d->ed.path.starts_with(cache))) continue;
+        const Font& f = v.font ? *v.font : *font_;
+        const int cw = f.cell_w(), ch = f.cell_h();
+        const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw - static_cast<int>(v.grid.first_col) * cw;
+        const int y0 = v.y - static_cast<int>(v.origin[1]);
+        const Buffer& buf = d->ed.buf;
+        bool clipped = false;
+        for (u32 r = 0; r < v.grid.rows; ++r) {
+            const u64 line = v.grid.line_at(r);
+            if (line == ~0ull || line >= buf.line_count()) continue;
+            if (v.grid.row_cols && v.grid.row_cols[r] != v.grid.first_col) continue;  // (a wrapped line's later rows: left as they are)
+            const u64 a = buf.line_start(line), e = d->ed.line_end(line);
+            if (e - a > 4096) continue;
+            const std::string text = buf.text(a, e - a);
+            if (text.find("\xE2\x96") == std::string::npos) continue;
+            if (!clipped) ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h), clipped = true;
+            glyph_line(text, x0, y0 + static_cast<int>(r) * ch, cw, ch);
+        }
+        if (clipped) ui.unclip();
+    }
+}
+
+// A line's bars and sparklines of block characters, drawn over its cells
+// (glyph_marks; a Markdown preview's rows too): x0 the left of its column 0.
+void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
+    if (!ui_ || !ui_->ok() || text.find("\xE2\x96") == std::string_view::npos) return;
+    UiPaint& ui = *ui_;
+    const float* bg = theme_.bg;
+    const float* muted = theme_.palette[kInkMuted];
+    const float* accent = theme_.palette[kInkAccent];
+    const int px = std::max(1, static_cast<int>(std::lround(scale_)));
+    // Its characters, each with its column.
+    struct C {
+        u32 cp, col;
+    };
+    std::vector<C> cs;
+    u32 col = 0;
+    for (size_t k = 0; k < text.size();) {
+        const Decoded dc = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+        cs.push_back({dc.cp, col});
+        col += dc.cp == '\t' ? 4 : std::max<u32>(1, cp_width(dc.cp));
+        k += std::max<size_t>(1, dc.len);
+    }
+    auto lower = [](u32 c) { return c >= 0x2581 && c <= 0x2588; };
+    auto left = [](u32 c) { return c >= 0x2588 && c <= 0x258F; };  // (█, then ▉ 7/8 down to ▏ 1/8)
+    auto eighths_left = [](u32 c) { return c == 0x2588 ? 8u : 8u - (c - 0x2588); };
+    // A GPU wave's lanes ("Lanes of g/i: ████··██ ████████  lane 3 of 64"): a
+    // cell a lane, lit or not, eight to a group; a square each, the current
+    // lane ringed. A run that goes from · back to █ is lanes too, not a bar.
+    const bool lanes_line = text.starts_with("Lanes of ");
+    int lane_cur = -1;
+    if (const size_t at = text.find("  lane "); lanes_line && at != std::string_view::npos) lane_cur = std::atoi(std::string(text.substr(at + 7, 6)).c_str());
+    auto mask_end = [&](size_t k) {  // (the end of a run of █ and ·, groups a space apart; k itself if it is no mask)
+        size_t e = k;
+        bool off = false, back = false;
+        while (e < cs.size()) {
+            const u32 cp = cs[e].cp;
+            if (cp == 0x2588) back |= off, ++e;
+            else if (cp == 0xB7) off = true, ++e;
+            else if (cp == ' ' && e + 1 < cs.size() && (cs[e + 1].cp == 0x2588 || cs[e + 1].cp == 0xB7) && e > k) ++e;
+            else break;
+        }
+        while (e > k && cs[e - 1].cp == ' ') --e;
+        return lanes_line || back ? e : k;
+    };
+    int lane = 0;
+    for (size_t k = 0; k < cs.size();) {
+        const u32 c = cs[k].cp;
+        if (const size_t m = (c == 0x2588 || c == 0xB7) ? mask_end(k) : k; m > k + 1) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[m - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int side = std::max(3 * px, std::min(cw - 4 * px, ch / 2)), sy = y + (ch - side) / 2;
+            for (size_t q = k; q < m; ++q) {
+                if (cs[q].cp == ' ') continue;
+                const int sx = x0 + static_cast<int>(cs[q].col) * cw + (cw - side) / 2;
+                if (cs[q].cp == 0x2588) ui.rect(sx, sy, side, side, accent, static_cast<float>(px));
+                else ui.rect(sx, sy, side, side, muted, static_cast<float>(px), 0.28f);
+                if (lane == lane_cur) ui.frame(sx - 2 * px, sy - 2 * px, side + 4 * px, side + 4 * px, theme_.fg, bg, static_cast<float>(2 * px), px), ui.rect(sx, sy, side, side, cs[q].cp == 0x2588 ? accent : muted, static_cast<float>(px), cs[q].cp == 0x2588 ? 1.0f : 0.28f);
+                ++lane;
+            }
+            k = m;
+            continue;
+        }
+        // A sparkline: lower blocks, some not full.
+        size_t s = k;
+        bool part = false;
+        while (s < cs.size() && lower(cs[s].cp)) part |= cs[s].cp != 0x2588, ++s;
+        if (s - k >= 3 && part) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[s - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int base = y + ch - 2 * px, most = ch - 4 * px;
+            ui.rect(x, base, w, px, muted, 0, 0.3f);
+            int prev = -1;
+            for (size_t q = k; q < s; ++q) {
+                const int cx = x0 + static_cast<int>(cs[q].col) * cw;
+                const int hgt = std::max(px, static_cast<int>(std::lround(static_cast<float>(cs[q].cp - 0x2580) / 8.0f * static_cast<float>(most))));
+                ui.rect(cx, base - hgt, cw, hgt, accent, 0, 0.25f);
+                ui.rect(cx, base - hgt, cw, 2 * px, accent);
+                if (prev >= 0 && prev != hgt) ui.rect(cx, base - std::max(prev, hgt), 2 * px, std::abs(prev - hgt) + 2 * px, accent);
+                prev = hgt;
+            }
+            k = s;
+            continue;
+        }
+        // A bar: full blocks and an eighth, then its track or what is stacked after it.
+        if (!left(c)) {
+            ++k;
+            continue;
+        }
+        size_t b = k;
+        u32 eighths = 0;
+        while (b < cs.size() && cs[b].cp == 0x2588) eighths += 8, ++b;
+        if (b < cs.size() && left(cs[b].cp) && cs[b].cp != 0x2588) eighths += eighths_left(cs[b].cp), ++b;
+        size_t t = b, shade = 0;
+        while (t < cs.size() && cs[t].cp == 0x2591) ++t, ++shade;
+        while (t < cs.size() && cs[t].cp == 0xB7) ++t;
+        // (A progress bar between bars, tqdm's "|████      |": the spaces up to the closing one its track.)
+        if (t == b && k > 0 && cs[k - 1].cp == '|') {
+            size_t q = t;
+            while (q < cs.size() && cs[q].cp == ' ') ++q;
+            if (q < cs.size() && cs[q].cp == '|') t = q;
+        }
+        if (t - k < 2) {  // (one block alone: a glyph in words, not a bar)
+            k = t;
+            continue;
+        }
+        const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[t - 1].col + 1 - cs[k].col) * cw;
+        ui.rect(x, y, w, ch, bg);
+        const int bh = std::max(4 * px, ch * 2 / 5), by = y + (ch - bh) / 2;
+        const float rad = bh / 2.0f;
+        ui.rect(x, by, w, bh, muted, rad, 0.16f);
+        const int fill = static_cast<int>(std::lround(static_cast<float>(eighths) / 8.0f * static_cast<float>(cw)));
+        const int stacked = static_cast<int>(shade) * cw;
+        if (fill + stacked > 0) ui.rect(x, by, std::max(fill + stacked, bh), bh, muted, rad, 0.55f);  // (the stacked part, under the bar's own)
+        if (fill > 0) ui.rect(x, by, std::max(fill, bh), bh, accent, rad);
+        k = t;
+    }
+
 }
 
 }  // namespace blit

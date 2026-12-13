@@ -4,6 +4,9 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "appclang.hpp"
+#include "apptest.hpp"
+#include "builds.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -1904,7 +1907,7 @@ struct ScriptApi {
         std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == r.name; });
         s.runner_owners[r.name] = owner(L);
         s.test_runners.push_back(std::move(r));
-        app(L).tests_changed();
+        app(L).testing().tests_changed();
         return 0;
     }
     // blit.pane.zoom(n) -> n: the split with the keyboard drawn n points
@@ -1966,7 +1969,7 @@ struct ScriptApi {
         const std::string name(str_at(L, 1));
         std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == name; });
         if (std::ranges::find(s.test_hidden, name) == s.test_hidden.end()) s.test_hidden.push_back(name);
-        app(L).tests_changed();
+        app(L).testing().tests_changed();
         return 0;
     }
     // blit.tests.runners() -> the names of the runners looked for (besides CTest's, pytest's and sby's).
@@ -2012,9 +2015,9 @@ struct ScriptApi {
     // header; nil and why for none.
     static int build_compile_command(lua_State* L) {
         App& a = app(L);
-        App::CppCommand c;
+        ClangFeature::CppCommand c;
         std::string why;
-        if (!a.cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
+        if (!a.clang_tools().cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;
@@ -2033,7 +2036,7 @@ struct ScriptApi {
         return 1;
     }
     static int build_list_tasks(lua_State* L) {
-        const std::vector<BuildTask> tasks = app(L).build_tasks();
+        const std::vector<BuildTask> tasks = app(L).builds().build_tasks();
         lua_createtable(L, static_cast<int>(tasks.size()), 0);
         for (size_t i = 0; i < tasks.size(); ++i) {
             push_task(L, tasks[i]);
@@ -2156,7 +2159,7 @@ struct ScriptApi {
     // blit.build.run([name]): the task of that name ("Build", or "CMake: Build"), or the one the Run button runs.
     static int build_run(lua_State* L) {
         const std::string name = is_str(L, 1) ? std::string(str_at(L, 1)) : std::string();
-        lua_pushboolean(L, app(L).build_run_named(name, true));  // (a script's run is chosen, as Space chooses one)
+        lua_pushboolean(L, app(L).builds().build_run_named(name, true));  // (a script's run is chosen, as Space chooses one)
         return 1;
     }
 
@@ -3442,7 +3445,7 @@ struct ScriptApi {
             s.diag_sets.erase(ns);
         } else {
             s.diag_sets[ns] = owner(L);
-            a.build_crashes(id, title, std::move(found));
+            a.builds().build_crashes(id, title, std::move(found));
         }
         return 0;
     }
