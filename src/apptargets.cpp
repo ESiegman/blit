@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appsize.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
 #include "apphls.hpp"
@@ -3601,7 +3602,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 f.kv("size", hit->size ? std::to_string(hit->size) + " bytes" : std::string("not said"), kTText);
                 f.kv("section", hit->section + " at " + addr);
                 std::string place, why, region;
-                if (size_symbol(hit->raw, hit->nice, &place, &why, &region)) {
+                if (size_view().symbol(hit->raw, hit->nice, &place, &why, &region)) {
                     if (!region.empty()) f.kv("region", region, region.find(" 9") != std::string::npos ? kTAmber : kTText);
                     if (!place.empty()) f.note(place, kTMuted, 2);
                     if (!why.empty()) f.kv("pulled in by", why);

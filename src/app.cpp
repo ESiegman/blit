@@ -2,6 +2,9 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appioc.hpp"
+#include "appsize.hpp"
+#include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appgpu.hpp"
@@ -1047,7 +1050,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
+    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
     if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
@@ -2688,7 +2691,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
-                ioc_done();
+                cubemx().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
@@ -2712,7 +2715,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
-                size_done();
+                size_view().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
@@ -2991,7 +2994,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
-        if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
@@ -3031,9 +3034,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
-        if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
+        if (size_view().key(k)) return;    // the sizes' tree (appsize.cpp)
         if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
-        if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
+        if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
@@ -3579,7 +3582,7 @@ std::vector<std::string> App::busy_now() const {
     add(sudo_busy(), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
-    add(size_busy(), "sizes");
+    add(feature_busy("sizes"), "sizes");
     add(feature_busy("fwimage"), "images");
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");

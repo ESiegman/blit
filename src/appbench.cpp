@@ -18,6 +18,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appioc.hpp"
+#include "appsize.hpp"
+#include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appjson.hpp"
@@ -1991,9 +1994,9 @@ void App::run_script(const char* script) {
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
             const bool gone = arg.starts_with('!');
             const std::string want = gone ? arg.substr(1) : arg;
-            if (!settle_until([&] { return (containers_dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
+            if (!settle_until([&] { return (container_tabs().dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
-            std::fprintf(stderr, "%s\n", containers_dump().c_str());
+            std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
             machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
@@ -2128,17 +2131,17 @@ void App::run_script(const char* script) {
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
             if (!settle_until([&] { return !rtos().busy() && rtos().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos().dump().c_str());
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
-            std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", cubemx().dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
-            if (!settle_until([&] { return !ioc_busy() && ioc_dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", ioc_dump({}).c_str());
+            if (!settle_until([&] { return !cubemx().busy() && cubemx().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", cubemx().dump({}).c_str());
         } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
             std::fprintf(stderr, "%s\n", kconfig().dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
             if (!settle_until([&] { return kconfig().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig().dump().c_str());
         } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
-            std::fprintf(stderr, "%s\n", size_dump().c_str());
+            std::fprintf(stderr, "%s\n", size_view().dump().c_str());
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
-            std::fprintf(stderr, "%s\n", size_treemap_dump().c_str());
+            std::fprintf(stderr, "%s\n", size_view().treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits

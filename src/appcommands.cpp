@@ -18,6 +18,9 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appioc.hpp"
+#include "appsize.hpp"
+#include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appgpu.hpp"
@@ -864,7 +867,7 @@ void App::commands_create() {
     own("Show as a tree", {}, [this] { json_trees().tree_open(); });
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
-    own("Show the containers", {}, [this] { containers_open(); });
+    own("Show the containers", {}, [this] { container_tabs().open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
@@ -1064,7 +1067,7 @@ void App::commands_create() {
     own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
     own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); });
-    own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
+    own("Show the CubeMX project's pins and clocks", {}, [this] { cubemx().show(); });
     own("Show the stack depth", {}, [this] { stack_depth().show(); });
     own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); });
@@ -1416,10 +1419,10 @@ void App::commands_create() {
     own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
-    own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_open(); }); });  // (the folder's tasks read first: its board's ELF)
+    own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_view().open(); }); });  // (the folder's tasks read first: its board's ELF)
     own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage().readback(); });
-    own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
+    own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests the change touches", {}, [this] { test_run_touched(); });

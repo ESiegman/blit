@@ -59,6 +59,9 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class IocFeature;
+class SizeFeature;
+class ContainersFeature;
 class SlurmFeature;
 class GitLabFeature;
 class GpuDumpFeature;
@@ -807,38 +810,11 @@ private:
     void ldscript_completions(std::vector<CompletionItem>* out);  // its own names, and ld's keywords and functions, first in the list
     std::string emb_dump(const std::string& what);
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
-    struct IocUi;
-    std::shared_ptr<IocUi> iocui_;
-    void ioc_show();
-    bool ioc_open(const std::string& path);
-    void ioc_find_mcu();
-    void ioc_fill(i64 at);
-    void ioc_paint();
-    void ioc_done();
-    bool ioc_busy() const;
-    void ioc_save();
-    void ioc_fetch();
-    void ioc_generate();
-    bool ioc_key(const SDL_KeyboardEvent& k);
-    std::string ioc_dump(const std::string& what);
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
-    struct SizeUi;
-    std::shared_ptr<SizeUi> sizeui_;
-    void size_open(const std::string& before = {});
-    void size_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
-    void size_compare_pick();
-    void size_done();
-    bool size_busy() const;
-    void size_fill(i64 at);
-    void size_paint();
-    bool size_key(const SDL_KeyboardEvent& k);
-    std::string size_dump();
-    std::string size_treemap_dump();
     // (The Inspector's: where the program's sizes, as last read, put a
     // symbol (by its name as the program has it, or demangled): the region,
     // section and object above it, what pulled its archive member in, and
     // how full its region is. False: not read, or not there.)
-    bool size_symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region);
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     // A snippet of code in a language (a hover's declaration, the
@@ -1335,19 +1311,6 @@ private:
     // JSON as a tree (appjson.cpp).
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
-    struct ContainersUi;
-    std::shared_ptr<ContainersUi> containers_ui_;
-    bool containers_busy() const;
-    void containers_open();
-    void containers_list(Doc& d);
-    void containers_watch(Doc& d);  // (its engine's events and stats, once the first list has said which)
-    void containers_done();
-    void containers_fill(Doc& d);
-    void containers_act(Doc& d, std::vector<std::string> args, const std::string& said);
-    bool containers_key(const SDL_KeyboardEvent& k);
-    void containers_inspect(Doc& d, const std::string& what, const std::string& name);
-    void containers_shown();
-    std::string containers_dump();
     // The Machine tab (appmachine.cpp).
     struct MachineUi;
     std::shared_ptr<MachineUi> machine_ui_;
@@ -3081,6 +3044,9 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    IocFeature& cubemx();
+    SizeFeature& size_view();
+    ContainersFeature& container_tabs();
     SlurmFeature& slurm();
     GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();

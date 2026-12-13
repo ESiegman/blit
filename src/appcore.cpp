@@ -81,6 +81,9 @@
 #include "appgpu.hpp"
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
+#include "appcontainers.hpp"
+#include "appsize.hpp"
+#include "appioc.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -454,6 +457,21 @@ struct App::Lent final : AppCore {
     void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
     void build_tab_changed() override { ++app.build_counts_.gen; }
     void gpu_dump_open(const std::string& path) override { app.gpu_dumps().dump_open(path); }
+    u64 term_open(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_open(dir, command, title); }
+    void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) override { app.json_trees().open_from(key, name, std::move(read)); }
+    bool window_shown() override { return !app.win_ || !(SDL_GetWindowFlags(app.win_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)); }
+    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque) override { return app.picture_made(name, rgba, w, h, opaque); }
+    std::shared_ptr<ImageView> picture_view(const std::string& name) override { return app.picture_view(name); }
+    Doc* new_doc_behind(const std::function<void(Doc&)>& fill) override {
+        Pane* keep = app.pane_;
+        const size_t tab = app.pane_->tab;
+        Doc* p = app.add_doc(app.pane_->tab + 1);
+        fill(*p);
+        app.pane_ = keep;
+        app.tab_show(tab);
+        return p;
+    }
+    TabLooks tab_looks() override { return app.tab_looks(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -472,6 +490,9 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    IocFeature cubemx{core};
+    SizeFeature size_view{core};
+    ContainersFeature container_tabs{core};
     SlurmFeature slurm{core};
     GitLabFeature gitlab{core};
     GpuDumpFeature gpu_dumps{core};
@@ -560,6 +581,9 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+IocFeature& App::cubemx() { return features().cubemx; }
+SizeFeature& App::size_view() { return features().size_view; }
+ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GitLabFeature& App::gitlab() { return features().gitlab; }
 GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
@@ -646,6 +670,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "markup") return features_->docset_pages.markup_busy();
     if (which == "simulations") return features_->sim_runs.busy();
     if (which == "json") return features_->json_trees.busy();
+    if (which == "containers") return features_->container_tabs.busy();
+    if (which == "sizes") return features_->size_view.busy();
     return false;
 }
 

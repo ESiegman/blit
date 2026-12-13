@@ -47,6 +47,9 @@ struct RunEnvironment;
 struct WaveView;
 struct LspSymbol;
 struct TestOutcome;
+struct ImageView;
+struct PictureInfo;
+struct TabLooks;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -465,6 +468,24 @@ public:
     virtual void build_tab_changed() = 0;
     // A GPU dump rocr-debug-agent wrote opened in a tab of its waves.
     virtual void gpu_dump_open(const std::string& path) = 0;
+    // A terminal tab running `command` in `dir` (none: a shell), titled
+    // `title`: its tab's number.
+    virtual u64 term_open(const std::string& dir, const std::string& command, const std::string& title) = 0;
+    // A JSON tree (appjson.cpp) of text `read` gives on a worker (false: why
+    // not), in a tab named `name`, `key` its own.
+    virtual void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) = 0;
+    // Whether the window is on show (not hidden, minimised or covered; true
+    // with no window).
+    virtual bool window_shown() = 0;
+    // A picture made by a feature (RGBA, `opaque`: no alpha to blend) kept
+    // under `name`, and a tab's view of the one of that name (imagetabs.hpp).
+    virtual const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false) = 0;
+    virtual std::shared_ptr<ImageView> picture_view(const std::string& name) = 0;
+    // A new tab after the one in front, filled in by `fill`, left behind it
+    // (the tab in front stays in front).
+    virtual Doc* new_doc_behind(const std::function<void(Doc&)>& fill) = 0;
+    // What the tabs drawn by classes of their own are drawn with (look.hpp).
+    virtual TabLooks tab_looks() = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

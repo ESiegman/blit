@@ -148,7 +148,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcommands.cpp`: Every command blit has, with its keys
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
-- `appcontainers.cpp`: The containers tab (docs/research/blit/native-general.md 7)
+- `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
 - `appcore.cpp, appcore.hpp`: AppCore: the narrow part of the App a feature talks to.
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
 - `appcpp.cpp`: C and C++ depth (milestone 23)
@@ -206,7 +206,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
 - `appinstall.cpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp).
 - `appinstance.cpp`: One blit takes the files (instance.hpp)
-- `appioc.cpp`: An STM32CubeMX project (.ioc, milestone 18)
+- `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
@@ -276,7 +276,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp`: Two blits editing the same files (share.hpp has the parts that know nothing of windows)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
-- `appsize.cpp`: "Show where the bytes are" (milestone 18, the embedded design's E11)
+- `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp`: Snippets (snippet.hpp reads them)
