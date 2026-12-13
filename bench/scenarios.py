@@ -168,8 +168,8 @@ add("keys_everything", 1, "Keys into C++ with everything on",
 # The window in four splits, three of them showing other files and standing still.
 add("scroll_4_splits", 1, "Scrolling in one of four splits",
     off("--bench", "scroll", "--script",
-        "key:cmd+\\;open:src/font.cpp;key:cmd+shift+\\;open:src/render.cpp;key:cmd+alt+Left;"
-        "key:cmd+shift+\\;open:src/lsp.cpp;key:cmd+alt+Up", "{data}/code-100m.txt"),
+        "key:cmd+\\;open:src/view/font.cpp;key:cmd+shift+\\;open:src/editor/render.cpp;key:cmd+alt+Left;"
+        "key:cmd+shift+\\;open:src/lsp/lsp.cpp;key:cmd+alt+Up", "{data}/code-100m.txt"),
     frame_cpu(), init="full", label="scroll_4_splits", default=True)
 # GPU-bound throughput at the Mac display's full resolution.
 add("scroll_4k", 1, "Scrolling at 4608x2592", ["--offscreen", "4608x2592", "--bench", "scroll", "{data}/code-100m.txt"],
@@ -218,10 +218,11 @@ add("wave_pan", 1, "The wave tab panning, a step a frame", off("--bench", "wavep
 # maps, which the system takes back as it needs: a Mac's "footprint"),
 # all it has resident, and the most that reached. (The language servers
 # are programs of their own: not counted.)
-SESSION_FILES = ["debugger", "vim", "lsp", "applsp", "appfind", "luaapi", "appbench", "app", "termtabs", "wavetabs",
-                 "apppanel", "builds", "appgit", "flowchart", "profile", "markdown", "applua", "appprofile", "tabletabs",
-                 "appstart", "regex", "project", "git", "remote", "apptest", "appcommands", "syntax", "apptargets",
-                 "font", "config"]
+SESSION_FILES = ["editor/debugger", "core/vim", "lsp/lsp", "app/applsp", "app/appfind", "editor/luaapi", "app/appbench",
+                 "app/app", "editor/termtabs", "editor/wavetabs", "app/apppanel", "editor/builds", "app/appgit", "editor/flowchart",
+                 "core/profile", "editor/markdown", "app/applua", "app/appprofile", "editor/tabletabs", "app/appstart", "core/regex",
+                 "editor/project", "editor/git", "core/remote", "app/apptest", "app/appcommands", "syntax/syntax", "app/apptargets",
+                 "view/font", "core/config"]
 add("session_memory", 1, "A working session's memory: 30 tabs, a language server, the 1 GB log, a wave",
     off("--shot", "{tmp}/session.bmp", "--script",
         "".join("open:src/%s.cpp;" % f for f in SESSION_FILES) + "ready;diag;open:{data}/log-1g.txt;"
@@ -331,10 +332,13 @@ def prepare(data, build, names, src_root, log=sys.stderr):
     needs = set(n for s in names for n in s.needs)
     real = os.path.join(data, "real-200k.cpp")
     if "real" in needs and not os.path.exists(real):
+        # (blit's own sources, from each library's folder but the agent's,
+        # by their names: the .cpp files, then the .hpp.)
         src = os.path.join(src_root, "src")
-        names = os.listdir(src)
-        parts = sorted(f for f in names if f.endswith(".cpp")) + sorted(f for f in names if f.endswith(".hpp"))
-        text = b"".join(open(os.path.join(src, f), "rb").read() for f in parts)
+        paths = {f: os.path.join(src, d, f) for d in os.listdir(src) if d != "agent" and os.path.isdir(os.path.join(src, d))
+                 for f in os.listdir(os.path.join(src, d))}
+        parts = sorted(f for f in paths if f.endswith(".cpp")) + sorted(f for f in paths if f.endswith(".hpp"))
+        text = b"".join(open(paths[f], "rb").read() for f in parts)
         with open(real, "wb") as f:
             f.write(text)
     wave = os.path.join(data, "wave-1m.vcd")

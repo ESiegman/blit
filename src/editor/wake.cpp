@@ -1,4 +1,4 @@
-// The main loop woken from another thread (src/wake.hpp).
+// The main loop woken from another thread (src/editor/wake.hpp).
 #include <SDL3/SDL.h>
 
 #include "wake.hpp"

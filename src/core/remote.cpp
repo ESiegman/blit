@@ -32,7 +32,7 @@
 #include <mach-o/dyld.h>
 #endif
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 #include "finder.hpp"
 #include "missing.hpp"
 #include "sample.hpp"
@@ -47,26 +47,26 @@ namespace {
 using namespace blit_wire;
 
 // The agents blit carries, one for each kind of machine. Linux's are built
-// by agent/build.sh and kept with the sources; this machine's own kind by
-// CMake, with blit.
-#if __has_embed("agent/bin/blit-agent-linux-x86_64")
+// by src/agent/build.sh and kept with the sources (agents/bin); this
+// machine's own kind by CMake, with blit.
+#if __has_embed("../../agents/bin/blit-agent-linux-x86_64")
 constexpr unsigned char kLinuxX64[] = {
-#embed "agent/bin/blit-agent-linux-x86_64"
+#embed "../../agents/bin/blit-agent-linux-x86_64"
 };
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-aarch64")
+#if __has_embed("../../agents/bin/blit-agent-linux-aarch64")
 constexpr unsigned char kLinuxArm[] = {
-#embed "agent/bin/blit-agent-linux-aarch64"
+#embed "../../agents/bin/blit-agent-linux-aarch64"
 };
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-armv7")
+#if __has_embed("../../agents/bin/blit-agent-linux-armv7")
 constexpr unsigned char kLinuxArm32[] = {
-#embed "agent/bin/blit-agent-linux-armv7"
+#embed "../../agents/bin/blit-agent-linux-armv7"
 };
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-riscv64")
+#if __has_embed("../../agents/bin/blit-agent-linux-riscv64")
 constexpr unsigned char kLinuxRiscv[] = {
-#embed "agent/bin/blit-agent-linux-riscv64"
+#embed "../../agents/bin/blit-agent-linux-riscv64"
 };
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
@@ -87,18 +87,18 @@ struct AgentBinary {
 
 std::vector<AgentBinary> agent_binaries() {
     std::vector<AgentBinary> out;
-#if __has_embed("agent/bin/blit-agent-linux-x86_64")
+#if __has_embed("../../agents/bin/blit-agent-linux-x86_64")
     out.push_back({"Linux x86_64", {reinterpret_cast<const char*>(kLinuxX64), sizeof kLinuxX64}});
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-aarch64")
+#if __has_embed("../../agents/bin/blit-agent-linux-aarch64")
     out.push_back({"Linux aarch64", {reinterpret_cast<const char*>(kLinuxArm), sizeof kLinuxArm}});
     out.push_back({"Linux arm64", {reinterpret_cast<const char*>(kLinuxArm), sizeof kLinuxArm}});
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-armv7")
+#if __has_embed("../../agents/bin/blit-agent-linux-armv7")
     for (const std::string_view m : {"Linux armv7l", "Linux armv7", "Linux armv8l"})  // (armv8l: a 32-bit system on a 64-bit ARM)
         out.push_back({m, {reinterpret_cast<const char*>(kLinuxArm32), sizeof kLinuxArm32}});
 #endif
-#if __has_embed("agent/bin/blit-agent-linux-riscv64")
+#if __has_embed("../../agents/bin/blit-agent-linux-riscv64")
     out.push_back({"Linux riscv64", {reinterpret_cast<const char*>(kLinuxRiscv), sizeof kLinuxRiscv}});
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)

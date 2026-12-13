@@ -1,7 +1,7 @@
 #pragma once
 // A notification of the system's own, for what ends while blit is behind
 // another window (a task, for now). On macOS, blit.app's own through the
-// notification centre (UserNotifications, src/macapp.m); a blit that is no
+// notification centre (UserNotifications, src/gpu/macapp.m); a blit that is no
 // app bundle (a build folder's), through osascript's display notification.
 // On Linux, the desktop's, freedesktop's Notify over D-Bus: through gdbus,
 // else notify-send, found on PATH (no D-Bus library is linked). Handed over

@@ -729,7 +729,7 @@ std::unique_ptr<A11y> A11y::start(const std::string& app_name, std::string* why)
 #elif defined(__APPLE__)
 
 // On macOS: VoiceOver, through one accessibility element in the window
-// (src/macapp.m), told what has the keyboard on the App's (the main) thread.
+// (src/gpu/macapp.m), told what has the keyboard on the App's (the main) thread.
 class MacA11y final : public A11y {
 public:
     void update(const A11yFocus& f) override {

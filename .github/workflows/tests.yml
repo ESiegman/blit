@@ -97,7 +97,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.local/share/blit
-          key: grammars-macos-26-${{ hashFiles('src/grammars.cpp', 'third_party/tree-sitter/**') }}
+          key: grammars-macos-26-${{ hashFiles('src/syntax/grammars.cpp', 'third_party/tree-sitter/**') }}
 
       - name: Grammars
         run: |
@@ -286,11 +286,12 @@ jobs:
       - name: Build
         run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
 
-      # Each library's sources use only the libraries below it (.github/ci/layers.py).
+      # Each library's sources use only the libraries below it, and are in its
+      # folder (.github/ci/layers.py).
       - name: Libraries in layers
         run: python3 .github/ci/layers.py build-debug
 
-      # docs/layout.md, the map of src/ by library, written from the files'
+      # docs/layout.md, the map of src/ by folder, written from the files'
       # first comments: current, and no module silent (.github/ci/layout.py).
       - name: The source's layout
         run: python3 .github/ci/layout.py build-debug --check

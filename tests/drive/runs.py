@@ -1,4 +1,4 @@
-"""Runs that remember (src/appprov.cpp, src/appvariant.cpp): code
+"""Runs that remember (src/app/appprov.cpp, src/app/appvariant.cpp): code
 variants in a script, wrapped and switched in place; and each run of a
 task kept with its commit, the variants active, what it read and what it
 wrote, so that "Where did this file come from?" names the run that wrote

@@ -470,7 +470,7 @@ def kill(pids):
 
 def test_a_port_on_another_machine(t):
     # The port on the far machine of an ssh project: blit's agent there opens it
-    # (blit-agent --serial, src/pump.cpp), with tests/fake-ssh.sh standing in for
+    # (blit-agent --serial, src/editor/pump.cpp), with tests/fake-ssh.sh standing in for
     # ssh (the "other machine" is this one, in a home of its own), and the same
     # device: the tab is as one here is.
     dev = setup(t)

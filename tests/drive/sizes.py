@@ -1,4 +1,4 @@
-"""Where the bytes are (src/sizemap.*, src/appsize.cpp): "Show where the
+"""Where the bytes are (src/core/sizemap.*, src/app/appsize.cpp): "Show where the
 bytes are" reads the board's firmware (its run configuration's ELF) and the
 map the linker wrote beside it, and shows them as a tree, memory region,
 output section, object or archive member, input section, symbol, with a

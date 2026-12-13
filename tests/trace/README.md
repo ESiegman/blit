@@ -1,4 +1,4 @@
-Traces for the Trace tab's readers (src/tracereaders.hpp):
+Traces for the Trace tab's readers (src/editor/tracereaders.hpp):
 
 - clang-time-trace.json: clang's -ftime-trace of a small file (Chrome
   trace JSON: X spans, M names).

@@ -12,7 +12,7 @@
 # with; Lua, tree-sitter, Vulkan's headers, HarfBuzz and Hunspell are in
 # third_party and compiled in (with Hunspell's en_US dictionary in
 # share/blit/hunspell, and the grammars for syntax colours, built at the
-# revisions src/grammars.cpp pins, in share/blit/parsers); SDL3 and the picture readers (libpng,
+# revisions src/syntax/grammars.cpp pins, in share/blit/parsers); SDL3 and the picture readers (libpng,
 # libjpeg-turbo, giflib, libwebp) are carried beside the program. glibc, the Vulkan loader, fontconfig and FreeType are
 # the system's, and so are librsvg and poppler, which blit loads only when
 # an SVG or a PDF is opened. Leaves
@@ -61,7 +61,7 @@ cmake --build "$work/blit"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/blit"
 
-# The grammars for syntax colours, built at the revisions src/grammars.cpp
+# The grammars for syntax colours, built at the revisions src/syntax/grammars.cpp
 # pins and carried in share/blit (parsers/ and queries/), so that a fresh
 # install has colours without a C compiler (blit looks there after its own
 # grammar folder).

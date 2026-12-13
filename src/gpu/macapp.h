@@ -1,6 +1,6 @@
 #pragma once
 
-// The application around blit on macOS (src/macapp.m), from C and C++.
+// The application around blit on macOS (src/gpu/macapp.m), from C and C++.
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,7 +23,7 @@ int blit_mac_front_bundle(const char* program);
 // A notification from blit.app through the system's notification centre
 // (asked leave to, the first time; waits for the answer, so not on the
 // main thread). False when blit is no app bundle, or the system would not
-// take it (then osascript's is the way, src/notify.cpp); true when it was
+// take it (then osascript's is the way, src/editor/notify.cpp); true when it was
 // shown, or notifications were turned off for blit.
 int blit_mac_notify(const char* title, const char* body);
 // The same, kept with `focus` (a tab's id): a click on it calls
@@ -64,7 +64,7 @@ int blit_mac_menu_press(const char* menu, const char* title);
 // (Cmd-click on its title): "" or null, none.
 void blit_mac_window_edited(void* window, int edited, const char* path);
 
-// Screen readers (VoiceOver), src/atspi.cpp's A11y on macOS: whether
+// Screen readers (VoiceOver), src/editor/atspi.cpp's A11y on macOS: whether
 // VoiceOver is on; the thing that has the keyboard, as one accessibility
 // element in the key window (kind: 0 a file's text, 1 a terminal, 2 a box
 // typed in, 3 a list's row, 4 a label; text NULL: the same as last time;

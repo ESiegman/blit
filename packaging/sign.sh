@@ -16,7 +16,7 @@
 # default, ~/.minisign/minisign2.key, or ~/.minisign/minisign.key), checks
 # each signature with the public key in the sources, uploads the signatures
 # beside the files, and publishes the release. A blit built with the key
-# installs only a file signed so, signed as that very file (src/sign.hpp):
+# installs only a file signed so, signed as that very file (src/sign/sign.hpp):
 # `blit --verify-release FILE NAME` checks one, as does
 # `minisign -V -p packaging/release-key.pub -m FILE`.
 #

@@ -1,10 +1,10 @@
-// The wave tab's protocol decoders (src/wavedecode.hpp) on dumps written
+// The wave tab's protocol decoders (src/editor/wavedecode.hpp) on dumps written
 // here, bit by bit as the protocols have them: UART at a baud rate (parity
 // and framing errors), SPI in each mode, with and without a chip select,
 // I2C (start, address and direction, ACK and NACK, repeated start, stop),
 // AXI4-Stream beats (two the same, one after the other, told apart) and
 // AXI4-Lite writes and reads; the spectrum of a sine; and logic analysers'
-// captures made VCDs (src/wavecapture.hpp): a Saleae export and a sigrok
+// captures made VCDs (src/editor/wavecapture.hpp): a Saleae export and a sigrok
 // session.
 #include <cmath>
 #include <cstdio>

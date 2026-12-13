@@ -422,7 +422,7 @@ def test_the_same_pixels_everywhere(t):
     pat = re.compile(r"std::(hypot|sin|cos|tan|asin|acos|atan2?|pow|exp|log|log2|log10|cbrt|erf)\(|[^_a-z](hypotf?|sinf|cosf|atan2f?|powf|expf|logf)\(")
     found = []
     for name in ("diagram", "flowchart", "raster", "classdiagram", "gantt", "mindmap", "sequence", "pie"):
-        path = os.path.join(t.here, "..", "src", name + ".cpp")
+        path = os.path.join(t.here, "..", "src", "editor", name + ".cpp")
         with open(path, encoding="utf-8", errors="replace") as f:
             for k, l in enumerate(f, 1):
                 l = l.rstrip("\n")

@@ -9,7 +9,7 @@
 // vendor_conf.d file takes it out again. Another shell is started as it
 // always was, with no marks (and none guessed at).
 //
-// The files (src/shell/, built in) are written by the command itself, the
+// The files (src/editor/shell/, built in) are written by the command itself, the
 // first time, into a folder named for what is in them: here in blit's
 // cache, on another machine in ~/.cache/blit/shell, so that the agent
 // needs nothing new.

@@ -1,4 +1,4 @@
-"""Device actions without a debug session (src/appactions.cpp): "Board
+"""Device actions without a debug session (src/app/appactions.cpp): "Board
 actions…" lists what the board's flash tool can do (probe-rs here: erase,
 recover, reset), an STM32's option bytes as a table through
 STM32CubeProgrammer's CLI, each written with Enter, and an ESP32's eFuses

@@ -1,6 +1,6 @@
 # OpenOCD 0.12.0 (Homebrew open-ocd 0.12.0_1) -f interface/stlink.cfg -c
 # 'adapter usb location 2-1.4.4' -f target/stm32h7x.cfg -c 'program fw.elf
-# verify reset exit', as blit builds it for an ST-LINK V2 (src/flash.cpp:
+# verify reset exit', as blit builds it for an ST-LINK V2 (src/editor/flash.cpp:
 # by where it is plugged in, probe_location): the owner's STM32H743 core
 # board through an ST-LINK V2 clone (0483:3748, firmware V2J39S7, API v2)
 # on this Mac (macOS 27.2), 2026-12-08, on a pipe (2>&1), as it really

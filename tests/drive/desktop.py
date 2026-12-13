@@ -1,4 +1,4 @@
-"""Living on a desktop (src/appdesktop.cpp, buffer.cpp's save, fsio.cpp's
+"""Living on a desktop (src/app/appdesktop.cpp, buffer.cpp's save, fsio.cpp's
 project_state, watch.cpp's polling, render.cpp's software fallback): a
 save keeps what made the file its own (its mode, owner and group,
 extended attributes, its other names, a link to it); Save with sudo writes

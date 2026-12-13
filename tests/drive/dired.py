@@ -1,4 +1,4 @@
-"""A folder as text (src/dired.cpp, src/appdired.cpp): "Edit the folder as
+"""A folder as text (src/editor/dired.cpp, src/app/appdired.cpp): "Edit the folder as
 text" lists its entries a line each, folders first; the text edited and
 saved does what the edit asks, once asked: a name changed where it stands
 renamed (a "/" in it: moved into that folder), a line gone to the Trash, a

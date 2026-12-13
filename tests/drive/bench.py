@@ -1,7 +1,7 @@
 """Board and bench tools beside the firmware (ESP32, STM32 and RP): an
-ESP32's partition table and NVS (src/appesp.cpp), through a stand-in for
+ESP32's partition table and NVS (src/app/appesp.cpp), through a stand-in for
 esptool that writes an NVS image built here in nvs_flash's layout; a CAN
-bus through a DBC (src/appcan.cpp), stand-ins for candump and cansend.
+bus through a DBC (src/app/appcan.cpp), stand-ins for candump and cansend.
 """
 
 import os

@@ -1,4 +1,4 @@
-"""The project's shape (src/apparch.cpp, src/archmodel.cpp): what the file
+"""The project's shape (src/app/apparch.cpp, src/editor/archmodel.cpp): what the file
 in front usually changes with (the status bar), files that change together
 with no link between them, the folders' dependency structure matrix (a
 cycle above its diagonal), the code checked against a sketch of its

@@ -12,7 +12,7 @@
 #include <cstring>
 #include <unordered_set>
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 #include "regex.hpp"
 
 namespace blit {

@@ -25,131 +25,167 @@ programs plugins run.
 
 ## Layout
 
-[layout.md](layout.md) lists every module in src/, under the library it
-is compiled into, with what its first comment says it is (written by
+The sources are in a folder for each library they are compiled into, from
+the bottom up, each with its CMakeLists.txt (which lists its sources one to
+a line, and which the top CMakeLists.txt adds with add_subdirectory):
+
+```
+src/base/     blit_base: JSON, patterns, shell words, strings, CSV, starting programs, the main thread's queue
+src/core/     blit_core: text storage, editing, settings, files here and on other machines, the engines that know no window
+src/view/     blit_view: what is drawn, as cells, without a window (fonts, shaping, the grid)
+src/syntax/   blit_syntax: tree-sitter and colours
+src/lsp/      blit_lsp: the language server client
+src/archive/  blit_archive: archives read as folders
+src/sign/     blit_sign: release signatures
+src/gpu/      blit_gpu: the GPU (Vulkan; Metal on a Mac) and pictures read into pixels; on a Mac, the editor's other Objective-C
+src/editor/   the editor (blit) but App: the engines, models and views its features use, the renderer, the tabs' views
+src/app/      the editor (blit): App, its features (app*.cpp) and main.cpp
+src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux (build.sh, check.sh)
+src/alloc/    blit_alloc, the allocation sampler a profile puts into the program
+agents/bin/   the Linux agents blit carries, built by src/agent/build.sh and kept with the sources
+```
+
+The editor's files are split by one rule: App and its features, the files
+named app* (each feature's app*.cpp and its header) and main.cpp, are in
+src/app; every other file compiled into the editor is in src/editor. A file
+compiled only on another system (a .m, a *_mac or *_linux file) or a
+header with no .cpp is with the library that uses it or, when several
+libraries do, with the one below them all (src/core/highlight.hpp, which
+blit_view and blit_syntax both include). The agent is built from its own
+source and some of the libraries' and the editor's files (the finder,
+the terminal's pseudo-terminal, the wave readers...), compiled again where
+they are. Each library's include directories are its own folder and those
+of the libraries below it (the editor's: src/app and src/editor as well),
+so `#include "x.hpp"` finds a header in any of them, and a header of a
+library above cannot be included at all; `.github/ci/layers.py` checks the
+includes against the libraries' links, and that each source is in its
+library's folder.
+
+[layout.md](layout.md) lists every module in src/, under its folder,
+with what its first comment says it is (written by
 `.github/ci/layout.py build-debug`, and checked current in CI). The main
 ones:
 
 ```
-src/buffer.*    piece tree, loading, saving
-src/editor.*    cursor, selection, movement, edits, undo
-src/scan.hpp    newline and ASCII scanning (portable vector code)
-src/config.*    settings: their defaults, checking what init.lua sets, built-in themes
-src/font.*      finding fonts, FreeType glyph atlas, italic/bold faces, ligature slices
-src/shape.*     HarfBuzz shaping, for ligatures
-src/json.*      JSON reader and writer
-src/lsp.*       language server client: processes, messages, every open document's sync
-src/applsp.cpp  squiggles, completion list, popups, references and the other places a name leads, the outline, project symbols, uses, header/source, rename, formatting, code actions, hints, colours
-src/tree.*      the file tree: reading folders in the background, new, rename, trash, icons
-src/apppanel.cpp  the side panel: tabs, the tree, the problems list
-src/apptabs.cpp   the open files: the tab bar, switching, closing, reordering; line numbers
-src/appsplit.cpp  splits: placing them, dividers, dragging tabs, groups and files between them
-src/tabbar.hpp    a split's tab bar and line numbers as cells
-src/vim.*         modal editing: modes, counts, operators, motions, text objects, registers, marks and jumps, the command line
-src/appvim.cpp    keys on their way to Vim, what it asks of the application, the bottom line, search matches, the block selection
-src/git.*         git: running it on a thread of its own, reading what it prints, comparing lines
-src/appgit.cpp    the Git tab, marks beside changed lines, blame, diff tabs, files read again
-src/textbox.hpp text as cells, for popups and the panel
-src/grammars.*  fetching and building tree-sitter grammars
-src/syntax.*    tree-sitter worker: loading grammars and queries, parsing, highlighting
-src/highlight.hpp  style runs, shared between the worker and the renderer
-src/match.*     Lua-pattern and regex matchers for query predicates
-src/grid.*      visible text -> cell grid
-src/render.*    a frame: the cells of each view and box, the uniforms and the draws
-src/frame.hpp   what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
-src/process.*   starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
-src/compat.hpp  stand-ins for the newest compiler and library (function_ref, #embed), so that clang tools on an older system can read the code
-src/gpu.h       the GPU interface (C): window or offscreen image, atlas, cells, draws
-src/gpu_metal.m the Metal side (Objective-C, built by Apple's clang)
-src/gpu_vulkan.cpp  the Vulkan side (Linux): the window's swapchain or an offscreen image, the pipelines and their cache
-src/app.*       window, input, scrolling, the frame loop
-src/appfx.cpp   looks and motion: radii and shadows, what the mouse is over, fades, the cursor's glide
-src/fuzzy.*     the fuzzy matcher: scores a name against the letters typed, and the closer match by words' starts; finding a word with its rarest byte
-src/threads.*   work spread over several threads, for code that would rather not include <thread>
-src/qos.hpp     how soon a worker thread's work is wanted, told to the scheduler
-src/finder.*    the list of files under a folder (.gitignore heeded), names ranked, text searched; on its own threads
-src/appfind.cpp the box that finds files and text (and everything, Search everywhere), and the path typed where file dialogs used to be
-src/appstatus.cpp  the status bar: the repository, the file, the cursor, problems, the language
-src/appstart.cpp   the start screen, and the files and folders opened lately
-src/appsession.cpp sessions: each project folder's tabs, splits, cursors and side panel, kept and brought back
-src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
-src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
-src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
-src/slurm.*        a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
-src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
-src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
-src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record
-src/appprofile.cpp the Profile tab, a profile's tab (flame graph, functions), inline performance labels
-src/term.*         a terminal's screen: an xterm-compatible parser, colours, the history
-src/pty.*          programs under a pseudo-terminal (built into the agent too)
-src/appterm.cpp    terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
-src/appcommands.cpp every command and its keys: the command search, the keys for what had none
-src/dap.*          the Debug Adapter Protocol: the debugger's process (here or remote) and its messages
-src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
-src/isa.*, src/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
-src/gpukit.*, src/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
-src/omniprobe.*, src/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
-src/coz.*, src/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
-src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
-src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
-src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
-src/libraries.*    where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
-src/fsio.*         files and small commands, here or on another machine
-src/markdown.*     Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)
-src/diagram.*      Mermaid diagrams as pictures: the drawing (shapes, text), the text measured and drawn from the font's outlines, shapes, arrowheads, curves
-src/flowchart.cpp  flowcharts and state diagrams laid out in layers (ranks, crossings, balance, subgraphs as blocks with ports), as drawings; the same layout for other kinds (diagram_layered)
-src/classdiagram.cpp  class diagrams and entity relationship diagrams: boxes of members, tables, relations' ends (triangles, diamonds, crow's feet)
-src/sequence.cpp   sequence diagrams laid out: participants, lifelines, messages, activations, notes, frames, as drawings
-src/pie.cpp        pie charts laid out: wedges, their shares, a legend, as drawings
-src/gantt.cpp      Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
-src/mindmap.cpp    mindmaps laid out as a balanced tree from the root, as drawings
-src/wavedrom.cpp   WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
-src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
-src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
-src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
-src/picture.h      image files and PDF pages read into pixels (C); src/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
-                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
-src/apppdf.cpp     a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/         the agent: what it and blit say to one another, the program, its build for Linux (Docker), the builds
-src/keymap.*    key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
-src/job.*       programs run in the background for scripts, on threads of their own
-src/engine.*    engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
-src/buildprogress.cpp  a flash's or an FPGA load's progress read from its engine's output (each engine's shapes as a table), for the Run button and the task's row
-src/applua.cpp  scripts: the Lua state, mappings, commands, events, timers, plugins, boxes and messages
-src/luaapi.cpp  the functions scripts call (the table `blit`, all of it C++: blit ships no Lua of its own)
-src/applua.hpp  what the Lua code shares: Lua's headers and helpers over them
-src/scripthooks.hpp  the scripts' state and events as the rest of App sees them (no Lua)
-src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
-src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
-src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
-src/loginpath.*    started from the Dock or a desktop's launcher: the environment a login shell has, kept from the last time
-src/cmakeproj.*    CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
-src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
-src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
-src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
-src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
-src/trust.*        folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
-src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
-src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
-src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
-src/pathmap.*      paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
-src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
-res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)
-third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names
-Formula/           the Homebrew formula (this repository is its own tap)
-.github/workflows/ tests on every push and pull request (macOS and Linux), the nightly sanitizer, fuzz and release-build runs, the Linux agents built from their sources, the formula built and installed when it changes, the release for a tag
-shaders/        GLSL sources (grid: the text; popup: boxes over it; image: pictures), build script, compiled blobs (gen/)
-bench/          benchmark tools (Debug builds)
-tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
+src/core/buffer.*           piece tree, loading, saving
+src/core/editor.*           cursor, selection, movement, edits, undo
+src/core/scan.hpp           newline and ASCII scanning (portable vector code)
+src/core/config.*           settings: their defaults, checking what init.lua sets, built-in themes
+src/view/font.*             finding fonts, FreeType glyph atlas, italic/bold faces, ligature slices
+src/view/shape.*            HarfBuzz shaping, for ligatures
+src/base/json.*             JSON reader and writer
+src/lsp/lsp.*               language server client: processes, messages, every open document's sync
+src/app/applsp.cpp          squiggles, completion list, popups, references and the other places a name leads, the outline, project symbols, uses, header/source, rename, formatting, code actions, hints, colours
+src/editor/tree.*           the file tree: reading folders in the background, new, rename, trash, icons
+src/app/apppanel.cpp        the side panel: tabs, the tree, the problems list
+src/app/apptabs.cpp         the open files: the tab bar, switching, closing, reordering; line numbers
+src/app/appsplit.cpp        splits: placing them, dividers, dragging tabs, groups and files between them
+src/editor/tabbar.hpp       a split's tab bar and line numbers as cells
+src/core/vim.*              modal editing: modes, counts, operators, motions, text objects, registers, marks and jumps, the command line
+src/app/appvim.cpp          keys on their way to Vim, what it asks of the application, the bottom line, search matches, the block selection
+src/editor/git.*            git: running it on a thread of its own, reading what it prints, comparing lines
+src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
+src/editor/textbox.hpp      text as cells, for popups and the panel
+src/syntax/grammars.*       fetching and building tree-sitter grammars
+src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
+src/core/highlight.hpp      style runs, shared between the worker and the renderer
+src/base/match.*            Lua-pattern and regex matchers for query predicates
+src/view/grid.*             visible text -> cell grid
+src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws
+src/editor/frame.hpp        what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
+src/base/process.*          starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
+src/core/compat.hpp         stand-ins for the newest compiler and library (function_ref, #embed), so that clang tools on an older system can read the code
+src/gpu/gpu.h               the GPU interface (C): window or offscreen image, atlas, cells, draws
+src/gpu/gpu_metal.m         the Metal side (Objective-C, built by Apple's clang)
+src/gpu/gpu_vulkan.cpp      the Vulkan side (Linux): the window's swapchain or an offscreen image, the pipelines and their cache
+src/app/app.*               window, input, scrolling, the frame loop
+src/app/appfx.cpp           looks and motion: radii and shadows, what the mouse is over, fades, the cursor's glide
+src/core/fuzzy.*            the fuzzy matcher: scores a name against the letters typed, and the closer match by words' starts; finding a word with its rarest byte
+src/core/threads.*          work spread over several threads, for code that would rather not include <thread>
+src/core/qos.hpp            how soon a worker thread's work is wanted, told to the scheduler
+src/core/finder.*           the list of files under a folder (.gitignore heeded), names ranked, text searched; on its own threads
+src/app/appfind.cpp         the box that finds files and text (and everything, Search everywhere), and the path typed where file dialogs used to be
+src/app/appstatus.cpp       the status bar: the repository, the file, the cursor, problems, the language
+src/app/appstart.cpp        the start screen, and the files and folders opened lately
+src/app/appsession.cpp      sessions: each project folder's tabs, splits, cursors and side panel, kept and brought back
+src/core/remote.*           another machine's files over ssh: the connection, starting blit's agent there, its calls
+src/editor/remotetable.*    a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
+src/core/sample.*           one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
+src/editor/slurm.*          a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/app/appslurm.cpp        batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
+src/app/appremote.cpp       files from another machine in the editor: read on a thread, the tab there at once
+src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
+src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
+src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
+src/core/pty.*              programs under a pseudo-terminal (built into the agent too)
+src/app/appterm.cpp         terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
+src/app/appcommands.cpp     every command and its keys: the command search, the keys for what had none
+src/editor/dap.*            the Debug Adapter Protocol: the debugger's process (here or remote) and its messages
+src/app/appdebug.cpp        debugging: breakpoints, the session, the Debug tab, the stopped line
+src/editor/isa.*,           src/app/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
+src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
+src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
+src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
+src/editor/build.*          what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
+src/app/appbuild.cpp        the Build tab, the Run button, the output terminal; the folder looked at on a thread
+src/editor/project.*        new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
+src/editor/libraries.*      where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
+src/core/fsio.*             files and small commands, here or on another machine
+src/editor/markdown.*       Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)
+src/editor/diagram.*        Mermaid diagrams as pictures: the drawing (shapes, text), the text measured and drawn from the font's outlines, shapes, arrowheads, curves
+src/editor/flowchart.cpp    flowcharts and state diagrams laid out in layers (ranks, crossings, balance, subgraphs as blocks with ports), as drawings; the same layout for other kinds (diagram_layered)
+src/editor/classdiagram.cpp  class diagrams and entity relationship diagrams: boxes of members, tables, relations' ends (triangles, diamonds, crow's feet)
+src/editor/sequence.cpp     sequence diagrams laid out: participants, lifelines, messages, activations, notes, frames, as drawings
+src/editor/pie.cpp          pie charts laid out: wedges, their shares, a legend, as drawings
+src/editor/gantt.cpp        Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
+src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, as drawings
+src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
+src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
+src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
+src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
+src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
+                            src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
+src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker) and its check; the builds are in agents/bin
+src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
+src/core/job.*              programs run in the background for scripts, on threads of their own
+src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
+src/core/buildprogress.cpp  a flash's or an FPGA load's progress read from its engine's output (each engine's shapes as a table), for the Run button and the task's row
+src/app/applua.cpp          scripts: the Lua state, mappings, commands, events, timers, plugins, boxes and messages
+src/editor/luaapi.cpp       the functions scripts call (the table `blit`, all of it C++: blit ships no Lua of its own)
+src/app/applua.hpp          what the Lua code shares: Lua's headers and helpers over them
+src/editor/scripthooks.hpp  the scripts' state and events as the rest of App sees them (no Lua)
+src/app/appbench.cpp        in-app benchmarks, scripted input, screenshots (Debug builds)
+src/editor/instance.*       one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
+src/app/appinstance.cpp     the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
+src/editor/loginpath.*      started from the Dock or a desktop's launcher: the environment a login shell has, kept from the last time
+src/editor/cmakeproj.*      CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
+src/app/appcmake.cpp        the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
+src/editor/editorconfig.*   .editorconfig read: its files up to the root, its sections' globs, a file's properties
+src/app/appeditorconfig.cpp  a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
+src/editor/vscode.*         VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
+src/editor/trust.*          folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
+src/app/appdevdocs.cpp      DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
+src/editor/htmldoc.*        the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
+src/editor/projenv.*        a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
+src/editor/pathmap.*        paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
+src/gpu/macapp.*            the application around blit on macOS: coming to the front (Objective-C)
+res/                        blit.app: Info.plist, the icon and the script that draws it (icon.py)
+third_party/libfst/         libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names
+Formula/                    the Homebrew formula (this repository is its own tap)
+.github/workflows/          tests on every push and pull request (macOS and Linux), the nightly sanitizer, fuzz and release-build runs, the Linux agents built from their sources, the formula built and installed when it changes, the release for a tag
+shaders/                    GLSL sources (grid: the text; popup: boxes over it; image: pictures), build script, compiled blobs (gen/)
+bench/                      benchmark tools (Debug builds)
+tests/                      fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
 
 The app*.cpp files are App's features, one file per feature. Many of
 them are classes of their own: each owns its state and its methods, and
-reaches the rest of blit only through AppCore (src/appcore.hpp), which
-App lends them (App::Lent, src/appcore.cpp): what the user is told, the
+reaches the rest of blit only through AppCore (src/app/appcore.hpp), which
+App lends them (App::Lent, src/app/appcore.cpp): what the user is told, the
 settings, the folders worked in and git's repository, the file in front
 (its path, text, cursor, selection, an edit to it), the documents
-themselves (src/doc.hpp's Doc, which App keeps in its splits' tabs and a
+themselves (src/editor/doc.hpp's Doc, which App keeps in its splits' tabs and a
 feature includes without app.hpp: the one in front, one by its tab's
 number, every one open, a new tab to fill in and show), running a command, a
 run configuration's or a program on a machine, opening a page, a file, a
@@ -158,8 +194,8 @@ report, a table, the waves or a picture, a feature's own view in a tab
 for a choice, a line, a file or a folder, the build's problems and the
 quickfix list, the board being debugged (stopped, its memory, its
 debugger's console, its SVD), work on a worker thread and the main
-thread's queue. Its header (src/appulp.hpp, src/appesp.hpp,
-src/appstack.hpp...) does not include app.hpp, so a change to App
+thread's queue. Its header (src/app/appulp.hpp, src/app/appesp.hpp,
+src/app/appstack.hpp...) does not include app.hpp, so a change to App
 rebuilds none of them, and none of them can read or write another
 feature's state. App holds them together (App::Features, made when one
 is first asked for), each behind an accessor named for it (ulp(), esp(),
@@ -180,17 +216,17 @@ asked of App it asks of AppCore, and App::Features and an accessor are
 added beside the others. AppCore grows only by a narrow call that a
 feature truly needs, said in a comment of what it does, not how App does
 it. Work a worker hands to the main thread goes through App::main_
-(src/mainqueue.hpp), AppCore::job, or a feature's own inbox.
+(src/base/mainqueue.hpp), AppCore::job, or a feature's own inbox.
 
 ## Shaders and GPU backends
 
-blit draws through a GPU interface of its own (`src/gpu.h`): a window or
+blit draws through a GPU interface of its own (`src/gpu/gpu.h`): a window or
 an offscreen image, the glyph atlas, the frame's cells, and a list of
 draws, each the one triangle that covers the window cut to a rectangle,
 through one of eight pipelines, and pictures, each a texture of its own. SDL has the window, the keyboard, the mouse
 and input methods.
 
-- **Metal** (macOS, `src/gpu_metal.m`): Objective-C, compiled by Apple's
+- **Metal** (macOS, `src/gpu/gpu_metal.m`): Objective-C, compiled by Apple's
   clang next to GCC's C++ and reached through a C interface, so the two
   compilers' C++ libraries never meet. The cells are written straight into
   memory the GPU reads (a buffer for each frame under way: two for a
@@ -200,7 +236,7 @@ and input methods.
   after the shaders change compiles them. The window's layer is set up as
   SDL_GPU set it (8-bit BGRA in sRGB, three images), and frames are the
   same pixel for pixel.
-- **Vulkan** (Linux, `src/gpu_vulkan.cpp`): C++ like the rest, linked to
+- **Vulkan** (Linux, `src/gpu/gpu_vulkan.cpp`): C++ like the rest, linked to
   the Vulkan loader, the window's surface made through SDL. The same shapes
   as Metal's: a frame's cells are written where the GPU reads them (memory
   both see, cached for the CPU, which reads them back while making them),
@@ -335,7 +371,7 @@ neither reads nor writes the list of files and folders opened lately;
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.
 
-`-DBLIT_PCH=ON` precompiles `src/app.hpp` for the App files (about 185
+`-DBLIT_PCH=ON` precompiles `src/app/app.hpp` for the App files (about 185
 of them include it), for a faster full build; with ccache, set
 `CCACHE_SLOPPINESS=pch_defines,time_macros`. `-DBLIT_WERROR=ON` makes
 a warning in blit's own code an error, as the Linux build in tests.yml
@@ -430,7 +466,7 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   runs split the parts by.
 - **agents** (a change to the Linux agents' sources): the agents built for
   x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and checked
-  against the ones kept in `src/agent/bin` (`src/agent/check.sh`: each
+  against the ones kept in `agents/bin` (`src/agent/check.sh`: each
   carries the hash of the sources it was built from). A pull request whose
   kept agents are stale is red; on main, a pull request with the rebuilt
   ones is opened.

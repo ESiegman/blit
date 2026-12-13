@@ -1,4 +1,4 @@
-"""The ISA tab (src/isa.hpp, src/appisa.cpp): a HIP file's GPU code from a
+"""The ISA tab (src/editor/isa.hpp, src/app/appisa.cpp): a HIP file's GPU code from a
 device-only compile of its own command, each kernel's registers and memory
 after its heading and after its definition, PC samples in columns beside
 the instructions, and a program's code objects taken out and disassembled.
@@ -360,7 +360,7 @@ def test_hip_without_rocm(t):
     clang = amdgpu_clang()
     if not clang:
         t.skip("no clang++ with the AMDGPU target")
-    stub = os.path.join(t.here, "..", "src", "hipstub")
+    stub = os.path.join(t.here, "..", "src", "app", "hipstub")
     t.write("k.hip", HIP_PROGRAM)
     for arch in ("gfx1100", "gfx90a"):
         r = subprocess.run([clang, "-fsyntax-only", "-x", "hip", "--offload-arch=" + arch, "-nogpuinc", "-nogpulib", "-isystem", stub, t.path("k.hip")], capture_output=True, text=True)

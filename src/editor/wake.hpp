@@ -83,7 +83,7 @@ enum class Wake : std::int32_t {
 };
 
 // The main loop woken for w (from any thread): an SDL user event whose
-// code is w (src/wake.cpp, so that this header needs no SDL).
+// code is w (src/editor/wake.cpp, so that this header needs no SDL).
 void post_wake(Wake w);
 
 }  // namespace blit

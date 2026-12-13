@@ -99,7 +99,7 @@ constexpr u64 kPreciseWindowNs = 200'000'000;
 // What a new init.lua starts as: every setting, commented out.
 const char kInitTemplate[] = {
 #if BLIT_HAS_EMBED
-#embed "../init.example.lua" suffix(, )
+#embed "../../init.example.lua" suffix(, )
 #else
 #include "embed/init.example.lua.inc"
 #endif

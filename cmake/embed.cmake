@@ -1,6 +1,6 @@
 # cmake -DIN=FILE -DOUT=FILE.inc [-DCHARS=1] -P cmake/embed.cmake
 # FILE's bytes as a C list, each followed by a comma: what `#embed FILE
-# suffix(, )` gives, for a compiler without #embed (src/compat.hpp). With
+# suffix(, )` gives, for a compiler without #embed (src/core/compat.hpp). With
 # CHARS, as character literals ('\x2f',...) for an array of char, where a
 # byte over 0x7f written as a number would be a narrowing; else as numbers
 # (0x2f,...) for an array of unsigned char.

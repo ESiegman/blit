@@ -3,8 +3,8 @@
 # docs/*.md say that the code can contradict.
 #   - every relative link, and its #anchor, goes somewhere;
 #   - a command named beside its command-menu keys ("**Name** (`\xy`)") is
-#     the command those keys run (src/appleader.cpp);
-#   - every blit.opt.NAME the docs give is a setting (src/config.cpp), and a
+#     the command those keys run (src/app/appleader.cpp);
+#   - every blit.opt.NAME the docs give is a setting (src/core/config.cpp), and a
 #     setting is written that way;
 #   - every `blit --flag` the docs give is one main.cpp takes;
 #   - every picture under docs/media is used by a page.
@@ -64,7 +64,7 @@ for p, t in text.items():
             problems.append("%s: a link to %s, whose page has no heading #%s" % (p, target, frag))
 
 # The command menu's keys ---------------------------------------------------
-leader = read("src/appleader.cpp")
+leader = read("src/app/appleader.cpp")
 title_of = {}
 for m in re.finditer(r'\bcmd\("((?:[^"\\]|\\.)*)",\s*"(?:[^"\\]|\\.)*",\s*"((?:[^"\\]|\\.)*)"', leader):
     keys = m.group(1).encode().decode("unicode_escape").encode("latin-1").decode("utf-8")
@@ -94,7 +94,7 @@ for p, t in text.items():
             problems.append("%s: \\%s runs \"%s\", not \"%s\"" % (p, keys, got, name))
 
 # Settings -----------------------------------------------------------------
-config = read("src/config.cpp")
+config = read("src/core/config.cpp")
 settings = set(re.findall(r'^\s*(?:BLIT_GET\()?\{?"([a-z_0-9]+\.[a-z_.0-9]+)"', config, re.M))
 tables = ("lsp.servers", "syntax.grammars", "themes", "remote.hosts", "git.forges", "syntax.styles", "paths.map", "theme", "format.programs", "remote.ports")
 for p, t in list(text.items()) + [("init.example.lua", read("init.example.lua"))]:
@@ -114,7 +114,7 @@ for p, t in text.items():
             problems.append("%s: `%s` is a setting: write it as `blit.opt.%s`" % (p, m.group(1), m.group(1)))
 
 # The command line -----------------------------------------------------------
-main = read("src/main.cpp")
+main = read("src/app/main.cpp")
 flags = set(re.findall(r'"(--[a-z][a-z0-9-]*)', main))
 for p, t in text.items():
     for m in re.finditer(r"`blit (--[a-z][a-z0-9-]*)", t):

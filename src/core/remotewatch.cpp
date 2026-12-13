@@ -9,7 +9,7 @@
 #include <set>
 #include <thread>
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 #include "remote.hpp"
 
 namespace blit {

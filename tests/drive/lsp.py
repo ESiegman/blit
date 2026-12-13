@@ -1237,7 +1237,7 @@ def test_hip_without_rocm(t):
     t.once("lspwait;frame", t.path("a.cpp"), env={"BLIT_CACHE_DIR": cache, "ROCM_PATH": ""})
     stub = os.path.join(cache, "hip-stub")
     t.check("no ROCm: HIP's headers and device libraries left out, the stand-in's folder in", json.loads(read(started).splitlines()[-1]), {"fallbackFlags": ["-nogpuinc", "-nogpulib", "-isystem", stub]})
-    t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "hipstub", "hip", "hip_runtime.h")))
+    t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "app", "hipstub", "hip", "hip_runtime.h")))
     t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")
 
 

@@ -114,7 +114,7 @@ else
     cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/blit
     state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/blit
 fi
-# (BLIT_STATE_DIR, as blit itself takes it: src/fsio.cpp's blit_state_dir.)
+# (BLIT_STATE_DIR, as blit itself takes it: src/core/fsio.cpp's blit_state_dir.)
 state_dir=${BLIT_STATE_DIR:-$state_dir}
 manifest=$data_dir/installed
 # (In each folder of blit's own on Linux, written by the installer and by
@@ -198,7 +198,7 @@ unregister_app() {
     if [ -x "$lsreg" ]; then "$lsreg" -u "$1" >/dev/null 2>&1 || true; fi
 }
 
-# The secrets blit kept (passphrases, tokens: src/secret.cpp), all under the
+# The secrets blit kept (passphrases, tokens: src/editor/secret.cpp), all under the
 # service "blit": the keychain's on a Mac, the Secret Service's on Linux.
 purge_secrets() {
     if [ "$os" = Darwin ]; then

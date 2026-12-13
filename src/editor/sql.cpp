@@ -2,7 +2,7 @@
 
 #include <sqlite3.h>
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 #include "remote.hpp"
 
 #include <cstdio>

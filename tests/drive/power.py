@@ -1,4 +1,4 @@
-"""A PPK2's power trace (src/appppk2.cpp): "Record the board's current
+"""A PPK2's power trace (src/app/appppk2.cpp): "Record the board's current
 with a PPK2..." runs blit's helper with a Python that has ppk2-api, and
 follows the VCD it writes in a wave tab, the current a plot. Here the
 helper's Python is this one, and ppk2-api a stand-in (tests/fake-ppk2/: no PPK2

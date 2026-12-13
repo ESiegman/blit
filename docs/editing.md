@@ -1203,7 +1203,7 @@ it off.
 
 ![the side panel's file tree beside the code and a Markdown preview](media/hero.png)
 
-Every box is laid out by the same rules (`src/look.hpp`): text starts 11
+Every box is laid out by the same rules (`src/editor/look.hpp`): text starts 11
 points from the edge of its box or of the window, in every box and bar; a
 lit row's rounded bar reaches to 4 points from its box's edge, and a
 floating box is rounded by that bar's radius and those 4 points, so the two

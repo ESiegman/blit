@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zlib
 
-# The start screen's logo (src/appstart.cpp), as pixels: each character is
+# The start screen's logo (src/app/appstart.cpp), as pixels: each character is
 # one pixel wide and two high (its top and bottom halves).
 LOGO = ["█   █ ▀ ▄█▄",
         "█▀▄ █ █  █ ",

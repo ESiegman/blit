@@ -1,4 +1,4 @@
-"""The project's Python (src/apppython.cpp): one for each project folder and
+"""The project's Python (src/app/apppython.cpp): one for each project folder and
 subproject (a folder in it with its own pyproject.toml, .venv, venv or
 uv.lock), found on a worker and kept; looked at again when a venv comes or
 goes (the watcher, or blit coming to the front) and when asked; pinned by
