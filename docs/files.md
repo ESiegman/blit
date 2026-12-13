@@ -2,6 +2,14 @@
 
 Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
 
+On this page:
+
+- [Markdown preview](#markdown-preview)
+- [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
+- [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
+- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+
 ## Markdown preview
 
 **Cmd+Shift+V** in a Markdown file opens its preview in a split to the
@@ -42,7 +50,7 @@ first has a heavy line under it in its own colour, the second a light,
 quiet one; those two have two blank rows above them, the others one. The
 colours are the theme's: `markup.heading.1` to `markup.heading.4` (the
 last for levels four to six) where it names them. Where it names only
-`markup.heading`, as the built-in themes do, or none, the first level has
+`blit.opt.markup.heading`, as the built-in themes do, or none, the first level has
 that colour and each level under it the first of the theme's other
 colours (its functions', types', keywords', strings') that no level above
 has taken.
@@ -359,7 +367,9 @@ place on the GPU (their textures kept, not made anew), and those not on
 show when they come into view. A picture whose file changes is read again
 when blit comes back to the front.
 
-**Arrays as pictures.** "Show the array at the cursor as a picture" works
+#### Arrays as pictures
+
+"Show the array at the cursor as a picture" works
 out the expression chosen (or the name under the cursor) and shows it in
 the inspector, named by it and its shape: in a notebook (or a file of `#
 %%` cells), in its kernel; with a Python program paused in the debugger,
@@ -376,7 +386,11 @@ eighth of it more each way), drawn over the overview. The range keys use
 the whole array's range; the value under the mouse is the finest one
 fetched there.
 
-**Comparing two pictures.** "Compare the picture with another…" (from a
+![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](media/image.png)
+
+#### Comparing two pictures
+
+"Compare the picture with another…" (from a
 picture's tab, or with a picture's file in front) shows it and the one
 chosen in an inspector tab of their own, A and B; the diff of a picture
 in git (a changed PNG in the Git tab, its staged changes, or "Git: Compare
@@ -462,7 +476,7 @@ in the session, or kept in memory once tried (its bytes are wiped).
 ### The document library
 
 Datasheets, reference manuals and errata kept as PDFs can be searched
-from blit, and opened where a name is. `docs.pdfs` in Settings names the
+from blit, and opened where a name is. `blit.opt.docs.pdfs` in Settings names the
 folders (or files) they are in:
 
 ```lua
@@ -512,7 +526,7 @@ then the pack, of which only that chip's books and SVD file are kept
 into blit's cache, whose packs folder the document library reads with
 its own folders, and the SVD file becomes that configuration's
 `board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
-`docs.packs` in Settings is another index's address (a mirror's):
+`blit.opt.docs.packs` in Settings is another index's address (a mirror's):
 
 ```lua
 blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
@@ -524,7 +538,7 @@ blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
 BibTeX's), with `texlab` as their language server; `.typ` files are
 Typst's, with `tinymist`. Neither has colours of its own yet (no
 tree-sitter grammar is built in for them); tinymist's semantic colours
-show where `lsp.semantic_colors` is on.
+show where `blit.opt.lsp.semantic_colors` is on.
 
 **Build the document (LaTeX or Typst)** (`\ r d`) saves the file and
 builds the document it is part of in a terminal tab, its problems in the
@@ -543,7 +557,7 @@ open (closing the PDF stops that).
 With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
 `.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
 (`\ r P`) shows the cursor's line in the PDF, a third of the way down
-its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
+its split, and **Cmd+click** (Ctrl+click on Linux) on the PDF goes to
 the line of the source it came from. A Typst PDF has no SyncTeX: Typst
 files are built and shown, not jumped between.
 
@@ -558,6 +572,8 @@ comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
 separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
 many rows, how they are sorted and filtered, and what is being worked on.
+
+![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](media/table.png)
 
 | | |
 |---|---|
@@ -832,7 +848,7 @@ percent format, each code cell's output in a `#>` line under it, so that
 the JSON's lines and execution counts do not show), counted as changed,
 added and taken out (a cell whose output alone changed is not counted
 changed); two PDFs as their text page by page (PDFKit's on a Mac,
-poppler's `pdftotext` elsewhere), the pages counted likewise; two binary
+poppler's `pdftotext` on Linux), the pages counted likewise; two binary
 files as their bytes; and other files as their lines. "Compare the bytes
 with another file…" compares any two as bytes. Git's diff of a notebook,
 a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an
@@ -848,31 +864,19 @@ first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
-**Two folders.** "Compare two folders…" (`\ f F`) asks for one folder,
+#### Two folders
+
+"Compare two folders…" (`\ f F`) asks for one folder,
 then the other, and lists in a tab of its own (from `diff -rq`, where the
 folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
 
-**blit as git's difftool and mergetool.** `blit --diff A B` compares two
-files as "Compare with another file…" does (two folders as "Compare two
-folders…" does) in the blit running, and waits until that tab is closed;
-a third name, the file's own, is shown in place of git's temporary names.
-`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
-a conflicted file's (theirs, the result, yours, with the same keys: t, y,
-b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
-hands it back to git. Nothing is staged: `git mergetool` does that.
+#### blit as git's difftool and mergetool
 
-```sh
-git config --global diff.tool blit
-git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
-git config --global merge.tool blit
-git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
-git config --global mergetool.blit.trustExitCode false
-```
-
-`git difftool -d` hands it two folders, compared as above.
+`blit --diff` and `blit --merge` make blit git's difftool and mergetool: see
+[Git's difftool and mergetool](git.md#gits-difftool-and-mergetool).
 
 ### The hex view
 

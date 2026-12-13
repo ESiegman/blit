@@ -2,9 +2,25 @@
 
 Verilog, SystemVerilog and VHDL: checks as you type, testbenches, simulations, formal runs, schematics drawn by yosys, waves that answer questions, and verification with UVM, regressions and coverage. FPGA builds have a page of their own.
 
+**Out of the box**, with Icarus Verilog or Verilator installed: a
+testbench runs from its gutter mark and its waves open in a tab. A
+language server (slang-server or verible; vhdl_ls for VHDL) checks the
+sources as you type, and yosys draws schematics. A missing tool is named,
+with an Install button.
+
+On this page:
+
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of Verilog sources](#checks-of-verilog-sources) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
+- [Schematics and state machines](#schematics-and-state-machines)
+- [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
+- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
+
 ## Sources: structure, checks, instances and testbenches
 
-**SystemVerilog's structure.** In SystemVerilog and Verilog, the
+### SystemVerilog's structure
+
+In SystemVerilog and Verilog, the
 outline, breadcrumbs and sticky lines know modules, interfaces, programs,
 packages, classes, functions, tasks, `always`, `initial` and named
 `begin : label` blocks, generate blocks and instances (by their instance
@@ -18,7 +34,9 @@ around it: `iB` takes the lines inside whole when the words are on lines
 of their own (a `begin : label`'s label stays with it), and a count the
 block around that.
 
-**Verilog file lists.** A project's file list (the one
+### Verilog file lists
+
+A project's file list (the one
 `blit.opt.hdl.filelist` names, a path or a name in the working folder such
 as `"lists/sim.f"`; else `files.f`, `rtl.f`, `sources.f`, `filelist.f`, or
 any other `.f` in the working folder) is read
@@ -43,7 +61,9 @@ A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
 
-**Checks of Verilog sources.** A `.sv` or `.v` file is checked as it is
+### Checks of Verilog sources
+
+A `.sv` or `.v` file is checked as it is
 opened and each time it is saved, its problems in the Problems tab (and
 at their lines) under three headings:
 
@@ -81,7 +101,9 @@ at their lines) under three headings:
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.
 
-**Instances.** **Insert an instance of a module…** (`\ h v I`) lists the
+### Instances
+
+**Insert an instance of a module…** (`\ h v I`) lists the
 design's modules (the index the hierarchy is read from, with their ports)
 and writes the one chosen at the cursor's line (on it, when it is blank,
 indented as the line above; else after it): its parameters with their
@@ -99,7 +121,7 @@ problem.
 
 ![a VHDL UART transmitter, coloured by its grammar](media/vhdl.png)
 
-**VHDL.** `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
+`.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
 tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
 `gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
 writes `vhdl_ls` a configuration of its own (in its cache, as
@@ -134,7 +156,9 @@ Formatting a VHDL file uses VSG (`vsg --fix`) where it is installed and
 
 ### Testbenches and rerun on save
 
-**Testbenches.** A module written with no ports (`module counter_tb;`,
+#### Testbenches
+
+A module written with no ports (`module counter_tb;`,
 parameters allowed) in a file that has an `initial` block is a
 testbench: an open triangle in the gutter beside its `module` line runs
 it when clicked, as **Run this testbench** (`\ h v b`) does for the one
@@ -155,7 +179,9 @@ simulation: what it says is read for problems, and the dump it writes
 A testbench that writes no dump of its own gets one, `build/TB.vcd` of the
 whole design, by a small module of blit's compiled beside it.
 
-**Rerun on save.** **Rerun the simulation on each save** (`\ h u s`, again
+#### Rerun on save
+
+**Rerun the simulation on each save** (`\ h u s`, again
 to turn it off) does the last simulation run again (a testbench's, or a
 task's that simulates) whenever a Verilog source is saved. Just before,
 the run on show in its wave tab is kept to compare with (as **Waves:
@@ -167,7 +193,7 @@ start: there are no checkpoints to start from near the cursor.
 
 ### Fuzzing a design (Verilator)
 
-**Fuzzing a design.** **Fuzz the design with coverage (Verilator)…**
+**Fuzz the design with coverage (Verilator)…**
 (`\ h u z`) asks for a module with inputs (the one the cursor is in
 first) and how many seconds, then writes a harness for it in the
 project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
@@ -197,7 +223,9 @@ ends in `_n`) held for two clock edges then let go, its other inputs 0,
 its waves to `build/MODULE_tb.vcd`, and a place for its checks before
 `$finish`. It is added to the file list where there is one, and opened.
 
-**Clocks and IP.** **Make a clock (MMCM)…** (`\ h v k`) asks for the
+#### Clocks and IP
+
+**Make a clock (MMCM)…** (`\ h v k`) asks for the
 clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
 and works out a 7-series MMCM's settings for them within the -1 speed
 grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
@@ -219,7 +247,9 @@ output terminal (`.blit/ip.tcl`, the script, is left for a look).
 
 ## HDL tests and formal runs
 
-**Formal runs**: each SymbiYosys file (`*.sby`) in the project's folder,
+### Formal runs
+
+Each SymbiYosys file (`*.sby`) in the project's folder,
 or a folder in it, is listed under its name with a row for each of its
 `[tasks]` (`bmc`, `prove`, `cover`; a file without tasks is one row).
 Running them runs `sby -f FILE TASK…` in the file's folder (one sby for
@@ -236,7 +266,11 @@ tab's test chosen, else the first that failed), opens its counterexample
 (`engine_0/trace.vcd`) in a [wave tab](#waves), the cursor at its end,
 the step that failed.
 
-**Test runners**: VUnit's tests (a `run.py` with `vunit` in it, listed
+![a SymbiYosys run in the Tests tab: an assertion failed under its line, and its counterexample in the waves](media/formal.png)
+
+### Test runners
+
+VUnit's tests (a `run.py` with `vunit` in it, listed
 with `run.py --list`, run with `--xunit-xml`, by the [project's
 Python](python.md#the-projects-python)) and SVUnit's (the `` `SVTEST``s of each
 `*_unit_test.sv`, named `module_ut.test` as its report names them, run
@@ -249,7 +283,9 @@ each test under `vunit_out/test_output`), else the newest; one that
 wrote none says so. Dumps are written as the testbench or the simulator
 is told to (VUnit with GHDL's `--wave` in `ghdl.sim_flags`, say).
 
-**cocotb**: a folder whose `Makefile` includes cocotb's makefiles
+### cocotb
+
+A folder whose `Makefile` includes cocotb's makefiles
 (`include $(shell cocotb-config --makefiles)/Makefile.sim`) has its
 test modules' tests listed under "cocotb": the modules its
 `COCOTB_TEST_MODULES` names (`MODULE` before cocotb 2.0), each a Python
@@ -314,6 +350,8 @@ so, with Install where it can install it. Another machine's design
 (the working folder or the file in front there) is read there first,
 which blit says, and yosys runs there, on that machine's paths; `gd`
 goes to its sources there.
+
+![a UART receiver's schematic made by yosys, one register chosen](media/schematic.png)
 
 The tab shows one module, left to right:
 - its inputs at the left edge and its outputs at the right;
@@ -488,6 +526,8 @@ bottom says the file, the stretch of time it covers, how many signals it
 has and how large it is, how much of it is read while it is being read,
 and how much time the view spans.
 
+![waves: a counter's bus opened into its bits, two markers and the time from each to the cursor](media/waves.png)
+
 The dump is read on a thread of its own (as fast as the disk gives it), and what has arrived shows while the rest comes.
 A VCD of 1 GB or more on this machine is read in parts at once: once its
 signals are read, the rest is cut at lines that start a time (`#`), every
@@ -541,7 +581,9 @@ Each of these is a command whose name begins "Waves:", so Command search
 row in fixed point…** (`Q8.8` signed, `UQ4.12` unsigned, the two numbers
 adding up to the signal's width) and **Waves: rename the group…**.
 
-**Values.** One bit is `0`, `1`, `x` or `z`. A bus starts in hex (an
+### Values
+
+One bit is `0`, `1`, `x` or `z`. A bus starts in hex (an
 integer signed, one bit binary), and `r` goes round hex, unsigned, signed,
 binary, octal, ASCII, the names given to its values, fixed point (once its
 Qm.n is given) and IEEE float (for 16, 32 and 64 bits), leaving out those
@@ -550,7 +592,9 @@ it has not got. A digit wholly x or z is `x` or `z`, one partly so `X` or
 (all z: `z`). A value with no name given is written in hex. Reals and
 strings are written as the dump has them.
 
-**Plots.** `a` draws a real, or a bus of 64 bits or fewer, as a plot
+### Plots
+
+`a` draws a real, or a bus of 64 bits or fewer, as a plot
 four rows tall instead of its values: each change a step, and where a
 pixel holds many changes, a band from the lowest of them to the highest
 (found in a pyramid of blocks of 16 changes, 16 of those and so on,
@@ -563,7 +607,9 @@ read as its radix reads it (signed, fixed point, a float; unsigned for
 the others), and a value with x or z in it is a gap. `j` and `k` step
 over the plot's rows; `a` again shows its values. The view keeps it.
 
-**Two runs compared.** "Waves: keep this run to compare" keeps the run
+### Two runs compared
+
+"Waves: keep this run to compare" keeps the run
 on show; once the dump is read again (the design run again), each row
 whose signal differs anywhere from the kept run's is marked `≠` before
 its name, in warning ink. `]c` moves the cursor to where the next
@@ -578,7 +624,9 @@ x and z included. Where both runs have marker `a`, the kept run is
 lined up with this one at it (two traces that start at different times,
 lined up at the same event). "Waves: stop comparing" lets the kept run go.
 
-**A value again.** `*` moves the cursor to the next time the row has
+### A value again
+
+`*` moves the cursor to the next time the row has
 the value it has at the cursor, as Vim's `*` finds the word under the
 cursor: to the start of the next run of it, after the run the cursor is
 in, never a step inside one; `#` to the start of the last run of it
@@ -593,7 +641,9 @@ no value to look for; nor has a row before its first change. They look
 through the row's changes from the cursor: two million in about a
 millisecond.
 
-**Looking for a value.** `f` asks for an expression of the dump's
+### Looking for a value
+
+`f` asks for an expression of the dump's
 signals and moves the cursor to the next time it becomes true (from
 false), `F` to the last time before the cursor that it did; `;` and `,`
 look for the same again, later and earlier. It is written as Verilog
@@ -609,7 +659,9 @@ z in those bits makes what uses it unknown, which is not true (`a || 1`
 is true all the same). Not found, the cursor stays and blit says so; it
 looks through four million changes at most.
 
-**Names from the design.** Where the design's sources are known (the
+### Names from the design
+
+Where the design's sources are known (the
 project's file list, else the files beside the file in front, as for the
 path map under Schematics), a signal of an enum type (`state_t state;`, a
 package's `pkg::state_t` too) has its values written as the enum's names
@@ -621,7 +673,9 @@ given its value whole (`state <= next_state;`) too. Names given by hand
 (below) win over these, and these are not kept with the view: they come
 from the source each time the dump is opened.
 
-**Colours.** `c` gives the row (or the rows chosen with `V`) a colour,
+### Colours
+
+`c` gives the row (or the rows chosen with `V`) a colour,
 picked from a list of the theme's own by their names there, each with a
 swatch of it before its name: `error`, `warning`, `hint`, `accent` and
 `keyword` (the colour of keywords in code), or `none`, which takes it
@@ -631,7 +685,9 @@ A group's heading gives the group the colour, and its signals with none
 of their own are drawn in it; a bit of a bus opened gives the bus its
 colour. `u` undoes it, as other changes to the rows.
 
-**The waves.** A bit is a line high or low; z a dashed line through the
+### The waves
+
+A bit is a line high or low; z a dashed line through the
 middle (in the theme's information colour); x a band filled in the
 warning colour. A bus is a run of hexagons, each value written once in
 its own, in the middle, when it has room; one wider than 512 points has
@@ -662,7 +718,9 @@ dump no longer has is left out, and the bottom row says how many were.
 
 ### Captures, protocol decoders and spectrum
 
-**ILA captures.** A capture from Vivado's hardware manager, written by
+#### ILA captures
+
+A capture from Vivado's hardware manager, written by
 `write_hw_ila_data` as VCD (`-vcd_file`) or as CSV (`-csv_file`), opens
 here too: a `.csv` whose first line is the ILA's (`Sample in
 Buffer,...`) is a capture, here or on another machine, and any other
@@ -699,7 +757,9 @@ their VCD gives).
 
 ![a UART line decoded under its signal: each byte in hex with its character](media/decoder.png)
 
-**Protocol decoders.** "Waves: decode a protocol…" reads signals as the
+#### Protocol decoders
+
+"Waves: decode a protocol…" reads signals as the
 transactions they carry and adds a row of them at the end of the list,
 in a scope `decoded` (`decoded.uart:tx`): a box for each byte, beat or
 transfer, labelled, and a line along the middle while the bus is idle.
@@ -730,7 +790,9 @@ followed; `d` `d` on a decoder's row removes it, and the decoder with
 its last row. They work on any dump: a simulation's, an ILA capture's,
 and a logic analyser's (below).
 
-**Spectrum.** "Waves: spectrum of the row" takes the FFT of the row
+#### Spectrum
+
+"Waves: spectrum of the row" takes the FFT of the row
 chosen (a real, or a bus of 64 bits or fewer, read as its radix reads
 it) over the stretch chosen with `v`, else the stretch on show: sampled
 evenly at a power of two of points (up to 65,536, as many as twice its
@@ -761,7 +823,9 @@ value that many samples. Where the gaps aren't (a serial plot's, timed
 by the host as each line came), blit leaves the figures out, since
 jitter in the times would read as noise.
 
-**Logic analysers' captures.** sigrok's session files (`.sr`, as
+#### Logic analysers' captures
+
+sigrok's session files (`.sr`, as
 PulseView and `sigrok-cli -o` save them) and Saleae Logic's CSV exports
 (Logic 2's `Time [s],Channel 0,...` and Logic 1's `Time[s], Channel 0`)
 open as waves, here or on another machine: each channel a row under
@@ -773,7 +837,9 @@ plot. The decoders above read them as they read a simulation's.
 
 ### Waves from simulation runs
 
-**Times in a terminal.** While a wave tab is open, **Cmd+click** on a
+#### Times in a terminal
+
+While a wave tab is open, **Cmd+click** on a
 time in a terminal tab (a simulation's output, say) sets that tab's
 cursor there, and brings the tab to the front of its split if it is
 behind another. A time is one as testbenches and simulators print it: a
@@ -808,7 +874,9 @@ too old to read dumps, the dump itself is fetched, under the same limit.) A `.cs
 as its tab opens: an ILA capture's then opens as its waves, fetched as
 any dump there is, and any other as text.
 
-**Run again.** A dump written again while its tab is open (the
+#### Run again
+
+A dump written again while its tab is open (the
 simulation run again) is read again, and the view stays as it was: the
 rows, groups, radixes and colours, the names given to values, the
 markers, the cursor, and the stretch on show (or the whole run, if that was on show,
@@ -819,7 +887,9 @@ hears of any file changed in the folder worked in (one on another
 machine once a task or a debug session there ends, or blit comes back to
 the front, its time stamp asked there).
 
-**A simulation still writing its dump.** A VCD is shown as far as it has
+#### A simulation still writing its dump
+
+A VCD is shown as far as it has
 been written, and what is added to it is read as it comes (the bottom
 row says "Following it as it grows"); with the whole run on show, the
 view follows its end. It is read only while its tab is on show and the
@@ -831,7 +901,9 @@ cannot be read until its writer has closed it (libfst finds it only
 then): the tab says it is still being written, and shows it once it is
 closed; a run of it again leaves the last run on show until then.
 
-**Simulation runs.** As a task's run of Verilator, Icarus, SymbiYosys or
+#### Simulation runs
+
+As a task's run of Verilator, Icarus, SymbiYosys or
 xsim ends (or one of kind `simulation`, see [The folder's own
 tasks](build-and-test.md#the-folders-own-tasks)), the dump it wrote opens in a wave tab
 beside the run's terminal, the keyboard staying where it was, or, open
@@ -845,7 +917,9 @@ Verilog or SystemVerilog source it names); else the newest `.vcd` or
 Each only if it was written during the run: a run that wrote none opens
 nothing. On another machine the folder is looked through there.
 
-**Coverage of a simulation run.** A run that wrote line coverage (a file
+#### Coverage of a simulation run
+
+A run that wrote line coverage (a file
 under its folder with "cov" in its name: Verilator's `coverage.dat`, read
 through `verilator_coverage --write-info`, or an lcov `.info` made from
 one) has it shown in the sources' gutters, as a test run's with coverage
@@ -864,6 +938,32 @@ as such; a value held is a dot.
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.
 
+### Limits of the wave reader
+
+- A VCD dump is read whole, in one pass; one of 1 GB or more is read in
+  parts at once. A `#` line inside a `$comment` can be taken for a cut,
+  and a time that goes back at a cut is taken as it is.
+- An FST file is read whole through libfst. It can be read only once its
+  simulation has closed it (until then it has no list of its signals).
+  One cut short says so; one damaged says so and keeps what libfst could
+  read.
+- Every variable's changes are kept in memory: one or two bytes a change
+  of a one-bit signal, five or six of a 32-bit bus. Past
+  `blit.opt.timeline.max_mb` (2048 MB) reading stops, keeps what it read,
+  and says how far into the run it got.
+- An ILA capture's CSV keeps no radix: a probe in ASCII shows its lowest
+  byte (`x` where Vivado wrote no character), and one with names for its
+  values shows them as written.
+- A dump written again is read again, and one still being written is
+  followed, only while it is in the project folder, on a Mac, or when a
+  task's run ends.
+- A dump on another machine is read there. Its rows are fetched as they
+  come on show, and the rest in order up to `blit.opt.wave.remote_fetch_mb`
+  (512 MB). Finding a value with `*` and `#`, comparing runs and copying
+  values see only the rows that have come.
+- A bus wider than 64 bits has no fixed point, float or names of values:
+  it shows in hex. `*` and `#` take no count.
+
 ## SystemVerilog verification
 
 The commands for verifying a design with a simulator are under `\hu` in
@@ -873,7 +973,9 @@ show is a tab of text of its own, read-only and coloured, its keys said
 on its second line; Enter on a line that names a place in the sources
 opens it.
 
-**Simulation configurations.** A project says how it is simulated in
+### Simulation configurations
+
+A project says how it is simulated in
 `.blit/sim.json`: one or more named configurations, each for a
 simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
 or for VHDL `ghdl` or `nvc`;
@@ -930,7 +1032,9 @@ command of its own is not profiled. (Tested with Verilator 5.032.)
 
 ### FuseSoC, Bender and SPICE
 
-**FuseSoC cores and Bender packages.** "Show the HDL cores (FuseSoC,
+#### FuseSoC cores and Bender packages
+
+"Show the HDL cores (FuseSoC,
 Bender)" (`\hu F`) lists the project's CAPI2 `.core` files and
 `Bender.yml` packages (with those Bender checked out in
 `.bender/git/checkouts`): each one's dependencies, whether they are in
@@ -949,7 +1053,9 @@ named; "Fetch the HDL dependencies (bender, fusesoc)" runs `bender update
 && bender checkout`, or `fusesoc library update`. (The file lists match
 what FuseSoC 2.4 sets up for the same core; Bender itself was not run.)
 
-**SPICE netlists.** "Run the SPICE netlist (ngspice)" (`\hu g`) runs
+#### SPICE netlists
+
+"Run the SPICE netlist (ngspice)" (`\hu g`) runs
 the netlist in front (`.cir`, `.sp`, `.spice`, `.net`, `.ckt`) with
 `ngspice -b`, its terminal showing ngspice's own output, and its results
 written as a text raw file (`SPICE_ASCIIRAWFILE=1`). A transient analysis
@@ -986,7 +1092,9 @@ run.)
 
 ### Regressions, logs, coverage and UVM
 
-**Regressions.** A regression file, JSON or YAML (the plain part of YAML:
+#### Regressions
+
+A regression file, JSON or YAML (the plain part of YAML:
 maps and lists, by indentation or in brackets, `#` comments), says which
 tests run with which seeds in which configurations:
 
@@ -1043,7 +1151,9 @@ blit.on("User", { pattern = "RegressionDone" }, function(e)
 end)
 ```
 
-**Logs.** "Open a simulation log…" (`\hul`) shows a log (the file in
+#### Logs
+
+"Open a simulation log…" (`\hul`) shows a log (the file in
 front, or one picked) with each line's severity in its colour: UVM's
 `UVM_INFO`, `UVM_WARNING`, `UVM_ERROR` and `UVM_FATAL`, and the
 simulators' own errors and warnings, UVM's id in the accent. `v` steps
@@ -1057,7 +1167,9 @@ in its file list; `t` moves the wave tab's cursor to the line's time.
 their times, seeds, dates and run times masked, so that only what the
 runs did differently is left.
 
-**Assertions.** "Show the assertions" (`\hua`, or `a` in a log) lists the
+#### Assertions
+
+"Show the assertions" (`\hua`, or `a` in a log) lists the
 assertions the last run's output (or the log or terminal in front) says
 failed or passed: each with how many times it failed and passed, when it
 first failed, and its place. Enter opens its source, `t` puts the waves'
@@ -1071,7 +1183,9 @@ the row moves the cursor to the failure nearest the click and says its
 name and time; `]a` and `[a` (or "Waves: next failed assertion" and
 "Waves: previous failed assertion") go to the next and the previous.
 
-**Functional coverage.** "Load functional coverage…" (`\huv`) reads a
+#### Functional coverage
+
+"Load functional coverage…" (`\huv`) reads a
 report picked from the project's (a file with "cov" in its name):
 Verilator's `coverage.dat` (its user coverage: covergroups' bins and
 cover properties, from a build with `--coverage-user`), a text report
@@ -1086,7 +1200,9 @@ the sources, each coverpoint and cross has its coverage after its line
 shows it as a matrix, each cell its hits coloured by how often it was
 hit (0 in the errors' colour, a dot for a bin that is not there).
 
-**UVM.** Read from the sources' text (the file list's), with no
+#### UVM
+
+Read from the sources' text (the file list's), with no
 elaboration: "Show the UVM class hierarchy" (`\huh`) shows the classes
 under what they extend, UVM's own at the left, dimmed; "Show the UVM
 factory overrides" (`\huf`) the `set_type_override`s and
@@ -1098,7 +1214,9 @@ path a glob against where the getter is made); "Show the UVM TLM
 connections" (`\hut`) each `connect()` of a `connect_phase` as a diagram
 and a table in a Markdown preview.
 
-**Constraints.** "Show the constraints of the class at the cursor"
+#### Constraints
+
+"Show the constraints of the class at the cursor"
 (`\hun`) lists its `rand` and `randc` variables and its constraint
 blocks, each with the variables it bounds, and simple bounds that
 cannot all hold ("addr: c_lo says <= 15, c_hi says >= 32"). `p` asks
@@ -1109,7 +1227,9 @@ row each, with how many `randomize()` calls failed. `x` in a log says
 why a `randomize()` failed, from the constraints the simulator names as
 conflicting.
 
-**Register maps.** "Open a register map…" (`\hum`) reads a SystemRDL
+#### Register maps
+
+"Open a register map…" (`\hum`) reads a SystemRDL
 file (`addrmap`, `regfile`, `reg` and `field`, defined or anonymous,
 `@` offsets, `+=` strides, arrays, `[msb:lsb]` or `[width]`, resets,
 `sw`/`hw` access, `onwrite` and `onread`, `regwidth`, `name` and `desc`)
@@ -1123,7 +1243,9 @@ offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
 
 ### Questions the waves answer: X sources, why this value, virtual signals, pipelines
 
-**Where an X comes from.** With the signal that is X chosen in a wave
+#### Where an X comes from
+
+With the signal that is X chosen in a wave
 tab, "Trace the X at the waves' cursor back" (`\hux`) follows it back
 through the sources: the lines that assign it, an instance's output
 wired to it, an input port's connection in the instance above, each
@@ -1132,7 +1254,9 @@ one whose driver reads none, where the X starts (a register never reset,
 a signal nothing assigns, an input given X from above). Each step has
 its value and its line; Enter opens it.
 
-**Why a signal has its value.** "Why does the signal have this value at
+#### Why a signal has its value
+
+"Why does the signal have this value at
 the waves' cursor?" (`\huw`, or `w` in a wave tab) reads the sources for
 the assignment that gave the chosen signal the value it has: the line,
 each `if`, `else` and `case` item on the way to it with whether it held,
@@ -1146,7 +1270,9 @@ conditions held (if (en) did not hold)"). Enter on a value it read asks
 the same of that signal at that time, and `b` goes back. An input asks
 of the signal the instance above connects to it.
 
-**Virtual signals.** "Waves: add a signal from an expression…" (`e` in
+#### Virtual signals
+
+"Waves: add a signal from an expression…" (`e` in
 a wave tab) adds a row made from an expression over the dump's signals,
 in a scope named `virtual`: `fwd = ex_rd == id_rs1 && ex_we && ex_rd != 0`
 is evaluated wherever what it reads changes; `rose = a && !prev(a) @
@@ -1157,7 +1283,9 @@ reads. It is kept with the view (its names written whole) and made again
 when the dump is opened again; `dd` on its row removes it. This lets a
 fix be tried against the waves without simulating again.
 
-**Valid/ready throughput.** "Show the valid/ready throughput of the
+#### Valid/ready throughput
+
+"Show the valid/ready throughput of the
 handshakes in the waves" (`\huy`) finds each `*valid` with a `*ready`
 beside it (`tvalid`/`tready`, `in_valid`/`in_ready`) and counts, at
 each edge of the nearest clock over the stretch chosen with `v` (else
@@ -1166,7 +1294,9 @@ ready), starved (ready without valid) and idled, with its longest stall
 (Enter goes there). A scope with one handshake held back while another
 starves is named as the one that limits the flow.
 
-**A pipeline diagram.** "Show the pipeline diagram from the waves"
+#### A pipeline diagram
+
+"Show the pipeline diagram from the waves"
 (`\hui`) draws an instruction a row and a cycle a column, each cell the
 stage it was in: a capital where it entered the stage, lower case where
 it stayed (a stall), "flushed" if it left from any stage but the last.
@@ -1177,7 +1307,9 @@ is written and opened to edit. Enter moves the wave cursor to the cycle
 under it, and `k` writes the run as Kanata's log (`NAME.kanata.log`
 beside the dump) for Konata.
 
-**Why an assertion failed.** "Explain the failed assertion in the waves"
+#### Why an assertion failed
+
+"Explain the failed assertion in the waves"
 (`\hue`) finds the last attempt of the assertion that failed at or
 before the wave cursor and marks each value whose flip alone would make
 it pass (as IBM's RuleBase did): "req was 1 at cycle 1, ack was 0 at

@@ -178,7 +178,9 @@ want theme && anim theme 2 "frame" "command:Choose a theme;frame" "key:Down;fram
 want commands && shot commands "open:$demo/src/main.cpp;frame;key:cmd+shift+p;text:split;frame;frame"
 
 # A new project, from a form.
-want newproject && shot newproject "newproject;project:name=gravity;project:where=$HOME/projects;frame;frame"
+# (projectwait: the machine's libraries looked up first, so the form shows
+# them and not "Looking…".)
+want newproject && shot newproject "newproject;project:name=gravity;project:where=$HOME/projects;projectwait;frame;frame"
 
 # Peek: the definition of step() in a box under the line that calls it.
 if want peek && command -v clangd >/dev/null; then
@@ -238,8 +240,8 @@ fi
 # (What the shots before left in the folder, and the session they kept, gone first.)
 want focus && rm -rf "$demo/.cache" "$demo/build" "$demo/body.pdf" "$HOME/.local/share/blit/sessions"
 ANIM_FILE=
-want focus && anim focus 1 "folder:$demo;key:cmd+b;panel;open:$demo/src/body.cpp;frame" "command:Toggle distraction-free mode;frame" \
-    "command:Toggle distraction-free mode;command:Toggle presentation mode;frame" "command:Toggle presentation mode;frame"
+want focus && anim focus 1 "folder:$demo;key:cmd+b;panel;open:$demo/src/body.cpp;frame" "command:Distraction-free mode (on or off);frame" \
+    "command:Distraction-free mode (on or off);command:Presentation mode (on or off);frame" "command:Presentation mode (on or off);frame"
 
 # The tree keeps up with the disk: a file made and one removed by another
 # program, then a file dragged into a folder.

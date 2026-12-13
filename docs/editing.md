@@ -2,65 +2,95 @@
 
 The start screen and sessions, Vim's modes (or none), the window and its strips, tabs and splits, undo and local history, scrolling, looks, and the terminals.
 
+On this page: [Using it](#using-it) · [Modal editing](#modal-editing) · [The window](#the-window) · [Tabs, line numbers, indent lines, the status bar](#tabs-line-numbers-indent-lines-the-status-bar) · [Local history](#local-history) · [Spelling](#spelling) · [Splits](#splits) · [Scrolling](#scrolling) · [Looks](#looks) · [Terminal](#terminal)
+
 ## Using it
 
-Started with no file, blit shows its start screen: its name, what can be
-done first, and the files and folders opened lately (Recent, with their
-icons). Each has a key, in one column at the left, and its shortcut at the
-right: `n` a new file (or Cmd+N), `p` a new project (the New project tab:
-see [New projects](build-and-test.md#new-projects)), `o` a file opened by its path, `f` Go
-to file, `s` Search in files, `d` a folder to work in, `r` a server to
-connect to, `c` the settings, `q` quit, and `1` to `9` what was
-opened lately (a folder becomes the project folder and the side panel shows
-it). The arrows and Enter, or the mouse, do the same. On the welcome page
-(the studio frame's) the keys start on New Project, and each arrow (or `h`
-`j` `k` `l`) goes to what is beside the chosen thing that way, as the page
-is laid out: along the big buttons and the small ones under them, down
-Recent Projects, across to the templates beside it and around their grid,
-where Enter starts a project of that kind; a run of Up and Down keeps to
-the column it began in. Tab and Shift+Tab (and on a Mac Ctrl+N and Ctrl+P;
-elsewhere those are New file and Go to file, as everywhere) go in the order
-the page reads in, Home and End to its first and last. In the plain frame
-the page is one column, and Up and Down (`j` and `k`) go down it. Esc
-leaves an empty file to type into. The status bar shows the project folder
-and the settings file (a click opens it). It goes once something is
-opened. The files and folders opened lately (up to 30) are kept in
-`recent` in blit's data folder (`~/.local/share/blit`, or under
-`$XDG_DATA_HOME`). `blit.opt.editor.start_screen = false` starts with an
-empty file instead. Ctrl+Tab goes between its two tabs, Start and New
-project.
+Started with no file, blit shows its welcome page:
 
-**Sessions.** A folder opened to work in (from Recent, with `d` or
-Cmd+Shift+O, by `blit DIR`, made by New project, or another worktree from
-the Git tab) comes back as it was left when it is opened again: the tabs
-of each split in their order, the splits and their sizes, each file's
-cursor and view and the language chosen for it from the status bar, the
-side panel (shown or not, its tab, its width: in a window narrower than
-the one it was dragged in, half the window at most, or two fifths if it
-is wider than `panel.width`), the Build tab's task, the
-Python chosen for the project, and
-the breakpoints (with their conditions, hit counts and messages, and
-those disabled), the
-functions' and the expressions watched, Vim's registers, marks,
-history and jumps (see "Kept with the project" under Modal editing), each
-file's folds that are closed (by their lines), the terminals open (a shell
-in the folder each was in when blit quit, which a session with no
-terminal of its own opens in the split along the bottom), each run
-configuration's last arguments, and the path mappings chosen (see
-Debugging). A folder's row
-in Recent says what will come back (`blit  ~/Dev · 7 tabs`). The session
-is written when blit quits and when another folder is opened, one small
-file per folder in `sessions` beside `recent`. A file that is gone is left out
-(and a split left with nothing goes); a folder on another machine
-(`ssh://`) gets its tabs at once and their text when the connection is up,
-as any file there does. Opening another folder takes the window over:
-tabs it already has keep their changes and undo, and a file with changes
-not saved, a terminal still running or a profile stays, in the split with
-the keyboard; the rest close (they are in the last folder's session). A
-file opened on its own (`blit FILE`) leaves the sessions alone.
-`blit.opt.editor.restore = false` turns all of it off.
+![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](media/welcome.png)
 
-**Several folders in one session.** "Add a folder beside the project…" (`\`
+- Four big buttons along the top: **New project** (the New project tab,
+  see [New projects](build-and-test.md#new-projects)), **Open a folder**,
+  **Open a file** by its path, and **Connect to a server** (over SSH, or a
+  container).
+- Smaller buttons under them: New file, Go to file, Search in files,
+  Settings and Quit.
+- **Recent projects**: the files and folders opened lately. A folder
+  becomes the project folder, and the side panel shows it.
+- **Start from a template**: a grid of project kinds (C++, HIP, C, Python,
+  Verilog, FPGA, STM32, ESP-IDF, MATLAB). Enter on one starts a project of
+  that kind in the New project tab.
+
+Each item has a letter key: `n` a new file (or Cmd+N), `p` a new project,
+`o` a file by its path, `f` Go to file, `s` Search in files, `d` a folder
+to work in, `r` a server to connect to, `c` the settings, `q` quit, and `1`
+to `9` what was opened lately. The keys start on New project. Each arrow
+(or `h` `j` `k` `l`) goes to what is beside the chosen item that way, as
+the page is laid out; a run of Up and Down keeps to the column it began
+in. Tab and Shift+Tab go in reading order, and Home and End go to the
+first and last item. On a Mac, Ctrl+N and Ctrl+P move too; on Linux those
+keys are New file and Go to file, as everywhere. The mouse works as well.
+
+Esc leaves an empty file to type into. The page goes once something is
+opened. Ctrl+Tab goes between its two tabs, Start and New project. The
+status bar shows the project folder and the settings file (a click opens
+it).
+
+In the plain frame (`blit.opt.editor.toolbar = false`, see
+[The window](#the-window)) the start screen is one column instead: blit's
+name, the same items with their keys at the left and their shortcuts at
+the right, and the recent files. Up and Down (`j` and `k`) go down it.
+
+![the plain start screen, with a key for each action](media/start.png)
+
+The files and folders opened lately (up to 30) are kept in `recent` in
+blit's data folder (`~/.local/share/blit`, or under `$XDG_DATA_HOME`).
+`blit.opt.editor.start_screen = false` starts with an empty file instead.
+For a first project from start to finish, see
+[Getting started](getting-started.md).
+
+### Sessions
+
+A folder opened to work in comes back as it was left when it is opened
+again. That is a folder opened from Recent, with `d` or Cmd+Shift+O, by
+`blit DIR`, made by New project, or another worktree from the Git tab.
+What comes back:
+
+- the tabs of each split in their order, and the splits and their sizes;
+- each file's cursor and view, its folds that are closed, and the
+  language chosen for it from the status bar;
+- the side panel: shown or not, its tab and its width (in a narrower
+  window, half the window at most, or two fifths if it is wider than
+  `blit.opt.panel.width`);
+- the Build tab's task, the Python chosen for the project, and each run
+  configuration's last arguments;
+- the breakpoints (with their conditions, hit counts, messages and
+  whether they are disabled), and the functions and expressions watched;
+- Vim's registers, marks, history and jumps (see
+  [Kept with the project](#kept-with-the-project));
+- the terminals open, each a shell in the folder it was in when blit
+  quit (with none of its own, a session opens one in the split along the
+  bottom);
+- the path mappings chosen (see [Debugging](debug-and-profile.md#debugging)).
+
+A folder's row in Recent says what will come back
+(`blit  ~/Dev · 7 tabs`). The session is written when blit quits and when
+another folder is opened, one small file per folder in `sessions` beside
+`recent`. A file that is gone is left out, and a split left with nothing
+goes. A folder on another machine (`ssh://`) gets its tabs at once, and
+their text when the connection is up.
+
+Opening another folder takes the window over. Tabs it already has keep
+their changes and undo. A file with unsaved changes, a terminal still
+running or a profile stays, in the split with the keyboard; the rest
+close (they are in the last folder's session). A file opened on its own
+(`blit FILE`) leaves the sessions alone. `blit.opt.editor.restore = false`
+turns all of it off.
+
+### Several folders in one session
+
+"Add a folder beside the project…" (`\`
 f A) puts another folder beside the one open (a firmware repository
 beside the FPGA's and the host tool's, say), as VS Code's multi-root
 workspaces do. The Files tab shows it after the first folder's rows, as
@@ -76,12 +106,16 @@ left open. A folder added on another machine is shown in the Files tab,
 but Go to file and Search in files take in only those on the machine the
 first folder is on.
 
-**A folder in a new window.** "Open a folder in a new window…" (`\` f W)
+### A folder in a new window
+
+"Open a folder in a new window…" (`\` f W)
 starts another blit on the folder chosen, with that folder's own
 session, and this window keeps its own. (A tab moved to a window of its
 own is another thing: see below.)
 
-**Unsaved snapshots.** A few seconds after a change, the session is written
+### Unsaved snapshots
+
+A few seconds after a change, the session is written
 again (on the same thread, only when something in it has changed), and
 with it the text of each tab with changes not saved, a new file's too:
 one file each in a folder beside the session, written again only when
@@ -94,7 +128,9 @@ and its changes come in a new tab, which is said. Quitting and choosing
 "Don't Save" keeps none. Files on another machine, and those over 64 MB,
 are not kept.
 
-**Programs it runs.** Much of what blit does is done by another program
+### Programs it runs
+
+Much of what blit does is done by another program
 (git, gh, a language server, a debugger, a build's tools, a flash tool,
 curl, docker, ssh), on the machine the work is on. When that program is
 not there, blit says so where the feature shows how it went, naming the
@@ -141,7 +177,7 @@ word with an arrow) is the only part that does what it offers: a click
 anywhere else on it does nothing. While the pointer is over the messages
 their time stands still. Esc in Normal mode (or with no modes), or
 **Dismiss the messages**, shuts them all; **Press the message's button**
-(Cmd+Shift+Enter, Ctrl+Shift+Enter elsewhere) presses the newest one's
+(Cmd+Shift+Enter, Ctrl+Shift+Enter on Linux) presses the newest one's
 button. A message whose button was not pressed before it went keeps the
 button in the Messages tool window: choose the message there and press
 its button, or Enter.
@@ -150,13 +186,15 @@ and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more
 than its reason, Enter (or a click) on it shows all git said.
 
-**Muting a kind of message.** A right click on a message (bottom right)
+### Muting a kind of message
+
+A right click on a message (bottom right)
 offers "Mute messages like this"; in the Messages tool window, Mute (or
 `m`) does the same for the one chosen; "Mute messages like…" in the
 command search picks from the kinds said lately, and "Unmute messages…"
 takes one back. A kind is the message with its numbers as `#`, its quoted
 words as `"..."` and its paths as `...`, so "Built in 3.2 s" and "Built in
-41 s" are one. The kinds are kept in `notify.muted` in init.lua (a list;
+41 s" are one. The kinds are kept in `blit.opt.notify.muted` in init.lua (a list;
 an entry also mutes every message that starts with it, so `"Git:"` mutes
 all of Git's). A muted message is still kept for Show the messages and
 `:messages`; a message with a button (one that asks something) is never
@@ -172,6 +210,8 @@ the command line while one is typed (`:`, `/`, `?`), messages, the keys of a com
 cursor's line and column. The cursor is a block on a character in Normal and
 Visual mode, a bar in Insert mode, and a line under the character in Replace
 mode or while an operator waits for its motion.
+
+![a word changed, then the change repeated with n and .](media/vimdot.gif)
 
 Commands take a character as it is drawn: a letter and its marks, an emoji
 sequence, a flag, a Hangul syllable written in jamo or an Indic conjunct
@@ -200,7 +240,9 @@ is the same). Yanks also go to `"0`; deleted lines go to `"1` and push what
 was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
 `".` is what was last typed, `"/` the last search, `":` the last command.
 
-**Motions**: `h j k l` and the arrows, `w W b B e E ge gE`, `0 ^ $ g_ |`,
+### Motions
+
+`h j k l` and the arrows, `w W b B e E ge gE`, `0 ^ $ g_ |`,
 `gg G` and `{count}G`, `f F t T` with `;` and `,`, `%`, `{ }`, `( )`
 (sentences), `H M L`, `+ -` and Enter, `n N * #` and `g* g#`, `[( [{ ]) ]}`
 (out to the bracket around the cursor), `[[ ]] [] ][` (to a `{` or `}` in
@@ -217,14 +259,18 @@ text when text before them changes. `g;` and `g,` go back and on through
 the change list, the places of the last 100 changes in the file (a change
 on the line of the one before takes its place), as Vim's do.
 
-**The jump list**: `G`, `gg`, a search, `%`, `( ) { }`, `[[ ]]`, `H M L`, a
+### The jump list
+
+`G`, `gg`, a search, `%`, `( ) { }`, `[[ ]]`, `H M L`, a
 mark and `gd` remember where they started. Ctrl-O goes back through those
 places and Ctrl-I (or Tab) forward again, a line being in the list once, as
 in Vim. Each file has its own list, kept while another file is in front.
 When there is nowhere to go back to in the file, Ctrl-O asks the language
 server's "go to definition" history, which can lead back to another file.
 
-**Operators**: `d c y`, `> <`, `=`, `!`, `g~ gu gU g?`, each with a motion or a text
+### Operators
+
+`d c y`, `> <`, `=`, `!`, `g~ gu gU g?`, each with a motion or a text
 object, doubled for whole lines (`dd`, `3>>`, `guu`, `g??`), or on a Visual
 selection. A search is a motion too (`d/word` Enter), and `gn` is the next
 match of the last search (`cgn`, then `.` for each one after). Text
@@ -275,7 +321,9 @@ away the pair round the cursor (`ds(` the blanks inside too, `dst` a tag,
 `cxc` forgets the first. One inside the other: the larger becomes the
 smaller. A count and `.` work as with any operator.
 
-**Comments**: `gc` with a motion or on a selection, and `gcc` for the line
+### Comments
+
+`gc` with a motion or on a selection, and `gcc` for the line
 (`3gcc` for three), turn lines into comments or back, the way Neovim's own
 `gc` does: if every line that is not blank is a comment already the markers
 come off, otherwise they go on, lined up at the smallest indentation among
@@ -286,7 +334,9 @@ and assembly, which GNU as reads on every machine), or what a grammar's
 `comment` in init.lua says; a file of no known language has none and says
 so.
 
-**Other Normal-mode commands**: `i a I A o O` and `gi` (insert where Insert
+### Other Normal-mode commands
+
+`i a I A o O` and `gi` (insert where Insert
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
 `R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `U` (the last line changed put back as it was before
 its changes there; `U` again undoes that, and both are steps for `u`), `.`, Ctrl-A and Ctrl-X
@@ -321,7 +371,9 @@ simulation run's waves (see [Waves](hdl.md#waves)). The command search shows the
 keys beside the commands; the other commands are there, and `blit.map`
 gives any of them a key (or takes one of these over).
 
-**Insert mode**: Esc (or Ctrl-[ or Ctrl-C) leaves it; Tab puts in the
+### Insert mode
+
+Esc (or Ctrl-[ or Ctrl-C) leaves it; Tab puts in the
 file's indentation (what the status bar says: a tab, or spaces to the next
 level, as with Vim's `expandtab` and `softtabstop`); Ctrl-W, Ctrl-U and
 Ctrl-H delete a word, to the start of the line, a character; Ctrl-T and
@@ -350,7 +402,9 @@ typed; `o` indents as Enter does. Everything typed in one stay in
 Insert mode is one step for `u`. A count repeats the text (`3ix` Esc, `3o`).
 In Replace mode Backspace puts back what was typed over.
 
-**Visual mode**: `v`, `V` and Ctrl-V (each changes to the other kind, or
+### Visual mode
+
+`v`, `V` and Ctrl-V (each changes to the other kind, or
 ends it), any motion, search or text object to extend (`viwiw`, `vi(i(`
 take the next one, or the one around), `o` for the other end, then an
 operator, or `x s r J gJ p ~ u U`, `D Y` (whole lines), `R C` (change
@@ -378,7 +432,9 @@ fills out lines that stop short). What a block operation yanks or deletes
 goes back in as a rectangle: `p` and `P` put its rows on the lines from the
 cursor down, at the cursor's column.
 
-**Search**: `/` and `?` find as you type (the cursor goes to the first
+### Search
+
+`/` and `?` find as you type (the cursor goes to the first
 match; Esc puts it back), Enter keeps it, `n` and `N` go on, `*` and `#`
 look for the word under the cursor. Matches stay lit until `:noh` or Ctrl-L.
 Cmd+F opens `/` with the word under the cursor (or what is selected) on
@@ -418,7 +474,9 @@ backtracker, with lines ruled out first by the text every match must have
 or by the DFA; it has a budget of steps, and a pattern that would take too
 long stops with E363 instead of holding the editor.
 
-**Editing on the command line**: Left and Right move its cursor back into
+### Editing on the command line
+
+Left and Right move its cursor back into
 what was typed, Home and End (Ctrl-B, Ctrl-E) to its ends, and typing,
 Backspace, Delete, Ctrl-W and Ctrl-U (what is before the cursor), Ctrl-R
 and a register all work where the cursor is. **Ctrl-X Ctrl-F** in Insert
@@ -432,7 +490,9 @@ that match, and goes to the first; `]l [l` (`]L [L` the last and first),
 `:lnext :lprev :lfirst :llast :ll N`, `:llist` (`:lopen`), `:ldo`, `:lfdo`
 and `:lfilter` go through it as their `c` ones do the quickfix list.
 
-**The command line**: `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
+### The command line
+
+`:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
 `:qa`, `:wqa`, `:e FILE` (a new file, made when it is saved, but not in a
 folder that is not there: "No file NAME"), `:e!` (the file read again from
 disk, its changes here dropped), `:e #` and `:b#` (the file this split
@@ -487,7 +547,9 @@ it new, and saving it makes the folder. `:ls`
 (`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
 lists in a box.
 
-**Kept with the project.** A folder worked in keeps its Vim state with
+### Kept with the project
+
+A folder worked in keeps its Vim state with
 its session, in a file beside it: the registers (`"a` to `"z`, `"0` to
 `"9`, `"-` and `""`; one over a megabyte is not kept), the macros, the
 last 200 command lines and searches (`n` finds the last search again),
@@ -506,7 +568,9 @@ or after `:e`, `:sp`, `:vs`, `:tabe`, `:w`, `:r`, `:so` and `:find` a
 file's name from the project's folder (a folder with `/` after it, to go
 on into).
 
-**The command-line window**: `q:` opens the command lines typed before in a
+#### The command-line window
+
+`q:` opens the command lines typed before in a
 split below, the newest last with an empty line after it, and `q/` and
 `q?` the searches; Ctrl-F while a command line is typed opens it with what
 was typed so far on its last line. It is a file to edit like any other,
@@ -514,7 +578,9 @@ with every Vim key; Enter runs the line the cursor is on (as a command, or
 as a search forwards or backwards) in the split it came from, and the
 window closes. `:q` closes it without running anything.
 
-**Pasting**: `]p` and `[p` put the register after or before the line and
+#### Pasting
+
+`]p` and `[p` put the register after or before the line and
 move its lines in or out to the cursor line's indentation, keeping how
 far in each is from the first (`]P` and `[P` are `[p`).
 `blit.opt.editor.paste_reindent = true` does that for `p`, `P` and Cmd+V
@@ -524,7 +590,9 @@ Python's `>>> ` and `... ` in a Python file, when the first line starts
 with `>>> `; a shell's `$ ` anywhere, when there are two lines or more and
 every one that is not empty has it. A single line is pasted as it is.
 
-**The clipboard.** `"+` and `"*` are the system clipboard; on Linux `"*`
+### The clipboard
+
+`"+` and `"*` are the system clipboard; on Linux `"*`
 is the PRIMARY selection, which is what is selected (with the mouse, or in
 Visual mode) and what the middle button pastes, as X11 and Wayland
 programs do (`blit.opt.editor.primary_selection = false` leaves PRIMARY
@@ -598,7 +666,8 @@ to there), and in Visual mode it takes the selection there. Esc gives up.
 
 The window is framed by a toolbar along its top, a strip of tool buttons
 down each side and the status bar along the bottom; the splits fill the
-middle. Every colour in the frame is the theme's: its accent marks what is
+middle. This is the toolbar frame, the default; the plain frame, without
+the toolbar and strips, is at the end of this section. Every colour in the frame is the theme's: its accent marks what is
 lit (the tool shown, the tab in front, the main button), its selection what
 is chosen, and its own hues tell kinds of thing apart (targets, templates,
 tabs). Its lists, menus and boxes are written in the system's typeface;
@@ -632,75 +701,71 @@ plugged in (Rescan looks again), the speeds as chips, Open, and "Open a
 port by path…".
 
 **The right strip** opens docked tool windows down the right of the
-splits: the **Inspector** (what is under the cursor: the symbol and all
-the language server says of it, its kind, declaration, type, parameters
-and docs in the editor's colours, what it is (static, const, a member,
-from the standard library, as the server's colours say), where it is
-defined and declared and its type is (each a link to go to), its
-references by file (each a link to the first), how often this file names
-it and how many of those read or write it, what calls it and what it
-calls, the types it derives from and those that derive from it (each a
-link), how many overrides it has; in C and C++, where it is in memory
-as Clang lays it out: a struct's, class's or union's size, alignment and
-padding, a field's offset (and a bit-field's bits) and size, a
-variable's size, and the record's layout under it, a bar of its bytes
-with the holes hatched and each field's offset, type and size, a
-member's own fields a level down; a macro's expansion at the cursor and
-the `-D` that sets it; while the program is stopped, the name's value,
-type, address and size (repr, type and length in Python), what it was at
-the stop before, and Watch it (Watch it live on a board); with a profile's
-times in the code, the function's own and total share as bars, its
-hottest line and a link to it in the profile; with the stack depths
-worked out, its frame, the deepest it goes and by what path, and what
-makes that uncertain (recursion, calls through a pointer, dynamic
-frames); its instructions in the file's assembly tab, a GPU kernel's
-registers, occupancy, LDS, scratch and spills, and a link to the
-assembly; its bytes in the target's program (size, section and address,
-the memory region and how full it is and what pulled its archive member
-in when the program's sizes have been read, its mangled name, whether it
-links as local, global or weak) and the link errors that name it; what
-the optimiser did (calls to it inlined or not, and the remarks in its
-lines, when they have been read); how much of it the last run with
-coverage ran (a bar, and the lines not run), the most suspect line a
-located fault found in it, and the tests about it with their last result
-(a click runs one); the problems and TODO, FIXME, HACK and XXX notes
-inside it; the server's lenses on its line and its fixes as buttons; who
-changed its lines last (a click shows the commit) and their history; a
-pin or clock of a CubeMX project, an HDL module and its ports, a
-peripheral's registers and, while the board is stopped, a register's
-value and each of its fields; and of the file, how it is compiled (its
-context for a header, the standard, optimisation, target, sanitizers,
-defines, include folders, its parse time from a build's times open in a
-tab, how many of the project's files include it), or, in another
-language, what its project file says of how it is built (Cargo's crate,
-edition and Rust version; go.mod's module and Go version; pyproject's
-project, Python version, build backend and tools; package.json's and
-tsconfig's target, module and strictness; Maven's or Gradle's Java
-version; a .csproj's framework; Package.swift, build.zig.zon,
-Project.toml, pubspec.yaml, composer.json, Gemfile, mix.exs, fpm.toml, a
-Haskell project's), and what the file imports of the project's files and
-what imports it (Python, Rust's `mod` and `use crate::`, Go's packages,
-JavaScript and TypeScript, Java, Kotlin, Scala, Ruby, Lua, Zig, Haskell,
-Julia, Dart, PHP, MATLAB, Verilog). The sections work in any language as
-far as its tools say: names are matched as each language writes them
-(Rust's, Go's, Java's, Fortran's, GCC's clones), the value while stopped
-is asked in the debugger's own language (an address and `sizeof` in C,
-C++, Zig and D, `loc` in Fortran, `len` in Go, the type and length in
-Python, JavaScript, Ruby, Lua, Julia and R, the class in Java, Kotlin and
-C#), a function's lines are found from the editor's tree, else its
-braces, its indentation or its `end`, rust-analyzer's and gopls's sizes,
-alignments and offsets are rows, rust-analyzer expands a macro call, and
-a server that gives the kind only in its code (pyright, TypeScript,
-gopls, rust-analyzer) still gets its badge), the **Outline** (the
-file's symbols as a tree, namespaces over classes over their members:
-the chevron by a symbol folds it, and with the keyboard in it `j` and `k`
-move, `h` (Left) folds or goes to the parent and `l` (Right) opens; the
-cursor's symbol is lit, or the folded one it is inside; Enter or a click
-goes to it), **History** (the file's local history with a diff of each
-version against the file, Compare and Restore: see [Local
-history](#local-history)) and **Messages** (blit's own messages as they
-come, by level). A button is lit while its window shows; a second press
-hides it.
+splits. A button is lit while its window shows; a second press hides it.
+The windows:
+
+- **Outline**: the file's symbols as a tree, namespaces over classes over
+  their members. The chevron by a symbol folds it. With the keyboard in
+  it, `j` and `k` move, `h` (Left) folds or goes to the parent, and `l`
+  (Right) opens. The cursor's symbol is lit (or the folded one it is
+  inside); Enter or a click goes to it.
+- **History**: the file's local history, with a diff of each version
+  against the file, Compare and Restore (see [Local history](#local-history)).
+- **Messages**: blit's own messages as they come, by level.
+- **Inspector**: what is under the cursor, in sections that show when
+  there is something to say:
+  - The symbol, and all the language server says of it: its kind,
+    declaration, type, parameters and docs, in the editor's colours, and
+    what it is (static, const, a member, from the standard library).
+  - Where it is defined and declared and where its type is, its
+    references by file, what calls it and what it calls, the types it
+    derives from and those that derive from it, and how many overrides it
+    has. Each is a link to go to. How often this file names it, and how
+    many of those read or write it.
+  - In C and C++, where it is in memory as Clang lays it out: a record's
+    size, alignment and padding, drawn as a bar of its bytes with the holes
+    hatched; a field's offset, bits and size; a variable's size. A macro's
+    expansion at the cursor, and the `-D` that sets it.
+  - While the program is stopped: the name's value, type, address and size
+    (repr, type and length in Python), what it was at the stop before, and
+    Watch it (Watch it live on a board).
+  - With a profile's times in the code: the function's own and total
+    share as bars, and its hottest line. With the stack depths worked
+    out: its frame, the deepest it goes and by what path, and what makes
+    that uncertain (recursion, calls through a pointer, dynamic frames).
+  - Its instructions in the file's assembly tab; a GPU kernel's registers,
+    occupancy, LDS, scratch and spills.
+  - Its bytes in the target's program: size, section and address, the
+    memory region and how full it is, what pulled its archive member in,
+    its mangled name, how it links (local, global or weak), and the link
+    errors that name it. What the optimiser did: calls to it inlined or
+    not, and the remarks in its lines.
+  - How much of it the last run with coverage ran, the most suspect line a
+    located fault found in it, and the tests about it with their last
+    result (a click runs one).
+  - The problems and TODO, FIXME, HACK and XXX notes inside it; the
+    server's lenses on its line, and its fixes as buttons; who changed its
+    lines last (a click shows the commit), and their history.
+  - A pin or clock of a CubeMX project, an HDL module and its ports, a
+    peripheral's registers, and, while the board is stopped, a register's
+    value and each of its fields.
+  - Of the file: how it is compiled (its context for a header, the
+    standard, optimisation, target, sanitizers, defines, include folders,
+    its parse time, how many of the project's files include it). In
+    another language, what its project file says of how it is built
+    (Cargo, go.mod, pyproject, package.json and tsconfig, Maven or Gradle,
+    a .csproj, Package.swift, build.zig.zon, Project.toml, pubspec.yaml,
+    composer.json, Gemfile, mix.exs, fpm.toml, a Haskell project's). What
+    the file imports of the project's files, and what imports it.
+
+  The sections work in any language as far as its tools say. Names are
+  matched as each language writes them. The value while stopped is asked
+  in the debugger's own language (`sizeof` in C, `len` in Go, the class in
+  Java). A function's lines are found from the editor's tree, else from
+  its braces, its indentation or its `end`. rust-analyzer's and gopls's
+  sizes and offsets are rows too, and a server that gives the kind only in
+  its code (pyright, TypeScript, gopls, rust-analyzer) still gets its
+  badge.
 
 What is offered follows the project: a target appears when its kind of
 code is in the folder (STM32 sources or an `.ioc`, an ESP-IDF
@@ -784,7 +849,9 @@ has none. When the
 window is narrow a long path is shortened from its start first, then the
 least needed parts go.
 
-**Encodings.** A file with a UTF-16 byte order mark, or one whose bytes are
+### Encodings
+
+A file with a UTF-16 byte order mark, or one whose bytes are
 mostly UTF-16 without one, is read as UTF-16 (little or big endian); one
 that is not valid UTF-8 is read as Latin-1, and says so as it opens. It
 is edited as text and saved in the encoding it came in, byte order mark
@@ -835,6 +902,8 @@ one mode to the other; the same one again leaves it. Asking for the side
 panel (showing it, or one of its tabs) leaves the mode too, so that the
 panel is there to be used.
 
+![distraction-free mode, then presentation mode](media/focus.gif)
+
 Presenting a Markdown file shows its preview rather than its source, as
 a tab in front of the file in its split (the file's own tab comes back
 when the mode is left), and the terminals' split is hidden meanwhile.
@@ -857,6 +926,8 @@ a file are kept. A file on another machine (`ssh://host/path`,
 at the first save of a session, the text as it was last read from there,
 so the machine is never asked for it. Putting a version back is an edit
 like any other; saving it writes it there as any save does.
+
+![a file's local history, one version against the text now](media/history.png)
 
 "Show the file's local history" lists the versions, newest first: how long
 ago, whether at a save or while typing, and when. Moving through them
@@ -897,14 +968,18 @@ A file read again because another program changed it (a formatter, `git
 checkout`, an agent) keeps its history: the lines that changed are put in
 as one step that `u` takes back.
 
-**Changes to many files at once.** Replace in files and a language
+#### Changes to many files at once
+
+Replace in files and a language
 server's rename change files that are not open by writing them; "Undo the
 last change to files (Replace in files, a rename)" puts every one back
 (and takes the open ones back to before it), leaving any changed since
 alone and naming it. A rename that cannot change one of its files (read
 only, not readable) changes none of them.
 
-**Undo in one place only.** "Undo in the selection only (later edits
+#### Undo in one place only
+
+"Undo in the selection only (later edits
 elsewhere kept)" (`\EU`) undoes the newest edit in the selection (with
 none, on the cursor's line), wherever it has moved since, and keeps every
 edit made after it elsewhere in the file: a fix tried in one function
@@ -918,14 +993,14 @@ undo the later one first.
 The words in the comments and strings on show (as the syntax colours find
 them), in a Markdown file's text (not its code, between backticks or in
 blocks), and in all of a plain text file are checked, in English, by the
-system's checker: NSSpellChecker on a Mac, and elsewhere Hunspell, which
+system's checker: NSSpellChecker on a Mac, and on Linux Hunspell, which
 is compiled into blit, with the system's English dictionary where it has
 one (`en_US`, `en_GB` or `en` in `/usr/share/hunspell` and the other usual
 folders) and otherwise blit's own `en_US` (SCOWL's, installed beside blit
 in `share/blit/hunspell`), read when first wanted. Without any, nothing
 is checked, and nothing is said as files open: Option+Enter on a word
 says what is missing ("there is no English dictionary for Hunspell"), and
-so does the `editor.spell_check` row in Settings. A word that
+so does the `blit.opt.editor.spell_check` row in Settings. A word that
 looks like a name in code (a digit, an underscore, a capital after its
 first letter), one in capitals, and part of an address or a path are left
 out. The check runs on a thread of its own once the text and the view
@@ -938,6 +1013,8 @@ adds it to the dictionary: the system's own on a Mac, blit's
 false` turns it off.
 
 ## Splits
+
+![a tab dragged to the right edge, becoming a split of its own](media/splitdrag.gif)
 
 ![three splits, each with its own tabs, and a terminal](media/splits.png)
 
@@ -978,7 +1055,9 @@ back.
   (the others move all the same), and one notice says which did not. A file
   open in a tab follows it.
 
-**More windows.** Drag a tab out of the window and let go: it gets a
+### More windows
+
+Drag a tab out of the window and let go: it gets a
 window of its own there, one that can go to another screen (let go over
 another of blit's windows, it joins the split under the pointer there; Alt
 while dragging takes the split's whole group of tabs). The toolbar's
@@ -996,7 +1075,9 @@ keep windows: tabs that were in another window come back beside the first
 window's splits. The side panel's tool windows (the debugger's, Git, the
 tree) cannot move to another window yet.
 
-**One file in two splits.** A file can show in several splits at once,
+### One file in two splits
+
+A file can show in several splits at once,
 the same text in each: what is typed in one shows in the others, and each
 split keeps its own cursor, selection and scroll in it (a change above
 another split's cursor moves that cursor along with its line). Choosing a
@@ -1005,7 +1086,9 @@ it in the split with the keyboard too; closing one of its tabs asks
 nothing while another split still shows it. A terminal, a profile, a
 preview, a picture or a PDF has one view: choosing it goes to its tab.
 
-**Layouts by name.** "Keep the layout as…" (`\ wS`) keeps the splits, the
+### Layouts by name
+
+"Keep the layout as…" (`\ wS`) keeps the splits, the
 files in each, the side panel (open, its tab, its width) and whether the
 dock is open, under a name, for the working folder (in blit's cache, so
 nothing is written into the project). "Switch to a layout…" (`\ wr`) puts
@@ -1014,8 +1097,10 @@ does not have stay open, in the split with the keyboard. "Forget a
 layout…" (`\ wD`) drops one. `blit.layout.save(name)` and the rest do the
 same from Lua.
 
-**A split's own text size.** Cmd+Option+= and Cmd+Option+- (Ctrl+Alt+=
-and Ctrl+Alt+- elsewhere; `\ u>` and `\ u<`) make the text of the split
+### A split's own text size
+
+Cmd+Option+= and Cmd+Option+- (Ctrl+Alt+=
+and Ctrl+Alt+- on Linux; `\ u>` and `\ u<`) make the text of the split
 with the keyboard a point larger or smaller than the rest, and
 Cmd+Option+0 (`\ u=`) gives it the window's size again: a file read from
 across the room in one split while another stays small, a terminal along
@@ -1072,7 +1157,7 @@ character is kept whole, on the next row). Markdown files wrap as they
 open (`blit.opt.editor.soft_wrap_languages = {"markdown"}`, a list of
 languages as the status bar names them, `text` for plain text);
 `blit.opt.editor.soft_wrap = true` wraps every file, and **Option+Z**
-("Soft wrap (on or off)", Alt+Z elsewhere) turns it on or off for the file in
+("Soft wrap (on or off)", Alt+Z on Linux) turns it on or off for the file in
 front, whatever the settings say. A file larger than 16 MB does not wrap.
 While a file wraps, nothing scrolls sideways.
 
@@ -1113,6 +1198,8 @@ far from the view are let go of. `blit.opt.editor.minimap = false` turns
 it off.
 
 ## Looks
+
+![choosing a theme: each one put on as the list comes to it](media/theme.gif)
 
 ![the side panel's file tree beside the code and a Markdown preview](media/hero.png)
 
@@ -1196,13 +1283,17 @@ at 4.5:1 against the bars and panels or more, and its rules and resting
 icons at 3:1, in every theme: a theme's colour that reads less well is
 moved toward its text's colour until it does.
 
-**The interface's size.** `blit.opt.look.ui_scale` (0.75 to 2.5; 1 the
+#### The interface's size
+
+`blit.opt.look.ui_scale` (0.75 to 2.5; 1 the
 usual) makes the bars, panels, menus and messages bigger or smaller, the
 text as it is (its own size is Cmd+= and Cmd+-). **Make the interface
 bigger**, **Make the interface smaller** and **Reset the interface size**
 (`\ u L`, `\ u S`, `\ u R`) change it for the run.
 
-**Screen readers.** On Linux, blit tells a screen reader (Orca, through
+#### Screen readers
+
+On Linux, blit tells a screen reader (Orca, through
 AT-SPI) what has the keyboard: the text of the file in front (its first
 megabyte), its caret and selection, with what is typed and taken out as it
 changes; the box that finds things, what is typed in it and the row
@@ -1271,7 +1362,7 @@ or drag it into a split of its own.
   With **Shift** held, the mouse is the terminal's own again: dragging
   selects.
 - The wheel and **Shift+PageUp/PageDown** scroll back through the last
-  10,000 lines (`terminal.scrollback`, for each new terminal; a line of
+  10,000 lines (`blit.opt.terminal.scrollback`, for each new terminal; a line of
   200 columns takes about 3 KB). In a full-screen program the wheel is its
   arrow keys. A change of width wraps the lines again once the size has
   settled (a split being dragged), not at each step.
@@ -1295,7 +1386,7 @@ or drag it into a split of its own.
   `/build/src/main.cpp:12`) that is not there is opened by its place in
   the project: `paths.map` in Settings says which folder stands for which
   (`blit.opt.paths.map["/build/src"] = "src"`, a folder of the project or a
-  whole path), and with `paths.auto` (on by default) a path that is not
+  whole path), and with `blit.opt.paths.auto` (on by default) a path that is not
   mapped is looked for in the project by its last folders
   (`src/main.cpp`), and the folder it was found in is mapped from then on.
   The same mapping serves `gf` and the [debugger](debug-and-profile.md#debugging).
@@ -1306,15 +1397,15 @@ A terminal's shell starts with what your login shell sets, then, each
 over those before:
 
 - the [project's environment](code.md#language-servers) (`.blit/env`, direnv's
-  `.envrc`, mise's), `terminal.env_project`;
+  `.envrc`, mise's), `blit.opt.terminal.env_project`;
 - the active CMake configuration's preset's `environment` (with its
   `inherits`, `$env{}`, `$penv{}` and `${sourceDir}`),
-  `terminal.env_preset`;
+  `blit.opt.terminal.env_preset`;
 - the project folder's `.env` (`NAME=value` lines, `export` before them,
   `#` comments, values in `'...'` as they are and in `"..."` with `\n`
-  and `$NAME`), `terminal.env_file`;
+  and `$NAME`), `blit.opt.terminal.env_file`;
 - the [run configuration](build-and-test.md#run-configurations) the Run button runs: its
-  `env`, with its `envFile`, `terminal.env_run`.
+  `env`, with its `envFile`, `blit.opt.terminal.env_run`.
 
 Each is on, and `= false` in Settings leaves it out. Tasks and runs started
 in a terminal have the project's environment and their own, as before.
@@ -1347,7 +1438,7 @@ be, and loses the underline as the echo comes (as Mosh does). A guess the
 echo contradicts, or one with no echo in time (a password's prompt),
 stops the guessing until Return; Backspace takes back the last guess, and
 any other key leaves the screen to the program. Nothing is guessed in a
-full-screen program. `terminal.predict = "on"` guesses from the first
+full-screen program. `blit.opt.terminal.predict = "on"` guesses from the first
 key, `"off"` never.
 
 ### Pasting, sending and broadcasting
@@ -1355,10 +1446,10 @@ key, `"off"` never.
 - Pasting several lines into a shell that does not ask for pastes
   bracketed (where each line would run as it comes) asks first, "Paste the
   N lines", "Paste them as one line" (the line breaks as spaces) or
-  "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+  "Cancel". `blit.opt.terminal.paste_confirm = false` pastes them as they are.
 - A program in a terminal may set the clipboard (OSC 52, as tmux and Vim
   over ssh do; it may never read it). blit says so each time it does;
-  `terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
+  `blit.opt.terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
   never lets it.
 - What is pasted loses its escape and control characters (tabs and line
   breaks stay). So text copied from a web page, or put on the clipboard by
@@ -1390,7 +1481,7 @@ your `.zshenv`, `.zshrc` and the rest; bash with blit's file as its
 `--init-file`, which reads `/etc/profile` and your `.bash_profile` (or
 `.bash_login`, or `.profile`) as a login shell would; fish through a
 `vendor_conf.d` on `XDG_DATA_DIRS` (fish 4 marks its prompts itself).
-`terminal.shell_integration = false` starts the shell as it was. A shell
+`blit.opt.terminal.shell_integration = false` starts the shell as it was. A shell
 that marks its prompts itself (a prompt theme, iTerm2's or WezTerm's
 integration, tmux passing them on) works the same. With no marks, nothing
 is guessed.
@@ -1417,7 +1508,7 @@ is guessed.
   at most 1 MB.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
-  `terminal.notify = false` keeps them all on the bottom line.
+  `blit.opt.terminal.notify = false` keeps them all on the bottom line.
 - A theme's `ansi` (16 colours, black to white and then the bright ones)
   is what programs' colours are drawn with; without it, blit's own.
 
@@ -1432,3 +1523,15 @@ typed goes anywhere), and the problems in its lines are in the Problems tab
 under its name, as a build's are. A file on another machine is followed
 there, through blit's agent; when the connection drops, the tab says so and
 goes on from the byte it had got to once the connection is back.
+
+### What the terminal does not do
+
+- It draws no ligatures.
+- A screen with more than 32 text colours or 6 background colours at once
+  draws the rest in the nearest of those (5 while a search's matches are
+  lit).
+- Its search (Cmd+F) looks at the lines as they were at the last key
+  typed in the box, and has no key to go on with once the box is shut.
+- Its lines as text are a copy taken once, with no keys of their own
+  (keys pressed in a terminal are the program's).
+

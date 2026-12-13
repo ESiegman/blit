@@ -2,6 +2,10 @@
 
 FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
 
+**Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
+project's build is a Build tab task, its timing and resource use are read
+into tabs, and openFPGALoader or Vivado programs the board.
+
 ## FPGA reports
 
 A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,
@@ -15,6 +19,8 @@ utilisation" (used of total) and yosys's stat (each module's counts and
 its cells). Its sections are the numbered headings ("1. Slice Logic",
 "1.1 ..."), an underlined line ("Design Summary"), a heading in a box of
 dashes ("| Timer Settings") and yosys's `=== name ===`.
+
+![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](media/fpgareport.png)
 
 - `gO` lists the sections; one chosen is gone to.
 - **Enter** on a table's line opens that table in the table view, to sort
@@ -83,7 +89,9 @@ tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
 and an open tab is drawn again when the next run writes them.
 
-**Vivado's messages.** **Explain the Vivado message** (`\hve`) opens the
+### Vivado's messages
+
+**Explain the Vivado message** (`\hve`) opens the
 problem picked in the Problems tab (or the build's at the cursor's line)
 in a tab of its own: its ID and words, what it means in plain words and
 what to do about it, then the 45 or so common messages blit explains
@@ -108,7 +116,9 @@ writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
 script to `source` first, and sends them to the Tcl console's Vivado
 where one runs, so Vivado's own log and reports leave them out too.
 
-**Importing a Vivado project.** **Import a Vivado project (.xpr)…**
+### Importing a Vivado project
+
+**Import a Vivado project (.xpr)…**
 (`\ h v X`) reads the `.xpr` in front, else the one under the working
 folder (asked which where there are several): its part, its design's
 and simulation's tops, and its files by their file sets (`$PPRDIR` and
@@ -172,6 +182,8 @@ and on which machine. **Open the routed checkpoint in the Tcl console**
 opens `build/post_route.dcp` (which blit's `build.tcl` writes, with
 `build/post_synth.dcp`), or a project run's `*_routed.dcp`, in Vivado's
 session, for timing closure at the console. Its tab is in the terminals' split:
+
+![Vivado's Tcl console: commands and their results, a report opened above it](media/tcl.png)
 
 - The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
   through what was typed before, **Tab** completes a command's name from
@@ -240,6 +252,8 @@ Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
 and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`.
 
+![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](media/inspector.png)
+
 Under the ports come the checks, which are in the Problems tab too: a name
 the constraints use that no port of the top has, a port with no pin, a
 port an XDC file gives a pin but no I/O standard (`write_bitstream` stops
@@ -248,7 +262,9 @@ have or that is not a user I/O, and two I/O standards in one bank that
 need different voltages. They are made again each time a constraint file
 in the working folder is saved, whether the Pins tab is open or not.
 
-**XDC files and the RTL.** In an `.xdc` or `.sdc` file, the top's ports
+### XDC files and the RTL
+
+In an `.xdc` or `.sdc` file, the top's ports
 complete first (with their direction and range), then XDC's commands
 (`set_property`, `create_clock`, `get_ports`...), properties
 (`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
@@ -278,7 +294,9 @@ them in blit's cache, for any part.
 | `h` `j` `k` `l`, arrows | over the balls |
 | a port's row dragged onto a ball or a board's element | put the port there |
 
-**The board.** Where the project is for a board blit knows (its run
+### The board
+
+Where the project is for a board blit knows (its run
 configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
 `arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
 as the new project's are, or the first of those boards with its part),
@@ -300,7 +318,11 @@ port.
 
 ## The ILA tab
 
-**Marking signals.** **Mark the signal for debug** (`\ h v D`), with the
+![the ILA tab: probes and triggers sent to Vivado, a capture taken and opened at its trigger](media/ila.png)
+
+### Marking signals
+
+**Mark the signal for debug** (`\ h v D`), with the
 cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
 statement that declares it in the module around it (a port in the
 module's header too); on one marked, it takes it off. The other names
@@ -352,7 +374,9 @@ so the ILA that **Set up an ILA for the signals marked for debug…**'s
 `ila.tcl` makes after synthesis fails at implementation. Check yours with
 Vivado's licence manager before relying on it.
 
-**VIO.** A design with a VIO (Virtual Input/Output) has its probes under
+### VIO
+
+A design with a VIO (Virtual Input/Output) has its probes under
 the ILA's settings in the same tab, a heading for each VIO: each probe's
 name, bits, `in` or `out`, and its value in the probe's radix (`0xA`,
 `0b1`, `12`). An input's value is read from the FPGA (`refresh_hw_vio`)

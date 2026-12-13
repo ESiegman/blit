@@ -22,6 +22,7 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "ESiegman/blit")
 # (Each kind of machine: what its test jobs' names start with, and its name.)
@@ -34,6 +35,18 @@ RAN = re.compile(r"Test +#\d+: (\S+) \.+")
 def gh(path, raw=False):
     out = subprocess.check_output(["gh", "api", path])
     return out.decode("utf-8", "replace") if raw else json.loads(out)
+
+
+def job_log(job):
+    """A job's log, or None when GitHub can't give it after a few tries: its
+    log can be gone, or not ready for a while after the job ends."""
+    for attempt in range(3):
+        try:
+            return gh("repos/%s/actions/jobs/%d/logs" % (REPO, job), raw=True)
+        except subprocess.CalledProcessError:
+            time.sleep(5 * (attempt + 1))
+    print("job %d: its log could not be read, so its times are left out" % job, file=sys.stderr)
+    return None
 
 
 def main(argv):
@@ -54,7 +67,9 @@ def main(argv):
             used += 1
             names = set()
             for j in tests:
-                log = gh("repos/%s/actions/jobs/%d/logs" % (REPO, j["id"]), raw=True)
+                log = job_log(j["id"])
+                if log is None:
+                    continue
                 names.update(RAN.findall(log))
                 for name, s in PASSED.findall(log):
                     seen.setdefault(name, []).append(float(s))

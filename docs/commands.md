@@ -1,14 +1,16 @@
 # Commands and keys
 
-Everything blit does is a command with a key. The command menu (`\` in Normal mode, or Cmd+; in any mode; Ctrl+; on Linux) shows them grouped by what they are for, and the command search (Cmd+Shift+P) finds any by its name. This page lists the keys.
+Everything blit does is a command with a key. The command menu (`\` in Normal mode, or Cmd+; in any mode; Ctrl+; on Linux) shows them grouped by what they are for, and the command search (Cmd+Shift+P) finds any by its name. This page lists the everyday keys, links to the pages with each tool's own, and lists blit's command-line options.
 
 ## Keys
 
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
-(Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
+(Ctrl+Shift+P on Linux) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
-Cmd+B does, and Option+K (Alt+K elsewhere), then any keys, looks those keys
+Cmd+B does, and Option+K (Alt+K on Linux), then any keys, looks those keys
 up. The scripts' commands are there too.
+
+![the command search, every command with its keys](media/commands.png)
 
 blit is a modal editor: it starts in Normal mode, where keys are commands,
 and `i` is what makes typing type. The modes and keys are Neovim's defaults;
@@ -18,9 +20,9 @@ all there is to know. With modes on, the table is still true of Insert mode,
 and everything in it that has Cmd in it works in every mode. Without a Cmd
 key (Linux), Vim's own Ctrl keys come first in its modes, and the editor's
 commands they would take are on Ctrl+Shift or Alt there: see [Keys without
-Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
+Cmd](#keys-without-cmd). The Linux column is without modes.
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Move | arrows, Home/End, Page Up/Down | same |
 | By word | Option+Left/Right | Ctrl+Left/Right |
@@ -86,7 +88,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 
 The [side panel](code.md#side-panel):
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Show or hide it | Cmd+B | Ctrl+B (or Alt+B) |
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
@@ -102,28 +104,30 @@ The [side panel](code.md#side-panel):
 
 With a [language server](code.md#language-servers) running:
 
-| | macOS | elsewhere |
+| | macOS | Linux |
 |---|---|---|
 | Complete here | Ctrl+Space or Option+Esc | Ctrl+Space or Alt+Esc |
 | In the list | Up/Down, Page Up/Down; Enter or Tab accepts; a click picks | same |
 | Describe what is under the cursor | Cmd+I | Ctrl+I (or Ctrl+Shift+I) |
 | Signature of the call being typed | Ctrl+Shift+Space | same |
-| Go to definition (Ctrl+- comes back, Alt+Left elsewhere) | F12 or Cmd+click | F12 or Ctrl+click |
+| Go to definition (Ctrl+- comes back, Alt+Left on Linux) | F12 or Cmd+click | F12 or Ctrl+click |
 | Close popups | Esc | Esc |
 
-**Back.** Every jump goes into one list, across files, with or without a
+### Back
+
+Every jump goes into one list, across files, with or without a
 language server: Go to file (and its `:120`), Search in files and F4, a
 problem (F8, or a row of the Problems tab), a file opened from the side
 panel, a definition, and Vim's own long moves (`G`, `gg`, a search, `%`,
 a mark). Ctrl+- walks back through it in any mode, and Ctrl+Shift+-
-forward again (Alt+Left and Alt+Right elsewhere); Vim's Ctrl-O and Ctrl-I
+forward again (Alt+Left and Alt+Right on Linux); Vim's Ctrl-O and Ctrl-I
 walk the same list. As in Vim, a
 line is in it once, and walking back from the end first notes where the
 cursor is, for forward to come back to.
 
 In a profile's tab: Up/Down choose a function, Enter opens its source,
 Space zooms the flame graph into it (again: back out), Esc zooms out. In a
-terminal: Cmd+A selects all of it, history included, for Cmd+C (elsewhere
+terminal: Cmd+A selects all of it, history included, for Cmd+C (on Linux
 Ctrl+Shift+A and Ctrl+Shift+C: Ctrl alone is the program's there).
 
 ### Keys without Cmd
@@ -174,7 +178,9 @@ keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
 Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
 words (Ctrl+Shift+P), not in a Mac's symbols.
 
-**Keys the desktop takes first.** Some desktops keep chords for themselves,
+#### Keys the desktop takes first
+
+Some desktops keep chords for themselves,
 and blit never sees them: GNOME, Xfce and Cinnamon switch workspaces with
 Ctrl+Alt+Left and Right (and move a window there with Ctrl+Alt+Shift and
 the arrows), so the splits are also reached with **Alt+Shift+H, J, K and L**.
@@ -189,14 +195,41 @@ none), set `blit.keys["Show Build"] = "<C-S-y>"` (or `false`) in init.lua.
 
 Scroll with the wheel or touchpad, or drag the bar at the right edge. Drop a
 file on the window to open it in a tab, or a folder to work in it (as `d`
-does). `blit --help` lists the options (`--config`, `--font`, `--size`,
-`--line`, `--info`, `-n`, `-w`).
+does). `blit --help` lists the options ([The command line](#the-command-line)).
+
+### Help inside blit
+
+- **Open the manual** (F1) opens these pages in the Markdown preview, from
+  the copy installed beside blit (or on GitHub, where there is none).
+- `:help TOPIC` opens the page of that name (`:help git`), else the first
+  heading with those words.
+- **Show the keys** lists every command's keys as they are now, with the
+  changes your init.lua's `blit.keys` made.
+- **About blit** says its version and build and where its manual is, with
+  **Copy** for a bug report. `blit --version` prints the same in a
+  terminal.
+
+On a Mac, all of these are in the menu bar's Help menu too.
+
+### Keys on other pages
+
+This page has the keys for every day. Each tool's own keys are on its page:
+
+- The debugger, rr's backward steps: [Debugging](debug-and-profile.md#breakpoints-f5-and-stepping)
+- The Profile tab: [Profiling](debug-and-profile.md#profiling)
+- Vim's keys: [Modal editing](editing.md#modal-editing); the terminal's copy mode: [Copy mode](editing.md#copy-mode)
+- The Git tab: [The Git tab](git.md#the-git-tab)
+- Waves: [Waves](hdl.md#waves)
+- Notebooks: [Jupyter's command mode](python.md#jupyters-command-mode)
+- The language server's keys (F12, Shift+F12, F2 and the rest): [Language servers](code.md#language-servers)
 
 ## The command menu
 
+![the command menu: backslash in Normal mode, its groups, then the Git keys](media/menu.gif)
+
 ![the command menu, opened with Cmd+; in Insert mode: its groups and keys](media/cmdmenu.png)
 
-**The command menu.** `\` in Normal mode opens a menu of keys grouped by
+`\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
 build, `d` debug, `y` Python, `n` notebook cells, `h` hardware, `s` search, `w` windows, `t`
 terminals, `W` waves and more. Every command blit has is in it (the tests
@@ -204,7 +237,7 @@ fail for one that is not), and only what can be used where the keyboard
 is: the waves' keys with waves in front, an FPGA's with an FPGA project.
 Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
-`\ :` is the command search. Cmd+; (Ctrl+; off a Mac) opens it in any mode,
+`\ :` is the command search. Cmd+; (Ctrl+; on Linux) opens it in any mode,
 with Vim's modes off too (Vim's own keys are left out of it then), and
 shuts it again; so do the toolbar's menu button and View ▸ Open the
 command menu. Each row is a button as well: a click takes its key, a
@@ -212,10 +245,68 @@ click on a key in its heading goes back up to it, and a click outside it
 shuts it. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
 another key for the menu, or `"none"`; set to the same key as
-`keys.leader`, the menu does not open and the mappings have the key.
+`blit.opt.keys.leader`, the menu does not open and the mappings have the key.
 Vim's own prefixes (`g`, `z`, `[`, `]`, Ctrl-W, `gr` and the operators)
 show the same kind of menu once they have waited a moment, of what can
 follow them; the keys still go to Vim as they always did.
+
+## The command line
+
+`blit --help` lists every option. The ones for everyday use:
+
+| | |
+|---|---|
+| `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
+| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path` | a file or folder on another machine, in a container or in a Kubernetes pod ([Another machine, a container](remote.md)) |
+| `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
+| `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)) |
+| `--config FILE`, `--clean` | another init.lua / none at all, nor plugins or project scripts (to get out of one that breaks blit) |
+| `--font NAME`, `--size PT`, `--line N` | the font and its size, and a line to open at |
+| `--version`, `--info`, `--doctor` | the version and build; and the settings and font in use; and how blit finds the desktop (paste `--doctor` into a bug report) |
+| `--software`, `--debug-gpu` | draw with the CPU; turn on the GPU's validation layers |
+| `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
+| `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |
+| `--mcp` | an MCP server for an agent ([Claude Code and other agents](code.md#claude-code-and-other-agents)) |
+| `--verify-release FILE NAME`, `--uninstall [--purge]` | check a download's signature; take blit out ([Installing blit](install.md)) |
+
+### Opening files
+
+With a blit already running, `blit file` opens
+the file as a tab in its window and returns at once; with none running it
+starts one. `blit a.cpp b.cpp` opens both, `blit src/main.cpp:42` (or
+`:42:7`) opens at a line and column as compilers and grep print them, and
+`blit DIR` opens a folder to work in. `blit -w file` waits until the file's
+tab is closed, for git (`git config --global core.editor "blit -w"`), and
+`blit -n` starts a blit of its own even with one running. `blit -` reads
+what comes on stdin into a new untitled tab (`make 2>&1 | blit -`), in the
+blit running if there is one. The command
+"Put the blit command on the PATH" (Cmd+Shift+P) links this program as
+`/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
+to. Each program file has its own: a build being worked on never hands its
+files to the blit in Applications. (A socket in the user's temporary
+folder on macOS, and on Linux in `$XDG_RUNTIME_DIR` or else a `blit-UID`
+folder of the user's own in `/tmp`: `blit-UID-HASH.sock`, readable by that
+user alone, and each end checks that the other is the same user.)
+
+### Scripts asking a running blit
+
+`blit --remote-query state` prints the
+running blit's state as a line of JSON: the working folder, every tab
+(path, split, which is in front, modified, terminal), the cursor's file,
+line and column, and what is working. `blit --remote-command NAME` runs a
+command as the command search names it (or the start of its name; one that
+starts with `:` is an Ex command, with Vim's modes on), and `blit
+--remote-eval LUA` runs Lua there as init.lua runs and prints what it
+returns (`blit --remote-eval "blit.info().path"`). Each prints
+`{"ok":true,...}` and exits 0, or `{"ok":false,"error":"..."}` and exits
+1; with no blit running it says so and exits 1. They go through the same
+socket, which takes them only from the account blit runs as (the socket's
+mode is the user's alone, and blit checks the caller's user id too): what
+`--remote-eval` runs is no more than init.lua could. `--remote-query
+network` gives the network log (see [The network](remote.md#the-network)) as JSON; `problems`, `debug`,
+`fault`, `peripherals`, `live`, `waves` and `timing` give what an agent may
+read ([code.md](code.md#claude-code-and-other-agents), as `blit --mcp`
+does).
 
 ## The Mac menu bar
 

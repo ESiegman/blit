@@ -2,332 +2,652 @@
 
 What blit knows about the code: language servers, syntax highlighting, the side panel, finding files and text, and the project's shape (coupling, structure and stale docs).
 
-## The project's shape
+On this page:
 
-Questions about how the project hangs together, answered from its files
-and its git history (`\cq`). Each answer is a Markdown report in the
-project's state folder, shown in the preview: a link to a line opens it
-there.
+- [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
+- [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
+- [Side panel](#side-panel)
+- [Claude Code and other agents](#claude-code-and-other-agents): [Claude Code in blit's terminals](#claude-code-in-blits-terminals) · [Agents reading blit's state](#agents-reading-blits-state) · [Ghost text](#ghost-text)
+- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
 
-**What a file changes with.** The status bar says what the file in front
-usually changes with, by the history: "usually changes with regs.sv (14
-of 17 commits)" (a file changed with it in at least three commits and a
-third of its own; commits of more than 40 files, sweeping renames, left
-out). `blit.opt.git.change_coupling = false` leaves it out. "Show the
-files that change together" (`\cqc`) lists every such pair, those with
-no `#include`, import, call or instance between them first: the coupling
-only the history shows (a firmware header and the RTL behind its
-registers, a MATLAB model and its C port).
+## Language servers
 
-**The dependency structure matrix.** "Show the dependency structure
-matrix" (`\cqm`) counts the dependencies between folders: C and C++
-`#include`s of the project's own files, Python imports of its modules,
-MATLAB calls of its functions, and Verilog instances of its modules. The
-folders are ordered so that what is depended on comes after what depends
-on it, so dependencies fall below the diagonal; one above it is part of
-a cycle, marked `↻`. A number links to the lines behind it.
+When a language server for a file's type is installed, blit starts it and
+shows what it says. Every tab's file is open on its server, not just the
+one in front, and several servers run at once: one for each language and
+project, so a project of C++ and Python has clangd and pyright side by side.
+A server whose last file has been closed stops half a minute later. When
+none of the servers set up for a file's language is installed on its
+machine, opening the file says so, once for the language: "No language
+server for C++: clangd is not installed on this Mac (lsp.servers in
+Settings)"; turning those servers off there says nothing more.
 
-**The architecture against its sketch.** "Check the architecture
-against its sketch" (`\cqa`) reads `docs/architecture.md` (or
-`ARCHITECTURE.md`): a Mermaid flowchart of the parts and the arrows
-allowed between them, and a ` ```map ` block that says which files are
-in which part, `glob -> Part` a line (`src/hal/** -> HAL`; the first
-that matches wins). It draws the sketch again from the code (a reflexion
-model): an arrow as it was where the code has it, a red arrow where the
-code has a dependency the sketch does not allow (its lines listed, and
-in Problems), a dotted one where the sketch allows one the code never
-uses. With no sketch it writes one to start from, a part for each top
-folder.
+### The project's environment
 
-**The hotspot map.** "Show the hotspot map" (`\cqh`) lists the files by
-their lines and their commits in the last 12 months, the big ones that
-change often first, and draws a treemap of the project in a tab beside
-it: area is lines, red is commits.
+A project's servers, its debugger, its
+notebook kernel, its terminals (and the tasks, runs and tests run in
+them), the finding of its tests and the profiler's runs are started with
+what the project's folder adds to a login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
+the machine the folder is on) and kept; a PATH it puts folders before or
+after is those around blit's own. What it adds comes from
+`.blit/env`, a shell snippet blit
+sources there (`module load rocm`, `export CUDA_HOME=...`) once you trust
+the folder, and as it was then (see Trusting a folder in plugins.md), direnv's
+`.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
+tools and variables as mise trusts its file. The project's folder is the
+nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
+`.git`. A server is looked for on that PATH first, so a clangd or a ruff
+that direnv or mise puts there is the one used. A file waits for its
+project's environment before its server starts, three seconds at most.
+It is asked again when one of those files changes (an `.envrc` edited,
+then allowed, a `mise.toml`, a `.env`): what starts next has the new one
+once it has come, and meanwhile the one before.
+A terminal's shell has its variables; a command a terminal runs (a task,
+a run configuration, the tests) exports them on its line, after the login
+shell's files, so a PATH they set is the one it runs with.
+In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
+arguments (a list of them), folder and variables are the project's, then
+blit's own (on another machine, the project's there; any other is left
+as it is written, `$$` for a `$`).
 
-**Docs that stay true.** "Check the docs' code references" (`\cqd`)
-reads the project's Markdown for references in backticks that no longer
-resolve: a path that is not a file beside the document or under the
-project, and a `function()` or `Type::name` that no source file has.
-Each is a warning in Problems. "Go to the decision record named here"
-(`\cqg`) opens the decision record that `ADR-7` at the cursor names
-(`docs/adr/0007-….md`), and "Show the code that cites this decision"
-(`\cqC`), in a decision record, lists the lines that name it.
+**Show the language servers** (`\ xl`, or a click on the status bar's
+server) lists every server running: its state (starting, what it says it
+is doing, indexing, ready), its project folder and program, how many
+files it has and how many errors it found, and where its log is; then the
+servers that would not start or stopped. "Show a language server's log…"
+opens any one's log. **Show the files the language servers could not
+read** (`\ xf`) lists the files whose server gave up on them (a fatal
+error: a header not found, too many errors), with why, and the errors each
+server's log has (clangd's `E[...]` lines), the last thirty.
 
-## Finding files and text
+A server that stops by itself (a crash, or out of memory) is said to
+have stopped, with how ("clangd stopped (Segmentation fault)"), and is
+started again after a moment, its files opened on it again: half a
+second, then one, two and four. If it stops five times in three minutes
+it is not started again for that project (other projects keep theirs),
+the bottom line marks it ("· clangd (stopped)"; a click starts it again
+or shows its log), and the message has a Restart button. A server that
+would not start is marked "(would not start)" in the same way, and
+another server for the language is tried for that project.
+**Restart this file's language server** starts the front file's server
+again alone, the others left as they are.
 
-![Cmd+P narrowing the files as letters are typed](media/find.gif)
+What a server says to you, an error or a warning (a configuration it
+cannot use, a workspace it cannot load), is shown as a message, each
+once; its other messages go to its log. A question it asks comes with
+its answers as a button (or a list to choose from).
 
-**Cmd+P**, Go to file, finds a file by name. With nothing typed it lists
-the files pinned (Pinned, below), the files open (Open, the one used last
-first and the one in front last) and those opened lately (Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
-the list narrows as you type and the best match is first. Letters that
-follow one another, and letters at the start of a word (after a slash, a
-dot, an underscore, a capital after a small letter) count for more than
-letters scattered about; a match in the file's own name counts for more
-than one that needs its folders. Several words may be typed, separated by
-spaces, and every one has to match (`src grid`). Small letters match
-either case; a capital matches only itself. Among matches as good as each
-other, files open or opened lately come first, and a file you have used
-often and lately (frecency, kept with the folder's session) ranks above
-one that matches as well but has not been. `name:120` (or `name:120:5`)
-opens the file at that line (and column); `:120` alone goes to line 120 of
-the file in front. Enter opens the file chosen, Cmd+Enter opens it in the
-split to the right (making one if there is none).
+**Restart the language server** (in the command palette) stops every
+server and starts the open files' servers again, trying once more any
+that would not start, for a server that has lost its way, one just
+installed, or a setting a server reads only when it starts. **Show the language server's log** opens what the front
+file's server wrote to its error output and the messages it sent to be
+logged, kept in blit's cache folder (`lsp/clangd.log`) and started afresh
+each time the server starts.
 
-The box is up to 60% of the window wide. Go to file, Search in files and
-Search everywhere show the file chosen in a preview, in its colours where
-its language has a grammar, with the line found lit: beside the list when
-the box is 100 columns wide or more, else under it when there is room. A
-binary file, or one on another machine, is named and not shown.
-`search.preview = false` leaves the preview out. Where the box starts
-with a line put there for you (a value to change, the history's last
-search, the branch to rebase onto), it is selected: typing replaces it, an
-arrow key keeps it to type onto, and Cmd+A (Ctrl+A elsewhere) selects all
-that is typed in any of the box's fields. (A script's `blit.ui.input`
-default is typed onto, as Neovim's is.) The command search
-lists the commands run lately first, before the rest, with nothing typed;
-with something typed, among matches as good as each other. Those with
-each word typed as a word of their name come first, then as the start of
-one, then with its letters at the starts of words; those that only have
-the letters scattered, last.
+A server that asks to hear of files changing on disk (pyright and
+basedpyright for Python files and their settings, rust-analyzer for
+`Cargo.toml`, and others) is told of each file its patterns match as it
+is made, changed or taken away by another program: a git checkout, a
+build, a script. blit hears of them through the folder watching the side
+panel's file tree does, so only in the folder the tree is rooted at, on
+this machine, with `blit.opt.panel.watch` on in Settings. On Linux that is the
+folders the tree has read (a folder made in one is looked into as it is
+made); on a Mac, every folder under it.
 
-**Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
-or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
-the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
-four are pinned in each project folder (`blit.opt.pins.max` more: those
-past the fourth have no key, and Go to file lists them), kept with its
-session, and Go to file lists them first with nothing typed, each with its
-key. "Edit the pinned files" (`\ f m`) opens them as a list, a path a
-line: moved, taken away or added, then saved, the lines are the pins, as
-harpoon's list is.
+![clangd: a completion list, a problem underlined, inlay hints and colours from the server](media/lsp.png)
 
-**Reopen the last finder** (`\ s u` with Vim's modes on, as Telescope's
-resume) opens the last finder shut again as it was: Go to file, Search in
-files, Search everywhere, the command search or a list of blit's own (a
-symbol picker, a choice of instances), with what was typed and the row it
-was on, so going back and forth between its results costs no retyping.
+### Problems
 
-**Cmd+K**, Search everywhere, finds four kinds of thing at once, each
-under its heading: files (as Go to file finds them, the best eight), the
-project's symbols (from the language server, as Cmd+Option+P has them),
-commands (as the command search has them, with their keys) and settings
-(with what each is now), with how many it found at the right of the
-field. With nothing typed it lists the files open and opened lately (or
-says what to type, with none); with only commands and settings found
-there is no file to preview, and the list takes the preview's room. Commands and settings need closer matches than the command
-search asks for: the letters typed together somewhere, or each just after
-the one before or at the start of a word (`lnum` finds
-`editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
-goes to the symbol, runs the command, or opens init.lua at the line that
-sets the setting, with its value selected; a setting the file does not set
-yet is added (the template's commented line made a setting, else a new
-line at the end), and saving it applies it.
+![the Problems tab: clangd's errors and warnings in each file, one with the places it relates to](media/problems.png)
 
-![Cmd+Shift+F: the lines that have both words](media/search.png)
+- **Problems** get a wavy underline in the colour of their kind (error,
+  warning, information, hint). The line the cursor is on shows its first
+  error in words at its end. That note is left out while you type (in
+  Insert mode, and for a moment and a half after a key typed), since it
+  would change with every key. When the note doesn't say everything (the
+  line has several problems, only warnings, or a message longer than the
+  room there), the line's problems are shown in full under it, except
+  while typing or when another box is open. Resting the mouse on an
+  underline, or Cmd+I with the cursor there, shows all of it. Code a
+  server says is not needed (an unused import or variable, from pyright,
+  Ruff or clangd) is drawn faded rather than underlined when it is a
+  hint, and deprecated code (a problem saying so, or the server's colours
+  marking it) is struck through, in the completion list too. Where a
+  problem names a page explaining its rule (Ruff's, clang-tidy's), Option+Enter
+  offers to open it.
+- **clangd without a compile command.** When a C or C++ source clangd has
+  isn't in the `compile_commands.json` clangd would find (beside it, in a
+  folder above, in a build folder, or the one `.clangd` names), or there
+  is none, blit says so once, since clangd then guesses the file's flags.
+- **Every file's problems.** The Problems tab of the
+  [side panel](#side-panel) lists every file's, and F8 / Shift+F8 go
+  through them. What the server relates to a problem (its
+  `relatedInformation`: clangd's notes, such as the candidate a call did
+  not match or where a template was instantiated) shows under it there,
+  as a build problem's notes do, and under its message in the hover. A
+  light bulb in the line numbers marks a problem the server has a fix for.
 
-**Cmd+F**, with Vim's modes off, opens the box that finds in the file,
-at the top right of its split, with the word at the cursor (or what is
-selected) in it, selected so that typing replaces it: the match from the
-cursor on is chosen (selected in the text) as it is typed, the others lit
-up, and the field says which of how many it is ("3 of 12"). Enter (or Down,
-or Cmd+G) chooses the next, Shift+Enter (or Up) the one before, round the
-ends; Esc leaves the one chosen selected, and Cmd+G and Cmd+Shift+G go on
-from it. Small letters match either case; a capital typed is a capital
-found. **Cmd+Option+F** (with Vim's modes as without) opens it with a second
-field, Replace with (and adds that field to a box Cmd+F opened; Tab
-goes from one field to the other): Enter replaces the match chosen and
-chooses the next, Cmd+Enter replaces them all, in one undo step. With
-modes on, the match chosen is
-selected as in Visual mode, and when the box shuts what it found is the
-last search (`n` goes on with it).
+### Completions, hover and documentation
 
-In both boxes (this one and Search in files) **Option+R** (or a click on
-`.*` in the field) turns regular expressions on, Vim's as `/` reads them
-(above), and **Option+C** (or `Aa`) makes case count as typed; each is lit
-when on, and stays on until turned off. With regular expressions on, what a
-match becomes is read by `:s`'s rules: `&` and `\0` the match, `\1` to `\9`
-its groups, `\n` a new line, `\u` and `\U` upper case; without, it is put
-in as it stands. A pattern that is not one says why, in the footer.
-**Option+W** (or `W`) finds whole words only: `count` then finds `count`
-and `count()` but not `counter` or `recount` (a letter, a digit, `_` or a
-letter beyond ASCII on either side is part of a word). With Replace with
-open, **Option+P** (or `Ab` at the right of that field) keeps each match's
-case: a match all in capitals is replaced in capitals, one all in small
-letters in small letters, one with a capital first with a capital first
-(`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
-mix is replaced as typed. Each is in the command search too (**Find: whole
-words on or off**, **Replace: keep each match's case (on or off)**).
+- **Completions** appear while typing and narrow as more is typed; the
+  letters that matched are picked out, and the selected item's type and
+  documentation show beside the list (asked of the server as it is
+  selected, from one that sends its list without them). An item that needs something added
+  elsewhere, such as an import, adds it; where the server says where it
+  is from (the module an auto-import takes it from), each row says so.
+  Where no server completes the file (none for its language, none
+  installed, `blit.opt.lsp.enabled = false`), the list is made of the words of
+  the file, the nearest to the cursor first, then those of the other open
+  files of its language with each file's name, and one's own snippets for
+  the language (`blit.snippet`, see Snippets), which go in with their
+  stops. In code it comes from the third letter of a word typed; in plain
+  text and Markdown only on Ctrl+Space, since Return there ends a line.
+  `blit.opt.editor.word_completion = false` leaves it out.
+- **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
+  documentation, above the line or below it. Its kind is quiet and its
+  name bold in the colour the editor gives that kind of name; the
+  declaration, types and parameters are in the code's colours, and the
+  labels of the rest ("Type:", "provided by") quiet. One taller than the room
+  on either side is cut short to the room there is, with "…" at its end.
+  In Vim, `K` shows it, and a second `K` on the same place opens what it
+  says in the Docs tab (as does "Show the hover in the Docs tab").
+- **The Docs tab**: documentation in a tab of its own to the right, one
+  for the window: a hover, and **man pages** ("Open a man page…": `printf`,
+  `printf(3)` or `3 printf`), read on the machine the file in front is on
+  (else the working folder's): mandoc's Markdown where mandoc is there
+  (macOS's `man` is mandoc), else `man`'s text, else groff's of the page's
+  file, as on a Linux box with no `man`. Its pages are Markdown made easy
+  to read as text (a paragraph's lines joined, emphasis's marks left out,
+  code as it is); a man page's text is put in mandoc's form, so a page
+  reads the same on every machine: its title line, its sections as
+  headings, paragraphs under them (an option and what it does apart), and
+  SYNOPSIS, EXAMPLES and columns as they are set out. It is a read-only tab like any other, so
+  `/`, Visual mode and its yank work there, and `gO` lists its headings
+  (as it does in any Markdown file with no outline of a server's). Its
+  pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each
+  page where it was left; `K` on `name(3)` opens that man page in it.
+  With no server to answer (or nothing from it), `K` looks the word up by
+  the file's language: C's and C++'s in the man pages' sections 3 then 2,
+  a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
+  with `pydoc` and the project's Python. **Search the documentation…**
+  lists every man page there (the files in the folders man looks in) to
+  choose from, after the DevDocs sets' and docsets' entries (below): with
+  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
+  names that do not start with a letter (`4ccconv(1)`) last.
+- **Web pages in the Docs tab**: a documentation page's HTML is read into
+  it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
+  navigation, header, footer and scripts left out), its headings, code
+  blocks (in the page's language), lists, definitions and tables, its
+  links made whole. **Open documentation at an address…** opens one (a
+  `file://` page too), and a link followed elsewhere (in the Markdown
+  preview, a PDF, a server's link, `gx` on an address) to a documentation
+  host's page opens there: cppreference, docs.python.org, NumPy's,
+  PyTorch's, ROCm's, Espressif's, Khronos's registry, man7.org, Read the
+  Docs and others, and those `blit.opt.docs.hosts` names in Settings. Such a page
+  is fetched with curl and kept in blit's cache, so it opens again with no
+  network. Enter on a link in the Docs tab follows it there; Shift+Enter,
+  and a link to any other site, opens the browser.
+- **Python's library documentation**: `K` on a name of a package whose
+  Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
+  pandas, Matplotlib, PyTorch, and those `blit.opt.docs.sphinx` names as
+  `"package=address"`) opens the name's page there (the inventory fetched
+  once, then kept); in a notebook whose kernel is running, `K` documents
+  the value the name has there (pydoc's, from the kernel); else pydoc's.
+- **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
+  `docs.json`) and downloads the one chosen into blit's cache (only then:
+  nothing is fetched otherwise). From then on, with no network, its
+  entries are in "Search the documentation", `K` in C and C++ finds a
+  name (`std::vector`, `printf`) in its C and C++ sets before the man
+  pages, and its pages, links and all, are read from it. `blit.opt.docs.devdocs`
+  names another place to fetch from (a mirror).
+- **Signature help** appears after `(` and follows the argument being
+  typed, through an inner call's `)` and onto the next line of an argument
+  list; it closes when the server says the cursor has left the call.
+  Option+Up and Option+Down (Alt on Linux) go through the overloads.
 
-**Cmd+Shift+F**, Search in files, finds text in files: the lines that have
-every word typed on them, in any order, with the file and line number of
-each. It opens with what was searched for last (or what is selected),
-selected, so that typing replaces it; F4 and Shift+F4 then go to the next
-and the previous hit without the box, and the bottom line says which ("Hit
-4 of 37"). The words
-are looked for as they stand, not as patterns; small letters match either
-case, and one letter alone is not searched for. Enter opens the file at
-that line with the cursor on the first of the words, and Ctrl-O (or
-Option+Left) comes back. The search runs on several threads and shows what
-it has found so far while it goes on; it stops at 100,000 lines (the list
-is filled less often once it is long, so the box keeps up).
+### Going to definitions and references
 
-**Which files.** **Option+G** shows a third field, In files, under what is
-typed (Tab goes round the fields): globs, separated by spaces, that a file
-must match, each with `!` (or `-`) in front for those it must not
-(`*.cpp *.hpp !test/`). A name with no slash matches the file's name or any
-folder's anywhere (`*.py`, `docs`); one with a slash is from the project
-folder (`src/net/*.cpp`); a trailing slash means a folder and all in it
-(`third_party/`). Option+G again goes back to what is typed, and the field
-stays while it has something in it. **Option+S** goes round where to look:
-every file, **the changed files** (those git says are changed, staged or
-new), **the open files** (their text as it is in the tabs, changes not yet
-saved included) and, after the file tree's **Search in this folder** (its
-menu on a folder or a file), that folder. **Option+V** leaves vendored
-code out (`search.vendor`, below) and files that say they were generated
-(`@generated`, `DO NOT EDIT`, `Code generated ... DO NOT EDIT` in their
-first lines). The footer says where it looks ("Changed files in ~/proj,
-vendored code left out"), and the command search has each: **Search in
-files: only some files (globs)**, **in the changed files**, **in the open
-files**, **in every file**, **in a folder…**, **leave vendored code out,
-or not**.
+![the definition of step() peeked under the line that calls it](media/peek.png)
 
-**Vendored and generated code.** A file under one of `search.vendor`'s
-folders (`third_party/`, `vendor/`, `external/`, `_deps/` and the like), or
-one whose first lines say it was generated, opens read only: the status bar
-says "vendored, read only" (or "generated, read only"), and typing in it
-says why and changes nothing. The language server, git and saving work as
-in any file. **Allow editing this vendored file** lets you change it until
-it is closed (again: read only again).
-`blit.opt.search.vendor_read_only = false` opens them as any other file.
+![the calls to step(), as a tree](media/calls.png)
 
-**The quickfix list.** Search in files' hits, once the box shuts or a hit
-is opened, are the quickfix list, as Vim's `:grep` makes it; so are a
-build's problems when it ends with any, and a structural search's matches
-(below). With Vim's modes on, `]q` and `[q` go to the next entry and the
-one before (with a count, that many), `]Q` and `[Q` to the last and the
-first, and the bottom line says which ("(4 of 37) main.cpp: ..."); `:cnext`,
-`:cprev`, `:cfirst`, `:clast` and `:cc N` do the same. `:copen` opens the
-list as a results tab (as **Open Search in files' hits as a tab** does) and
-`:cclose` closes it; `:clist` lists it in a float. `:cdo CMD` runs an ex
-command at each entry (`:cdo s/old/new/`), and `:cfdo CMD` once in each
-file (`:cfdo %s/old/new/g`), each file's entries from the last up so that
-a change does not move the ones still to come; a command that fails stops
-there and says where. `:cfilter /pat/` keeps the entries whose text (or
-file) matches the pattern, `:cfilter! /pat/` those that do not. Without
-modes, the command search has **Quickfix: next entry**, **previous**,
-**first**, **last**, **open the list**, **close the list** and **the
-build's problems**.
+- **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
+  definition in another file opens that file. Several (an overloaded name,
+  a virtual call) are listed to choose from; with none, a definition the
+  syntax tree has in the file, else "No definition found", with the
+  project searched for the name a click away.
+- **Document links**: where the server marks a stretch of text as a link
+  (an `#include`'s file, an address in a comment), Cmd+click on it (Ctrl+click
+  on Linux) or Vim's `gx` follows it, rather than going to a definition. A
+  file opens in a tab, at the line its link names (`#L12`, `#L12,3`); an
+  address goes to the system's opener. One the server fills in only when
+  asked is asked for then. With no link of the server's there, Cmd+click
+  goes to the definition as before, and `gx` takes the address or file
+  name written under the cursor (a full stop or comma after it, or a
+  bracket around it, left out; `www.` is taken as `https://www.`).
+- **Peek at the definition** with Option+Shift+F12: the definition in a
+  box under the cursor's line (above it, when there is more room there),
+  a dozen lines or so across the split; the split under it is dimmed. The
+  box is a split of its own: its own tab, cursor and scroll, the text
+  editable as anywhere (the same file in both shows each edit in both).
+  Esc (in Vim, from Normal mode) closes it and gives the keyboard back;
+  so does a click in the split under it, or going to another split. A
+  file only the box had open, with changes, goes to a tab of the split
+  it was asked from, so that nothing typed is lost.
+- **Find references** with Shift+F12 (Vim's `grr`): a list of every place
+  the name is used, each with its file, line and text, as Search in files
+  shows them. When they are of more than one kind they are grouped, each
+  group under a heading with its count: **Writes** (the name assigned to,
+  `x = `, `x += `, `++x`, or declared with a value), **Calls** (the name
+  followed by `(`) and **Reads** (the rest); the kind is read from the
+  line's text. Enter goes to one; afterwards F4 and Shift+F4 go to the next
+  and the previous, until another list is made. While clangd knows only
+  the open files (its index not built yet, or turned off: see below),
+  the list's heading says so: `References (3, open files only)`.
+- **Implementations, type definitions and declarations** with Cmd+F12,
+  Cmd+Shift+F12 and "Go to the declaration" in the command search (Vim's
+  `gy` and `gD`). One place is gone to; several are listed as references
+  are. A server that has no declarations gives the definition.
+- **The header or the source** with Option+F12: clangd's answer, which it
+  knows from what includes what; otherwise a file of the same name beside
+  this one, then in an `include`, `src`, `source`, `inc` or `lib` folder
+  beside each of the four folders above it, then the one anywhere in the
+  project whose path is most like this one's. (For a file on another
+  machine, looked for there, on a thread: it opens when it is found.)
+- **The file's outline** with Cmd+Option+O (Vim's `gO`): its classes,
+  functions and the rest, nested, each with its kind, starting at the one
+  the cursor is in. Typing narrows them, moving through them shows each,
+  Enter goes there and Esc goes back. Without a server (or one that gives
+  no outline) it is the definitions the syntax tree has.
+- **Calls and types**: "Show the calls to this function", "Show the calls
+  from this function", "Show the supertypes of this type" and "Show the
+  subtypes of this type" (the server's call and type hierarchies) list
+  them as a tree in the find box, the first level opened. **Right** on a
+  row asks for its level (▸ not asked yet, ▾ open), **Left** closes an
+  open one or goes to the row it is under, Enter goes to the row's place:
+  for a call coming in, the line where it calls; otherwise where the
+  function or type is. clangd gives both hierarchies (its calls going out
+  from version 20).
+- **A symbol in the project** with Cmd+Option+P: every server for the
+  project is asked (clangd and pyright in a pybind11 project, from either
+  kind of file, or with no file open), again as the name is typed, their
+  answers put together as they come. A kind and a colon first narrow it to that kind:
+  `fn:` (or `function:`, `method:`) functions and methods, `type:`
+  (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
+  `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
+  **Option+D** (Alt+D on Linux) leaves out symbols from outside the
+  project folder (the standard library, dependencies) or brings them back;
+  the footer says which.
+- **The test, header or binding file** with "Go to the test, header or
+  binding file…" (`\ c T`): the files that go with the one in front. For
+  `foo.cpp`, its tests (`foo_test.cpp`, `foo_tests.cpp`, `test_foo.cpp`,
+  `foo.test.cpp`, `foo_unittest.cpp`, `fooTest.cpp`; for `foo.py`,
+  `test_foo.py` and `foo_test.py`) beside it, or in a `tests`, `test`,
+  `unittests` or `testing` folder beside it or above it, as deep as it is
+  (`src/net/foo.cpp`: `tests/net/test_foo.cpp`); from a test, the file it
+  tests; its header or source; and its pybind11 or nanobind bindings (a C++
+  file: the binding files that include its header; a Python module: the
+  binding files that make a module of its name; a binding file: those
+  Python modules). One is opened at once; several are listed, each with
+  what it is.
+- **pybind11 and nanobind.** The project's C++ files that bind C++ to
+  Python are read (on a thread, again when a definition is asked for more
+  than half a minute later) for what they give Python:
+  `PYBIND11_MODULE(name, m)` and `NB_MODULE`, `m.def("foo", &cpp_foo)`,
+  `py::class_<Widget>(m, "Widget")` (and `enum_`, `exception`) with its
+  `.def("draw", &Widget::draw)`, `.def_static`, `.def_readwrite`,
+  `.def_property`, nanobind's `.def_rw` and `.def_prop_ro`; then the C and
+  C++ files for where the C++ named is defined. In a Python file, Go to
+  definition on a bound name goes to that C++ when the server finds
+  nothing (or there is no server); when the server finds only a stub
+  (`.pyi`) or a library's file, its place and the C++ are listed together.
+  The project's own Python is gone to as ever. From C++, "Find the Python
+  name of this C++" (`\ c P`) lists where the function, class or member
+  at the cursor is bound, and under what name in which module. These are
+  read from the text, not compiled: a name bound through a macro, or a
+  lambda (`m.def("f", [](int x) { ... })`, which has no C++ to go to but
+  the binding's line), is found only as far as its text says.
 
-**Structural search.** **Structural search…** (`\ s a`) asks for an
-[ast-grep](https://ast-grep.github.io) pattern (`foo($A, $B)`,
-`if ($C) { return $R; }`) and runs `ast-grep` (or `sg`, its other name)
-over the project: its matches are a results tab and the quickfix list.
-**Structural replace…** (`\ s A`) asks for the pattern and a rewrite
-(`bar($B, $A)`), shows the matches, asks "Rewrite 12 matches in 4 files?"
-and then lets ast-grep rewrite them; open files are read again. Without
-ast-grep on the PATH it says so, and how to get it.
+### Renaming, formatting and fixes
 
-Both look under the working directory (the folder the [side
-panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
-and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
-`build`, `build-*` and compiled files; `blit.opt.search.ignore` adds more, in
-`.gitignore`'s syntax. A search for text also passes over files that are
-not text and files over 8 MB. The folder is read again in the background
-when the box opens, if the last reading is more than 2 seconds old, the
-window has come back to the front since, or the file tree has seen a
-change; the list as it was is searched meanwhile, and again when the new
-one is in (switching between names and text reads nothing).
+![rename with clangd: step() becomes advance(), file by file](media/rename.gif)
 
-**Replacing in files**: **Cmd+Shift+H** opens Search in files with a
-second field, Replace with, or in Search in files adds it (again: takes it
-away); Tab goes from one field to the other. What is typed is then looked
-for as it stands, spaces and all (or as a pattern, Option+R), the count is
-of matches, and each line
-found shows what it is and, after an arrow, what it would become, the parts
-that change lit. Cmd+Enter asks first, in the box: "Replace 37 hits in 5
-files?" (Enter yes; anything else no). A file open in a tab is changed
-there, in one undo step, and saved; the others are read, changed and
-written where they are, on another machine through its connection, so
-that a build straight after sees the whole change. An open file that had
-changes of its own is changed but not saved (they are yours to save),
-and the bottom line names it. It says how it went: "Replaced 37 hits in
-5 files", or "...; main.cpp changed, not saved (it has changes of its
-own)". (When a search has stopped at 100,000 lines, it asks for
-a narrower one first.)
+- **The other uses** of the name under the cursor are marked in the file
+  once the cursor has stopped on it for a moment (not while there is a
+  selection, nor for a name used once).
+- **Rename** with F2 (Vim's `grn`, for a desktop that keeps F2 for itself,
+  as some Linux window managers do): the new name is typed in the box, then the box shows
+  how many changes that makes in which files, and Enter makes them. A file
+  open in a tab is changed there (one undo takes the whole change back)
+  and saved, unless it had changes of its own (then it is changed but not
+  saved, and the bottom line names it); any other is changed on disk, on
+  another machine too. If a file open in a tab has been typed in since the
+  changes were found, none is made.
+  While clangd knows only the open files, the count of changes ends
+  `(open files only)`, and a name declared or defined in a file that is
+  not open, or in a header, is not renamed (the bottom line says where):
+  open that file, or wait for the index.
+- **Formatting** with Option+Shift+F: the whole file, or the lines of the
+  selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
+  Visual selection). One undo takes it back. With `blit.opt.lsp.format_on_save`
+  the file is formatted before it is written. The server is told the
+  file's own indentation (as the bottom line shows it: 2 spaces, a tab),
+  not how wide a tab is drawn.
+- **Organize imports** and **Fix all in file** (in the command palette)
+  make the server's action of that kind for the whole file (Ruff's,
+  clangd's unused includes). `blit.opt.lsp.code_actions_on_save` names kinds made
+  before each save, in order, ahead of formatting. A language can have a
+  program of its own that formats it instead, reading the file on its
+  input and writing it formatted, `{file}` in its words standing for the
+  file's path. It formats the whole file, on the file's machine, and
+  `blit.opt.format.on_save` runs it before the file is written (as
+  `blit.opt.lsp.format_on_save` also does):
 
-**Results as a tab.** **Open Search in files' hits as a tab** (in the
-command search, with the box open or after it: the hits last shown) opens
-them in a tab for reading, the way a diff tab shows changes: a heading for
-each file with its count, then each line with a hit, numbered with a `:`,
-what matched lit, and a line of the file on each side (`⋯` where lines are
-left out). **Open the references as a tab**, **Open the call hierarchy as
-a tab** (each row under its caller's name) and **Open the problems as a
-tab** (each message under its line) do the same for those. In the tab,
-`]` and `[` go to the next hit and the one before, Enter goes to it in its
-file, and `dd` drops it (on a heading, every hit in that file), so that
-**Replace in the hits left** (for a search made with Replace with there)
-replaces only on the lines still listed, asked first, a file open in a tab
-changed in one undo step and saved, as above; the tab then shows what the
-lines have become.
+  ```lua
+  blit.opt.format.programs.python = { "ruff", "format", "--stdin-filename", "{file}", "-" }
+  blit.opt.format.programs.cpp = { "clang-format", "--assume-filename={file}" }
+  blit.opt.format.programs.systemverilog = { "verible-verilog-format", "-" }
+  blit.opt.format.on_save = true
+  ```
 
-**Edit the results in place** makes the tab one to type in: change the
-lines (leave their numbers, the headings and the rest as they are), and
-save (Cmd+S, `:w`): each changed line is written to its file, a file open
-in a tab changed there in one undo step and saved (unless it had changes
-of its own), any other read, changed and written where it is. A file whose
-line is no longer what the tab showed is not written, and the bottom line
-says so; a line added or taken out in the tab is refused until it is put
-back. The command again makes the tab one for reading again, its keys
-back.
+  Only what changed is replaced, so the cursor stays where it was.
 
-In the box: Up and Down (or Ctrl-P and Ctrl-N, Ctrl-K and Ctrl-J) choose,
-Page Up and Page Down go by a page, Enter opens, Esc (or a click beside the
-box, or the key that opened it) shuts it. Cmd+Shift+F turns a search for
-names into one for text, keeping what is typed, and Cmd+P goes back to
-names. Tab has one meaning in the box, on to the next: the other field,
-the next kind, the name chosen completed. Option+Backspace (or
-Ctrl-W) takes a word back, Cmd+Backspace (or Ctrl-U) all of it, Cmd+V puts
-in what the clipboard holds. A row can be clicked, and the wheel turns the
-list. In Vim's command line, `:find NAME` and `:grep WORDS` open the box
-with that typed.
+  **Format the lines changed since the last commit** formats the file (by
+  its program, else its server) and takes only what touches the lines that
+  differ from the last commit (as the gutter marks them): a line the
+  formatter changes for a line is taken where that line was changed, a run
+  it makes longer or shorter whole where it touches one. A file with no
+  committed version (new, or outside a repository) is all new, and is
+  formatted whole. With `blit.opt.format.changed_lines`, formatting on save
+  (`blit.opt.format.on_save`, `blit.opt.lsp.format_on_save`) does the same, so that a file
+  never formatted is not reformatted all over by a one-line fix:
 
-**No system file dialogs.** Opening a file (Cmd+O), naming a new file when
-it is first saved, and choosing a folder to work in (the side panel's
-menu) all happen in the same box: a path is typed, starting from the
-working directory, and what is in the folder typed so far is listed under
-it, narrowed by the rest of what is typed. Enter on a folder goes into it
-and Tab completes the row chosen; `..` is the first row, and `~` is the
-home folder. Enter on a file opens it; a name that is not there opens a
-new file of that name (or, when saving, is the name saved under: saving
-over a file that is there asks first). To choose a folder, go into it and
-take its first row, "Use this folder".
+  ```lua
+  blit.opt.format.changed_lines = true
+  ```
+- **Fixes and refactorings** (code actions) with Option+Enter: a menu of
+  what the server offers at the cursor or for the selection, fixes for the
+  problems there first. Choosing one makes its change or runs its command.
 
-**TODOs.** **Show the TODOs** (`\ f z`) finds the project's `TODO`,
-`FIXME`, `XXX`, `HACK` and `BUG` comments (with `git grep` in a
-repository, else `grep -r`, on another machine too) and puts them in the
-quickfix list, titled with how many of each: a word counts only on its
-own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
-or `<!--`), so a variable named `todo_list` or the word in a string is left
-out. A name in brackets after it (`TODO(eren):`) is shown beside the
-text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
-one, `]q` and `[q` step through them.
+### Hints, lenses and colours
+
+- **Inlay hints**, with `blit.opt.lsp.inlay_hints`: parameter names before
+  arguments and deduced types after names, in the quiet ink, between the
+  characters on every line on show but the cursor's.
+- **Reference counts**, with `blit.opt.lsp.reference_counts`: after each function,
+  method, class and struct on show (as the syntax tree finds them), how
+  many references the server finds to it, muted ("3 references", the
+  definition itself not counted). They are asked for once typing has
+  paused for a moment, a few at a time as their definitions come into
+  view. Each keeps its count while you type (only a new or renamed
+  definition is asked for), and all are asked again when the file is
+  saved. A click on one lists those references, as Find references does.
+  None are shown while clangd knows only the open files (they would count
+  those alone), and all come once its index is built; none are asked
+  while a server says it is busy (indexing). pyright, basedpyright and
+  pylsp search the whole project for each, so they are asked only when
+  the settings set `blit.opt.lsp.reference_counts = true` themselves.
+- **Code lenses**, with `blit.opt.lsp.code_lenses`: what a server says about a
+  stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
+  count of implementations) after its line, muted, beside the reference
+  count. They are asked for once typing has paused, and one the server
+  fills in later is asked for as it comes into view. A click runs its
+  command: by the server, where the server runs it; showing references
+  (VS Code's `editor.action.showReferences`) as Find references does;
+  slang-server's own client commands are carried out here: `slang.quickPick`
+  shows its list, and the command it names is run with the item chosen;
+  `slang.showLocation` goes to its place; `slang.showInHierarchy` goes to
+  the hierarchical path's declaration (the path map, see Schematics). A
+  code action naming one of those does the same. Any other command of
+  VS Code's own is named, since blit has no such command. (clangd, pyright
+  and ruff send none.)
+- **Run a language server command…** lists the commands the file's servers
+  run (their `executeCommand` list; a server beside the file's own is
+  named), asks for the arguments as JSON (a list, or values with commas;
+  nothing for none) and runs the one chosen. An answer that names places
+  (Locations, as slang-server's `slang.getDriversWithLocation` gives) is a
+  list to choose from (with the hierarchical name of each, where the answer
+  gives one), one place gone to; any other answer is said.
+- **A server asking to show a file** (`window/showDocument`, as
+  slang-server's "Go to Instantiation" lens does): it is opened at the
+  place it names; an address that is not a file is said.
+- **The server's colours** (semantic tokens) over tree-sitter's, where they
+  say more: a type, a parameter, a macro, a namespace, a member of an enum.
+  A file that tree-sitter does not colour gets the server's alone. Lines
+  the preprocessor leaves out (clangd's inactive code, under an `#if` not
+  taken) are drawn as comments are, but for a HIP device branch's: clangd
+  reads a HIP file as the host's compile sees it, so a branch of a
+  conditional any of whose conditions, up to that branch, names
+  `__HIP_DEVICE_COMPILE__` or `__CUDA_ARCH__` keeps its colours.
+
+Hints and colours are asked for once the text has stood still a quarter
+of a second, for what is on show.
 
 ```lua
-blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
-blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
-blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
-blit.opt.search.preview = true                  -- false: no preview of the file chosen
-blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
-blit.opt.search.vendor_read_only = true         -- false: vendored and generated files open as any other
+blit.opt.lsp.format_on_save = true   -- the server formats a file before it is saved (off)
+blit.opt.lsp.inlay_hints = true      -- parameter names and deduced types between the characters (off)
+blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
+blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
+blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
+blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
+blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }  -- made before a save (none)
 ```
+
+The server's colours use the theme's colour for what tree-sitter calls the
+same thing (`type`, `blit.opt.variable.parameter`, `function.macro`, `module`,
+`constant`, `property`, `function`, `function.method`, `attribute`,
+`comment`), unless
+the theme has one of its own for the kind, as `lsp.KIND`:
+
+```lua
+blit.opt.syntax.styles["lsp.parameter"] = "#d19a66 italic"
+blit.opt.themes["rose-pine"].syntax["lsp.macro"] = "#c4a7e7"
+```
+
+The kinds are the protocol's: `namespace`, `type`, `class`, `enum`,
+`interface`, `struct`, `concept`, `typeParameter`, `parameter`, `property`,
+`enumMember`, `function`, `method`, `macro` and `decorator`.
+
+### Which server for which language
+
+blit knows how to start the servers for the languages it has built in, and
+uses the first one for the file's language that it finds on `PATH` or in
+`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin` or
+`~/go/bin`. `blit --info FILE` says which. Nothing is downloaded or
+installed.
+
+![a language server that is not installed, with Install on the message](media/install.png)
+
+| Language | Servers, the first one found is used |
+|---|---|
+| C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
+| Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
+| CMake | `neocmakelsp`, `cmake-language-server` |
+| JSON | `vscode-json-language-server` |
+| TOML | `taplo` |
+| YAML | `yaml-language-server` |
+| Markdown | `marksman` |
+| Shell | `bash-language-server` |
+| Lua | `lua-language-server` |
+| SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
+| VHDL | `vhdl_ls` (rust_hdl) |
+| LaTeX, BibTeX | `texlab` |
+| Typst | `tinymist` |
+| GLSL | `glsl_analyzer`, `shader-language-server` |
+| WGSL | `wgsl-analyzer`, `shader-language-server` |
+| HLSL | `shader-language-server` |
+| Slang | `slangd` |
+| Devicetree | `dts-lsp` |
+| MATLAB | `matlab-language-server` (MathWorks'), with the MATLAB blit finds |
+
+Tcl, Metal, assembly, linker scripts and Kconfig have none.
+
+### TOML and YAML against their schemas
+
+taplo is told to check
+`pyproject.toml`, `Cargo.toml`, `ruff.toml` and `pixi.toml` against their
+schemas from SchemaStore (and any other TOML file its catalog knows), and
+yaml-language-server GitHub's workflows and actions, `.pre-commit-config.yaml`,
+`.gitlab-ci.yml`, `.clang-format`, `.clangd`, conda's `environment.yml`
+and rattler-build's `recipe.yaml`: a misspelt key or a value of the wrong
+kind is a problem, completion offers the keys there can be, and hovering
+over one says what it is for. The server fetches a schema the first time
+and keeps it; offline, it checks only the syntax. Settings of your own
+for the server (`lsp.servers.taplo.settings`) win.
+
+**MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
+later) for what it knows: the Code Analyzer's problems and fixes,
+completion, hover, signatures, go to definition and references, rename,
+formatting, the outline and folds. No package manager has it (npm's
+package of that name is not MathWorks'): build it from [its
+repository](https://github.com/mathworks/MATLAB-language-server) as its
+README says (`npm install`, `npm run package`) and put a
+`matlab-language-server` on the `PATH` that runs `node
+/path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
+`MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
+`/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
+`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. A MATLAB is heavy (about
+1.5 GB, and a licence's seat), so a project has one server: its folder is
+the nearest with a `buildfile.m`, a MATLAB Project's `.prj`, a
+`startup.m`, a `.blit` or a `.git`, never a package's (`+pkg`), a
+class's (`@Shape`) or a `private` folder; where nothing marks one, the
+folder worked in. When a server stops (blit quits, the settings change),
+the MATLAB it started goes too: a few seconds later, any still there are
+ended. Settings of its own win, and its usage data stays off unless they
+say otherwise:
+
+```lua
+blit.opt.lsp.servers["matlab-language-server"] = {
+  settings = { MATLAB = { installPath = "/Applications/MATLAB_R2025b.app", indexWorkspace = true } },
+}
+```
+
+### Servers beside the file's own
+
+A server can have `roles`: what it is
+for beside the file's own server, of `"diagnostics"`, `"formatting"`,
+`"actions"` and `"navigation"`. Ruff's are all three, and so are verible's. A file is open on
+its own server (the first installed one with no roles) and on every
+installed server with roles for its language as well, and the status bar
+names them all (`basedpyright + ruff`):
+- the problems are those of every server, each server's replacing only
+  its own as it sends new ones (the Problems tab, the squiggles, the
+  status bar's counts);
+- formatting is done by a server beside it that is for `"formatting"` and
+  can format (Ruff, verible), else by the file's own;
+- Option+Enter lists the actions of the file's own server first, then
+  those of each server beside it that is for `"actions"`, once all have
+  answered. Each is filled in and run by the server that offered it, and
+  each server is given only the problems it found;
+- hover, definitions and the other places a name leads to, references,
+  the uses of a name, the outline, the project's symbols, hierarchies and
+  links are asked of the file's own server, or, where it cannot answer
+  that question, of a server beside it for `"navigation"`;
+- the rest (completion, signatures, rename, hints, lenses, colours) is
+  the file's own server's.
+
+Where no server without roles is installed, a server with roles is the
+file's own and does everything it can: verible alone for SystemVerilog,
+Ruff alone for Python. A file on another machine is open on its own server
+alone. `roles = { "all" }` makes one a file's own server
+wherever it is first, and `enabled = false` leaves it out:
+
+```lua
+blit.opt.lsp.servers.ruff = { enabled = false }   -- basedpyright alone
+blit.opt.lsp.servers.mylint = {                   -- a linter of your own beside clangd
+  command = { "mylint-ls" },
+  languages = { "cpp" },
+  roles = { "diagnostics" },
+}
+```
+
+In init.lua a built-in server can be changed or switched off, and a server
+for any other language described. That language is named in
+`blit.opt.syntax.grammars` (see [Syntax highlighting](#syntax-highlighting)),
+which also says which files are that language:
+
+```lua
+-- blit.opt.lsp.enabled = false   -- no language servers at all
+
+blit.opt.lsp.servers.clangd = {   -- change a built-in server: only what is listed
+  command = { "clangd", "--background-index=false", "--clang-tidy" },
+  init_options = '{"fallbackFlags": ["-std=c++23"]}',
+}
+blit.opt.lsp.servers.marksman = { enabled = false }   -- never start this one
+
+-- A language blit does not have built in: its files, then its server.
+blit.opt.syntax.grammars.rust = { extensions = { "rs" } }   -- (add repo and rev for colours too)
+blit.opt.lsp.servers["rust-analyzer"] = {
+  command = { "rust-analyzer" },
+  languages = { "rust" },
+  roots = { "Cargo.toml", ".git" },
+}
+```
+
+The server is told the language by that name, unless its `language_id`
+says another (`typescriptreact`, `csharp`, ...): one name for every
+language it takes, or a table of them by language, the rest keeping
+theirs. Without one, blit's one translation is `bash` to `shellscript`.
+
+```lua
+blit.opt.lsp.servers.tsserver = {
+  command = { "typescript-language-server", "--stdio" },
+  languages = { "typescript", "tsx" },
+  language_id = { tsx = "typescriptreact" },   -- or language_id = "typescript" for both
+}
+```
+
+The project folder handed to the server is the nearest one above the file
+that holds one of the server's `roots`; files in two projects get a server
+each. clangd is started with its background index on, so that references,
+rename and the reference counts reach files that are not open:
+`--background-index -j=4`, at clangd's own low priority (the lowest on
+Linux) and on four threads at most, whatever the machine; those four
+threads are also the ones it answers the open files with. (clangd 15 and
+later take `--background-index-priority=background` too, for the lowest
+on macOS as well; blit leaves it out because clangd 14, Ubuntu 22.04's and
+Debian 12's, stops at a flag it does not know.) While
+it indexes, the status bar says how far it has got beside its name
+(`clangd (indexing 31/72)`). It keeps the index in `.cache/clangd` in the
+project's folder (a `.gitignore` entry for `.cache/` keeps it out of git),
+so the next start reads it rather than building it again. A command of
+your own replaces those flags; the example above turns the index off.
+Until its first indexing has ended, and always with the index off (or in
+a project with no compile database, which it cannot index), clangd knows
+only the open files: references and rename say `open files only`, the
+reference counts are not shown, and a name is not renamed when it is
+declared or defined in a file that is not open, or in a header, whose
+users clangd cannot see in the files that are not open: let the index
+finish (or turn it on) to rename those.
+
+The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
+keeps it for when a server misbehaves.
+
+### What the servers do not do
+
+- Underlines and completions show in the split that has the keyboard; the
+  other splits get hints and colours.
+- A snippet in a rename's or a fix's edits goes in as plain text (a
+  completion's keeps its tab stops).
+- Inlay hints are not drawn on the cursor's line, and a click on a line
+  with hints lands as if they were not there.
+- A rename or fix that creates, renames or deletes a file does its edits
+  and says what it left undone.
 
 ## Syntax highlighting
 
 Files are coloured with [tree-sitter](https://tree-sitter.github.io) when a
-grammar for their type is installed. blit ships no grammars; it fetches and
-builds them itself. A grammar comes from its own repository on GitHub at a
-fixed commit, is compiled with the system's C compiler, and is kept with its
-highlight query under `~/.local/share/blit`:
+grammar for their type is installed. The releases carry the grammars of
+every language in the table below, built at the commits blit pins, so an
+installed blit colours files from the start
+([From the Releases page](install.md#from-the-releases-page)). A blit built
+from its sources has none of its own; it fetches and builds them itself. A
+grammar comes from its own repository on GitHub at a fixed commit, is
+compiled with the system's C compiler, and is kept with its highlight query
+under `~/.local/share/blit`. One installed there is used before the one a
+release carries.
 
 ```bash
 blit --grammars                      # what blit knows where to get, and what is installed
@@ -346,15 +666,16 @@ Nothing is fetched unless one of these asks for it, or the command "Install
 the grammar for this file's language" (in the command search, and first in
 the list a click on the status bar's language opens). A file whose
 language has no grammar installed says so there: `C++ (no colours)`. The
-bottom line says when a grammar is in (the file is coloured then), or why
-it could not be. It needs `curl`, `tar` and a C compiler (`cc`), which
+first time a language shows without colours, a message says so, with an
+**Install colours** button. The bottom line says when a grammar is in (the
+file is coloured then), or why it could not be. It needs `curl`, `tar` and a C compiler (`cc`), which
 macOS has once the command line tools are installed.
 
-Built in are C, C++, HIP and Python, and what the files around them are
-written in: CMake, Make, JSON, TOML, YAML, Markdown, shell scripts (Bash)
-and Lua (init.lua); and hardware, shader, GPU and firmware languages. These
-are the grammars blit knows where to get and the only file types it
-recognises by itself:
+blit knows where to get the grammars for C, C++, HIP and Python, for what
+the files around them are written in (CMake, Make, JSON, TOML, YAML,
+Markdown, shell scripts and Lua), and for hardware, shader, GPU, firmware
+and document languages. These are all of them, and the only file types
+blit recognises by itself:
 
 | Language | Grammar | Files |
 |---|---|---|
@@ -363,6 +684,7 @@ recognises by itself:
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |
+| VHDL | `vhdl` | `.vhd`, `.vhdl`, `.vho` |
 | Tcl (with XDC and SDC constraints) | `tcl` | `.tcl`, `.tk`, `.tm`, `.xdc`, `.sdc`, a `#!` line for `tclsh` |
 | GLSL | `glsl` | `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, `.rgen`, `.rint`, `.rahit`, `.rchit`, `.rmiss`, `.rcall`, `.vsh`, `.fsh` |
 | HLSL | `hlsl` | `.hlsl`, `.hlsli`, `.fx`, `.fxh` |
@@ -371,10 +693,14 @@ recognises by itself:
 | Metal | C++'s | `.metal` |
 | CUDA | `cuda` | `.cu`, `.cuh` |
 | Assembly | `asm` | `.s`, `.S`, `.asm` |
+| PIO (an RP2040's state machines) | assembly's | `.pio` |
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
 | MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` and `.mlapp` (shown as their code, read only: see "MATLAB" under Building) |
+| LaTeX | `latex` | `.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` |
+| BibTeX | `bibtex` | `.bib` |
+| Typst | `typst` | `.typ` |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
 Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,
@@ -382,9 +708,9 @@ or ends in a brace (`int main() {`); anything else (`% comment`,
 `function y = f(x)`, `x = 1;`, an empty file) is MATLAB's. A file it gets
 wrong takes its language from the status bar, as any file can.
 
-Verilog and Metal use another language's grammar under their own names
-(see `parser` below): installing either installs that grammar, and
-neither gets a server of that language. Each is installed when asked for,
+Verilog, Metal and PIO use another language's grammar under their own
+names (see `parser` below): installing one installs that grammar, and
+none of them gets a server of that language. Each is installed when asked for,
 as any grammar is; until then the status bar says `(no colours)` beside
 the language. A file of any other type, a `.rs` or a `.ts` say, opens as
 plain text.
@@ -484,11 +810,11 @@ blit.opt.syntax.bracket_colors = false                   -- brackets as punctuat
 blit.opt.themes["rose-pine"].brackets = { "#f6c177", "#c4a7e7", "#9ccfd8" }   -- up to six
 ```
 
-**Expand the selection** (Ctrl+Shift+Cmd+Right; elsewhere Alt+Shift+=) selects the smallest thing
+**Expand the selection** (Ctrl+Shift+Cmd+Right; on Linux Alt+Shift+=) selects the smallest thing
 the tree has around the selection or the cursor (a name, then the
 expression it is in, the statement, the block, the function...), larger at
 each press; in brackets, what is between them comes before the brackets
-with it. **Shrink the selection** (Ctrl+Shift+Cmd+Left; elsewhere Alt+Shift+-) goes back the way it
+with it. **Shrink the selection** (Ctrl+Shift+Cmd+Left; on Linux Alt+Shift+-) goes back the way it
 came. With Vim's modes on it is Visual mode. Without a grammar it is the
 word, then its line, then the whole text.
 
@@ -515,7 +841,9 @@ sign or blank after it, or Enter, is typed. A line left holding only blanks
 is left empty. Enter is one step to undo, and so is a closer with its move;
 with more carets than one, each indents its own line.
 
-**Brackets and quotes close themselves**: `(`, `[`, `{`, `"`, `'` and a
+### Brackets and quotes close themselves
+
+`(`, `[`, `{`, `"`, `'` and a
 backtick typed put their closer after the cursor, when what follows is
 nothing, a space or another closer (a quote not just after a letter, and
 none in a string or a comment). Typing the closer steps over the one put
@@ -523,7 +851,9 @@ in, Backspace right after the opener takes both, and Enter between two
 brackets opens an indented line between them. With text selected, the
 two go round it. `blit.opt.editor.close_pairs = false` turns it off.
 
-**More carets than one.** Cmd+D selects the word at the cursor; again, it
+### More carets than one
+
+Cmd+D selects the word at the cursor; again, it
 adds the next place that text is (past the end, round from the top) as a
 caret of its own, selected, and goes there; Cmd+Shift+L adds every place
 at once. A word Cmd+D took from the cursor is looked for as a whole word
@@ -550,7 +880,11 @@ What is not about a place runs once, at the caret you were at: the `:`
 line, a search, `u` and Ctrl+R (after which one caret is left), macros.
 Neovim's own keys for carets work too (see [Multiple cursors](editing.md#multiple-cursors)).
 
-**Snippets.** A language server's completion that is a snippet goes in
+![the next matches added to the carets, all changed at once](media/carets.gif)
+
+### Snippets
+
+A language server's completion that is a snippet goes in
 with its tab stops: the first placeholder selected, so that typing takes
 its place; Tab goes on to the next, Shift+Tab back. A stop in more than
 one place shows its placeholder in each (`${2:rst_n}` and a later `$2` both
@@ -578,7 +912,9 @@ and its lines after the first start as far in as the line it goes into.
 selection has it as `TM_SELECTED_TEXT`. A trigger inside a longer word
 does nothing.
 
-**Documentation comments.** `/**` and Enter on the line above a C or C++
+### Documentation comments
+
+`/**` and Enter on the line above a C or C++
 function writes its Doxygen block (`@brief`, a `@param` for each
 parameter, `@return` unless it returns `void`); `"""` and Enter on the
 first line of a Python def writes its docstring (its parameters, but not
@@ -587,7 +923,7 @@ Raises where it raises), in Google style, or NumPy or Sphinx style with
 `blit.opt.docstring.style = "numpy"` or `"sphinx"`; `%` and Enter on the
 line after a MATLAB `function` line writes its help block (its inputs
 and outputs). Each is a snippet: Tab goes from one place to type to the
-next. "Document the function (Doxygen, docstring or help block)" (`\ c O`)
+next. "Document the function (Doxygen, docstring or help block)" (`\ c M`)
 writes the one for the function at the cursor.
 
 **Marks along the scroll bar**, down the right edge of a file longer than
@@ -621,6 +957,312 @@ cell size, which characters the font can join, and where the italic and bold
 faces come from. A setting that is wrong is reported with the line of
 `init.lua` it is on, and the default is used.
 
+## Finding files and text
+
+![Cmd+P narrowing the files as letters are typed](media/find.gif)
+
+**Cmd+P**, Go to file, finds a file by name. With nothing typed it lists
+the files pinned (Pinned, below), the files open (Open, the one used last
+first and the one in front last) and those opened lately (Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
+the list narrows as you type and the best match is first. Letters that
+follow one another, and letters at the start of a word (after a slash, a
+dot, an underscore, a capital after a small letter) count for more than
+letters scattered about; a match in the file's own name counts for more
+than one that needs its folders. Several words may be typed, separated by
+spaces, and every one has to match (`src grid`). Small letters match
+either case; a capital matches only itself. Among matches as good as each
+other, files open or opened lately come first, and a file you have used
+often and lately (frecency, kept with the folder's session) ranks above
+one that matches as well but has not been. `name:120` (or `name:120:5`)
+opens the file at that line (and column); `:120` alone goes to line 120 of
+the file in front. Enter opens the file chosen, Cmd+Enter opens it in the
+split to the right (making one if there is none).
+
+The box is up to 60% of the window wide. Go to file, Search in files and
+Search everywhere show the file chosen in a preview, in its colours where
+its language has a grammar, with the line found lit: beside the list when
+the box is 100 columns wide or more, else under it when there is room. A
+binary file, or one on another machine, is named and not shown.
+`blit.opt.search.preview = false` leaves the preview out. Where the box starts
+with a line put there for you (a value to change, the history's last
+search, the branch to rebase onto), it is selected: typing replaces it, an
+arrow key keeps it to type onto, and Cmd+A (Ctrl+A on Linux) selects all
+that is typed in any of the box's fields. (A script's `blit.ui.input`
+default is typed onto, as Neovim's is.) The command search
+lists the commands run lately first, before the rest, with nothing typed;
+with something typed, among matches as good as each other. Those with
+each word typed as a word of their name come first, then as the start of
+one, then with its letters at the starts of words; those that only have
+the letters scattered, last.
+
+### Pinned files
+
+**Option+0** (Alt+0 on Linux) pins the file in front,
+or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
+the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
+four are pinned in each project folder (`blit.opt.pins.max` more: those
+past the fourth have no key, and Go to file lists them), kept with its
+session, and Go to file lists them first with nothing typed, each with its
+key. "Edit the pinned files" (`\ f b`) opens them as a list, a path a
+line: moved, taken away or added, then saved, the lines are the pins, as
+harpoon's list is.
+
+**Reopen the last finder** (`\ s u` with Vim's modes on, as Telescope's
+resume) opens the last finder shut again as it was: Go to file, Search in
+files, Search everywhere, the command search or a list of blit's own (a
+symbol picker, a choice of instances), with what was typed and the row it
+was on, so going back and forth between its results costs no retyping.
+
+**Cmd+K**, Search everywhere, finds four kinds of thing at once, each
+under its heading: files (as Go to file finds them, the best eight), the
+project's symbols (from the language server, as Cmd+Option+P has them),
+commands (as the command search has them, with their keys) and settings
+(with what each is now), with how many it found at the right of the
+field. With nothing typed it lists the files open and opened lately (or
+says what to type, with none); with only commands and settings found
+there is no file to preview, and the list takes the preview's room. Commands and settings need closer matches than the command
+search asks for: the letters typed together somewhere, or each just after
+the one before or at the start of a word (`lnum` finds
+`blit.opt.editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
+goes to the symbol, runs the command, or opens init.lua at the line that
+sets the setting, with its value selected; a setting the file does not set
+yet is added (the template's commented line made a setting, else a new
+line at the end), and saving it applies it.
+
+![Cmd+Shift+F: the lines that have both words](media/search.png)
+
+**Cmd+F**, with Vim's modes off, opens the box that finds in the file,
+at the top right of its split, with the word at the cursor (or what is
+selected) in it, selected so that typing replaces it: the match from the
+cursor on is chosen (selected in the text) as it is typed, the others lit
+up, and the field says which of how many it is ("3 of 12"). Enter (or Down,
+or Cmd+G) chooses the next, Shift+Enter (or Up) the one before, round the
+ends; Esc leaves the one chosen selected, and Cmd+G and Cmd+Shift+G go on
+from it. Small letters match either case; a capital typed is a capital
+found. **Cmd+Option+F** (with Vim's modes as without) opens it with a second
+field, Replace with (and adds that field to a box Cmd+F opened; Tab
+goes from one field to the other): Enter replaces the match chosen and
+chooses the next, Cmd+Enter replaces them all, in one undo step. With
+modes on, the match chosen is
+selected as in Visual mode, and when the box shuts what it found is the
+last search (`n` goes on with it).
+
+In both boxes (this one and Search in files) **Option+R** (or a click on
+`.*` in the field) turns regular expressions on, Vim's as `/` reads them
+(above), and **Option+C** (or `Aa`) makes case count as typed; each is lit
+when on, and stays on until turned off. With regular expressions on, what a
+match becomes is read by `:s`'s rules: `&` and `\0` the match, `\1` to `\9`
+its groups, `\n` a new line, `\u` and `\U` upper case; without, it is put
+in as it stands. A pattern that is not one says why, in the footer.
+**Option+W** (or `W`) finds whole words only: `count` then finds `count`
+and `count()` but not `counter` or `recount` (a letter, a digit, `_` or a
+letter beyond ASCII on either side is part of a word). With Replace with
+open, **Option+P** (or `Ab` at the right of that field) keeps each match's
+case: a match all in capitals is replaced in capitals, one all in small
+letters in small letters, one with a capital first with a capital first
+(`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
+mix is replaced as typed. Each is in the command search too (**Find: whole
+words on or off**, **Replace: keep each match's case (on or off)**).
+
+**Cmd+Shift+F**, Search in files, finds text in files: the lines that have
+every word typed on them, in any order, with the file and line number of
+each. It opens with what was searched for last (or what is selected),
+selected, so that typing replaces it; F4 and Shift+F4 then go to the next
+and the previous hit without the box, and the bottom line says which ("Hit
+4 of 37"). The words
+are looked for as they stand, not as patterns; small letters match either
+case, and one letter alone is not searched for. Enter opens the file at
+that line with the cursor on the first of the words, and Ctrl-O (or
+Option+Left) comes back. The search runs on several threads and shows what
+it has found so far while it goes on; it stops at 100,000 lines (the list
+is filled less often once it is long, so the box keeps up).
+
+### Which files
+
+**Option+G** shows a third field, In files, under what is
+typed (Tab goes round the fields): globs, separated by spaces, that a file
+must match, each with `!` (or `-`) in front for those it must not
+(`*.cpp *.hpp !test/`). A name with no slash matches the file's name or any
+folder's anywhere (`*.py`, `docs`); one with a slash is from the project
+folder (`src/net/*.cpp`); a trailing slash means a folder and all in it
+(`third_party/`). Option+G again goes back to what is typed, and the field
+stays while it has something in it. **Option+S** goes round where to look:
+every file, **the changed files** (those git says are changed, staged or
+new), **the open files** (their text as it is in the tabs, changes not yet
+saved included) and, after the file tree's **Search in this folder** (its
+menu on a folder or a file), that folder. **Option+V** leaves vendored
+code out (`blit.opt.search.vendor`, below) and files that say they were generated
+(`@generated`, `DO NOT EDIT`, `Code generated ... DO NOT EDIT` in their
+first lines). The footer says where it looks ("Changed files in ~/proj,
+vendored code left out"), and the command search has each: **Search in
+files: only some files (globs)**, **in the changed files**, **in the open
+files**, **in every file**, **in a folder…**, **leave vendored code out,
+or not**.
+
+### Vendored and generated code
+
+A file under one of `blit.opt.search.vendor`'s
+folders (`third_party/`, `vendor/`, `external/`, `_deps/` and the like), or
+one whose first lines say it was generated, opens read only: the status bar
+says "vendored, read only" (or "generated, read only"), and typing in it
+says why and changes nothing. The language server, git and saving work as
+in any file. **Allow editing this vendored file** lets you change it until
+it is closed (again: read only again).
+`blit.opt.search.vendor_read_only = false` opens them as any other file.
+
+### The quickfix list
+
+Search in files' hits, once the box shuts or a hit
+is opened, are the quickfix list, as Vim's `:grep` makes it; so are a
+build's problems when it ends with any, and a structural search's matches
+(below). With Vim's modes on, `]q` and `[q` go to the next entry and the
+one before (with a count, that many), `]Q` and `[Q` to the last and the
+first, and the bottom line says which ("(4 of 37) main.cpp: ..."); `:cnext`,
+`:cprev`, `:cfirst`, `:clast` and `:cc N` do the same. `:copen` opens the
+list as a results tab (as **Open Search in files' hits as a tab** does) and
+`:cclose` closes it; `:clist` lists it in a float. `:cdo CMD` runs an ex
+command at each entry (`:cdo s/old/new/`), and `:cfdo CMD` once in each
+file (`:cfdo %s/old/new/g`), each file's entries from the last up so that
+a change does not move the ones still to come; a command that fails stops
+there and says where. `:cfilter /pat/` keeps the entries whose text (or
+file) matches the pattern, `:cfilter! /pat/` those that do not. Without
+modes, the command search has **Quickfix: next entry**, **previous**,
+**first**, **last**, **open the list**, **close the list** and **the
+build's problems**.
+
+### Structural search
+
+**Structural search…** (`\ s a`) asks for an
+[ast-grep](https://ast-grep.github.io) pattern (`foo($A, $B)`,
+`if ($C) { return $R; }`) and runs `ast-grep` (or `sg`, its other name)
+over the project: its matches are a results tab and the quickfix list.
+**Structural replace…** (`\ s A`) asks for the pattern and a rewrite
+(`bar($B, $A)`), shows the matches, asks "Rewrite 12 matches in 4 files?"
+and then lets ast-grep rewrite them; open files are read again. Without
+ast-grep on the PATH it says so, and how to get it.
+
+Both look under the working directory (the folder the [side
+panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
+and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
+`build`, `build-*` and compiled files; `blit.opt.search.ignore` adds more, in
+`.gitignore`'s syntax. A search for text also passes over files that are
+not text and files over 8 MB. The folder is read again in the background
+when the box opens, if the last reading is more than 2 seconds old, the
+window has come back to the front since, or the file tree has seen a
+change; the list as it was is searched meanwhile, and again when the new
+one is in (switching between names and text reads nothing).
+
+#### Replacing in files
+
+**Cmd+Shift+H** opens Search in files with a
+second field, Replace with, or in Search in files adds it (again: takes it
+away); Tab goes from one field to the other. What is typed is then looked
+for as it stands, spaces and all (or as a pattern, Option+R), the count is
+of matches, and each line
+found shows what it is and, after an arrow, what it would become, the parts
+that change lit. Cmd+Enter asks first, in the box: "Replace 37 hits in 5
+files?" (Enter yes; anything else no). A file open in a tab is changed
+there, in one undo step, and saved; the others are read, changed and
+written where they are, on another machine through its connection, so
+that a build straight after sees the whole change. An open file that had
+changes of its own is changed but not saved (they are yours to save),
+and the bottom line names it. It says how it went: "Replaced 37 hits in
+5 files", or "...; main.cpp changed, not saved (it has changes of its
+own)". (When a search has stopped at 100,000 lines, it asks for
+a narrower one first.)
+
+### Results as a tab
+
+**Open Search in files' hits as a tab** (in the
+command search, with the box open or after it: the hits last shown) opens
+them in a tab for reading, the way a diff tab shows changes: a heading for
+each file with its count, then each line with a hit, numbered with a `:`,
+what matched lit, and a line of the file on each side (`⋯` where lines are
+left out). **Open the references as a tab**, **Open the call hierarchy as
+a tab** (each row under its caller's name) and **Open the problems as a
+tab** (each message under its line) do the same for those. In the tab,
+`]` and `[` go to the next hit and the one before, Enter goes to it in its
+file, and `dd` drops it (on a heading, every hit in that file), so that
+**Replace in the hits left** (for a search made with Replace with there)
+replaces only on the lines still listed, asked first, a file open in a tab
+changed in one undo step and saved, as above; the tab then shows what the
+lines have become.
+
+**Edit the results in place** makes the tab one to type in: change the
+lines (leave their numbers, the headings and the rest as they are), and
+save (Cmd+S, `:w`): each changed line is written to its file, a file open
+in a tab changed there in one undo step and saved (unless it had changes
+of its own), any other read, changed and written where it is. A file whose
+line is no longer what the tab showed is not written, and the bottom line
+says so; a line added or taken out in the tab is refused until it is put
+back. The command again makes the tab one for reading again, its keys
+back.
+
+In the box: Up and Down (or Ctrl-P and Ctrl-N, Ctrl-K and Ctrl-J) choose,
+Page Up and Page Down go by a page, Enter opens, Esc (or a click beside the
+box, or the key that opened it) shuts it. Cmd+Shift+F turns a search for
+names into one for text, keeping what is typed, and Cmd+P goes back to
+names. Tab has one meaning in the box, on to the next: the other field,
+the next kind, the name chosen completed. Option+Backspace (or
+Ctrl-W) takes a word back, Cmd+Backspace (or Ctrl-U) all of it, Cmd+V puts
+in what the clipboard holds. A row can be clicked, and the wheel turns the
+list. In Vim's command line, `:find NAME` and `:grep WORDS` open the box
+with that typed.
+
+### No system file dialogs
+
+Opening a file (Cmd+O), naming a new file when
+it is first saved, and choosing a folder to work in (the side panel's
+menu) all happen in the same box: a path is typed, starting from the
+working directory, and what is in the folder typed so far is listed under
+it, narrowed by the rest of what is typed. Enter on a folder goes into it
+and Tab completes the row chosen; `..` is the first row, and `~` is the
+home folder. Enter on a file opens it; a name that is not there opens a
+new file of that name (or, when saving, is the name saved under: saving
+over a file that is there asks first). To choose a folder, go into it and
+take its first row, "Use this folder".
+
+### TODOs
+
+**Show the TODOs** (`\ f z`) finds the project's `TODO`,
+`FIXME`, `XXX`, `HACK` and `BUG` comments (with `git grep` in a
+repository, else `grep -r`, on another machine too) and puts them in the
+quickfix list, titled with how many of each: a word counts only on its
+own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
+or `<!--`), so a variable named `todo_list` or the word in a string is left
+out. A name in brackets after it (`TODO(eren):`) is shown beside the
+text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
+one, `]q` and `[q` step through them.
+
+```lua
+blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
+blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
+blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
+blit.opt.search.preview = true                  -- false: no preview of the file chosen
+blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
+blit.opt.search.vendor_read_only = true         -- false: vendored and generated files open as any other
+```
+
+### Patterns and their limits
+
+- Patterns are Vim's, without `\z(` and the `\%` items about the cursor,
+  the Visual area, marks and display columns (see
+  [Modal editing](editing.md#modal-editing)).
+- A pattern that would take more steps than its budget (64 a byte, as
+  `\(.*\)\1` on long lines can) stops with E363. Search in files says so
+  when it found nothing.
+- Search in files reads a line at a time for words, and the whole file
+  for a phrase or a pattern.
+- On another machine, a pattern is asked of that machine by the plain
+  text every match must have (two letters or more; a pattern without any
+  is not looked for there), and its lines are looked through here. A match
+  that runs across lines is not found there, and a look-behind that
+  reaches into the line before is not checked.
+- Replacing in files stops at the 100,000 lines a search keeps, and
+  passes over a file over 8 MB.
+- The in-file count ("3 of 12") says "Not counted: over 64 MB" in a file
+  over 64 MB (8 MB with regular expressions on).
+
 ## Side panel
 
 Cmd+B opens a panel down the left side of the window (pictured under
@@ -634,13 +1276,15 @@ with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.
 Drag the panel's edge to change its width.
 
+![files made and removed by another program appearing in the tree, then one dragged into a folder](media/tree.gif)
+
 **Files** is a tree of the working directory. Folders come first, each kind
 of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
 folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
-macOS; elsewhere the file manager's own way of showing a file in its
+macOS; on Linux the file manager's own way of showing a file in its
 folder, else the folder opened), each with its key. "Reveal in the file
 manager" (`\ fr`) in the command search does it for the file in front.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
@@ -673,13 +1317,13 @@ the language servers and the last build report in it, and a dot on each
 folder with any of those under it, in the colour of the worst. What
 `.gitignore` leaves out is dimmed. The folders down to the file in front
 open as it changes, and the tree scrolls to show it, without moving the
-row picked (`panel.reveal = false` leaves the tree as it is). With the
+row picked (`blit.opt.panel.reveal = false` leaves the tree as it is). With the
 tree in front, typing a name's first letters picks the next row that
 starts so (either case); letters typed within a second of each other make
 one name, and the same letter again goes on to the next row it starts.
 While a name is being typed, `j`, `k` and `g` are letters of it.
 
-Cmd+click (Ctrl+click off a Mac) chooses one row more, or one fewer;
+Cmd+click (Ctrl+click on Linux) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
 go. Move to Trash and dragging act on all of them.
 
@@ -720,7 +1364,7 @@ on two lines, a name that is not one in the folder (`..`, from `/`), two
 lines made one, a file renamed to a folder or the other way round, a
 name already there, or names that change places (rename one to a free
 name first). Enter on a line in Vim's Normal mode (Cmd+Enter, Ctrl+Enter
-off a Mac, either way) opens it: a file in its tab, a folder in this tab,
+on Linux, either way) opens it: a file in its tab, a folder in this tab,
 or a tab of its own while this one has changes not saved. A folder on
 another machine (`ssh://`) is read and changed there by blit's agent.
 
@@ -771,591 +1415,11 @@ blit.opt.panel.width = 32    -- in characters
 blit.opt.panel.reveal = true -- open the tree's folders down to the file in front
 ```
 
-## Language servers
-
-When a language server for a file's type is installed, blit starts it and
-shows what it says. Every tab's file is open on its server, not just the
-one in front, and several servers run at once: one for each language and
-project, so a project of C++ and Python has clangd and pyright side by side.
-A server whose last file has been closed stops half a minute later. When
-none of the servers set up for a file's language is installed on its
-machine, opening the file says so, once for the language: "No language
-server for C++: clangd is not installed on this Mac (lsp.servers in
-Settings)"; turning those servers off there says nothing more.
-
-**The project's environment.** A project's servers, its debugger, its
-notebook kernel, its terminals (and the tasks, runs and tests run in
-them), the finding of its tests and the profiler's runs are started with
-what the project's folder adds to a login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
-the machine the folder is on) and kept; a PATH it puts folders before or
-after is those around blit's own. What it adds comes from
-`.blit/env`, a shell snippet blit
-sources there (`module load rocm`, `export CUDA_HOME=...`) once you trust
-the folder, and as it was then (see Trusting a folder in plugins.md), direnv's
-`.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
-tools and variables as mise trusts its file. The project's folder is the
-nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
-`.git`. A server is looked for on that PATH first, so a clangd or a ruff
-that direnv or mise puts there is the one used. A file waits for its
-project's environment before its server starts, three seconds at most.
-It is asked again when one of those files changes (an `.envrc` edited,
-then allowed, a `mise.toml`, a `.env`): what starts next has the new one
-once it has come, and meanwhile the one before.
-A terminal's shell has its variables; a command a terminal runs (a task,
-a run configuration, the tests) exports them on its line, after the login
-shell's files, so a PATH they set is the one it runs with.
-In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
-arguments (a list of them), folder and variables are the project's, then
-blit's own (on another machine, the project's there; any other is left
-as it is written, `$$` for a `$`).
-
-**Show the language servers** (`\ xl`, or a click on the status bar's
-server) lists every server running: its state (starting, what it says it
-is doing, indexing, ready), its project folder and program, how many
-files it has and how many errors it found, and where its log is; then the
-servers that would not start or stopped. "Show a language server's log…"
-opens any one's log. **Show the files the language servers could not
-read** (`\ xf`) lists the files whose server gave up on them (a fatal
-error: a header not found, too many errors), with why, and the errors each
-server's log has (clangd's `E[...]` lines), the last thirty.
-
-A server that stops by itself (a crash, or out of memory) is said to
-have stopped, with how ("clangd stopped (Segmentation fault)"), and is
-started again after a moment, its files opened on it again: half a
-second, then one, two and four. If it stops five times in three minutes
-it is not started again for that project (other projects keep theirs),
-the bottom line marks it ("· clangd (stopped)"; a click starts it again
-or shows its log), and the message has a Restart button. A server that
-would not start is marked "(would not start)" in the same way, and
-another server for the language is tried for that project.
-**Restart this file's language server** starts the front file's server
-again alone, the others left as they are.
-
-What a server says to you, an error or a warning (a configuration it
-cannot use, a workspace it cannot load), is shown as a message, each
-once; its other messages go to its log. A question it asks comes with
-its answers as a button (or a list to choose from).
-
-**Restart the language server** (in the command palette) stops every
-server and starts the open files' servers again, trying once more any
-that would not start, for a server that has lost its way, one just
-installed, or a setting a server reads only when it starts. **Show the language server's log** opens what the front
-file's server wrote to its error output and the messages it sent to be
-logged, kept in blit's cache folder (`lsp/clangd.log`) and started afresh
-each time the server starts.
-
-A server that asks to hear of files changing on disk (pyright and
-basedpyright for Python files and their settings, rust-analyzer for
-`Cargo.toml`, and others) is told of each file its patterns match as it
-is made, changed or taken away by another program: a git checkout, a
-build, a script. blit hears of them through the folder watching the side
-panel's file tree does, so only in the folder the tree is rooted at, on
-this machine, with `panel.watch` on in Settings. On Linux that is the
-folders the tree has read (a folder made in one is looked into as it is
-made); on a Mac, every folder under it.
-
-![clangd: a completion list, a problem underlined, inlay hints and colours from the server](media/lsp.png)
-
-- **Problems** get a wavy underline in the colour of their kind (error,
-  warning, information, hint). The line the cursor is on shows its first
-  error in words at its end. That note is left out while you type (in
-  Insert mode, and for a moment and a half after a key typed), since it
-  would change with every key. When the note doesn't say everything (the
-  line has several problems, only warnings, or a message longer than the
-  room there), the line's problems are shown in full under it, except
-  while typing or when another box is open. Resting the mouse on an
-  underline, or Cmd+I with the cursor there, shows all of it. Code a
-  server says is not needed (an unused import or variable, from pyright,
-  Ruff or clangd) is drawn faded rather than underlined when it is a
-  hint, and deprecated code (a problem saying so, or the server's colours
-  marking it) is struck through, in the completion list too. Where a
-  problem names a page explaining its rule (Ruff's, clang-tidy's), Option+Enter
-  offers to open it.
-- **clangd without a compile command.** When a C or C++ source clangd has
-  isn't in the `compile_commands.json` clangd would find (beside it, in a
-  folder above, in a build folder, or the one `.clangd` names), or there
-  is none, blit says so once, since clangd then guesses the file's flags.
-- **Every file's problems.** The Problems tab of the
-  [side panel](#side-panel) lists every file's, and F8 / Shift+F8 go
-  through them. What the server relates to a problem (its
-  `relatedInformation`: clangd's notes, such as the candidate a call did
-  not match or where a template was instantiated) shows under it there,
-  as a build problem's notes do, and under its message in the hover. A
-  light bulb in the line numbers marks a problem the server has a fix for.
-- **Completions** appear while typing and narrow as more is typed; the
-  letters that matched are picked out, and the selected item's type and
-  documentation show beside the list (asked of the server as it is
-  selected, from one that sends its list without them). An item that needs something added
-  elsewhere, such as an import, adds it; where the server says where it
-  is from (the module an auto-import takes it from), each row says so.
-  Where no server completes the file (none for its language, none
-  installed, `lsp.enabled = false`), the list is made of the words of
-  the file, the nearest to the cursor first, then those of the other open
-  files of its language with each file's name, and one's own snippets for
-  the language (`blit.snippet`, see Snippets), which go in with their
-  stops. In code it comes from the third letter of a word typed; in plain
-  text and Markdown only on Ctrl+Space, since Return there ends a line.
-  `blit.opt.editor.word_completion = false` leaves it out.
-- **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
-  documentation, above the line or below it. Its kind is quiet and its
-  name bold in the colour the editor gives that kind of name; the
-  declaration, types and parameters are in the code's colours, and the
-  labels of the rest ("Type:", "provided by") quiet. One taller than the room
-  on either side is cut short to the room there is, with "…" at its end.
-  In Vim, `K` shows it, and a second `K` on the same place opens what it
-  says in the Docs tab (as does "Show the hover in the Docs tab").
-- **The Docs tab**: documentation in a tab of its own to the right, one
-  for the window: a hover, and **man pages** ("Open a man page…": `printf`,
-  `printf(3)` or `3 printf`), read on the machine the file in front is on
-  (else the working folder's): mandoc's Markdown where mandoc is there
-  (macOS's `man` is mandoc), else `man`'s text, else groff's of the page's
-  file, as on a Linux box with no `man`. Its pages are Markdown made easy
-  to read as text (a paragraph's lines joined, emphasis's marks left out,
-  code as it is); a man page's text is put in mandoc's form, so a page
-  reads the same on every machine: its title line, its sections as
-  headings, paragraphs under them (an option and what it does apart), and
-  SYNOPSIS, EXAMPLES and columns as they are set out. It is a read-only tab like any other, so
-  `/`, Visual mode and its yank work there, and `gO` lists its headings
-  (as it does in any Markdown file with no outline of a server's). Its
-  pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each
-  page where it was left; `K` on `name(3)` opens that man page in it.
-  With no server to answer (or nothing from it), `K` looks the word up by
-  the file's language: C's and C++'s in the man pages' sections 3 then 2,
-  a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
-  with `pydoc` and the project's Python. **Search the documentation…**
-  lists every man page there (the files in the folders man looks in) to
-  choose from, after the DevDocs sets' and docsets' entries (below): with
-  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
-  names that do not start with a letter (`4ccconv(1)`) last.
-- **Web pages in the Docs tab**: a documentation page's HTML is read into
-  it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
-  navigation, header, footer and scripts left out), its headings, code
-  blocks (in the page's language), lists, definitions and tables, its
-  links made whole. **Open documentation at an address…** opens one (a
-  `file://` page too), and a link followed elsewhere (in the Markdown
-  preview, a PDF, a server's link, `gx` on an address) to a documentation
-  host's page opens there: cppreference, docs.python.org, NumPy's,
-  PyTorch's, ROCm's, Espressif's, Khronos's registry, man7.org, Read the
-  Docs and others, and those `docs.hosts` names in Settings. Such a page
-  is fetched with curl and kept in blit's cache, so it opens again with no
-  network. Enter on a link in the Docs tab follows it there; Shift+Enter,
-  and a link to any other site, opens the browser.
-- **Python's library documentation**: `K` on a name of a package whose
-  Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
-  pandas, Matplotlib, PyTorch, and those `docs.sphinx` names as
-  `"package=address"`) opens the name's page there (the inventory fetched
-  once, then kept); in a notebook whose kernel is running, `K` documents
-  the value the name has there (pydoc's, from the kernel); else pydoc's.
-- **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
-  `docs.json`) and downloads the one chosen into blit's cache (only then:
-  nothing is fetched otherwise). From then on, with no network, its
-  entries are in "Search the documentation", `K` in C and C++ finds a
-  name (`std::vector`, `printf`) in its C and C++ sets before the man
-  pages, and its pages, links and all, are read from it. `docs.devdocs`
-  names another place to fetch from (a mirror).
-- **Signature help** appears after `(` and follows the argument being
-  typed, through an inner call's `)` and onto the next line of an argument
-  list; it closes when the server says the cursor has left the call.
-  Option+Up and Option+Down (Alt elsewhere) go through the overloads.
-- **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
-  definition in another file opens that file. Several (an overloaded name,
-  a virtual call) are listed to choose from; with none, a definition the
-  syntax tree has in the file, else "No definition found", with the
-  project searched for the name a click away.
-- **Document links**: where the server marks a stretch of text as a link
-  (an `#include`'s file, an address in a comment), Cmd+click on it (Ctrl+click
-  off a Mac) or Vim's `gx` follows it, rather than going to a definition. A
-  file opens in a tab, at the line its link names (`#L12`, `#L12,3`); an
-  address goes to the system's opener. One the server fills in only when
-  asked is asked for then. With no link of the server's there, Cmd+click
-  goes to the definition as before, and `gx` takes the address or file
-  name written under the cursor (a full stop or comma after it, or a
-  bracket around it, left out; `www.` is taken as `https://www.`).
-- **Peek at the definition** with Option+Shift+F12: the definition in a
-  box under the cursor's line (above it, when there is more room there),
-  a dozen lines or so across the split; the split under it is dimmed. The
-  box is a split of its own: its own tab, cursor and scroll, the text
-  editable as anywhere (the same file in both shows each edit in both).
-  Esc (in Vim, from Normal mode) closes it and gives the keyboard back;
-  so does a click in the split under it, or going to another split. A
-  file only the box had open, with changes, goes to a tab of the split
-  it was asked from, so that nothing typed is lost.
-- **Find references** with Shift+F12 (Vim's `grr`): a list of every place
-  the name is used, each with its file, line and text, as Search in files
-  shows them. When they are of more than one kind they are grouped, each
-  group under a heading with its count: **Writes** (the name assigned to,
-  `x = `, `x += `, `++x`, or declared with a value), **Calls** (the name
-  followed by `(`) and **Reads** (the rest); the kind is read from the
-  line's text. Enter goes to one; afterwards F4 and Shift+F4 go to the next
-  and the previous, until another list is made. While clangd knows only
-  the open files (its index not built yet, or turned off: see below),
-  the list's heading says so: `References (3, open files only)`.
-- **Implementations, type definitions and declarations** with Cmd+F12,
-  Cmd+Shift+F12 and "Go to the declaration" in the command search (Vim's
-  `gy` and `gD`). One place is gone to; several are listed as references
-  are. A server that has no declarations gives the definition.
-- **The header or the source** with Option+F12: clangd's answer, which it
-  knows from what includes what; otherwise a file of the same name beside
-  this one, then in an `include`, `src`, `source`, `inc` or `lib` folder
-  beside each of the four folders above it, then the one anywhere in the
-  project whose path is most like this one's. (For a file on another
-  machine, looked for there, on a thread: it opens when it is found.)
-- **The file's outline** with Cmd+Option+O (Vim's `gO`): its classes,
-  functions and the rest, nested, each with its kind, starting at the one
-  the cursor is in. Typing narrows them, moving through them shows each,
-  Enter goes there and Esc goes back. Without a server (or one that gives
-  no outline) it is the definitions the syntax tree has.
-- **Calls and types**: "Show the calls to this function", "Show the calls
-  from this function", "Show the supertypes of this type" and "Show the
-  subtypes of this type" (the server's call and type hierarchies) list
-  them as a tree in the find box, the first level opened. **Right** on a
-  row asks for its level (▸ not asked yet, ▾ open), **Left** closes an
-  open one or goes to the row it is under, Enter goes to the row's place:
-  for a call coming in, the line where it calls; otherwise where the
-  function or type is. clangd gives both hierarchies (its calls going out
-  from version 20).
-- **A symbol in the project** with Cmd+Option+P: every server for the
-  project is asked (clangd and pyright in a pybind11 project, from either
-  kind of file, or with no file open), again as the name is typed, their
-  answers put together as they come. A kind and a colon first narrow it to that kind:
-  `fn:` (or `function:`, `method:`) functions and methods, `type:`
-  (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
-  `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
-  **Option+D** (Alt+D elsewhere) leaves out symbols from outside the
-  project folder (the standard library, dependencies) or brings them back;
-  the footer says which.
-- **The test, header or binding file** with "Go to the test, header or
-  binding file…" (`\ c T`): the files that go with the one in front. For
-  `foo.cpp`, its tests (`foo_test.cpp`, `foo_tests.cpp`, `test_foo.cpp`,
-  `foo.test.cpp`, `foo_unittest.cpp`, `fooTest.cpp`; for `foo.py`,
-  `test_foo.py` and `foo_test.py`) beside it, or in a `tests`, `test`,
-  `unittests` or `testing` folder beside it or above it, as deep as it is
-  (`src/net/foo.cpp`: `tests/net/test_foo.cpp`); from a test, the file it
-  tests; its header or source; and its pybind11 or nanobind bindings (a C++
-  file: the binding files that include its header; a Python module: the
-  binding files that make a module of its name; a binding file: those
-  Python modules). One is opened at once; several are listed, each with
-  what it is.
-- **pybind11 and nanobind.** The project's C++ files that bind C++ to
-  Python are read (on a thread, again when a definition is asked for more
-  than half a minute later) for what they give Python:
-  `PYBIND11_MODULE(name, m)` and `NB_MODULE`, `m.def("foo", &cpp_foo)`,
-  `py::class_<Widget>(m, "Widget")` (and `enum_`, `exception`) with its
-  `.def("draw", &Widget::draw)`, `.def_static`, `.def_readwrite`,
-  `.def_property`, nanobind's `.def_rw` and `.def_prop_ro`; then the C and
-  C++ files for where the C++ named is defined. In a Python file, Go to
-  definition on a bound name goes to that C++ when the server finds
-  nothing (or there is no server); when the server finds only a stub
-  (`.pyi`) or a library's file, its place and the C++ are listed together.
-  The project's own Python is gone to as ever. From C++, "Find the Python
-  name of this C++" (`\ c P`) lists where the function, class or member
-  at the cursor is bound, and under what name in which module. These are
-  read from the text, not compiled: a name bound through a macro, or a
-  lambda (`m.def("f", [](int x) { ... })`, which has no C++ to go to but
-  the binding's line), is found only as far as its text says.
-- **The other uses** of the name under the cursor are marked in the file
-  once the cursor has stopped on it for a moment (not while there is a
-  selection, nor for a name used once).
-- **Rename** with F2 (Vim's `grn`, for a desktop that keeps F2 for itself,
-  as some Linux window managers do): the new name is typed in the box, then the box shows
-  how many changes that makes in which files, and Enter makes them. A file
-  open in a tab is changed there (one undo takes the whole change back)
-  and saved, unless it had changes of its own (then it is changed but not
-  saved, and the bottom line names it); any other is changed on disk, on
-  another machine too. If a file open in a tab has been typed in since the
-  changes were found, none is made.
-  While clangd knows only the open files, the count of changes ends
-  `(open files only)`, and a name declared or defined in a file that is
-  not open, or in a header, is not renamed (the bottom line says where):
-  open that file, or wait for the index.
-- **Formatting** with Option+Shift+F: the whole file, or the lines of the
-  selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
-  Visual selection). One undo takes it back. With `lsp.format_on_save`
-  the file is formatted before it is written. The server is told the
-  file's own indentation (as the bottom line shows it: 2 spaces, a tab),
-  not how wide a tab is drawn.
-- **Organize imports** and **Fix all in file** (in the command palette)
-  make the server's action of that kind for the whole file (Ruff's,
-  clangd's unused includes). `lsp.code_actions_on_save` names kinds made
-  before each save, in order, ahead of formatting. A language can have a
-  program of its own that formats it instead, reading the file on its
-  input and writing it formatted, `{file}` in its words standing for the
-  file's path. It formats the whole file, on the file's machine, and
-  `format.on_save` runs it before the file is written (as
-  `lsp.format_on_save` also does):
-
-  ```lua
-  blit.opt.format.programs.python = { "ruff", "format", "--stdin-filename", "{file}", "-" }
-  blit.opt.format.programs.cpp = { "clang-format", "--assume-filename={file}" }
-  blit.opt.format.programs.systemverilog = { "verible-verilog-format", "-" }
-  blit.opt.format.on_save = true
-  ```
-
-  Only what changed is replaced, so the cursor stays where it was.
-
-  **Format the lines changed since the last commit** formats the file (by
-  its program, else its server) and takes only what touches the lines that
-  differ from the last commit (as the gutter marks them): a line the
-  formatter changes for a line is taken where that line was changed, a run
-  it makes longer or shorter whole where it touches one. A file with no
-  committed version (new, or outside a repository) is all new, and is
-  formatted whole. With `format.changed_lines`, formatting on save
-  (`format.on_save`, `lsp.format_on_save`) does the same, so that a file
-  never formatted is not reformatted all over by a one-line fix:
-
-  ```lua
-  blit.opt.format.changed_lines = true
-  ```
-- **Fixes and refactorings** (code actions) with Option+Enter: a menu of
-  what the server offers at the cursor or for the selection, fixes for the
-  problems there first. Choosing one makes its change or runs its command.
-- **Inlay hints**, with `lsp.inlay_hints`: parameter names before
-  arguments and deduced types after names, in the quiet ink, between the
-  characters on every line on show but the cursor's.
-- **Reference counts**, with `lsp.reference_counts`: after each function,
-  method, class and struct on show (as the syntax tree finds them), how
-  many references the server finds to it, muted ("3 references", the
-  definition itself not counted). They are asked for once typing has
-  paused for a moment, a few at a time as their definitions come into
-  view. Each keeps its count while you type (only a new or renamed
-  definition is asked for), and all are asked again when the file is
-  saved. A click on one lists those references, as Find references does.
-  None are shown while clangd knows only the open files (they would count
-  those alone), and all come once its index is built; none are asked
-  while a server says it is busy (indexing). pyright, basedpyright and
-  pylsp search the whole project for each, so they are asked only when
-  the settings set `lsp.reference_counts = true` themselves.
-- **Code lenses**, with `lsp.code_lenses`: what a server says about a
-  stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
-  count of implementations) after its line, muted, beside the reference
-  count. They are asked for once typing has paused, and one the server
-  fills in later is asked for as it comes into view. A click runs its
-  command: by the server, where the server runs it; showing references
-  (VS Code's `editor.action.showReferences`) as Find references does;
-  slang-server's own client commands are carried out here: `slang.quickPick`
-  shows its list, and the command it names is run with the item chosen;
-  `slang.showLocation` goes to its place; `slang.showInHierarchy` goes to
-  the hierarchical path's declaration (the path map, see Schematics). A
-  code action naming one of those does the same. Any other command of
-  VS Code's own is named, since blit has no such command. (clangd, pyright
-  and ruff send none.)
-- **Run a language server command…** lists the commands the file's servers
-  run (their `executeCommand` list; a server beside the file's own is
-  named), asks for the arguments as JSON (a list, or values with commas;
-  nothing for none) and runs the one chosen. An answer that names places
-  (Locations, as slang-server's `slang.getDriversWithLocation` gives) is a
-  list to choose from (with the hierarchical name of each, where the answer
-  gives one), one place gone to; any other answer is said.
-- **A server asking to show a file** (`window/showDocument`, as
-  slang-server's "Go to Instantiation" lens does): it is opened at the
-  place it names; an address that is not a file is said.
-- **The server's colours** (semantic tokens) over tree-sitter's, where they
-  say more: a type, a parameter, a macro, a namespace, a member of an enum.
-  A file that tree-sitter does not colour gets the server's alone. Lines
-  the preprocessor leaves out (clangd's inactive code, under an `#if` not
-  taken) are drawn as comments are, but for a HIP device branch's: clangd
-  reads a HIP file as the host's compile sees it, so a branch of a
-  conditional any of whose conditions, up to that branch, names
-  `__HIP_DEVICE_COMPILE__` or `__CUDA_ARCH__` keeps its colours.
-
-Hints and colours are asked for once the text has stood still a quarter
-of a second, for what is on show.
-
-```lua
-blit.opt.lsp.format_on_save = true   -- the server formats a file before it is saved (off)
-blit.opt.lsp.inlay_hints = true      -- parameter names and deduced types between the characters (off)
-blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
-blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
-blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
-blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
-blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }  -- made before a save (none)
-```
-
-The server's colours use the theme's colour for what tree-sitter calls the
-same thing (`type`, `variable.parameter`, `function.macro`, `module`,
-`constant`, `property`, `function`, `function.method`, `attribute`,
-`comment`), unless
-the theme has one of its own for the kind, as `lsp.KIND`:
-
-```lua
-blit.opt.syntax.styles["lsp.parameter"] = "#d19a66 italic"
-blit.opt.themes["rose-pine"].syntax["lsp.macro"] = "#c4a7e7"
-```
-
-The kinds are the protocol's: `namespace`, `type`, `class`, `enum`,
-`interface`, `struct`, `concept`, `typeParameter`, `parameter`, `property`,
-`enumMember`, `function`, `method`, `macro` and `decorator`.
-
-blit knows how to start the servers for the languages it has built in, and
-uses the first one for the file's language that it finds on `PATH` or in
-`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin` or
-`~/go/bin`. `blit --info FILE` says which. Nothing is downloaded or
-installed.
-
-| Language | Servers, the first one found is used |
-|---|---|
-| C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
-| Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
-| CMake | `neocmakelsp`, `cmake-language-server` |
-| JSON | `vscode-json-language-server` |
-| TOML | `taplo` |
-| YAML | `yaml-language-server` |
-| Markdown | `marksman` |
-| Shell | `bash-language-server` |
-| Lua | `lua-language-server` |
-| SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
-| VHDL | `vhdl_ls` (rust_hdl) |
-| LaTeX, BibTeX | `texlab` |
-| Typst | `tinymist` |
-| GLSL | `glsl_analyzer`, `shader-language-server` |
-| WGSL | `wgsl-analyzer`, `shader-language-server` |
-| HLSL | `shader-language-server` |
-| Slang | `slangd` |
-| Devicetree | `dts-lsp` |
-| MATLAB | `matlab-language-server` (MathWorks'), with the MATLAB blit finds |
-
-Tcl, Metal, assembly, linker scripts and Kconfig have none.
-
-**TOML and YAML against their schemas.** taplo is told to check
-`pyproject.toml`, `Cargo.toml`, `ruff.toml` and `pixi.toml` against their
-schemas from SchemaStore (and any other TOML file its catalog knows), and
-yaml-language-server GitHub's workflows and actions, `.pre-commit-config.yaml`,
-`.gitlab-ci.yml`, `.clang-format`, `.clangd`, conda's `environment.yml`
-and rattler-build's `recipe.yaml`: a misspelt key or a value of the wrong
-kind is a problem, completion offers the keys there can be, and hovering
-over one says what it is for. The server fetches a schema the first time
-and keeps it; offline, it checks only the syntax. Settings of your own
-for the server (`lsp.servers.taplo.settings`) win.
-
-**MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
-later) for what it knows: the Code Analyzer's problems and fixes,
-completion, hover, signatures, go to definition and references, rename,
-formatting, the outline and folds. No package manager has it (npm's
-package of that name is not MathWorks'): build it from [its
-repository](https://github.com/mathworks/MATLAB-language-server) as its
-README says (`npm install`, `npm run package`) and put a
-`matlab-language-server` on the `PATH` that runs `node
-/path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
-`MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
-`/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
-`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. A MATLAB is heavy (about
-1.5 GB, and a licence's seat), so a project has one server: its folder is
-the nearest with a `buildfile.m`, a MATLAB Project's `.prj`, a
-`startup.m`, a `.blit` or a `.git`, never a package's (`+pkg`), a
-class's (`@Shape`) or a `private` folder; where nothing marks one, the
-folder worked in. When a server stops (blit quits, the settings change),
-the MATLAB it started goes too: a few seconds later, any still there are
-ended. Settings of its own win, and its usage data stays off unless they
-say otherwise:
-
-```lua
-blit.opt.lsp.servers["matlab-language-server"] = {
-  settings = { MATLAB = { installPath = "/Applications/MATLAB_R2025b.app", indexWorkspace = true } },
-}
-```
-
-**Servers beside the file's own.** A server can have `roles`: what it is
-for beside the file's own server, of `"diagnostics"`, `"formatting"`,
-`"actions"` and `"navigation"`. Ruff's are all three, and so are verible's. A file is open on
-its own server (the first installed one with no roles) and on every
-installed server with roles for its language as well, and the status bar
-names them all (`basedpyright + ruff`):
-- the problems are those of every server, each server's replacing only
-  its own as it sends new ones (the Problems tab, the squiggles, the
-  status bar's counts);
-- formatting is done by a server beside it that is for `"formatting"` and
-  can format (Ruff, verible), else by the file's own;
-- Option+Enter lists the actions of the file's own server first, then
-  those of each server beside it that is for `"actions"`, once all have
-  answered. Each is filled in and run by the server that offered it, and
-  each server is given only the problems it found;
-- hover, definitions and the other places a name leads to, references,
-  the uses of a name, the outline, the project's symbols, hierarchies and
-  links are asked of the file's own server, or, where it cannot answer
-  that question, of a server beside it for `"navigation"`;
-- the rest (completion, signatures, rename, hints, lenses, colours) is
-  the file's own server's.
-
-Where no server without roles is installed, a server with roles is the
-file's own and does everything it can: verible alone for SystemVerilog,
-Ruff alone for Python. A file on another machine is open on its own server
-alone. `roles = { "all" }` makes one a file's own server
-wherever it is first, and `enabled = false` leaves it out:
-
-```lua
-blit.opt.lsp.servers.ruff = { enabled = false }   -- basedpyright alone
-blit.opt.lsp.servers.mylint = {                   -- a linter of your own beside clangd
-  command = { "mylint-ls" },
-  languages = { "cpp" },
-  roles = { "diagnostics" },
-}
-```
-
-In init.lua a built-in server can be changed or switched off, and a server
-for any other language described. That language is named in
-`blit.opt.syntax.grammars` (see [Syntax highlighting](#syntax-highlighting)),
-which also says which files are that language:
-
-```lua
--- blit.opt.lsp.enabled = false   -- no language servers at all
-
-blit.opt.lsp.servers.clangd = {   -- change a built-in server: only what is listed
-  command = { "clangd", "--background-index=false", "--clang-tidy" },
-  init_options = '{"fallbackFlags": ["-std=c++23"]}',
-}
-blit.opt.lsp.servers.marksman = { enabled = false }   -- never start this one
-
--- A language blit does not have built in: its files, then its server.
-blit.opt.syntax.grammars.rust = { extensions = { "rs" } }   -- (add repo and rev for colours too)
-blit.opt.lsp.servers["rust-analyzer"] = {
-  command = { "rust-analyzer" },
-  languages = { "rust" },
-  roots = { "Cargo.toml", ".git" },
-}
-```
-
-The server is told the language by that name, unless its `language_id`
-says another (`typescriptreact`, `csharp`, ...): one name for every
-language it takes, or a table of them by language, the rest keeping
-theirs. Without one, blit's one translation is `bash` to `shellscript`.
-
-```lua
-blit.opt.lsp.servers.tsserver = {
-  command = { "typescript-language-server", "--stdio" },
-  languages = { "typescript", "tsx" },
-  language_id = { tsx = "typescriptreact" },   -- or language_id = "typescript" for both
-}
-```
-
-The project folder handed to the server is the nearest one above the file
-that holds one of the server's `roots`; files in two projects get a server
-each. clangd is started with its background index on, so that references,
-rename and the reference counts reach files that are not open:
-`--background-index -j=4`, at clangd's own low priority (the lowest on
-Linux) and on four threads at most, whatever the machine; those four
-threads are also the ones it answers the open files with. (clangd 15 and
-later take `--background-index-priority=background` too, for the lowest
-on macOS as well; blit leaves it out because clangd 14, Ubuntu 22.04's and
-Debian 12's, stops at a flag it does not know.) While
-it indexes, the status bar says how far it has got beside its name
-(`clangd (indexing 31/72)`). It keeps the index in `.cache/clangd` in the
-project's folder (a `.gitignore` entry for `.cache/` keeps it out of git),
-so the next start reads it rather than building it again. A command of
-your own replaces those flags; the example above turns the index off.
-Until its first indexing has ended, and always with the index off (or in
-a project with no compile database, which it cannot index), clangd knows
-only the open files: references and rename say `open files only`, the
-reference counts are not shown, and a name is not renamed when it is
-declared or defined in a file that is not open, or in a header, whose
-users clangd cannot see in the files that are not open: let the index
-finish (or turn it on) to rename those.
-
-The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
-keeps it for when a server misbehaves.
-
 ## Claude Code and other agents
 
-**Claude Code in blit's terminals.** blit speaks Claude Code's IDE
+### Claude Code in blit's terminals
+
+blit speaks Claude Code's IDE
 protocol, the one its VS Code and JetBrains extensions and Neovim's
 claudecode.nvim speak. Run `claude` in a terminal of blit's and it
 connects to blit by itself (`/ide` shows it as "blit"): it sees the file
@@ -1385,14 +1449,16 @@ in the network log. Nothing runs because of it: Claude Code asks, and blit
 shows, opens, saves or answers. "Show Claude Code's connection" (`\as`)
 says where blit listens and who is connected.
 
-`agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
+`blit.opt.agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
 on the PATH, or its `~/.claude` folder there), `true` or `false`:
 
 ```lua
 blit.opt.agents.claude_code = false  -- no server, no lock file, nothing in the shells' environment
 ```
 
-**Agents reading blit's state.** `blit --mcp` is an MCP server on stdin
+### Agents reading blit's state
+
+`blit --mcp` is an MCP server on stdin
 and stdout that answers from the blit running, read only: its files and
 cursor, the problems, the debugger (running or stopped and why, threads,
 the stack, the frame's variables, the watches, the breakpoints), a
@@ -1412,7 +1478,9 @@ name, for an agent you let act. The same questions are `blit
 `debug`, `fault`, `peripherals`, `live`, `waves` (or `waves:TIME`, in the
 dump's units), `timing`, besides `state` and `network`.
 
-**Ghost text.** A language server that offers LSP 3.18's
+### Ghost text
+
+A language server that offers LSP 3.18's
 `textDocument/inlineCompletion` is asked for a suggestion when typing
 pauses (in Insert mode, with Vim's modes), and it shows dim after the
 cursor: **Tab** takes it (the completion list, when it is open, has Tab
@@ -1431,3 +1499,64 @@ blit.opt.lsp.inline_completion = "copilot-language-server"  -- (npm install -g @
 A server of your own (a local model behind an LSP shim) is an
 `lsp.servers` entry with `roles = { "inline" }` and `languages = { "*" }`
 for every language, named the same way.
+
+## The project's shape
+
+Questions about how the project hangs together, answered from its files
+and its git history (`\cq`). Each answer is a Markdown report in the
+project's state folder, shown in the preview: a link to a line opens it
+there.
+
+### What a file changes with
+
+The status bar says what the file in front
+usually changes with, by the history: "usually changes with regs.sv (14
+of 17 commits)" (a file changed with it in at least three commits and a
+third of its own; commits of more than 40 files, sweeping renames, left
+out). `blit.opt.git.change_coupling = false` leaves it out. "Show the
+files that change together" (`\cqc`) lists every such pair, those with
+no `#include`, import, call or instance between them first: the coupling
+only the history shows (a firmware header and the RTL behind its
+registers, a MATLAB model and its C port).
+
+### The dependency structure matrix
+
+"Show the dependency structure
+matrix" (`\cqm`) counts the dependencies between folders: C and C++
+`#include`s of the project's own files, Python imports of its modules,
+MATLAB calls of its functions, and Verilog instances of its modules. The
+folders are ordered so that what is depended on comes after what depends
+on it, so dependencies fall below the diagonal; one above it is part of
+a cycle, marked `↻`. A number links to the lines behind it.
+
+### The architecture against its sketch
+
+"Check the architecture
+against its sketch" (`\cqa`) reads `docs/architecture.md` (or
+`ARCHITECTURE.md`): a Mermaid flowchart of the parts and the arrows
+allowed between them, and a ` ```map ` block that says which files are
+in which part, `glob -> Part` a line (`src/hal/** -> HAL`; the first
+that matches wins). It draws the sketch again from the code (a reflexion
+model): an arrow as it was where the code has it, a red arrow where the
+code has a dependency the sketch does not allow (its lines listed, and
+in Problems), a dotted one where the sketch allows one the code never
+uses. With no sketch it writes one to start from, a part for each top
+folder.
+
+### The hotspot map
+
+"Show the hotspot map" (`\cqh`) lists the files by
+their lines and their commits in the last 12 months, the big ones that
+change often first, and draws a treemap of the project in a tab beside
+it: area is lines, red is commits.
+
+### Docs that stay true
+
+"Check the docs' code references" (`\cqd`)
+reads the project's Markdown for references in backticks that no longer
+resolve: a path that is not a file beside the document or under the
+project, and a `function()` or `Type::name` that no source file has.
+Each is a warning in Problems. "Go to the decision record named here"
+(`\cqg`) opens the decision record that `ADR-7` at the cursor names
+(`docs/adr/0007-….md`), and "Show the code that cites this decision"
+(`\cqC`), in a decision record, lists the lines that name it.
