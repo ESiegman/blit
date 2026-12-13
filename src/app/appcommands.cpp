@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
 #include "appserial.hpp"
@@ -1111,19 +1112,19 @@ void App::commands_create() {
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); });
     own("Debug the board, connecting under reset", {}, [this] { flashing().debug_under_reset(); });
-    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
-    own("Show the port's frames", {}, [this] { serial_frames_show(); });
-    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
-    own("Count cycles between stops (DWT), or stop counting", {}, [this] { cycles_start(); });
-    own("Measure cycles over the selected lines (DWT)", {}, [this] { cycles_measure(0); });
-    own("Measure cycles from this line (DWT)", {}, [this] { cycles_measure(1); });
-    own("Measure cycles to this line (DWT)", {}, [this] { cycles_measure(2); });
-    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
-    own("Show the clock tree", {}, [this] { clock_tree_show(); });
-    own("Show the GPIO pins", {}, [this] { gpio_show(); });
+    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { embedded().frames_pick(); });
+    own("Show the port's frames", {}, [this] { embedded().frames_show(); });
+    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { embedded().macro_pick(); });
+    own("Count cycles between stops (DWT), or stop counting", {}, [this] { embedded().cycles_start(); });
+    own("Measure cycles over the selected lines (DWT)", {}, [this] { embedded().cycles_measure(0); });
+    own("Measure cycles from this line (DWT)", {}, [this] { embedded().cycles_measure(1); });
+    own("Measure cycles to this line (DWT)", {}, [this] { embedded().cycles_measure(2); });
+    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { embedded().dma_check(); });
+    own("Show the clock tree", {}, [this] { embedded().clock_tree_show(); });
+    own("Show the GPIO pins", {}, [this] { embedded().gpio_show(); });
     own("Show the PIO state machines", {}, [this] { pio().show(); });
-    own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
-    own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
+    own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); });
+    own("Preview CubeMX's generation", {}, [this] { embedded().cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
     own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); });
     own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); });

@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
@@ -2248,7 +2249,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     snippet_marks(fd);  // a snippet's stops still to come
     assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
-    cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
+    embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lens_marks(fd);     // how many references each definition on show has
@@ -3196,7 +3197,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
             dbg().debug_running() && command_key(k))
             return;
-        if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
+        if (embedded().macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (dbg().debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
@@ -3211,7 +3212,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
-        if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
+        if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
@@ -3615,7 +3616,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3646,7 +3647,7 @@ bool App::loop_once(int block_ms) {
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
-    emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough

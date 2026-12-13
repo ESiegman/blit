@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
 #include "apptest.hpp"
@@ -197,7 +198,7 @@ struct App::DebugUi final : Debugger::Host {
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override {
         app.rtos().stopped(stopped);
-        app.emb_stopped(stopped);
+        app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
     }
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }

@@ -47,7 +47,9 @@
 // For the board's serial monitors: their tabs, one opened, what crash
 // dumps are decoded with, bytes sent to a terminal, a tab shown in the
 // terminals' split, and the frame's colours and room for a panel docked
-// along the bottom.
+// along the bottom; for flashing it, its RTT and its embedded tools: the
+// build's runs on a row, the probe chosen, Lua's serial decoders, the
+// debugger's breakpoints of blit's own and where it stopped.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
@@ -118,6 +120,7 @@ struct SerialConfig;
 class SerialTab;  // (serialtab.hpp)
 enum class SerialReturn : u8;
 struct CrashOptions;  // (crashscan.hpp)
+struct FrameRow;  // (embcheck.hpp)
 class Renderer;
 struct ThemeColors;
 
@@ -1318,6 +1321,31 @@ public:
     // session debugs, by its run configuration's name ("": none).
     virtual u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) = 0;
     virtual std::string debug_board_name() = 0;
+    // For the embedded tools (appemb.cpp): the serial tab in front, else
+    // the one on show, else the only one open (doc: its document; say: none
+    // is said); init.lua's serial decoders (blit.serial.decoder), by name,
+    // and bytes given to one, the frames it made of them and the bytes it
+    // used (1; 0: it failed, which is said; -1: there is none of that name);
+    // a key and its modifiers as the commands' keys are written; the view in
+    // front scrolled to its cursor as a jump's place is shown (out of view: a
+    // third of the way down).
+    virtual std::shared_ptr<SerialTab> serial_here(Doc** doc, bool say) = 0;
+    virtual std::vector<std::string> serial_decoders() = 0;
+    virtual int serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) = 0;
+    virtual std::string chord_text(u32 key, u16 mod) = 0;
+    virtual void cursor_shown_jump() = 0;
+    // The debugger's breakpoints of blit's own (a measurement's): one put on
+    // a line (from 0) of the file in front (false: one is there already),
+    // one taken away (a file's line, from 0, where it is now), all of them
+    // taken away, the lines of a file they are on now; where the program
+    // stopped (the top frame's file and line, from 1; false: not known); a
+    // command run as the debug console runs one ("continue").
+    virtual bool debug_temp_break(u32 line) = 0;
+    virtual void debug_temp_drop(const std::string& path, u32 line) = 0;
+    virtual void debug_temp_clear() = 0;
+    virtual std::vector<u32> debug_temp_lines(const std::string& path) = 0;
+    virtual bool debug_stop_place(std::string* path, u32* line) = 0;
+    virtual void debug_command(const std::string& what) = 0;
 };
 
 }  // namespace blit

@@ -27,6 +27,8 @@
 #include "appremote.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
+#include "embcheck.hpp"
+#include "streamtab.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -3102,6 +3104,66 @@ std::string App::toast_boxes_dump() {
                (t.held ? " held" : "");
     }
     return out;
+}
+
+// init.lua's serial decoders (blit.serial.decoder): their names; bytes
+// given to the one named (appemb.cpp), the frames it made of them (a list
+// of strings, or of tables of named values) and the bytes it used (all of
+// them, unless it said): 1, else 0 if it failed (said), -1 if there is
+// none of that name (its plugin gone).
+std::vector<std::string> App::script_serial_decoders() {
+    std::vector<std::string> out;
+    if (script_)
+        for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders) out.push_back(sd.name);
+    return out;
+}
+
+int App::script_serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) {
+    if (!script_) return -1;
+    int fn = LUA_NOREF;
+    for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders)
+        if (sd.name == name) fn = sd.fn;
+    if (fn == LUA_NOREF) return -1;
+    lua_State* L = script_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+    lua_pushlstring(L, bytes.data(), bytes.size());
+    const std::string what = "blit.serial.decoder(\"" + name + "\")";
+    if (!script_call(1, 2, what.c_str())) return 0;
+    if (lua_istable(L, -2)) {
+        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -2));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, -2, i);
+            FrameRow r;
+            r.ns = StreamTab::wall_ns();
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                r.fields.emplace_back("", std::string(script::str_at(L, -1)));
+            } else if (lua_istable(L, -1)) {
+                lua_pushnil(L);
+                while (lua_next(L, -2)) {
+                    if (lua_type(L, -2) == LUA_TSTRING) {
+                        const std::string k(script::str_at(L, -2));
+                        std::string v;
+                        if (lua_type(L, -1) == LUA_TBOOLEAN) v = lua_toboolean(L, -1) ? "true" : "false";
+                        else if (lua_type(L, -1) == LUA_TNUMBER || lua_type(L, -1) == LUA_TSTRING) {
+                            size_t len = 0;
+                            lua_pushvalue(L, -1);
+                            const char* p = lua_tolstring(L, -1, &len);
+                            v.assign(p ? p : "", len);
+                            lua_pop(L, 1);
+                        }
+                        r.fields.emplace_back(k, v);
+                    }
+                    lua_pop(L, 1);
+                }
+                std::ranges::sort(r.fields, [](const auto& a, const auto& b) { return a.first < b.first; });
+            }
+            lua_pop(L, 1);
+            if (!r.fields.empty()) rows->push_back(std::move(r));
+        }
+    }
+    *used = static_cast<i64>(lua_isinteger(L, -1) ? lua_tointeger(L, -1) : static_cast<lua_Integer>(bytes.size()));
+    lua_pop(L, 2);
+    return 1;
 }
 
 }  // namespace blit

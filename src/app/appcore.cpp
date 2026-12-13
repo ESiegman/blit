@@ -128,6 +128,7 @@
 #include "appfirmware.hpp"
 #include "appflash.hpp"
 #include "apprtt.hpp"
+#include "appemb.hpp"
 #include "linktab.hpp"
 #include "crashscan.hpp"
 #include "uipaint.hpp"
@@ -1353,6 +1354,19 @@ struct App::Lent final : AppCore {
     void debug_under_reset() override { app.dbg().debug_board_under_reset(); }
     u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) override { return app.term_open_link(std::move(spec), crash, focus); }
     std::string debug_board_name() override { return app.dbg().debug_board_name(); }
+    std::shared_ptr<SerialTab> serial_here(Doc** doc, bool say) override { return app.serial_mon().here(doc, say); }
+    std::vector<std::string> serial_decoders() override { return app.script_serial_decoders(); }
+    int serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) override {
+        return app.script_serial_decode(name, bytes, rows, used);
+    }
+    std::string chord_text(u32 key, u16 mod) override { return App::chord_text(static_cast<SDL_Keycode>(key), static_cast<SDL_Keymod>(mod)); }
+    void cursor_shown_jump() override { app.scroll_to_cursor(true); }
+    bool debug_temp_break(u32 line) override { return app.dbg().debug_temp_break(line); }
+    void debug_temp_drop(const std::string& path, u32 line) override { app.dbg().debug_temp_drop(path, line); }
+    void debug_temp_clear() override { app.dbg().debug_temp_clear(); }
+    std::vector<u32> debug_temp_lines(const std::string& path) override { return app.debug_temp_lines(path); }
+    bool debug_stop_place(std::string* path, u32* line) override { return app.debug_stop_place(path, line); }
+    void debug_command(const std::string& what) override { app.dbg().debug_command(what); }
 };
 
 struct App::Features {
@@ -1477,6 +1491,7 @@ struct App::Features {
     FirmwareFeature firmware{core};
     FlashFeature flashing{core};
     RttFeature rtt{core};
+    EmbFeature embedded{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1607,6 +1622,7 @@ SerialFeature& App::serial_mon() { return features().serial_mon; }
 FirmwareFeature& App::firmware() { return features().firmware; }
 FlashFeature& App::flashing() { return features().flashing; }
 RttFeature& App::rtt() { return features().rtt; }
+EmbFeature& App::embedded() { return features().embedded; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
