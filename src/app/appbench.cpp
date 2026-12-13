@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
@@ -2438,7 +2439,7 @@ void App::run_script(const char* script) {
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen
             probe_picker().settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
-            if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
+            if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
@@ -2455,7 +2456,7 @@ void App::run_script(const char* script) {
             std::ranges::sort(later);
             std::fprintf(stderr, "buildlook: first %.3f ms, median %.3f ms of %d\n", first, later.empty() ? first : later[later.size() / 2], n);
         } else if (verb == "flashdump") {  // the flash object of the board flashed, as read back from run.json
-            std::fprintf(stderr, "%s\n", flash_dump().c_str());
+            std::fprintf(stderr, "%s\n", flashing().dump().c_str());
         } else if (verb == "capturewait") {  // "Capture a frame": the capture waited for (60 s at most)
             frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts

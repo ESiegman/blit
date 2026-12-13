@@ -421,7 +421,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appfind.cpp`: Finding things, in a box over the window
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
-- `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
+- `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
 - `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)

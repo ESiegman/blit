@@ -77,6 +77,7 @@ struct FileCoverage;
 struct SyntaxStructure;
 struct Svd;
 struct BuildTask;
+struct Board;  // (build.hpp)
 struct BuildProblem;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
@@ -1291,6 +1292,25 @@ public:
     // let go of a port for a flash given it back.
     virtual void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) = 0;
     virtual void serial_reclaim() = 0;
+    // For flashing the board (appflash.cpp): the serial tabs on a board's
+    // port let go of it while its tool runs (serial_reclaim gives it back);
+    // the probe chosen for the board ("Choose the probe"; `after`: once the
+    // run configurations have it); a finder's Flash task's firmware on the
+    // run configuration's board (appfirmware.cpp); a task run as a run of a
+    // Build tab's row (`row`: its task_key) in the build's output terminal,
+    // its tab's number (0: it could not be run); a word said on a row in
+    // place of a run; the last run's output, its lines each after a "|"
+    // ("no output": none); the folder's run configurations read now, if
+    // something waits for them (the tests); F5's board debugged with its
+    // probe connecting under reset.
+    virtual void serial_release(const Board& b) = 0;
+    virtual void probe_choose(std::function<void()> after) = 0;
+    virtual BuildTask firmware_board(const BuildTask& task) = 0;
+    virtual u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) = 0;
+    virtual void build_note(const std::string& row, const std::string& words) = 0;
+    virtual std::string build_last_output() = 0;
+    virtual void build_settle_waiting() = 0;
+    virtual void debug_under_reset() = 0;
 };
 
 }  // namespace blit

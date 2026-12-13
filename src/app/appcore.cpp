@@ -126,6 +126,7 @@
 #include "appremote.hpp"
 #include "appserial.hpp"
 #include "appfirmware.hpp"
+#include "appflash.hpp"
 #include "crashscan.hpp"
 #include "uipaint.hpp"
 #include "buildscan.hpp"
@@ -536,7 +537,7 @@ struct App::Lent final : AppCore {
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
-    void flash_forget() override { app.flash_forget(); }
+    void flash_forget() override { app.flashing().forget(); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
@@ -1338,6 +1339,16 @@ struct App::Lent final : AppCore {
     }
     void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
     void serial_reclaim() override { app.serial_mon().reclaim(); }
+    void serial_release(const Board& b) override { app.serial_mon().release(b); }
+    void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
+    BuildTask firmware_board(const BuildTask& task) override { return app.firmware().board(task); }
+    u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) override { return app.builds().build_run_on(row, dir, task); }
+    void build_note(const std::string& row, const std::string& words) override { app.builds().build_note(row, words); }
+    std::string build_last_output() override { return app.builds().build_dump("text"); }
+    void build_settle_waiting() override {
+        if (app.build_waiting()) app.builds().build_settle();
+    }
+    void debug_under_reset() override { app.dbg().debug_board_under_reset(); }
 };
 
 struct App::Features {
@@ -1460,6 +1471,7 @@ struct App::Features {
     RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     SerialFeature serial_mon{core};
     FirmwareFeature firmware{core};
+    FlashFeature flashing{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1588,6 +1600,7 @@ ShareFeature& App::sharing() { return features().sharing; }
 RemoteFeature& App::remote() { return features().remote; }
 SerialFeature& App::serial_mon() { return features().serial_mon; }
 FirmwareFeature& App::firmware() { return features().firmware; }
+FlashFeature& App::flashing() { return features().flashing; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1626,6 +1639,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "serial ports") return features_->serial_mon.busy();
     if (which == "firmware") return features_->firmware.busy();
+    if (which == "flash") return features_->flashing.busy();
     return false;
 }
 

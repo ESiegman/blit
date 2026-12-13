@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
@@ -3044,7 +3045,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
-                flash_sync();
+                flashing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
@@ -3744,7 +3745,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("design there"), "design there");
     add(man_busy(), "man page");
     add(feature_busy("probes"), "probes");
-    add(flash_busy(), "flash");
+    add(feature_busy("flash"), "flash");
     add(feature_busy("firmware"), "firmware");
     add(feature_busy("serial ports"), "serial ports");
     add(serial_lines_busy(), "serial lines");

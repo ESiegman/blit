@@ -172,6 +172,7 @@ class ShareFeature;
 class RemoteFeature;
 class SerialFeature;
 class FirmwareFeature;
+class FlashFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -629,8 +630,6 @@ private:
     struct EmbUi;
     std::shared_ptr<EmbUi> embui_;
     EmbUi& emb();
-    void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
-    void debug_under_reset();       // "Debug the board, connecting under reset": flashed (if it is) and debugged so (appflash.cpp)
     void serial_frames_pick();      // "Decode the port's frames..."
     void serial_frames_show();      // "Show the port's frames" (a table)
     void serial_macro_pick();       // "Send a macro..."
@@ -2253,6 +2252,7 @@ private:
     RemoteFeature& remote();
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();
+    FlashFeature& flashing();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3183,20 +3183,6 @@ private:
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.
-    // Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp):
-    // its image found and hashed on a worker, then the tool run as a task;
-    // the image each board was last flashed with, for "only if changed".
-    struct FlashUi;
-    std::shared_ptr<FlashUi> flashui_;  // (made the first time)
-    // (then: what waits for it, told whether it went well or was not needed;
-    // config: a finder's Flash task, whose firmware it flashes: firmware_board)
-    void flash_board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
-    bool flash_busy() const;  // an image being found, or a flash running
-    void flash_sync();
-    void flash_ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
-    void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
-    bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
-    std::string flash_dump();              // (the tests: the board's flash object as read)
     // Simulation runs (appsim.cpp, simrun.hpp): as one ends, the dump it
     // wrote found on a worker and opened in the wave tab (or read again);
     // "Open the last run's waves".

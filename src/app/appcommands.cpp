@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appflash.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
@@ -1107,8 +1108,8 @@ void App::commands_create() {
     own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); });
     // Embedded tools (appemb.cpp).
-    own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
-    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
+    own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { flashing().debug_under_reset(); });
     own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
@@ -1298,10 +1299,10 @@ void App::commands_create() {
     own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
     own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); });
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
-    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flash_board(FlashMode::kFlash, false); });
-    own("Flash anyway", {}, [this] { flash_board(FlashMode::kFlash, true); });
-    own("Program the FPGA (SRAM)", {}, [this] { flash_board(FlashMode::kSram, false); });
-    own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
+    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); });
+    own("Flash anyway", {}, [this] { flashing().board(FlashMode::kFlash, true); });
+    own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); });
+    own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); });
     own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
