@@ -59,6 +59,9 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class QemuFeature;
+class MexFeature;
+class McaFeature;
 class SimFeature;
 class LogFeature;
 class DocsetsFeature;
@@ -2322,8 +2325,6 @@ private:
     void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
     void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
     void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
-    void mca_analyze();  // "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
-    std::string mca_said_;  // (what its last report came to)
     Doc* asm_tab_of(Doc* d);
     void analyze(bool whole);
     void asm_ask(Doc& d);
@@ -2844,7 +2845,6 @@ private:
     void matlab_console_state();
     void matlab_console_said(const std::string& text, u8 style, const std::string& link = {});
     void matlab_command(const std::string& line, bool shown = true, std::function<void(int status)> ended = {});
-    void mex_debug();  // "Debug the MEX file in MATLAB" (appmex.cpp)
     void matlab_console_enter(const std::string& typed);
     void matlab_main_pane();
     static void matlab_read_history(MatlabUi& u);
@@ -2970,9 +2970,6 @@ private:
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
     // from: each run kept with what it read and wrote (appprov.cpp).
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
-    void qemu_record();
-    void qemu_debug_pick();  // "Debug the firmware under QEMU…": an ELF and a machine chosen, a run configuration written for it, F5
-    void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
     // uses too: Ctrl+` shows it with the keyboard on its terminal, and
@@ -3161,6 +3158,9 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    QemuFeature& qemu();
+    MexFeature& mex();
+    McaFeature& mca();
     SimFeature& sim_runs();
     LogFeature& system_log();
     DocsetsFeature& docset_pages();

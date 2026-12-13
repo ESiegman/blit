@@ -225,9 +225,9 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appmarkdown.cpp`: The Markdown preview
 - `appmatlab.cpp`: MATLAB's files in the editor (milestone 25)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
-- `appmca.cpp`: "Analyze the throughput of the selected instructions (llvm-mca)"
+- `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
-- `appmex.cpp`: "Debug the MEX file in MATLAB"
+- `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
@@ -257,7 +257,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
 - `apppython.cpp`: The project's Python
 - `apppytools.cpp`: The Python project's tools (its packages, its builds, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit hook stopped
-- `appqemu.cpp`: Time-travel debugging for firmware under QEMU (its record/replay: the guest run deterministically with -icount, its inputs logged, a snapshot in a qcow2 of i...
+- `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `appremote.cpp`: Files on other machines, in the editor (remote.hpp has the connections).
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
 - `appreport.cpp`: The Report view: an FPGA tool's report (Vivado's and Radiant's .rpt, Diamond's and Radiant's .twr and .mrp, nextpnr's and yosys's output kept as a file) read...

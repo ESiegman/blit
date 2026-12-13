@@ -396,6 +396,30 @@ public:
     virtual bool debug_running() = 0;
     // Rows made here (a JSON array's) in a table tab of their own.
     virtual void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) = 0;
+    // The assembly tab beside a file's (the file's own if it is one; null:
+    // none).
+    virtual Doc* asm_tab_of(Doc* d) = 0;
+    // Tabs saved by their numbers, as Save All saves them.
+    virtual void save_docs(const std::vector<u64>& ids) = 0;
+    // MATLAB's console opened (MATLAB started if it is not running); the
+    // process MATLAB runs in (0 or less: not known).
+    virtual void matlab_console() = 0;
+    virtual long matlab_pid() = 0;
+    // Whether the native debugger is attached to a process; it attached to one
+    // (`name`: what the user is told it is), the signals named let through
+    // without stopping.
+    virtual bool debug_attached_to(i64 pid) = 0;
+    virtual void debug_attach_quiet(i64 pid, const std::string& name, const std::vector<std::string>& quiet) = 0;
+    // A recording QEMU made (its folder) replayed in the debugger.
+    virtual void debug_qemu_replay(const std::string& dir) = 0;
+    // `go` once the build has made `what` (built first if it is not current).
+    virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+    // Every program the build makes that is there.
+    virtual std::vector<std::string> build_programs() = 0;
+    // The run configuration of that name chosen (false: none); a command
+    // run as the command search runs it, by its title.
+    virtual bool run_config_choose(const std::string& name) = 0;
+    virtual bool command_by_title(std::string_view title) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

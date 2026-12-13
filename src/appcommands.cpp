@@ -18,6 +18,9 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appqemu.hpp"
+#include "appmex.hpp"
+#include "appmca.hpp"
 #include "appsim.hpp"
 #include "applog.hpp"
 #include "appdocsets.hpp"
@@ -978,7 +981,7 @@ void App::commands_create() {
     own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
     own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
     own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
-    own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca_analyze(); });
+    own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
     own("Run the static analyzer on the file", {}, [this] { analyze(false); });
     own("Run the static analyzer on the project", {}, [this] { analyze(true); });
     own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
@@ -1138,7 +1141,7 @@ void App::commands_create() {
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
     own("Open the MATLAB command window", {}, [this] { matlab_console(); });
-    own("Debug the MEX file in MATLAB", {}, [this] { mex_debug(); });
+    own("Debug the MEX file in MATLAB", {}, [this] { mex().debug(); });
     own("Run the lines in MATLAB", {}, [this] { matlab_send_lines(); });
     own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
     own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
@@ -1284,9 +1287,9 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
-    own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu_debug_pick(); });
-    own("Record the firmware under QEMU", {}, [this] { qemu_record(); });
-    own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu_replay_pick(); });
+    own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu().debug_pick(); });
+    own("Record the firmware under QEMU", {}, [this] { qemu().record(); });
+    own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu().replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
     own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
     own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });

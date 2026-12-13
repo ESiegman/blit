@@ -69,7 +69,12 @@
 #include "appdocsets.hpp"
 #include "applog.hpp"
 #include "appsim.hpp"
+#include "appmca.hpp"
+#include "appmex.hpp"
+#include "appqemu.hpp"
 #include "buildscan.hpp"
+#include "debugger.hpp"
+#include "matlabui.hpp"
 #include "table.hpp"
 #include "tests.hpp"
 #include "vim.hpp"
@@ -408,6 +413,19 @@ struct App::Lent final : AppCore {
     bool build_live() override { return app.build_live(); }
     bool debug_running() override { return app.debug_running(); }
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
+    Doc* asm_tab_of(Doc* d) override { return app.asm_tab_of(d); }
+    void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
+    void matlab_console() override { app.matlab_console(); }
+    long matlab_pid() override { return app.matlab_ui().pid; }
+    bool debug_attached_to(i64 pid) override { return app.dbg().debug_attached_to(pid); }
+    void debug_attach_quiet(i64 pid, const std::string& name, const std::vector<std::string>& quiet) override {app.dbg().debug_attach(pid, {}, name);
+        app.dbg().debug_quiet_signals(quiet);
+    }
+    void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
+    std::vector<std::string> build_programs() override { return app.build_programs(); }
+    bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
+    bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -426,6 +444,9 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    QemuFeature qemu{core};
+    MexFeature mex{core};
+    McaFeature mca{core};
     SimFeature sim_runs{core};
     LogFeature system_log{core};
     DocsetsFeature docset_pages{core};
@@ -502,6 +523,9 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+QemuFeature& App::qemu() { return features().qemu; }
+MexFeature& App::mex() { return features().mex; }
+McaFeature& App::mca() { return features().mca; }
 SimFeature& App::sim_runs() { return features().sim_runs; }
 LogFeature& App::system_log() { return features().system_log; }
 DocsetsFeature& App::docset_pages() { return features().docset_pages; }
