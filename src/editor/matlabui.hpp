@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "app.hpp"
+#include "appmatlab.hpp"
 #include "job.hpp"
 #include "matlabsession.hpp"
 
@@ -26,7 +26,7 @@ namespace blit {
 // it; ready once it has written FOLDER/ready; asked to go a minute after
 // the last is closed (unless blit's features have used it), or when blit
 // quits.
-struct App::MatlabUi {
+struct MatlabFeature::MatlabUi {
     struct Shared {  // (the job's thread writes it)
         std::mutex mu;
         bool ended = false;

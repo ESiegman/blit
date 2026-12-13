@@ -375,7 +375,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
-- `apparch.cpp`: The project's shape (archmodel.hpp reads it)
+- `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp`: A file's assembly in a tab beside it ("Show the assembly")
@@ -424,7 +424,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
-- `appfpgagen.cpp`: What blit writes into an FPGA design's sources for you
+- `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)
 - `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
 - `appfpgaresults.cpp, appfpgaresults.hpp`: An FPGA build's results (appfpgaresults.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
@@ -435,10 +435,10 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
 - `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
-- `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
+- `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
-- `apphdl.cpp`: Verilog and SystemVerilog projects in the app (filelist.hpp)
+- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
 - `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
@@ -452,7 +452,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
-- `appinstall.cpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp).
+- `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp`: One blit takes the files (instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
@@ -469,9 +469,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp`: The language servers' side of the editor
 - `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp, appemb.cp...
-- `appmachine.cpp`: The Machine tab (docs/research/blit/native-general.md 8; milestone 24's part: CPU, memory and processes, the GPU section being milestone 20's)
+- `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
 - `appmarkdown.cpp`: The Markdown preview
-- `appmatlab.cpp`: MATLAB's files in the editor (milestone 25)
+- `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
@@ -481,7 +481,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
-- `appnotebook.cpp`: Jupyter notebooks: an .ipynb opened as the script of its cells (each after a "# %%" line, notebook.hpp), saved back as the notebook, its saved outputs shown...
+- `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
@@ -489,12 +489,12 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
-- `apppins.cpp`: The Pins tab (native-fpga.md 10, pins.hpp)
+- `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
-- `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
+- `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
-- `apppr.cpp`: Pull requests, through GitHub's own command, gh (its sign-in, its idea of which repository this is)
+- `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp`: Profiling in the editor
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
@@ -504,8 +504,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
 - `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
-- `apppython.cpp`: The project's Python
-- `apppytools.cpp`: The Python project's tools (its packages, its builds, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit hook stopped
+- `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
+- `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `appremote.cpp`: Files on other machines, in the editor (remote.hpp has the connections).
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
@@ -537,13 +537,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstart.cpp`: The start screen: what blit shows when it starts with no file to open.
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.
 - `appstudio.cpp`: The Pro Studio frame
-- `appsv.cpp`: SystemVerilog verification in the app.
+- `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
 - `apptable.cpp`: The table tabs in the app (tabletabs.hpp has what they show and are asked)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
-- `apptcl.cpp`: The Tcl console (native-fpga.md 8.2, 8.3)
+- `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and "Send the lines to the Tcl console" (apptcl.cpp)
 - `appterm.cpp`: Terminals in the editor
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
@@ -553,7 +553,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
-- `appupdate.cpp`: Updates: the latest release on GitHub looked for (at the start and then hourly, once a day at most, with updates.check; or with "Check for updates"), and, if...
+- `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed), the About box and the manual
 - `appusbdesc.cpp, appusbdesc.hpp`: "Show a USB device's descriptors…" (appusbdesc.cpp)
 - `appvalidusage.cpp, appvalidusage.hpp`: "Show the Vulkan spec's statement of the picked problem's VUID" (appvalidusage.cpp)
 - `appvariant.cpp, appvariant.hpp`: "Wrap the lines in variants", "Switch the variant", where a build came from and benchmark results kept and compared (appvariant.cpp, appprov.cpp, appbenchres...
@@ -563,7 +563,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
 - `appworkbench.cpp`: The workbench's tabs (milestone 24) woken from their workers as one (Wake::kWorkbench)
-- `appworkset.cpp`: A working set per branch (workset.hpp)
+- `appworkset.cpp, appworkset.hpp`: A working set per branch (workset.hpp)
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
 - `main.cpp`: blit's start: its arguments (files, --version, --drive, --bench...), a blit started apart from the terminal, files handed to a blit already running, then the...

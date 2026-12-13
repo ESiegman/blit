@@ -10,6 +10,7 @@
 
 #include "appmex.hpp"
 #include "debugger.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "matlab.hpp"
 #include "matlabsession.hpp"

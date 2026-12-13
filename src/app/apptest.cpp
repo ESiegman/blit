@@ -40,6 +40,10 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "keymods.hpp"
+#include "appmatlab.hpp"
+#include "apppython.hpp"
+#include "appfpgagen.hpp"
+#include "appsv.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
@@ -1010,7 +1014,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
     // need themselves, where the folder's make is often a simulation.)
     auto go = [this, root = u.root, cmd, title = pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
         TestUi& v = *testui_;
-        v.term = core_.run_tab(root, cmd, title);
+        v.term = core_.term_run(root, cmd, title);
         v.running = true;
         v.stopping = false;
         ++gen_;
@@ -2534,7 +2538,7 @@ void TestsFeature::locate_fault() {
             h.severity = k == 0 || s.score >= top * 0.95 ? 1 : 2;
             hits.push_back(std::move(h));
         }
-        core_.results("Most suspect lines", std::move(hits));
+        core_.results_show("Most suspect lines", std::move(hits));
         const Suspect& best = v.located.front();
         core_.notify("From " + of + ", " + std::to_string(failing) + " failing: most suspect " + best.path.substr(best.path.rfind('/') + 1) + ":" + std::to_string(best.line) + " (" + two(best.score) +
                    "); the line numbers show how suspect each line is");
@@ -2597,7 +2601,7 @@ void TestsFeature::feature_lines() {
             v.cov_shown = !v.coverage.empty();
             const std::string against = ran.size() == 2 ? ran[1].id : "the " + std::to_string(ran.size() - 1) + " other tests";
             if (!n) return core_.notify(name + " runs no line that " + against + " do" + (ran.size() == 2 ? "es" : "") + " not");
-            core_.results("Lines only " + name + " runs", std::move(hits));
+            core_.results_show("Lines only " + name + " runs", std::move(hits));
             core_.notify(std::to_string(n) + " lines in " + std::to_string(only.size()) + (only.size() == 1 ? " file" : " files") + " that " + name + " runs and " + against + " do" + (ran.size() == 2 ? "es" : "") + " not");
         });
     });
@@ -2837,7 +2841,7 @@ void TestsFeature::reduce() {
                 Doc* tab = core_.view_open(&testui_->reduce_doc, "Reduced");
                 tab->title = "Reduced: " + leaf_of(path);
                 core_.view_fill(tab->id, std::move(shown), std::move(off), std::move(style), std::max<i64>(0, first), 0);
-                core_.restyle();
+                core_.theme_pick();
                 core_.notify("Reduced from " + std::to_string(count(was)) + " lines to " + std::to_string(count(now)) + ": " + leaf_of(path) + ".reduced (the file itself is as it was)");
                 core_.redraw();
             });

@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appworkset.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "secret.hpp"
@@ -897,7 +898,7 @@ void App::Find::list_near(App& a) {
     from = f.near.size();
     f.near.emplace_back();
     size_t branch = 0;
-    for (const std::string& p : a.workset_files())
+    for (const std::string& p : a.workset().files())
         if (branch < kMostRecent && add(p)) ++branch;
     section("This branch", from);
     from = f.near.size();

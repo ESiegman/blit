@@ -499,7 +499,7 @@ void CmakeFeature::choose() {
         if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
             core_.notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
             // (Its task, or, the Build tab not having listed it yet, CMake's configure of it as it is.)
-            if (!core_.run_task_named(c.configure)) core_.run_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
+            if (!core_.build_run_named(c.configure)) core_.run_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
         } else {
             core_.notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
         }

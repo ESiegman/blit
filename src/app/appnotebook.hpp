@@ -1,0 +1,95 @@
+#pragma once
+// Jupyter notebooks: an .ipynb opened as the script of its cells, saved
+// back as the notebook, its outputs shown; a cell run in its kernel (or a
+// script's # %% cells in the Python console, a MATLAB script's %% sections
+// in MATLAB); the kernel's variables: a feature of its own, through
+// AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "appcore.hpp"
+#include "frame.hpp"
+#include "grid.hpp"
+
+namespace blit {
+
+class Font;
+struct NotebookCell;
+
+// What is done to a script's "# %%" cells (a notebook's, or any): run and
+// stay, run those above or from here down, insert, delete, move, split,
+// merge, make code or Markdown, go to the next or the one before, and clear
+// a notebook's outputs.
+enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll, kBrowser };
+
+std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
+
+class NotebookFeature {
+public:
+    explicit NotebookFeature(AppCore& core) : core_(core) {}
+    void complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor
+    bool kernel_up();  // the document in front is a notebook whose kernel is running, and idle
+    bool help_value(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
+    bool load(Doc& d);
+    bool save(Doc& d, std::string* err, unsigned flags = 0);
+    std::string json_of(Doc& d);
+    bool made_new(Doc& d);  // (a new notebook: one empty cell)
+    void script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
+    static bool script(const Doc& d);  // (its # %% cells run so: saved as its text)
+    bool run_cell();
+    bool cell(CellOp op);
+    std::string cell_dump();
+    void trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
+    void value_at_cursor(bool picture = false);
+    std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
+    void variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
+    bool key(const SDL_KeyboardEvent& k);
+    void marks(FrameDesc& fd, Font& font);  // (each frame) a code cell's notes after its first line
+    std::string dump();
+    std::string cells_dump();
+    bool model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
+    std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) const;
+    bool set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 count);
+    void run_all();
+    void run_stale();
+    void gather();
+    void interrupt();
+    void restart();
+    void choose_kernel();  // "Choose the notebook's kernel…": blit's own, a Jupyter kernelspec, a Jupyter server's
+    void sync();
+    int wait_ms() const;  // (a running cell's outputs, put in the model a few times a second: until the next)
+    void tick();
+    void forget(const Doc& d);
+    bool kernel_wait(bool started);
+    bool kernel_end_wait();
+    std::string kernel_dump();
+    std::string kernel_status(Doc& d, bool* lost);
+    void connections();  // (a connection has come up or gone: a kernel that went with it, said)
+
+    u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)
+
+private:
+    void complete_answer(Doc& d, const std::string& json);
+    bool matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
+    bool matlab_begin(Doc& d);
+    void matlab_said(u64 doc, u64 key, const MatlabSaid& e);
+    void value_shown(Doc& d, const std::string& json_line);
+    void variables_shown(Doc& d, const std::string& csv);
+    void queue(Doc& d, const std::vector<size_t>& cells);
+    bool start(Doc& d);
+    void next(Doc& d);
+    std::vector<size_t> stale_cells(Doc& d, size_t after = ~size_t{0});
+    void use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel);
+    void jupyter_read(Doc& d);
+    void jupyter_keep(Doc& d);
+    std::string host_down(const Doc& d);
+    AppCore& core_;
+    std::vector<GridNote> notes_[kMaxViews];
+};
+
+}  // namespace blit

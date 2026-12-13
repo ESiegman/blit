@@ -10,9 +10,12 @@
 
 #include <SDL3/SDL.h>
 
-#include "app.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apppins.hpp"
 #include "apppio.hpp"
 #include "builds.hpp"
+#include "doc.hpp"
 #include "flash.hpp"
 #include "buildscan.hpp"
 #include "filelist.hpp"
@@ -41,7 +44,7 @@ struct HdlHierRow {
     std::string params;
 };
 
-struct App::HdlUi {
+struct HdlFeature::HdlUi {
     std::map<std::string, u64> list_ids;  // each list's problems' heading, by its path
     // The working folder's file list, as last read, and each list's change time then.
     std::string root, list, want;
@@ -117,10 +120,10 @@ FileListIo local_io() {
 
 bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || path.ends_with("/verible.filelist") || path == "verible.filelist"; }
 
-void App::hdl_list_check(const std::string& path) {
+void HdlFeature::hdl_list_check(const std::string& path) {
     if (path.ends_with(".sv") || path.ends_with(".v")) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
-    if (path.ends_with(".pio")) return pio().source_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
-    if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
+    if (path.ends_with(".pio")) return core_.pio_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
+    if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return core_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);
@@ -141,18 +144,18 @@ void App::hdl_list_check(const std::string& path) {
 
 // A file moved or deleted by another program: a file list's problems go
 // with it (they were of a file that is not there now).
-void App::file_gone(const std::string& path) {
+void HdlFeature::file_gone(const std::string& path) {
     if (!hdl_) return;
     const auto it = hdl_->list_ids.find(full_path(path));
     if (it == hdl_->list_ids.end()) return;
-    build_forget(it->second);
+    core_.forget_problems(it->second);
     hdl_->list_ids.erase(it);
 }
 
 // A list's problems in the Problems tab, under its name (those it had gone).
-void App::hdl_list_problems(const std::string& full, const FileList& fl) {
+void HdlFeature::hdl_list_problems(const std::string& full, const FileList& fl) {
     u64& id = hdl_->list_ids[full];
-    if (!id) id = next_doc_id_++;
+    if (!id) id = core_.new_id();
     std::vector<BuildProblem> found;
     for (const FileListProblem& p : fl.problems) {
         BuildProblem b;
@@ -163,9 +166,9 @@ void App::hdl_list_problems(const std::string& full, const FileList& fl) {
         b.message = p.message;
         found.push_back(std::move(b));
     }
-    build_forget(id);  // (what it said before goes)
+    core_.forget_problems(id);  // (what it said before goes)
     const size_t slash = full.rfind('/');
-    builds().build_crashes(id, "File list " + full.substr(slash == std::string::npos ? 0 : slash + 1), std::move(found));
+    core_.build_crashes(id, "File list " + full.substr(slash == std::string::npos ? 0 : slash + 1), std::move(found));
 }
 
 // The working folder's file list: the one blit.opt.hdl.filelist names (a
@@ -173,8 +176,8 @@ void App::hdl_list_problems(const std::string& full, const FileList& fl) {
 // (filelist_candidates: files.f, rtl.f, ...); read again when it or a list
 // it includes has changed; null when there is none. Another machine's is
 // read on a worker (hdl_far): null until it has come.
-std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
-    const std::string* root = panel_root();
+std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path) {
+    const std::string* root = core_.open_folder();
     if (!root) return nullptr;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     HdlUi& h = *hdl_;
@@ -186,19 +189,19 @@ std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
         return h.far.fl;
     }
     // (a simulation configuration's lists, the active one's, where the project has them: .blit/sim.json)
-    if (std::shared_ptr<const FileList> sim = sv_project_list(*root, path)) return sim;
+    if (std::shared_ptr<const FileList> sim = core_.sim_project_list(*root, path)) return sim;
     const i64 rs = stamp_of(*root);
-    bool fresh = h.root == *root && h.root_stamp == rs && h.want == cfg_.hdl_filelist;
+    bool fresh = h.root == *root && h.root_stamp == rs && h.want == core_.config().hdl_filelist;
     for (const auto& [p, st] : h.stamps) fresh = fresh && stamp_of(p) == st;
     if (!fresh) {
-        h.root = *root, h.root_stamp = rs, h.want = cfg_.hdl_filelist, h.list.clear(), h.fl = nullptr, h.stamps.clear();
+        h.root = *root, h.root_stamp = rs, h.want = core_.config().hdl_filelist, h.list.clear(), h.fl = nullptr, h.stamps.clear();
         std::string found;
         if (!h.want.empty()) {  // (the one named: a path, ~/..., or a name in the working folder)
             std::string want = h.want;
             if (const char* home = SDL_getenv("HOME"); want.starts_with("~/") && home) want = home + want.substr(1);
             if (want[0] != '/') want = *root + "/" + want;
             if (fs_kind(want) == 1) found = want;
-            else notify("blit.opt.hdl.filelist names " + h.want + ", which is not there", 1);
+            else core_.notify("blit.opt.hdl.filelist names " + h.want + ", which is not there", 1);
         }
         if (found.empty()) {
             std::vector<std::string> names;
@@ -229,7 +232,7 @@ bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_w
 // ago; the texts of its files open here taken as they are in their tabs.
 // `then` runs once it has come (now, if it is fresh). False while it is
 // still to come.
-bool App::hdl_far(const std::string& root, std::function<void()> then, bool again) {
+bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bool again) {
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     HdlUi& h = *hdl_;
     bool have = false;
@@ -244,11 +247,11 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
     if (h.far_busy || (have && !again && SDL_GetTicksNS() - at < 1'000'000'000)) return have;
     // (the texts of its sources open here: as they are in their tabs)
     std::map<std::string, std::string> open;
-    for (Doc* d : open_docs())
+    for (Doc* d : core_.open_docs())
         if (!d->loading && d->ed.path.starts_with(root) && hdl_source_name(d->ed.path)) open[d->ed.path] = d->ed.buf.text(0, d->ed.buf.size());
-    std::string want = cfg_.hdl_filelist;
+    std::string want = core_.config().hdl_filelist;
     std::string front;
-    if (pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) front = pane_->doc->ed.path;
+    if (core_.front_doc() && is_remote(core_.front_doc()->ed.path)) front = core_.front_doc()->ed.path;
     HdlUi::Far had;
     {
         std::lock_guard l(h.mu);
@@ -355,7 +358,7 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
 
 // (Wake::kHdl) a design's index made again on a worker (this machine's), or
 // another machine's design read: what waited for it.
-void App::hdl_far_done() {
+void HdlFeature::hdl_far_done() {
     if (!hdl_) return;
     HdlUi& h = *hdl_;
     bool came = false;
@@ -367,11 +370,11 @@ void App::hdl_far_done() {
             h.index_files = std::move(h.index_new_files);
             h.index_new_ix = nullptr;
             h.index_busy = false;
-            dirty_ = true;
+            core_.redraw();
             came = true;
         }
     }
-    if (came) wave_names_again();  // (a state machine new in it: its waves' states named)
+    if (came) core_.wave_names_again();  // (a state machine new in it: its waves' states named)
     if (!h.far_busy) return;
     h.far_busy = false;
     std::string why;
@@ -379,21 +382,21 @@ void App::hdl_far_done() {
         std::lock_guard l(h.mu);
         why = h.far.why;
     }
-    if (!why.empty() && !h.far_then.empty()) notify(why, 1);
+    if (!why.empty() && !h.far_then.empty()) core_.notify(why, 1);
     std::vector<std::function<void()>> then = std::exchange(h.far_then, {});
     if (why.empty())
         for (auto& f : then) f();
     // (Waves opened before the design was read there: their enum states named now.)
-    if (why.empty()) wave_names_again();
-    dirty_ = true;
+    if (why.empty()) core_.wave_names_again();
+    core_.redraw();
 }
 
-bool App::hdl_far_busy() const { return hdl_ && hdl_->far_busy; }
+bool HdlFeature::hdl_far_busy() const { return hdl_ && hdl_->far_busy; }
 
 // A source's text: as it is in its tab, else as another machine's design
 // last read it, else from the disk here.
-bool App::hdl_text(const std::string& file, std::string* text) {
-    for (Doc* d : open_docs())
+bool HdlFeature::hdl_text(const std::string& file, std::string* text) {
+    for (Doc* d : core_.open_docs())
         if (!d->loading && (d->ed.path == file || full_path(d->ed.path) == file)) return *text = d->ed.buf.text(0, d->ed.buf.size()), true;
     if (is_remote(file)) {
         if (!hdl_) return false;
@@ -407,7 +410,7 @@ bool App::hdl_text(const std::string& file, std::string* text) {
     return fs_read(file, text, 16u << 20);
 }
 
-std::vector<std::string> App::hdl_far_files() {
+std::vector<std::string> HdlFeature::hdl_far_files() {
     std::vector<std::string> out;
     if (!hdl_) return out;
     std::lock_guard l(hdl_->mu);
@@ -419,16 +422,16 @@ std::vector<std::string> App::hdl_far_files() {
 // What waits for another machine's design: true (and `then` kept for when
 // it has come, which is said) when the design in front is another
 // machine's and is still to come.
-bool App::hdl_wait_far(std::function<void()> then) {
-    const std::string* root = panel_root();
+bool HdlFeature::hdl_wait_far(std::function<void()> then) {
+    const std::string* root = core_.open_folder();
     std::string r = root && is_remote(*root) ? *root : std::string();
-    if (r.empty() && pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) r = pane_->doc->ed.path.substr(0, pane_->doc->ed.path.rfind('/'));
+    if (r.empty() && core_.front_doc() && is_remote(core_.front_doc()->ed.path)) r = core_.front_doc()->ed.path.substr(0, core_.front_doc()->ed.path.rfind('/'));
     if (r.empty()) return false;
     if (hdl_far(r)) return false;
     hdl_far(r, std::move(then));
     std::string host, there;
     split_remote(r, &host, &there);
-    notify("Reading the design on " + host + "\xE2\x80\xA6");
+    core_.notify("Reading the design on " + host + "\xE2\x80\xA6");
     return true;
 }
 
@@ -436,14 +439,14 @@ bool App::hdl_wait_far(std::function<void()> then) {
 // server takes it: verible (--file_list_path, its own kind of list, which
 // has no -f: written flat into blit's cache, sources, +incdir+ and
 // +define+). (slang-server: milestone 10.)
-void App::hdl_server_args(LspServer* s) {
+void HdlFeature::hdl_server_args(LspServer* s) {
     if (s->name == "vhdl_ls") {
         // (Its libraries: where the project has no vhdl_ls.toml, a file of
         // blit's that puts every .vhd and .vhdl under the folder in library
         // work; the project's own, read after it, wins where it says.
         // Xilinx's UNISIM, where Vivado's sources of it are here, as a
         // library of a third party's: no warnings in it.)
-        const std::string* root = panel_root();
+        const std::string* root = core_.open_folder();
         if (!root || is_remote(*root)) return;
         std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  '" + *root + "/**/*.vhd',\n  '" + *root + "/**/*.vhdl',\n]\n";
         static const std::string unisim = [] {  // (Vivado's, once: data/vhdl/src/unisims beside its bin)
@@ -460,7 +463,7 @@ void App::hdl_server_args(LspServer* s) {
         if (!fs_mkdirs(dir, &err)) return;
         const std::string out = dir + "/vhdl_ls-" + std::to_string(std::hash<std::string>{}(*root)) + ".toml";
         std::string had;
-        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
+        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) core_.notify("Cannot write " + out + ": " + err, 1);
         s->env.push_back("VHDL_LS_CONFIG=" + out);
         return;
     }
@@ -480,7 +483,7 @@ void App::hdl_server_args(LspServer* s) {
         if (!fs_mkdirs(dir, &err)) return;
         const std::string out = dir + "/slang-" + std::to_string(std::hash<std::string>{}(list)) + ".f";
         std::string had;
-        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
+        if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) core_.notify("Cannot write " + out + ": " + err, 1);
         std::string cmd = R"({"command":"slang.setBuildFile","arguments":[)";
         json::quote(cmd, out);
         s->start_commands.push_back(cmd + "]}");
@@ -496,18 +499,18 @@ void App::hdl_server_args(LspServer* s) {
     if (!fs_mkdirs(dir, &err)) return;
     const std::string out = dir + "/verible-" + std::to_string(std::hash<std::string>{}(list)) + ".filelist";
     std::string had;
-    if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) notify("Cannot write " + out + ": " + err, 1);
+    if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) core_.notify("Cannot write " + out + ": " + err, 1);
     s->command.push_back("--file_list_path=" + out);
 }
 
 // The design's sources' hierarchy, made again when one of them changed.
-std::shared_ptr<const HdlIndex> App::hdl_index_now() {
+std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     HdlUi& h = *hdl_;
     {  // (another machine's design: as last read there, read again on a worker if it is not fresh)
-        const std::string* root = panel_root();
+        const std::string* root = core_.open_folder();
         std::string r = root && is_remote(*root) ? *root : std::string();
-        if (r.empty() && pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) r = pane_->doc->ed.path.substr(0, pane_->doc->ed.path.rfind('/'));
+        if (r.empty() && core_.front_doc() && is_remote(core_.front_doc()->ed.path)) r = core_.front_doc()->ed.path.substr(0, core_.front_doc()->ed.path.rfind('/'));
         if (!r.empty()) {
             hdl_far(r);
             std::lock_guard l(h.mu);
@@ -522,10 +525,10 @@ std::shared_ptr<const HdlIndex> App::hdl_index_now() {
         // folder's usual places for them, so that the Pins and Timing views
         // find the design with its .xdc or a report in front, as the
         // FPGA template lays it out: src/, rtl/, hdl/.)
-        const std::string here = full_path(pane_->doc->ed.path);
+        const std::string here = full_path(core_.front_doc()->ed.path);
         std::vector<std::string> dirs;
         if (!here.empty() && !is_remote(here)) dirs.push_back(here.substr(0, here.rfind('/')));
-        if (const std::string* root = panel_root(); root && !is_remote(*root))
+        if (const std::string* root = core_.open_folder(); root && !is_remote(*root))
             for (const char* sub : {"", "/src", "/rtl", "/hdl"})
                 if (std::ranges::find(dirs, *root + sub) == dirs.end()) dirs.push_back(*root + sub);
         for (const std::string& dir : dirs)
@@ -538,7 +541,7 @@ std::shared_ptr<const HdlIndex> App::hdl_index_now() {
     // (what is not saved yet too), by its revision; the others' by their
     // change time.
     std::map<std::string, const Doc*> open;
-    for (Doc* d : open_docs())
+    for (Doc* d : core_.open_docs())
         if (!d->loading && !d->ed.path.empty()) open.try_emplace(d->ed.path, d);
     std::vector<std::pair<std::string, std::string>> texts;  // (those to read again)
     std::map<std::string, HdlUi::Part> now;
@@ -690,10 +693,10 @@ std::vector<HdlHierRow> slang_level(json::Value list, const HdlHierRow& r) {
 
 }  // namespace
 
-void App::hdl_hierarchy() {
+void HdlFeature::hdl_hierarchy() {
     if (hdl_wait_far([this] { hdl_hierarchy(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return core_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     HdlUi& h = *hdl_;
     h.rows.clear();
     h.rows_ix = ix;
@@ -702,8 +705,7 @@ void App::hdl_hierarchy() {
     // (slang-server, where it runs for the file in front: the levels are its
     // elaborated ones, generate loops' blocks each a row; each top's first
     // level asked for in turn)
-    for (const auto& [name, server] : lsp_->commands())
-        if (name == "slang.getScope") h.slang = true;
+    if (core_.lsp_has_command("slang.getScope")) h.slang = true;
     for (const std::string& t : ix->tops) {
         HdlUi::Row r;
         r.name = r.module = r.path = t;
@@ -715,19 +717,19 @@ void App::hdl_hierarchy() {
         h.rows.back().open = !under.empty(), h.rows.back().leaf = under.empty();  // (each top's first level shown)
         h.rows.insert(h.rows.end(), under.begin(), under.end());
     }
-    find_choose_item("Design hierarchy", hdl_hier_texts(), [this](int i) {
+    core_.choose("Design hierarchy", hdl_hier_texts(), [this](int i) {
         if (!hdl_ || i < 0 || static_cast<size_t>(i) >= hdl_->rows.size()) return;
         const HdlPlace at = hdl_->rows[static_cast<size_t>(i)].at;
-        if (!at.file.empty()) go_to_place(at.file, at.line, at.col);
+        if (!at.file.empty()) core_.go_to(at.file, at.line, at.col);
     });
-    find_on_side([this](int i, bool right) { return hdl_hier_side(i, right); });
+    core_.find_on_side([this](int i, bool right) { return hdl_hier_side(i, right); });
     if (h.slang) hdl_hier_tops();
 }
 
 // (slang-server's levels: the next top not yet opened, asked for; each
 // answer asks for the one after it)
-void App::hdl_hier_tops() {
-    if (!hdl_ || !find_open_) return;
+void HdlFeature::hdl_hier_tops() {
+    if (!hdl_ || !core_.find_open()) return;
     for (size_t i = 0; i < hdl_->rows.size(); ++i)
         if (hdl_->rows[i].depth == 0 && !hdl_->rows[i].open && !hdl_->rows[i].leaf && !hdl_->rows[i].tried) {
             hdl_->rows[i].tried = true;
@@ -736,7 +738,7 @@ void App::hdl_hier_tops() {
         }
 }
 
-std::vector<std::string> App::hdl_hier_texts() {
+std::vector<std::string> HdlFeature::hdl_hier_texts() {
     std::vector<std::string> out;
     for (const HdlUi::Row& r : hdl_->rows) out.push_back(hier_text(r));
     return out;
@@ -744,7 +746,7 @@ std::vector<std::string> App::hdl_hier_texts() {
 
 // Right on a row: its level made (asked of slang-server, or read from the
 // index); Left: an open one closed, else the choice to the row it is under.
-bool App::hdl_hier_side(int index, bool right) {
+bool HdlFeature::hdl_hier_side(int index, bool right) {
     if (!hdl_ || index < 0 || static_cast<size_t>(index) >= hdl_->rows.size()) return false;
     HdlUi& h = *hdl_;
     const size_t i = static_cast<size_t>(index);
@@ -761,7 +763,7 @@ bool App::hdl_hier_side(int index, bool right) {
             for (HdlHierRow& c : under) row_params(*hh.rows_ix, outer, &c);
         }
         hh.rows.insert(hh.rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());
-        if (find_open_) find_set_rows(hdl_hier_texts(), at);
+        if (core_.find_open()) core_.find_set_rows(hdl_hier_texts(), at);
     };
     if (right) {
         if (r.open || r.leaf || h.asking >= 0) return true;
@@ -770,7 +772,7 @@ bool App::hdl_hier_side(int index, bool right) {
         std::string args = "[";
         json::quote(args, r.path);
         args += "]";
-        if (h.slang && lsp_ask_command("slang.getScope", args, [this, i, asked, put](const std::string& result, bool failed) {
+        if (h.slang && core_.lsp_ask_command("slang.getScope", args, [this, i, asked, put](const std::string& result, bool failed) {
                 if (!hdl_) return;
                 hdl_->asking = -1;
                 if (i >= hdl_->rows.size() || hdl_->rows[i].path != asked.path || hdl_->rows[i].open) return;
@@ -793,18 +795,18 @@ bool App::hdl_hier_side(int index, bool right) {
         while (end < h.rows.size() && h.rows[end].depth > r.depth) ++end;
         h.rows.erase(h.rows.begin() + static_cast<std::ptrdiff_t>(i + 1), h.rows.begin() + static_cast<std::ptrdiff_t>(end));
         r.open = false;
-        find_set_rows(hdl_hier_texts(), i);
+        core_.find_set_rows(hdl_hier_texts(), i);
         return true;
     }
     for (size_t k = i; k-- > 0;)
         if (h.rows[k].depth < r.depth) {
-            find_set_rows(hdl_hier_texts(), k);
+            core_.find_set_rows(hdl_hier_texts(), k);
             break;
         }
     return true;
 }
 
-void App::hdl_go_path(const std::string& path, const std::string& file, u32 line) {
+void HdlFeature::hdl_go_path(const std::string& path, const std::string& file, u32 line) {
     if (hdl_wait_far([this, path, file, line] { hdl_go_path(path, file, line); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     HdlPlace at;
@@ -815,9 +817,9 @@ void App::hdl_go_path(const std::string& path, const std::string& file, u32 line
     if ((!ix || !hdl_path_place(*ix, path, &at, &what)) && !file.empty()) {
         std::string f = file;
         if (f[0] != '/') {
-            const std::string* root = panel_root();
+            const std::string* root = core_.open_folder();
             std::string dump;
-            if (pane_ && pane_->doc && pane_->doc->wave) dump = WaveTabs::path(*pane_->doc->wave);
+            if (core_.front_doc() && core_.front_doc()->wave) dump = WaveTabs::path(*core_.front_doc()->wave);
             for (const std::string& dir : {dump.substr(0, dump.rfind('/') == std::string::npos ? 0 : dump.rfind('/')), root ? *root : std::string()})
                 if (!dir.empty() && fs_kind(dir + "/" + f) == 1) {
                     f = dir + "/" + f;
@@ -825,33 +827,33 @@ void App::hdl_go_path(const std::string& path, const std::string& file, u32 line
                 }
         }
         if (is_remote(f) || fs_kind(f) == 1) {
-            go_to_place(f, std::max<u32>(line, 1), 1);
+            core_.go_to(f, std::max<u32>(line, 1), 1);
             return;
         }
-        return notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
+        return core_.notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
     }
-    if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog or VHDL sources found (a file list, files.f, in the working folder)"), 1);
-    go_to_place(at.file, at.line, at.col);
-    if (what.find("not declared") != std::string::npos) notify(what, 1);
+    if (!ix || !hdl_path_place(*ix, path, &at, &what)) return core_.notify("No source declares " + path + (ix ? std::string() : ": no Verilog or VHDL sources found (a file list, files.f, in the working folder)"), 1);
+    core_.go_to(at.file, at.line, at.col);
+    if (what.find("not declared") != std::string::npos) core_.notify(what, 1);
 }
 
 // "Show the block design…": a Vivado block design (.bd) drawn, its IP
 // and its address map, in its preview (blockdesign.hpp): the one in
 // front, else one of the project's chosen.
-void App::bd_show() {
-    if (pane_->doc && pane_->doc->ed.path.ends_with(".bd")) return md_open();
-    const std::string* root = panel_root();
-    if (!root) return notify("Open the project's folder first", 1);
+void HdlFeature::bd_show() {
+    if (core_.front_doc() && core_.front_doc()->ed.path.ends_with(".bd")) return core_.markdown_view();
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("Open the project's folder first", 1);
     const std::vector<std::string> found = files_under(*root, {".bd"}, 8, 200);
-    if (found.empty()) return notify("No block design (.bd) in " + *root, 1);
+    if (found.empty()) return core_.notify("No block design (.bd) in " + *root, 1);
     auto show = [this](const std::string& path) {
-        if (!open_path(path.c_str())) return;
-        md_open();
+        if (!core_.open_file(path.c_str())) return;
+        core_.markdown_view();
     };
     if (found.size() == 1) return show(found[0]);
     std::vector<std::string> items;
     for (const std::string& f : found) items.push_back(f.substr(root->size() + 1));
-    find_choose_item("Block designs", items, [show, found](int i) {
+    core_.choose("Block designs", items, [show, found](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) show(found[static_cast<size_t>(i)]);
     });
 }

@@ -13,6 +13,8 @@
 #include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
+#include "appmatlab.hpp"
+#include "appsv.hpp"
 #include "appfpgaresults.hpp"
 #include "appslurm.hpp"
 #include "appsim.hpp"
@@ -160,7 +162,7 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     const CrashOptions crash = crash_decode().options(task, cmd);
     // (A flash's tool's command first, dim: what writes the chip, seen.)
     const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
-    const u64 doc = term_open(dir, matlab_warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
+    const u64 doc = term_open(dir, matlab().warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
     if (!doc && into->docs.empty()) remove_pane(into);  // (a split made for it, and it could not start)
     if (old) {
         Pane* p = nullptr;
@@ -383,7 +385,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     cxx_tools().cache_stats_end(doc);
     testing().junit_again();  // (a run that wrote a JUnit report: its results)
     testing().after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
-    sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
+    sv().run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {

@@ -17,6 +17,8 @@
 #include "app.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
+#include "appnotebook.hpp"
+#include "apppython.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "apprtos.hpp"
@@ -181,11 +183,11 @@ struct App::DebugUi final : Debugger::Host {
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
     bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt_session_ready(c, elf, preset, std::move(go)); }
-    std::string py_adapter(const std::string& dir, std::string* python) override { return app.py_adapter(dir, python); }
-    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.py_debug_ready(dir, std::move(then)); }
-    std::string py_debugpy_why(const std::string& remote) override { return app.py_debugpy_why(remote); }
+    std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
+    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
+    std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
     std::string python_exe(const std::string& root) override {
-        const std::optional<PyFound> py = app.py_known(root);
+        const std::optional<PyFound> py = app.python().known(root);
         return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string();
     }
     std::vector<std::string> pytest_args() override { return command_words(app.cfg_.python_pytest_args); }
@@ -507,8 +509,8 @@ void App::debug_target(std::string* program, std::string* args, std::string* cwd
 // debug_picture); else a notebook's kernel's (nb_value_at_cursor). It opens
 // in the inspector (inspect.hpp).
 void App::array_picture() {
-    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? nb_value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? notebooks().value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     notify("Working out " + expr + "\xE2\x80\xA6");
     debugui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
@@ -539,7 +541,7 @@ void App::value_table(const std::string& expr, bool plot) {
 // list, a Series) as a table, its values plotted under it.
 void App::value_plot() {
     if (!debugui_ || !debugui_->dbg.debug_python_paused()) return notify("No Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     value_table(expr, true);
 }
@@ -548,11 +550,11 @@ void App::value_plot() {
 // else a notebook's kernel's.
 void App::value_at_cursor() {
     if (debugui_ && debugui_->dbg.debug_python_paused() && !pane_->doc->nb) {
-        const std::string expr = expr_at_cursor();
+        const std::string expr = notebooks().expr_at_cursor();
         if (expr.empty()) return notify("No name at the cursor", 1);
         return value_table(expr);
     }
-    nb_value_at_cursor();
+    notebooks().value_at_cursor();
 }
 
 Debugger& App::dbg() const { return debugui_->dbg; }

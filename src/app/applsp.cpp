@@ -28,6 +28,12 @@
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appspell.hpp"
+#include "appnotebook.hpp"
+#include "apppytools.hpp"
+#include "appupdate.hpp"
+#include "apppython.hpp"
+#include "apphdl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "appreport.hpp"
 #include "appfwlibs.hpp"
@@ -684,7 +690,7 @@ App::App()
 // (Git goes before the documents do, and by then its worker has stopped: no
 // document needs to tell it anything on the way out.)
 App::~App() {
-    if (update_timer_) SDL_RemoveTimer(update_timer_);
+    if (features_) updates().timer_stop();  // (appupdate.cpp: the hourly look for a release)
     // (The wave views changed by hand since the last frame drew them: kept
     // all the same, by the views' thread before it stops.)
     waves_keep();
@@ -717,7 +723,7 @@ void App::lsp_reconcile() {
     for (const LspServer& s : all)
         if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
             here.push_back(s);
-            hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
+            hdl().hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
             cmake().server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
             clang_tools().clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
         }
@@ -817,7 +823,7 @@ void App::start_lsp() {
             return dir;
         });
         lsp_->set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
-            const std::optional<PyFound> f = py_known(root);
+            const std::optional<PyFound> f = python().known(root);
             return f ? f->exe : std::string();
         });
     }
@@ -2776,7 +2782,7 @@ void App::own_completions(u64 start, u64 cur) {
     ++a.own_serial;
     const std::string lang = file_language();
     ldscript_completions(&a.own_items);  // (a linker script's: its regions, sections and symbols, ld's words: appemb.cpp)
-    xdc_items(&a.own_items);  // (an XDC file's: the top's ports, its commands: apppins.cpp)
+    pins().xdc_items(&a.own_items);  // (an XDC file's: the top's ports, its commands: apppins.cpp)
     snippet_items(lang, &a.own_items);
     std::unordered_set<std::string> seen;
     for (const CompletionItem& it : a.own_items) seen.insert(it.label);
@@ -2843,7 +2849,7 @@ void App::request_completion(char trigger, bool again) {
         a.own = true;
         own_completions(start, cur);
         if (!filter_completions()) lsp_close(kPopCompletion);
-        nb_complete_ask(start);  // (a notebook's: its kernel's too)
+        notebooks().complete_ask(start);  // (a notebook's: its kernel's too)
         script_complete_ask(start);  // (and the plugins')
         dirty_ = true;
         return;
@@ -2865,7 +2871,7 @@ void App::request_completion(char trigger, bool again) {
     }
     a.comp_pending = true;
     lsp_->complete(cur, again ? a.comp_trigger : trigger, again);
-    nb_complete_ask(start);  // (a notebook's: its kernel's too)
+    notebooks().complete_ask(start);  // (a notebook's: its kernel's too)
     script_complete_ask(start);  // (and the plugins')
 }
 
@@ -3026,7 +3032,7 @@ bool App::periph_hover(u64 off, bool ask) {
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     const std::vector<std::string> number = number_tools().hover(off);  // (a number literal: its value in every base)
-    if (at_cursor && number.empty() && !lsp_->ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true) && ldscript_hover(off).empty() && !xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    if (at_cursor && number.empty() && !lsp_->ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true) && ldscript_hover(off).empty() && !pins().xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, *lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
@@ -3085,7 +3091,7 @@ void App::show_hover(u64 off, bool at_cursor) {
             a.hover_lines.push_back(std::move(l));
         }
     }
-    if (std::vector<std::string> port; xdc_port_info(off, &port, nullptr)) {  // (a port of the top in an XDC file: its declaration, apppins.cpp)
+    if (std::vector<std::string> port; pins().xdc_port_info(off, &port, nullptr)) {  // (a port of the top in an XDC file: its declaration, apppins.cpp)
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
         for (size_t i = 0; i < port.size(); ++i) {
             Line l;
@@ -3268,7 +3274,7 @@ void App::lsp_mouse(float x, float y) {
 void App::goto_definition() {
     Assist& a = *assist_;
     if (ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
-    if (!lsp_->ready() && xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
+    if (!lsp_->ready() && pins().xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
         if (bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         if (server_text(*pane_->doc)) notify(why_no_server(cfg_, *lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
@@ -3479,7 +3485,7 @@ void App::lsp_typed(std::string_view text) {
         if (a.comp_open) {
             if (!ident || !filter_completions()) lsp_close(kPopCompletion);
             dirty_ = true;
-        } else if (c == '.' && cfg_.lsp_completion && nb_kernel_up()) {  // (a notebook's kernel knows what a value has)
+        } else if (c == '.' && cfg_.lsp_completion && notebooks().kernel_up()) {  // (a notebook's kernel knows what a value has)
             request_completion('.');
         } else if (ident && cfg_.lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
             const u64 cur = pane_->doc->ed.cursor();
@@ -4940,7 +4946,7 @@ bool App::client_command(const std::string& command, u32 server) {
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
-        py_add_dependency(std::string(args.at(0).str()));
+        py_tools().py_add_dependency(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)
@@ -4991,7 +4997,7 @@ bool App::client_command(const std::string& command, u32 server) {
         const json::Value a0 = args.at(0);
         const std::string path(a0.is_string() ? a0.str() : a0["hierPath"].is_string() ? a0["hierPath"].str() : a0["path"].str());
         if (path.empty()) return notify("slang.showInHierarchy names no path", 1), true;
-        hdl_go_path(path);
+        hdl().hdl_go_path(path);
         return true;
     }
     return false;

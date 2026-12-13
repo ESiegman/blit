@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "scripthooks.hpp"
 #include "dired.hpp"
 #include "fsio.hpp"
@@ -135,7 +136,7 @@ bool App::dired_apply(Doc& d) {
     // follow, once asked. The project's root: its Python's, else the folder worked in.)
     std::string py_root;
     if (!is_remote(e.dir)) {
-        if (const std::optional<PyFound> py = py_known(e.dir); py && !py->root.empty()) py_root = py->root;
+        if (const std::optional<PyFound> py = python().known(e.dir); py && !py->root.empty()) py_root = py->root;
         else py_root = python_project_root(e.dir);
     }
     copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {

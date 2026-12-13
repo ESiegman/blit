@@ -146,6 +146,23 @@ class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
 class IrqShareFeature;
+class FpgaGenFeature;
+class PinsFeature;
+class TclFeature;
+class SvFeature;
+class HdlFeature;
+class PythonFeature;
+class PyToolsFeature;
+class ArchFeature;
+class PlotsFeature;
+class MatlabFeature;
+class NotebookFeature;
+class PrFeature;
+class GitMoreFeature;
+class WorksetFeature;
+class UpdateFeature;
+class InstallFeature;
+class MachineFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -164,22 +181,6 @@ bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, veri
 
 // The Markdown preview's inks for a theme (appmarkdown.cpp).
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
-
-// A row of a signal's drivers and loads from beyond its module's own lines
-// (App::hdl_drivers_text's `more`): 0 drives, 1 wired, 2 reads.
-struct HdlDriverRow {
-    u8 kind = 0;
-    std::string item, file;
-    u32 line = 0, col = 0;
-};
-
-// The design's sources, as yosys reads them (App::hdl_sources).
-struct HdlSources {
-    std::string root;  // where yosys runs, and the sources' paths are from
-    std::vector<std::string> files, incdirs, defines;
-    std::string top;   // (empty: the one yosys finds)
-    bool listed = false;  // (from the project's file list)
-};
 
 struct Options {
     const char* file = nullptr;
@@ -218,21 +219,6 @@ struct Options {
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
 std::string language_name(const std::string& id, std::span<const GrammarSource> own = {});
-
-// A project's Python, as found (apppython.cpp). For a folder on another
-// machine, the root is its whole path (ssh://host/...) and the rest are as
-// that machine names them.
-struct PyFound {
-    std::string root;      // the folder it is the Python of: the project's, or a subproject's in it
-    std::string from;      // what chose it: "chosen", "pinned", ".venv", "venv", "uv", "conda NAME", "PATH" ("": nothing, the folder not reached)
-    std::string command;   // the words that run it, for a shell (a path quoted)
-    std::string console;   // the Python console's: IPython where its environment has it, else the same
-    std::string exe;       // the interpreter itself (sys.executable): what language servers are told
-    std::string version;   // "3.12.4" ("" when it would not say)
-    bool debugpy = false;  // it has debugpy of its own
-    std::string missing;   // what would run it is not installed: "python3 is not installed on this Mac" ("": it is)
-    bool operator==(const PyFound&) const = default;
-};
 
 // One open file: its text, its colours, and where its view was left.
 struct Profile;      // (profile.hpp)
@@ -318,14 +304,6 @@ class RemoteWatch;   // the same on another machine (remotewatch.hpp)
 struct PictureInfo;  // a picture read (picturestore.hpp)
 class GrammarInstaller;  // tree-sitter grammars fetched and built (grammars.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
-
-// What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
-// the Plots tab's data tips and brushing.
-struct PlotSeries {
-    int axes = 0;
-    std::string name;
-    std::vector<double> x, y;
-};
 
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
@@ -489,7 +467,6 @@ private:
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
     bool md_busy() const;
-    bool py_busy() const;
     bool project_busy() const;
     void handle(const SDL_Event& e);
     void handle_event(const SDL_Event& e);
@@ -581,13 +558,6 @@ private:
     // offered as each is found (a message with Install on it), and listed by
     // a command; asked about on that machine, then put to the owner with
     // where it comes from, then run there.
-    void install_sync();                                            // (each turn of the loop: new ones offered)
-    void install_offer(const std::string& key, const std::string& host);
-    void install_list();                                            // the command: every one offered, to choose
-    void install_done();                                            // (Wake::kInstall: a plan or a run has ended)
-    std::string install_dump();                                     // (tests)
-    bool install_idle() const;                                      // (tests) nothing being asked about or installed
-    std::string install_plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
     std::string toast_dump();                                       // (tests) the messages on show, a button's word in brackets
     void toast_click_newest();                                      // (tests) the newest message with a button: its button
     void toast_drop(size_t i, bool taken);                          // a message out of the boxes (an offer not taken: kept with it)
@@ -608,164 +578,35 @@ private:
     bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
     // A Verilog file list's own problems, in the Problems tab under its
     // name: read as it is opened and saved (apphdl.cpp).
-    void hdl_list_check(const std::string& path);
     // The working folder's file list (files.f, rtl.f, ...), as last read
     // (null: none); and a server's command given what it says (verible's
     // --file_list_path, a flat list in blit's cache).
-    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
     // The design's hierarchy, from its sources' text (hdlindex.hpp): the
     // list's files, else the .sv and .v files beside the file in front.
     // A command lists it from each top; a hierarchical name (a wave's
     // signal, gd there) goes to the place that declares it.
-    std::shared_ptr<const HdlIndex> hdl_index_now();
-    bool hdl_far(const std::string& root, std::function<void()> then = {}, bool again = false);  // another machine's design read (false: still to come; again: read once more first)
-    void hdl_list_problems(const std::string& list, const struct FileList& fl);
-    void file_gone(const std::string& path);  // apphdl.cpp: a file no longer on disk: the problems found in it (a file list's) gone
-    void hdl_far_done();                                                     // (Wake::kHdl)
-    bool hdl_far_busy() const;
-    bool hdl_wait_far(std::function<void()> then);  // (true: the design is another machine's, still to come; then run once it has)
-    bool hdl_text(const std::string& file, std::string* text);
-    std::vector<std::string> hdl_far_files();  // another machine's design's sources, as last read  // a source's text: its tab's, another machine's as read, else the disk's
-    void hdl_hierarchy();
-    std::vector<std::string> hdl_hier_texts();
-    bool hdl_hier_side(int index, bool right);
-    void hdl_hier_tops();
-    void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
-    void hdl_server_args(LspServer* s);
-    void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
     // configurations (.blit/sim.json) and the active one's file lists, runs
     // and regressions, a run's log, assertions and functional coverage,
     // UVM's structure, constraints, register maps, an X traced back.
-    struct SvUi;
-    std::shared_ptr<SvUi> svui_;
-    SvUi& sv_ui();
-    std::shared_ptr<const struct FileList> sv_project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
-    void sv_config_pick();
-    void sv_config_edit();
-    void sv_run_ask();
-    void sv_run(const std::string& test, const std::string& seed);
-    void sv_run_ended(u64 doc, int status);  // (build_ended: a run's terminal has ended)
-    void sv_regress_pick();
-    void sv_regress_start(const std::string& file);
-    void sv_regress_jobs(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
-    void sv_regress_next();
-    void sv_regress_stop();
-    void sv_regress_runs();
-    void sv_regress_fill();
-    void sv_regress_compare(const std::string& kept);
-    void sv_log_pick();
-    void sv_log_open(const std::string& path, const std::string& title = {}, u32 at = 0);  // (at: the log's line, from 1, the cursor goes to)
-    void sv_log_fill(Doc& d, u32 at = 0);
-    void sv_log_diff(const std::string& a, const std::string& b);
-    void sv_asserts_show(const std::string& output, const std::string& from);
-    void sv_asserts_here();
-    void sv_waves_flag();  // (the assertions' failures over the waves on show)
-    void sv_cov_pick();
-    void sv_cov_load(const std::string& path);
-    void sv_cov_fill(Doc& d);
-    void sv_cov_cross(size_t group, size_t point);
-    void sv_cov_marks(FrameDesc& fd);  // (each frame) a coverpoint's coverage after its line
-    std::vector<struct SvFile> sv_sources();
-    void sv_uvm_classes();
-    void sv_uvm_factory();
-    void sv_uvm_config_db();
-    void sv_uvm_tlm();
-    void sv_rand_here();
-    void sv_rand_preview(u64 doc);
-    void sv_rand_refill(Doc& d);
-    void sv_rand_explain(const std::string& output, const std::string& from);
-    void sv_regs_pick();
-    void sv_regs_open(const std::string& path);
-    void sv_regs_write(bool header);
-    void sv_xtrace();
-    void sv_why(const std::string& path = {}, i64 at = -1);  // why a signal has its value at the waves' cursor (or at a time)
-    void sv_flow();                                       // the handshakes' valid/ready throughput over the waves
-    void sv_pipeline();                                   // the pipeline diagram (.blit/pipeline.txt names its stages)
-    void sv_explain(const std::string& property = {});    // why the failed assertion failed: the values whose flip makes it pass
-    std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place (apptest.cpp)
-    bool sv_key(const SDL_KeyboardEvent& k);
-    void sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
-    void sv_fill(Doc& d, struct SvOut& o, i64 line = -1);
-    const struct SimConfigs* sv_configs(const std::string& root, std::string* why);
-    Doc* sv_tab(const std::string& title, u8 kind);
-    std::string sv_dump();
-    bool sv_busy() const;
     // A Verilog source checked as it is opened and saved (apphdlcheck.cpp):
     // blit's own checks (latches, = and <= in the wrong blocks), the
     // design's instances against their modules' ports, and Verilator's (or
     // verible's) lint on a worker; instances made and their ports connected.
-    struct HdlCheckUi;
-    std::shared_ptr<HdlCheckUi> hdlcheck_;
-    void hdl_source_check(const std::string& path);
-    void hdl_lint_done();  // (Wake::kHdlLint)
-    void hdl_insert_instance();
-    void hdl_connect_ports(bool all);
-    // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
-    // written, marked in the gutter and run.
-    void hdl_mark_debug();
-    void hdl_ila_setup();
-    void hdl_testbench();
-    void hdl_run_testbench(const std::string& which = {});
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
-    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
-    bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
-    void fpga_clock_wizard();
-    void fpga_ip_regenerate();
-    void fpga_import_xpr();
-    struct FpgaGenUi;
-    std::shared_ptr<FpgaGenUi> fpgagen_;
-    // The path map between the sources and the waves (apphdlwave.cpp): a
-    // signal of the source added to a wave tab, its drivers and loads, the
-    // values at the wave cursor after the source's lines.
-    struct HdlWaves;
-    std::shared_ptr<HdlWaves> hdlw_;
-    struct WaveView* hdl_wave(Pane** pane, size_t* tab);
-    const struct HdlWaveMap* hdl_wave_map(struct WaveView& v, u64 doc, std::shared_ptr<const struct HdlIndex> ix = nullptr);
-    void hdl_wave_add(const std::string& module, const std::string& name);
     void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
-    void hdl_wave_add_here();
-    bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
-    void hdl_drivers(const std::string& module, const std::string& name);       // through the design (apphdlnet.cpp), else as hdl_drivers_text
     // The lines of its module that name it; with `more` (through the design): those rows too, among them.
-    void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
-    void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
-    bool hdl_net_busy() const;
-    void hdl_flat_netlist(std::function<void(App&, std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
-    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
-    bool hdl_sources(HdlSources* out);
-    void hdl_drivers_here();
-    void hdl_drivers_path(const std::string& path);
-    void hdl_wave_marks(FrameDesc& fd);
     // A module's signal at the wave cursor, its bits (the instance the row
     // chosen there is of, else the first): false with no wave tab or no such
     // signal in it. *key changes when the cursor, the row chosen or what is read does.
-    bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
-    void schematic_wave_follow();  // (each frame) a state machine on show lit at the state the waves' cursor is in
-    std::string hdl_wave_marks_dump();
     // A Verilog design's schematic (appschematic.cpp): yosys makes its
     // netlist from the project's file list (or the file's folder) on a
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)
-    void schematic_here();  // the module the cursor is in, the signal or instance at the cursor chosen
-    void schematic_done();                         // (Wake::kSchematic)
-    bool schematic_key(const SDL_KeyboardEvent& k);
-    bool schematic_idle() const;                   // (tests) nothing being made
-    std::string schematic_dump();                  // (tests) the tab in front's schematic
-    bool schematic_click(Doc& d, float px, float py);  // a click on a node (window pixels): it chosen
-    bool schematic_node_at(const std::string& name, float* x, float* y);  // (tests) where a node is in the window, in points
-    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
-    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
-    void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
-    void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
-    struct SchUi;
-    std::shared_ptr<SchUi> schui_;
-    std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs (apphdlnet.cpp)
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
     bool debug_board_stopped();
@@ -1004,9 +845,6 @@ private:
         bool rule = false;
     };
     void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
-    void nb_complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor (appnotebook.cpp)
-    void nb_complete_answer(Doc& d, const std::string& json);
-    bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
     // Ghost text (LSP 3.18's textDocument/inlineCompletion: applsp.cpp):
@@ -1233,7 +1071,6 @@ private:
     void docs_search();
     void docs_url(const std::string& url, bool known_host = false);
     bool sphinx_lookup(const std::string& name);
-    bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
     bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
@@ -1242,28 +1079,6 @@ private:
     bool markdown_outline();
     struct ManJob;
     void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
-    // The Plots tab (appplots.cpp): what Python processes blit starts show.
-    void plots_start();
-    void matlab_helpers();
-    void plots_take();  // (Wake::kPlots)
-    void plots_show(bool make);
-    bool plots_key(const SDL_KeyboardEvent& k);
-    void plots_size();
-    bool plots_dump(std::string* out);
-    // A live matplotlib figure (its process going on): dragged in an axes it
-    // pans, the wheel zooms about the mouse, two clicks go back home; the
-    // mouse over it says where it is in the data. True: the Plots tab took it.
-    bool plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py);
-    bool plots_mouse_motion(float px, float py, bool held);
-    bool plots_mouse_up();
-    // (Its data tips and brushing: what its axes draw.)
-    const std::vector<PlotSeries>& plots_series(size_t fig);
-    size_t plots_brushed(std::vector<double>* xs, std::vector<double>* ys);
-    long matlab_pid() const;  // (the MATLAB kept running's process, 0 none)
-    bool plots_wheel(Pane& pane, float y, float mx, float my);
-    std::string plots_axes_dump();
-    struct Plots;
-    std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
     // "Search the documentation": what each row of its list opens (the
     // DevDocs sets', the docsets' entries, then the man pages), once read.
@@ -1282,11 +1097,8 @@ private:
     bool lsp_waiting() const;  // a file waits for its server (its project's environment)
     std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
-    // Pull requests, through gh (apppr.cpp).
     std::string git_root() const;
     std::string git_folder() const;
-    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
-    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
     std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
@@ -1300,22 +1112,9 @@ private:
     // JSON as a tree (appjson.cpp).
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
-    // The Machine tab (appmachine.cpp).
-    struct MachineUi;
-    std::shared_ptr<MachineUi> machine_ui_;
-    std::string machine_killed_;  // (the tests: the last K's pid and signal)
-    void machine_choose();
-    void machine_open(const std::string& host);
-    bool machine_busy() const;
-    void machine_done();
-    void machine_fill(Doc& d);
-    void machine_marks(FrameDesc& fd);  // (each frame) the Machine tab's meters and strips, painted over their cells
+    // Bars and sparklines of block characters, painted as the Machine tab paints its meters (app.cpp).
     void glyph_marks(FrameDesc& fd);    // (each frame) bars and sparklines of block characters in blit's own reports, painted over their cells
     void glyph_line(std::string_view text, int x0, int y, int cw, int ch);  // (one line's, from the left of its column 0)
-    bool machine_key(const SDL_KeyboardEvent& k);
-    void machine_shown();
-    std::string machine_dump(const std::string& arg);
-    void machine_wait(u64 n);
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     // LaTeX and Typst (apptex.cpp).
@@ -1415,53 +1214,17 @@ private:
     bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
-    void pr_list();
-    void pr_menu(i64 n);
-    void pr_checkout(i64 n);
-    void pr_changes(i64 n);
-    void pr_comments(i64 n, bool show);
-    void pr_comment_menu(size_t i);
-    void pr_review(i64 n, const std::string& kind);
-    void pr_marks(FrameDesc& fd);
-    void pr_tab(i64 n);
-    void pr_tab_fill(i64 n, const std::string& view);
-    bool pr_tab_key(const SDL_KeyboardEvent& k);
-    i64 pr_here();
-    void pr_tell(const std::string& what);
-    void pr_pending_add();
-    void pr_pending_submit();
-    void pr_create();
-    std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
-    std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
-    struct PrBranch {
-        std::string key, state;  // (root and branch, as last asked; what gh said)
-        u64 at_ns = 0;
-        bool asking = false;
-    } pr_branch_;
-    std::string pr_dump();
-    std::shared_ptr<struct PrUi> pr_;
     // Dev containers (appcontainer.cpp).
-    // Updates (appupdate.cpp).
+    // What this blit is (appupdate.cpp has it: UpdateFeature).
     static std::string version();
 public:
     static std::string build_line();  // "blit 1.2.3 · Linux x86_64 · GCC 16.1": --version, --info, About blit
 private:
-    static std::string manual_dir();  // blit's own manual (docs/*.md) beside the program, or the sources'; "" none
-    void manual_open(const std::string& page);  // a page of it ("" the first, "commands" ...) in the Markdown preview (appupdate.cpp)
-    void manual_help(const std::string& topic);  // :help TOPIC
-    void keys_show();   // every command's keys as they are now, in a tab
-    void about_show();  // what this blit is (with a button that copies it)
-    void update_check(bool asked);
+    void keys_show();   // every command's keys as they are now, in a tab (appcommands.cpp)
     // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
     // off as the setting is; at the start, a crash since the last offered.
-    void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
-    void update_verified(const std::string& version, const std::string& where, const std::string& file);
-    void update_install(const std::string& version, const std::string& where, const std::string& file);
-    void update_tick();  // (the hourly timer's: a day since the last look, looked again)
-    bool update_busy_ = false;
-    SDL_TimerID update_timer_ = 0;
     // The settings screen (appsettings.cpp).
     void settings_open();
     void settings_lay(Doc& d);
@@ -2087,22 +1850,6 @@ private:
     // folders' dependency matrix, the code against a sketch of its
     // architecture, the hotspot map, docs' code references that went stale,
     // and decision records with the code that cites them.
-    struct ArchUi;
-    ArchUi& arch_ui();
-    std::shared_ptr<ArchUi> arch_;
-    u64 arch_gen_ = 0;
-    void arch_history(std::function<void(App&)> then);
-    std::string arch_note(const std::string& path);
-    void arch_report(const std::string& name, const std::string& text);
-    void arch_coupling_show();
-    void arch_dsm_show();
-    void arch_reflexion_show();
-    void arch_link(const std::string& link);
-    void arch_hotspots_show();
-    void arch_hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
-    void arch_docs_check();
-    void arch_adr_go();
-    void arch_adr_cited();
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
     void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
     void lsp_rename_preview();       // a rename whose edits are a results tab first
@@ -2344,21 +2091,6 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    // (appworkset.cpp) A working set per branch: the files and places
-    // visited while each branch was checked out; the tree and Go to file
-    // narrowed to them; brought back when the branch is.
-    struct WorkSetUi;
-    std::shared_ptr<WorkSetUi> workset_;
-    void workset_note();                     // (each frame) the file and place in front, a visit
-    void workset_status();                   // (git's status read) another branch: its set brought back (offered, when the switch was not blit's)
-    void workset_bring(const std::string& was);  // its files opened, the latest in front at its place
-    void workset_goto();                     // Go to a file of the branch's working set…
-    void workset_narrow();                   // the tree narrowed to it, or not
-    void workset_forget();                   // this branch's set forgotten
-    std::vector<std::string> workset_files();  // (Go to file) this branch's files, full paths, the latest first
-    std::string workset_dump();              // (tests) the branch and its files and places
-
-    void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
@@ -2545,35 +2277,6 @@ private:
     std::optional<BuildTask> rtt_config(const std::string& name);
     std::shared_ptr<StreamTab> stream_here(Doc** doc = nullptr, bool say = true);
     std::string rtt_dump();
-    // The project's Python (apppython.cpp): one for each project folder and
-    // subproject, found on a worker and kept; everything that runs Python
-    // takes it. py_known: a folder's, if it is known (else it is looked for,
-    // and py_gen_ counts up when it comes); py_when: `then` run once it is
-    // known (at once, if it is). py_wait: the same from a worker thread,
-    // which waits for it: the words that run it there.
-    struct PyUi;
-    std::optional<PyFound> py_known(const std::string& dir);
-    void py_when(const std::string& dir, std::function<void()> then);
-    static std::string py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found = nullptr);
-    std::string py_top(const std::string& dir) const;
-    std::shared_ptr<PyUi>& py_ui();
-    void py_sync();
-    void py_heard(const std::string& dir);  // (something changed on disk in it)
-    void py_again(bool full);                // every folder's looked at again (full: its interpreter asked again too)
-    void py_pin();                           // (blit.opt.python.interpreter changed)
-    void py_choose();
-    std::string py_status(const Doc& d, bool* missing = nullptr);  // (missing: what would run it is not installed, and that is what it says)
-    std::string py_session_text(const std::string& folder);
-    void py_session_take(const std::vector<std::pair<std::string, std::string>>& chosen);
-    // debugpy for a program's folder: the project's Python's own, or blit's
-    // copy fetched for that machine; false while that is being had (then
-    // `then` runs). py_adapter: the command that starts debugpy's adapter.
-    bool py_debug_ready(const std::string& dir, std::function<void()> then);
-    std::string py_adapter(const std::string& dir, std::string* python);
-    std::string py_debugpy_why(const std::string& remote);
-    std::string py_dump();
-    void py_settle();
-    u64 py_gen_ = 1;  // counts up whenever a folder's Python has been found (or found to be another)
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
@@ -2581,151 +2284,28 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    // Jupyter notebooks (appnotebook.cpp).
-    bool nb_load(Doc& d);
-    void mlx_load(Doc& d);
-    // The MATLAB kept running, for runs and at its prompt for blit's own
-    // MATLAB features (appmatlab.cpp, matlabui.hpp): the command window, the
-    // workspace, the path, figures, a script's %% sections (appmatlabui.cpp).
-    struct MatlabUi;
-    MatlabUi& matlab_ui();
-    void matlab_tick();
-    int matlab_wait_ms() const;
-    void matlab_stop();
-    void matlab_start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
-    std::string matlab_far_figure(const std::string& there);
-    std::string matlab_there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
-    std::string matlab_here(const std::string& path) const;   // and back, as blit names it
-    void matlab_take();
-    void matlab_fail(const std::string& why);
-    void matlab_pump();
-    std::string matlab_warm(const std::string& cmd, const std::string& dir) const;
-    std::string matlab_dump() const;
-    void matlab_settle(u64 limit_ms);
-    void matlab_answered(u64 limit_ms);
-    // Code run at its prompt (where the prompt is: the base workspace, or the
-    // debugger's frame); what it says back given to `each` as it comes. Its id.
-    std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each);
-    // One of blit_session's questions ("vars", "value", "path", ...): its JSON answer, or why not.
-    void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
-    void matlab_raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
-    void matlab_interrupt();
-    void matlab_stopped();  // (it has stopped in its debugger: where, said)
-    // The command window.
-    void matlab_console();
-    void matlab_console_fill(bool to_input);
-    void matlab_console_line();
-    void matlab_console_state();
-    void matlab_console_said(const std::string& text, u8 style, const std::string& link = {});
-    void matlab_command(const std::string& line, bool shown = true, std::function<void(int status)> ended = {});
-    void matlab_console_enter(const std::string& typed);
-    void matlab_main_pane();
-    static void matlab_read_history(MatlabUi& u);
-    bool matlab_console_doc(const Doc& d) const;
-    bool matlab_console_key(const SDL_KeyboardEvent& k);
-    bool matlab_console_text(const char* text);
-    void matlab_send_lines();
-    std::string matlab_console_dump() const;
-    // The workspace, a value, the path, functions that shadow MATLAB's.
-    void matlab_workspace();
-    void matlab_workspace_shown(const std::string& json);
-    void matlab_value(const std::string& name, const std::string& slice = {});
-    void matlab_path();
-    void matlab_path_add();
-    void matlab_path_save();
-    void matlab_shadows();
-    // Its debugger's stops, the release, figures, live scripts, viewers.
-    void matlab_stop_on(int what);  // 0 errors, 1 warnings, 2 NaN or Inf: on or off
-    void matlab_release_pick();
-    void matlab_restart();
-    void matlab_figure_asked(long pid);
-    bool plots_current(std::string* name, long* pid, std::string* path, std::string* title);  // (appplots.cpp) the figure the Plots tab shows
-    void matlab_export_figure();
-    void matlab_publish(const std::string& format);
-    void matlab_import_mlx();
-    void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
-    void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
-    void matlab_test_diff_show(const std::string& name, const std::string& message);
-    bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
-    std::string nb_json(Doc& d);
-    bool nb_new(Doc& d);
     std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
     void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
-    void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
-    static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
-    bool nb_run_cell();
-    bool nb_matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
-    bool nb_matlab_begin(Doc& d);
-    void nb_matlab_said(u64 doc, u64 key, const MatlabSaid& e);
-    // The cells of a script with "# %%" (a notebook's, or any): run and
-    // stay, run those above or from here down, insert, delete, move, split,
-    // merge, make code or Markdown, go to the next or the one before, and
-    // clear a notebook's outputs (appnotebook.cpp; nb_cell_dump for the tests).
-    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll, kBrowser };
-    bool nb_cell(CellOp op);
-    std::string nb_cell_dump();
-    void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
-    void nb_value_at_cursor(bool picture = false);
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
-    std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
-    void nb_value_shown(Doc& d, const std::string& json_line);
-    void nb_variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
-    void nb_variables_shown(Doc& d, const std::string& csv);
-    bool nb_key(const SDL_KeyboardEvent& k);
-    void nb_marks(FrameDesc& fd);
-    std::string nb_dump();
-    std::string nb_cells_dump();
-    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
-                  std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) const;
-    bool nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 count);
-    // Its kernel (kernel.hpp): cells run in it, their outputs put in the model.
+    // The notebook tab a tab is of (itself, or the one whose view it is: appmarkdown.cpp).
     Doc* nb_of(Doc& d);
-    void nb_queue(Doc& d, const std::vector<size_t>& cells);
-    bool nb_start(Doc& d);
-    void nb_next(Doc& d);
-    void nb_run_all();
-    // Stale cells: a cell that read a name another cell has written since it
-    // ran (the kernel says each statement's names); "Run the stale cells"
-    // runs them and those that read what they write; the code behind a
-    // cell's result gathered into a new script (appnotebook.cpp).
-    std::vector<size_t> nb_stale_cells(Doc& d, size_t after = ~size_t{0});
-    void nb_run_stale();
-    void nb_gather();
-    void nb_interrupt();
-    void nb_restart();
-    void nb_choose_kernel();  // "Choose the notebook's kernel…": blit's own, a Jupyter kernelspec, a Jupyter server's
-    void nb_use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel);
-    void nb_jupyter_read(Doc& d);
-    void nb_jupyter_keep(Doc& d);
-    void nb_sync();
-    int nb_wait_ms() const;  // (a running cell's outputs, put in the model a few times a second: until the next)
-    void nb_tick();
-    void nb_forget(const Doc& d);
-    bool nb_kernel_wait(bool started);
-    bool nb_kernel_end_wait();
-    std::string nb_kernel_dump();
-    std::string nb_kernel_status(Doc& d, bool* lost);
-    std::string nb_host_down(const Doc& d);
-    void nb_connections();  // (a connection has come up or gone: a kernel that went with it, said)
     // Its view (appmarkdown.cpp): the notebook drawn beside its script.
     void nb_view_toggle();
     bool nb_command_mode();  // (Escape in a notebook's script: the keyboard to its view, where Jupyter's command keys act on the cell)
     void nb_view_close(u64 source);
     std::string nb_view_dump();
     bool nb_view_point(u32 row, float* x, float* y);
-    std::vector<GridNote> nb_notes_[kMaxViews];
     // Projection boxes (appproj.cpp): a Python function's example call run
     // as typing pauses, the values each line set beside it.
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
     // from: each run kept with what it read and wrote (appprov.cpp).
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
-    u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
     // uses too: Ctrl+` shows it with the keyboard on its terminal, and
     // with the keyboard there hides it and gives the keyboard back to the
@@ -3000,6 +2580,23 @@ private:
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
+    FpgaGenFeature& fpga_gen();
+    PinsFeature& pins();
+    TclFeature& tcl();
+    SvFeature& sv();
+    HdlFeature& hdl();
+    PythonFeature& python();
+    PyToolsFeature& py_tools();
+    ArchFeature& arch();
+    PlotsFeature& plots();
+    MatlabFeature& matlab();
+    NotebookFeature& notebooks();
+    PrFeature& prs();
+    GitMoreFeature& git_more();
+    WorksetFeature& workset();
+    UpdateFeature& updates();
+    InstallFeature& installs();
+    MachineFeature& machine();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3041,7 +2638,6 @@ private:
     void build_create();
     u64 build_terminal(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
     // The Tests tab, test runs and their marks in the text (apptest.cpp).
-    void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
     // A fault located (spectrum-based, Ochiai): each test run alone with
     // coverage, and the lines the failing ones ran and the passing ones did
     // not, most suspect first, as a heat on the line numbers; a test's
@@ -3064,26 +2660,8 @@ private:
     // listed, a pytest fixture's definition, a notebook's outputs kept out of
     // commits, a program run under Valgrind's memcheck, a commit stopped by
     // its pre-commit hook done again with the hook's fixes.
-    struct PyTools;
-    std::shared_ptr<PyTools> pytools_;
-    PyTools& pytools();
-    void py_packages();
-    void py_packages_fill(u64 doc, const std::string& root, const std::string& said, bool ok);
-    void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
-    void py_build_dist();
-    void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
-    static bool py_wheel_list(const std::string& dir, const std::string& path, std::string* out);  // (on a worker)
-    void py_wheel_show(const std::string& path, bool ok, const std::string& listed);
-    void py_fixture_goto();
-    void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
-    void valgrind_run();
-    void valgrind_take(const std::string& xml, const std::string& dir);
-    void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
-    void git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root);  // (there is a hook: what it said, in a tab)
-    void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
     // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
-    std::string pytools_dump(const std::string& what);
     void panel_show_tests();
     std::string build_root() const;
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
@@ -3170,34 +2748,12 @@ private:
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
     std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
     u64 git_asked_ = 0;
-    // (appgitmore.cpp) The reflog, undoing the last git action, fixups and
-    // autosquash, patches out and in, CI on the status bar.
-    void git_reflog();
-    void git_reflog_entry(const std::string& full, const std::string& said);
-    void git_reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label);
-    void git_undo();
-    void git_fixup_pick();
-    void git_fixup(const std::string& commit, bool squash);
-    void git_autosquash();
-    void git_patches_out();
-    void git_patches_in();
-    // The Git tab's actions as commands, on what is in front or asked
-    // for: abort what is under way, delete a branch, discard the file's
-    // changes, a stash applied, popped, dropped or shown; and the
-    // interactive rebase's base, from the branches or the last commits.
-    void git_abort();
-    void git_branch_delete_pick();
-    void git_discard_front();
-    void git_stash_pick(const std::string& verb);
-    void git_rebase_onto_pick();
     // (appgit.cpp) A change of branch asked for here lately (not in a
     // terminal), taken; the kind of server origin is on (git.forge and
     // git.forges, else as its URL says: forge_of).
     void git_switch_mark();
     bool git_switched_here();
     std::string git_forge() const;
-    void ci_failed_logs();
-    std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
@@ -3973,8 +3529,6 @@ private:
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
     std::shared_ptr<DebugUi> debugui_;
     std::shared_ptr<BuildUi> buildui_;
-    std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
-    std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.
@@ -4018,60 +3572,10 @@ private:
     // each set against the task's run before (kept in blit's cache).
     // The Tcl console (apptcl.cpp, tclsession.hpp): a tool's Tcl shell kept
     // running in the project's folder, and its tab.
-    struct TclUi;
-    std::shared_ptr<TclUi> tclui_;
-    void tcl_open();
-    void tcl_start(size_t which);
-    void tcl_open_checkpoint();
-    void tcl_tab();
-    void tcl_fill(bool to_input);
-    void tcl_line();
-    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet = {});
-    void tcl_enter();
-    void tcl_command(const std::string& cmd);
-    void tcl_sync();
-    std::map<std::string, i64> tcl_reports(const std::string& dir);
-    void tcl_reports_taken(const std::string& cmd, const std::string& output);
-    void tcl_object_go(const std::string& name, const std::string& kind);
-    void tcl_complete();
-    bool tcl_doc(const Doc& d) const;
-    bool tcl_key(const SDL_KeyboardEvent& k);
-    bool tcl_text(const char* text);
-    void tcl_send_lines();
-    void tcl_end();
-    bool tcl_busy() const;
-    int tcl_wait_ms() const;  // (till the running command's time on show is a second on)
-    std::string tcl_dump() const;
-    bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
-    void tcl_warm_take();
     // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
     // constraint files set for them, the checks, the package's balls.
-    struct PinsUi;
-    std::shared_ptr<PinsUi> pinsui_;
-    void pins_show();
-    bool pins_prepare(std::string* why);
-    void pins_saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
     // An XDC file's names and the RTL (apppins.cpp): the top's port at an
     // offset (its hover's lines, its place), gd to it, its completions.
-    const HdlModule* xdc_top(std::shared_ptr<const HdlIndex>* keep);
-    bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at);
-    bool xdc_goto_port(bool say);
-    void xdc_items(std::vector<CompletionItem>* out);
-    void pins_read_all();
-    void pins_fill(i64 line);
-    bool pins_ball_here(u32* row, u32* col);
-    void pins_info();
-    bool pins_doc(const Doc& d) const;
-    void pins_assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
-    bool pins_key(const SDL_KeyboardEvent& k);
-    bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
-    const PinCell* pins_cell_at(u64 off);
-    void pins_from_vivado();
-    void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
-    bool pins_busy() const;
-    std::string pintab_dump();
-    bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
-    bool tcl_vivado_running() const;  // (apptcl.cpp) a Vivado session runs here
     // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
@@ -4087,8 +3591,6 @@ private:
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     std::shared_ptr<RemoteUi> remote_;
-    struct InstallUi;
-    std::shared_ptr<InstallUi> install_;
     // Saving as root (appdesktop.cpp): the file in front written by pkexec,
     // sudo or a Mac's administrator prompt, on a thread; and the system's
     // own dialogs for opening and saving (files.native_dialogs).
@@ -4128,8 +3630,6 @@ private:
     std::string ime_dump() const;  // (tests)
     struct CompareUi;
     std::shared_ptr<CompareUi> compare_;
-    struct HdlUi;
-    std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)

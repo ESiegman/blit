@@ -24,6 +24,22 @@
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
+#include "appmachine.hpp"
+#include "appinstall.hpp"
+#include "appupdate.hpp"
+#include "appworkset.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "apparch.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
+#include "appfpgagen.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -612,7 +628,7 @@ void App::commands_create() {
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
     own("Open init.lua", {}, [this] { open_config(); });
-    own("Check for updates", {}, [this] { update_check(true); });
+    own("Check for updates", {}, [this] { updates().check(true); });
     own("Choose a theme\xE2\x80\xA6", {}, [this] { theme_choose(); });
     sent("Quit", {key(SDLK_Q, kP)});
     // Finding.
@@ -799,29 +815,29 @@ void App::commands_create() {
     sent("Go back", {mac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
-    own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
     own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
     own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
-    own("Show the schematic", {}, [this] { schematic_open(); });
-    own("Show the state machines", {}, [this] { schematic_open(true); });
-    own("Show the name at the cursor in the schematic", {}, [this] { schematic_here(); });
+    own("Show the schematic", {}, [this] { hdl().schematic_open(); });
+    own("Show the state machines", {}, [this] { hdl().schematic_open(true); });
+    own("Show the name at the cursor in the schematic", {}, [this] { hdl().schematic_here(); });
     own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); });
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
-    own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
-    own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl_blocks_show(); });
-    own("Show the clock domains and their crossings", {}, [this] { hdl_cdc_show(); });
-    own("Show the block design\xE2\x80\xA6", {}, [this] { bd_show(); });
-    own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
-    own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
+    own("Show the design hierarchy", {}, [this] { hdl().hdl_hierarchy(); });
+    own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl().hdl_blocks_show(); });
+    own("Show the clock domains and their crossings", {}, [this] { hdl().hdl_cdc_show(); });
+    own("Show the block design\xE2\x80\xA6", {}, [this] { hdl().bd_show(); });
+    own("Add the signal at the cursor to the waves", {}, [this] { hdl().hdl_wave_add_here(); });
+    own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl().hdl_drivers_here(); });
     // SystemVerilog verification (appsv.cpp).
-    own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv_config_pick(); });
-    own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
-    own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
-    own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
+    own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); });
+    own("Edit the simulation configurations", {}, [this] { sv().config_edit(); });
+    own("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); });
+    own("Profile the simulation (Verilator)", {}, [this] { sv().profile(); });
     own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_pkg().cores_show(); });
     own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { builds().build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
@@ -833,45 +849,45 @@ void App::commands_create() {
     own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_pkg().core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_pkg().deps_fetch(); });
-    own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
-    own("Stop the regression", {}, [this] { sv_regress_stop(); });
-    own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });
-    own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv_log_pick(); });
-    own("Show the assertions", {}, [this] { sv_asserts_here(); });
-    own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv_cov_pick(); });
-    own("Show the UVM class hierarchy", {}, [this] { sv_uvm_classes(); });
-    own("Show the UVM factory overrides", {}, [this] { sv_uvm_factory(); });
-    own("Trace uvm_config_db's sets and gets", {}, [this] { sv_uvm_config_db(); });
-    own("Show the UVM TLM connections", {}, [this] { sv_uvm_tlm(); });
-    own("Show the constraints of the class at the cursor", {}, [this] { sv_rand_here(); });
-    own("Open a register map\xE2\x80\xA6", {}, [this] { sv_regs_pick(); });
-    own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
-    own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
-    own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
-    own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv_why(); });
-    own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv_flow(); });
-    own("Show the files that change together", {}, [this] { arch_coupling_show(); });
-    own("Show the dependency structure matrix", {}, [this] { arch_dsm_show(); });
-    own("Check the architecture against its sketch", {}, [this] { arch_reflexion_show(); });
-    own("Show the hotspot map", {}, [this] { arch_hotspots_show(); });
-    own("Check the docs' code references", {}, [this] { arch_docs_check(); });
-    own("Go to the decision record named here", {}, [this] { arch_adr_go(); });
-    own("Show the code that cites this decision", {}, [this] { arch_adr_cited(); });
-    own("Show the pipeline diagram from the waves", {}, [this] { sv_pipeline(); });
-    own("Explain the failed assertion in the waves", {}, [this] { sv_explain(); });
-    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
-    own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
-    own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
-    own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
-    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_import_xpr(); });
-    own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_clock_wizard(); });
-    own("Regenerate the IP (.xci)", {}, [this] { fpga_ip_regenerate(); });
-    own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
-    own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
-    own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Run a regression\xE2\x80\xA6", {}, [this] { sv().regress_pick(); });
+    own("Stop the regression", {}, [this] { sv().regress_stop(); });
+    own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv().regress_runs(); });
+    own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv().log_pick(); });
+    own("Show the assertions", {}, [this] { sv().asserts_here(); });
+    own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv().cov_pick(); });
+    own("Show the UVM class hierarchy", {}, [this] { sv().uvm_classes(); });
+    own("Show the UVM factory overrides", {}, [this] { sv().uvm_factory(); });
+    own("Trace uvm_config_db's sets and gets", {}, [this] { sv().uvm_config_db(); });
+    own("Show the UVM TLM connections", {}, [this] { sv().uvm_tlm(); });
+    own("Show the constraints of the class at the cursor", {}, [this] { sv().rand_here(); });
+    own("Open a register map\xE2\x80\xA6", {}, [this] { sv().regs_pick(); });
+    own("Write the register map as a UVM package", {}, [this] { sv().regs_write(false); });
+    own("Write the register map as a C header", {}, [this] { sv().regs_write(true); });
+    own("Trace the X at the waves' cursor back", {}, [this] { sv().xtrace(); });
+    own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv().why_failed(); });
+    own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv().flow(); });
+    own("Show the files that change together", {}, [this] { arch().coupling_show(); });
+    own("Show the dependency structure matrix", {}, [this] { arch().dsm_show(); });
+    own("Check the architecture against its sketch", {}, [this] { arch().reflexion_show(); });
+    own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
+    own("Check the docs' code references", {}, [this] { arch().docs_check(); });
+    own("Go to the decision record named here", {}, [this] { arch().adr_go(); });
+    own("Show the code that cites this decision", {}, [this] { arch().adr_cited(); });
+    own("Show the pipeline diagram from the waves", {}, [this] { sv().pipeline(); });
+    own("Explain the failed assertion in the waves", {}, [this] { sv().explain(); });
+    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl().hdl_insert_instance(); });
+    own("Connect the instance's ports to same-named signals", {}, [this] { hdl().hdl_connect_ports(false); });
+    own("Add the instance's missing ports", {}, [this] { hdl().hdl_connect_ports(true); });
+    own("Go to the port's declaration in the RTL", {}, [this] { pins().xdc_goto_port(true); });
+    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_import_xpr(); });
+    own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_clock_wizard(); });
+    own("Regenerate the IP (.xci)", {}, [this] { fpga_gen().fpga_ip_regenerate(); });
+    own("Mark the signal for debug", {}, [this] { fpga_gen().hdl_mark_debug(); });
+    own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_ila_setup(); });
+    own("Run this testbench", {}, [this] { fpga_gen().hdl_run_testbench(); });
     own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
-    own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
+    own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("CI: Show the runs", {}, [this] { ci().runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
@@ -879,7 +895,7 @@ void App::commands_create() {
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
     own("Show the containers", {}, [this] { container_tabs().open(); });
-    own("Show the machine", {}, [this] { machine_choose(); });
+    own("Show the machine", {}, [this] { machine().choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
@@ -888,7 +904,7 @@ void App::commands_create() {
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake().choose(); });
-    own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
+    own("Git: Re-stage the hook's fixes and commit again", {}, [this] { py_tools().git_hook_again(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().list();
     });
@@ -898,22 +914,22 @@ void App::commands_create() {
     own("Git: New issue\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().create();
     });
-    own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
-    own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
-    own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });
-    own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { pr_tell("request-changes"); });
-    own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { pr_tell("merge"); });
-    own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { pr_pending_add(); });
-    own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
+    own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { prs().create(); });
+    own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { prs().tell("comment"); });
+    own("Git: Approve the pull request", {}, [this] { prs().tell("approve"); });
+    own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { prs().tell("request-changes"); });
+    own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { prs().tell("merge"); });
+    own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { prs().pending_add(); });
+    own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { prs().pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci().rerun(false); });
     own("CI: Cancel the run", {}, [this] { ci().rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
     own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
     // blit's own help: its manual, its keys as they are now, what it is.
-    own("Open the manual", {key(SDLK_F1)}, [this] { manual_open({}); });
+    own("Open the manual", {key(SDLK_F1)}, [this] { updates().manual_open({}); });
     own("Show the keys", {}, [this] { keys_show(); });
-    own("About blit", {}, [this] { about_show(); });
+    own("About blit", {}, [this] { updates().about_show(); });
     // The messages' boxes from the keyboard: shut them (Esc does too, in
     // Normal mode), or press the newest one's button (Install, Trust ...).
     own("Dismiss the messages", {}, [this] {
@@ -1030,15 +1046,15 @@ void App::commands_create() {
     own("New terminal on this machine", {}, [this] { term_new_here(); });
     own("Open the Python console", {}, [this] { py_console(true); });
     own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
-    own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
-    own("Find the project's Python again", {}, [this] { py_again(true); });
-    own("Show the Python packages", {}, [this] { py_packages(); });
-    own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Choose the project's Python\xE2\x80\xA6", {}, [this] { python().choose(); });
+    own("Find the project's Python again", {}, [this] { python().again(true); });
+    own("Show the Python packages", {}, [this] { py_tools().py_packages(); });
+    own("Add the import's package to the project", {}, [this] { py_tools().py_add_dependency(); });
     own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
-    own("Build the Python package", {}, [this] { py_build_dist(); });
-    own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
-    own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
-    own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
+    own("Build the Python package", {}, [this] { py_tools().py_build_dist(); });
+    own("Show what is in the wheel", {}, [this] { py_tools().py_wheel_contents(); });
+    own("Go to the pytest fixture", {}, [this] { py_tools().py_fixture_goto(); });
+    own("Strip notebook outputs in commits", {}, [this] { py_tools().nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
     own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
@@ -1072,9 +1088,9 @@ void App::commands_create() {
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
     own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff().pick(); });
-    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
-    own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset_narrow(); });
-    own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
+    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset().go(); });
+    own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset().narrow(); });
+    own("Git: Forget this branch's working set", {}, [this] { workset().forget(); });
     own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
     own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); });
@@ -1136,12 +1152,12 @@ void App::commands_create() {
     own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
-    in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
-    in_cells("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
+    in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
+    in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
     own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
     own("Plot the array at the cursor", {}, [this] { value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
-    own("Show the notebook's variables", {}, [this] { nb_variables(); });
+    own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
@@ -1151,39 +1167,39 @@ void App::commands_create() {
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_runs().show_results(); });
     own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); });
-    own("Show the pins", {}, [this] { pins_show(); });
+    own("Show the pins", {}, [this] { pins().show(); });
     own("Show the ILA", {}, [this] { ila().show(); });
     own("Show the VIO probes", {}, [this] { ila().show(true); });
     own("Run the HLS C simulation", {}, [this] { hls().step(0); });
     own("Run HLS synthesis", {}, [this] { hls().step(1); });
     own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); });
     own("Show the HLS report", {}, [this] { hls().show(); });
-    own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
+    own("Read the part's pins from Vivado", {}, [this] { pins().from_vivado(); });
     own("Show the placed design", {}, [this] { fpga_runs().picture(false); });
     own("Show the routed design", {}, [this] { fpga_runs().picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
-    own("Open the MATLAB command window", {}, [this] { matlab_console(); });
+    own("Open the MATLAB command window", {}, [this] { matlab().console(); });
     own("Debug the MEX file in MATLAB", {}, [this] { mex().debug(); });
-    own("Run the lines in MATLAB", {}, [this] { matlab_send_lines(); });
-    own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
-    own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
-    own("Interrupt MATLAB", {}, [this] { matlab_interrupt(); });
-    own("Restart MATLAB", {}, [this] { matlab_restart(); });
-    own("Show MATLAB's workspace", {}, [this] { matlab_workspace(); });
-    own("Show MATLAB's path", {}, [this] { matlab_path(); });
-    own("Add a folder to MATLAB's path\xE2\x80\xA6", {}, [this] { matlab_path_add(); });
-    own("Save MATLAB's path in the project's startup.m", {}, [this] { matlab_path_save(); });
-    own("Find the project's functions that shadow MATLAB's", {}, [this] { matlab_shadows(); });
-    own("MATLAB: stop on errors (on or off)", {}, [this] { matlab_stop_on(0); });
-    own("MATLAB: stop on warnings (on or off)", {}, [this] { matlab_stop_on(1); });
-    own("MATLAB: stop on NaN or Inf (on or off)", {}, [this] { matlab_stop_on(2); });
-    own("Choose the project's MATLAB\xE2\x80\xA6", {}, [this] { matlab_release_pick(); });
-    own("Export the figure\xE2\x80\xA6", {}, [this] { matlab_export_figure(); });
-    own("Publish the MATLAB script as HTML", {}, [this] { matlab_publish("html"); });
-    own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
-    own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
-    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
+    own("Run the lines in MATLAB", {}, [this] { matlab().send_lines(); });
+    own("Run the MATLAB section", {}, [this] { if (!notebooks().run_cell()) notify("The file has no %% sections"); });
+    own("Run all the MATLAB sections", {}, [this] { notebooks().run_all(); });
+    own("Interrupt MATLAB", {}, [this] { matlab().interrupt(); });
+    own("Restart MATLAB", {}, [this] { matlab().restart(); });
+    own("Show MATLAB's workspace", {}, [this] { matlab().workspace(); });
+    own("Show MATLAB's path", {}, [this] { matlab().path(); });
+    own("Add a folder to MATLAB's path\xE2\x80\xA6", {}, [this] { matlab().path_add(); });
+    own("Save MATLAB's path in the project's startup.m", {}, [this] { matlab().path_save(); });
+    own("Find the project's functions that shadow MATLAB's", {}, [this] { matlab().shadows(); });
+    own("MATLAB: stop on errors (on or off)", {}, [this] { matlab().stop_on(0); });
+    own("MATLAB: stop on warnings (on or off)", {}, [this] { matlab().stop_on(1); });
+    own("MATLAB: stop on NaN or Inf (on or off)", {}, [this] { matlab().stop_on(2); });
+    own("Choose the project's MATLAB\xE2\x80\xA6", {}, [this] { matlab().release_pick(); });
+    own("Export the figure\xE2\x80\xA6", {}, [this] { matlab().export_figure(); });
+    own("Publish the MATLAB script as HTML", {}, [this] { matlab().publish("html"); });
+    own("Publish the MATLAB script as PDF", {}, [this] { matlab().publish("pdf"); });
+    own("Import the live script as a .m", {}, [this] { matlab().import_mlx(); });
+    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab().mlx_live(); });
     own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_tools().toolbox_package(); });
     own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_tools().depends(); });
     own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_tools().codegen(); });
@@ -1199,46 +1215,46 @@ void App::commands_create() {
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
     own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_actions().run_job(); });
     own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });
-    own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
-    own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
-    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
-    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
-    own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
-    own("End the Tcl session", {}, [this] { tcl_end(); });
+    own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab().viewer(0); });
+    own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab().viewer(1); });
+    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl().open(); });
+    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl().open_checkpoint(); });
+    own("Send the lines to the Tcl console", {}, [this] { tcl().send_lines(); });
+    own("End the Tcl session", {}, [this] { tcl().end(); });
     own("Explain the Vivado message", {}, [this] { fpga_msgs().explain(false); });
     own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); });
     own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); });
     own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
-    in_cells("Run all the cells", {}, [this] { nb_run_all(); });
-    own("Run the stale cells", {}, [this] { nb_run_stale(); });
-    own("Gather the code for this output", {}, [this] { nb_gather(); });
+    in_cells("Run all the cells", {}, [this] { notebooks().run_all(); });
+    own("Run the stale cells", {}, [this] { notebooks().run_stale(); });
+    own("Gather the code for this output", {}, [this] { notebooks().gather(); });
     own("Show the values beside the function (projection boxes)", {}, [this] { proj_boxes().toggle(); });
     own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
     own("Where did this file come from?", {}, [this] { variants().prov_where(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
-    in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
-    in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
-    in_cells("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
-    in_cells("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
-    in_cells("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
-    in_cells("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
-    in_cells("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
-    in_cells("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
-    in_cells("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
-    in_cells("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
-    in_cells("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
-    in_cells("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
-    in_cells("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
-    in_cells("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
-    in_cells("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
-    in_cells("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
-    in_cells("Open the cell's outputs in the browser", {}, [this] { nb_cell(CellOp::kBrowser); });
-    own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
-    own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
-    own("Restart the kernel", {}, [this] { nb_restart(); });
-    own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { nb_choose_kernel(); });
+    in_cells("Run the cell and stay", {}, [this] { notebooks().cell(CellOp::kRunStay); });
+    in_cells("Run the cell and insert one below", {}, [this] { notebooks().cell(CellOp::kRunInsert); });
+    in_cells("Run the cells above", {}, [this] { notebooks().cell(CellOp::kRunAbove); });
+    in_cells("Run the cell and those below", {}, [this] { notebooks().cell(CellOp::kRunBelow); });
+    in_cells("Insert a cell above", {}, [this] { notebooks().cell(CellOp::kInsertAbove); });
+    in_cells("Insert a cell below", {}, [this] { notebooks().cell(CellOp::kInsertBelow); });
+    in_cells("Delete the cell", {}, [this] { notebooks().cell(CellOp::kDelete); });
+    in_cells("Move the cell up", {}, [this] { notebooks().cell(CellOp::kMoveUp); });
+    in_cells("Move the cell down", {}, [this] { notebooks().cell(CellOp::kMoveDown); });
+    in_cells("Split the cell at the cursor", {}, [this] { notebooks().cell(CellOp::kSplit); });
+    in_cells("Merge the cell with the next", {}, [this] { notebooks().cell(CellOp::kMerge); });
+    in_cells("Make the cell code", {}, [this] { notebooks().cell(CellOp::kCode); });
+    in_cells("Make the cell Markdown", {}, [this] { notebooks().cell(CellOp::kMarkdown); });
+    in_cells("Go to the next cell", {}, [this] { notebooks().cell(CellOp::kNext); });
+    in_cells("Go to the previous cell", {}, [this] { notebooks().cell(CellOp::kPrevious); });
+    in_cells("Clear the cell's outputs", {}, [this] { notebooks().cell(CellOp::kClear); });
+    in_cells("Open the cell's outputs in the browser", {}, [this] { notebooks().cell(CellOp::kBrowser); });
+    own("Clear all the outputs", {}, [this] { notebooks().cell(CellOp::kClearAll); });
+    own("Interrupt the kernel", {}, [this] { notebooks().interrupt(); });
+    own("Restart the kernel", {}, [this] { notebooks().restart(); });
+    own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { notebooks().choose_kernel(); });
     // Debugging.
     own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
     own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
@@ -1302,7 +1318,7 @@ void App::commands_create() {
     own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
     own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
-    own("Run the program under Valgrind's memcheck", {}, [this] { valgrind_run(); });
+    own("Run the program under Valgrind's memcheck", {}, [this] { py_tools().valgrind_run(); });
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { dbg().debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { dbg().debug_ranks(); });
     own("Attach to the running board", {}, [this] { dbg().debug_board(true); });
@@ -1322,7 +1338,7 @@ void App::commands_create() {
     // Questions asked of a recording (an rr replay, or gdb's own record).
     own("Record the run from here, to step back (on or off)", {}, [this] { dbg().debug_record_toggle(); });
     own("Where did this value come from?", {}, [this] {
-        const std::string expr = expr_at_cursor();
+        const std::string expr = notebooks().expr_at_cursor();
         if (!expr.empty()) return dbg().debug_origin(expr);
         find_choose(kFindInput, "Where did this come from", {}, [this](const std::string& e) { dbg().debug_origin(e); });
     });
@@ -1518,7 +1534,7 @@ void App::commands_create() {
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) pr_list();
+        if (Commands::git_ready(*this)) prs().list();
     });
     git("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command
@@ -1584,7 +1600,7 @@ void App::commands_create() {
         git_command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_rebase_onto_pick();
+        if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
     });
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
@@ -1604,39 +1620,39 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) git_permalink();
     });
     own("Git: Where HEAD has been (reflog)\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_reflog();
+        if (Commands::git_ready(*this)) git_more().reflog();
     });
     own("Git: Undo the last git action", {}, [this] {
-        if (Commands::git_ready(*this)) git_undo();
+        if (Commands::git_ready(*this)) git_more().undo();
     });
     own("Git: Fix up a commit with what is staged\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_fixup_pick();
+        if (Commands::git_ready(*this)) git_more().fixup_pick();
     });
     own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
-        if (Commands::git_ready(*this)) git_autosquash();
+        if (Commands::git_ready(*this)) git_more().autosquash();
     });
     own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_patches_out();
+        if (Commands::git_ready(*this)) git_more().patches_out();
     });
     own("Git: Apply a patch or a mailbox\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_patches_in();
+        if (Commands::git_ready(*this)) git_more().patches_in();
     });
     own("Git: Stop applying the mailbox (am --abort)", {}, [this] {
         if (Commands::git_ready(*this)) git_act({"am", "--abort"}, "Abort applying patches");
     });
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
-        if (Commands::git_ready(*this)) ci_failed_logs();
+        if (Commands::git_ready(*this)) git_more().ci_failed_logs();
     });
     // (The Git tab's actions on a row, as commands, to find and to bind:
     // on the file or branch in front, or asked for.)
     own("Git: Abort the merge, rebase or cherry-pick", {}, [this] {
-        if (Commands::git_ready(*this)) git_abort();
+        if (Commands::git_ready(*this)) git_more().abort();
     });
     own("Git: Delete a branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_delete_pick();
+        if (Commands::git_ready(*this)) git_more().branch_delete_pick();
     });
     own("Git: Discard the file's changes", {}, [this] {
-        if (Commands::git_ready(*this)) git_discard_front();
+        if (Commands::git_ready(*this)) git_more().discard_front();
     });
     git("Git: Unstage all", "unstageall");
     git("Git: Stash including new files", "stashall");
@@ -1645,7 +1661,7 @@ void App::commands_create() {
     for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
                                       std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
         own(title, {}, [this, v = std::string(verb)] {
-            if (Commands::git_ready(*this)) git_stash_pick(v);
+            if (Commands::git_ready(*this)) git_more().stash_pick(v);
         });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
     own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
@@ -2571,3 +2587,26 @@ void App::menu_take() {}
 void App::menu_filter() {}
 }  // namespace blit
 #endif
+
+namespace blit {
+
+// Every command's keys, as they are on this system now (and with the
+// changes init.lua's blit.keys made), in a tab of their own: the key
+// reference that never goes out of date.
+void App::keys_show() {
+    std::string out = "Keys of " + build_line() + "\n";
+    out += std::string(kPrimaryMod == SDL_KMOD_GUI ? "" : "(Ctrl is the editor's own key here, where a Mac has Cmd.)\n");
+    out += "Every command is also in the command search (" + chord_text(SDLK_P, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)) +
+           ") and in the command menu (\\ in Normal mode, or " + chord_text(SDLK_SEMICOLON, static_cast<SDL_Keymod>(kPrimaryMod)) + ").\n\n";
+    std::vector<std::pair<std::string, std::string>> rows;
+    size_t widest = 0;
+    for (const PaletteItem& it : palette_items(true)) {
+        if (it.keys.empty() || (it.id & 0xC0000000u)) continue;
+        rows.emplace_back(it.keys, it.title);
+        widest = std::max<size_t>(widest, width_of(it.keys));
+    }
+    for (const auto& [keys, title] : rows) out += keys + std::string(widest + 3 - width_of(keys), ' ') + title + "\n";
+    text_tab("Keys", out);
+}
+
+}  // namespace blit

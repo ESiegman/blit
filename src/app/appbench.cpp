@@ -25,6 +25,19 @@
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
+#include "appmachine.hpp"
+#include "appinstall.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -1475,7 +1488,7 @@ void App::run_script(const char* script) {
             remote_sync();
         } else if (verb == "clock") {
             clock_ns = now_ns();
-            nb_spent_ns_ = 0;
+            notebooks().spent_ns = 0;
         } else if (verb == "lap") {  // (for measuring: not for tests, whose output must not change from run to run)
             const u64 now = now_ns();
             std::fprintf(stderr, "%s %.3f ms\n", arg.c_str(), static_cast<double>(now - clock_ns) / 1e6);
@@ -1518,7 +1531,7 @@ void App::run_script(const char* script) {
                 archives().extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "worksetdump") {  // the branch's working set: its files, the latest first, and the places in each
-            std::fprintf(stderr, "%s\n", workset_dump().c_str());
+            std::fprintf(stderr, "%s\n", workset().dump().c_str());
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
@@ -1627,23 +1640,23 @@ void App::run_script(const char* script) {
         } else if (verb == "missing") {  // missing:KEY[@HOST], a feature found KEY not installed there (as not_installed says it)
             const size_t at = arg.find('@');
             not_installed(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
-            install_sync();
+            installs().sync();
         } else if (verb == "install") {  // install:KEY[@HOST], as its offer's Install was clicked; then installwait
             const size_t at = arg.find('@');
-            install_offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
+            installs().offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
-            if (!settle_until([&] { return install_idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
+            if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
         } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
-            hdl_go_path(arg);
+            hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
-            std::fprintf(stderr, "%s\n", hdl_wave_marks_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().hdl_wave_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
-            if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+            if (!settle_until([&] { return hdl().schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
         } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn
             float x = 0, y = 0;
-            if (!schematic_node_at(arg, &x, &y)) {
+            if (!hdl().schematic_node_at(arg, &x, &y)) {
                 std::fprintf(stderr, "schematicclick: no node %s on show\n", arg.c_str());
             } else {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1654,12 +1667,12 @@ void App::run_script(const char* script) {
                 handle(e);
             }
         } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
-            std::fprintf(stderr, "%s\n", schematic_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
             const size_t at = arg.find('@');
-            std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
+            std::fprintf(stderr, "%s\n", installs().plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
         } else if (verb == "installdump") {  // what has been offered, each one's state
-            std::fprintf(stderr, "%s\n", install_dump().c_str());
+            std::fprintf(stderr, "%s\n", installs().dump().c_str());
         } else if (verb == "memdump") {  // this process's memory, MB: its own (no file's pages), resident, resident at most (bench/scenarios.py's session_memory)
             size_t docs = 0;
             for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();
@@ -1761,7 +1774,7 @@ void App::run_script(const char* script) {
             frame();
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
-            py_settle();  // (the Python console starts once its Python is known)
+            python().settle();  // (the Python console starts once its Python is known)
             if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
             term_sync();
         } else if (verb == "debugattach") {  // debugattach:PID, the debugger attached to that process
@@ -1801,7 +1814,7 @@ void App::run_script(const char* script) {
             if (!dbg().debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
                 std::fprintf(stderr, "debugpick: no %s\n", arg.c_str());
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
-            py_settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
+            python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug_wait(arg);
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
@@ -1810,7 +1823,7 @@ void App::run_script(const char* script) {
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
-            std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", py_tools().pytools_dump(arg).c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
             std::fprintf(stderr, "%s\n", testing().failure_dump().c_str());
         } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
@@ -1869,11 +1882,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", asm_dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
-            std::fprintf(stderr, "%s\n", nb_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
         } else if (verb == "celldump") {  // the cells of the script in front, each its kind and first line, the cursor's starred
-            std::printf("%s\n", nb_cell_dump().c_str());
+            std::printf("%s\n", notebooks().cell_dump().c_str());
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
-            std::fputs(nb_cells_dump().c_str(), stderr);
+            std::fputs(notebooks().cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
             std::fputs(nb_view_dump().c_str(), stderr);
         } else if (verb == "nbset") {  // nbset:CELL,COUNT,FILE, the cell (from 1) given the outputs in FILE (JSON) and that count, as a kernel would
@@ -1881,37 +1894,37 @@ void App::run_script(const char* script) {
             char file[1024] = "";
             std::string text;
             if (std::sscanf(arg.c_str(), "%d,%d,%1023[^\n]", &cell, &count, file) == 3 && fs_read(file, &text, 64u << 20) && cell > 0) {
-                if (!nb_set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
+                if (!notebooks().set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
             }
         } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output;
                                         // nbwait:ended, until no notebook has a kernel (one that ended heard of, and said)
-            py_settle();  // (a kernel starts once its Python is known)
-            if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
+            python().settle();  // (a kernel starts once its Python is known)
+            if (!(arg == "ended" ? notebooks().kernel_end_wait() : notebooks().kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
-            const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
+            const u64 ms = notebooks().spent_ns / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
             if (ms <= most * drive_slowdown()) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
-            std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
-            matlab_tick();
-            matlab_settle(60000);
+            matlab().tick();
+            matlab().settle(60000);
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
-            std::fprintf(stderr, "%s\n", matlab_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().dump().c_str());
         } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
-            matlab_console_enter(arg);
+            matlab().console_enter(arg);
             dirty_ = true;
         } else if (verb == "matlabanswered") {  // what was asked of MATLAB answered (or it has stopped in its debugger)
-            matlab_answered(30000);
+            matlab().answered(30000);
             dirty_ = true;
         } else if (verb == "matlabconsole") {  // MATLAB's command window
-            std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
-            py_settle();
+            python().settle();
             dirty_ = true;
         } else if (verb == "pydump") {  // each folder asked about: the root it takes and its Python; then blit's copies of debugpy
-            std::fprintf(stderr, "%s\n", py_dump().c_str());
+            std::fprintf(stderr, "%s\n", python().dump().c_str());
         } else if (verb == "nbclick") {  // nbclick:ROW, a click on that row of the notebook's view (as nbview counts them, from 0)
             md_wait();
             float x = 0, y = 0;
@@ -1968,7 +1981,7 @@ void App::run_script(const char* script) {
                 loop_once(5);
             }
             frame();
-            std::fprintf(stderr, "%s\n", pr_dump().c_str());
+            std::fprintf(stderr, "%s\n", prs().dump().c_str());
         } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's inside the frame's strips, in hundredths
             frame();
             const int room = px_w_ - strip_px() - rstrip_px();
@@ -1993,14 +2006,14 @@ void App::run_script(const char* script) {
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
-            sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
+            sv().why_failed(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
         } else if (verb == "explain") {  // explain:FILE:LINE or explain:PROPERTY, "Explain the failed assertion in the waves" of it
-            sv_explain(arg);
+            sv().explain(arg);
         } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
-            std::fprintf(stderr, "%s\n", sv_dump().c_str());
+            std::fprintf(stderr, "%s\n", sv().dump_text().c_str());
         } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after
-            settle_until([&] { return !sv_busy(); }, 60'000);
-            if (svui_) sv_regress_fill();
+            settle_until([&] { return !sv().busy(); }, 60'000);
+            if (sv().started()) sv().regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", system_log().dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
@@ -2010,9 +2023,9 @@ void App::run_script(const char* script) {
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
-            machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
+            machine().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
-            std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", machine().dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
@@ -2107,7 +2120,7 @@ void App::run_script(const char* script) {
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
@@ -2157,14 +2170,14 @@ void App::run_script(const char* script) {
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
-            std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
+            std::fprintf(stderr, "%s\n", plots().axes_dump().c_str());
         } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
             const std::string want = "@" + arg;
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
-            plots_dump(&d);
+            plots().dump(&d);
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "pdfdump") {  // the PDF tab in front: what it shows, and how
             std::fprintf(stderr, "%s\n", pdf_dump().c_str());
@@ -2195,16 +2208,16 @@ void App::run_script(const char* script) {
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
             if (!wave_until(arg)) std::fprintf(stderr, "waveuntil: %s never came\n", arg.c_str());
         } else if (verb == "tcldump") {  // the Tcl session's tool, whether it runs, and its tab's lines (an error's marked !, an object's @)
-            std::fprintf(stderr, "%s\n", tcl_dump().c_str());
+            std::fprintf(stderr, "%s\n", tcl().dump().c_str());
         } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
-            settle_until([&] { return !tcl_busy() && (arg.empty() || tcl_dump().find(arg) != std::string::npos); }, 20'000);
+            settle_until([&] { return !tcl().busy() && (arg.empty() || tcl().dump().find(arg) != std::string::npos); }, 20'000);
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
         } else if (verb == "pintabdump") {  // the Pins tab: its title and its lines
-            std::fprintf(stderr, "%s\n", pintab_dump().c_str());
+            std::fprintf(stderr, "%s\n", pins().pintab_dump().c_str());
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
-            settle_until([&] { return !pins_busy(); }, 180'000);
+            settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)

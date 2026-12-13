@@ -18,6 +18,12 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
+#include "appnotebook.hpp"
+#include "appmatlab.hpp"
+#include "apppytools.hpp"
+#include "apphdl.hpp"
 #include "appcompare.hpp"
 #include "apphexdiff.hpp"
 #include "appencoding.hpp"
@@ -257,7 +263,7 @@ struct App::GitUi final : GitPanel::Host {
     void merge_open(const std::string& full) override { app.git_merge_open(full); }
     void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) override { app.find_choose_item(title, std::move(items), std::move(chose)); }
     void rebase_open(const std::string& base) override { app.git_rebase_open(base); }
-    std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
+    std::string branch_pr(const std::string& root, const std::string& branch) override { return app.prs().branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
     void stage_here(bool stage) override { app.git_stage_here(stage); }
     void bisect_pick() override { app.git_bisect_pick(); }
@@ -362,7 +368,7 @@ void App::sync_git() {
                 }
                 const bool was_merging = g.m().status.merging || g.m().status.picking || g.m().status.rebasing;
                 const bool moved = g.panel.take_status(r);
-                workset_status();  // (another branch checked out: its working set back)
+                workset().status();  // (another branch checked out: its working set back)
                 script_git_status(g.m().status.root, g.m().status.branch);  // (the scripts' GitStatus handlers: blit.git.on)
                 shows |= panel_px() > 0;
                 // (A merge committed or aborted: its merge tabs, unless they
@@ -409,7 +415,7 @@ void App::sync_git() {
                     std::vector<std::string> files;
                     for (const GitEntry& e : st.entries)
                         if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
-                    git_hook_failed(r.text, files, st.root);
+                    py_tools().git_hook_failed(r.text, files, st.root);
                 }
                 if (!r.ok) g.m().switching_ns = 0;  // (a change of branch that did not happen: the next one seen is not taken for it)
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) worktree_open(tree, std::string(g.m().status.root));
@@ -755,7 +761,7 @@ void App::reload_changed() {
             if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
                 d->gone = true;
                 d->disk_stamp = 0;
-                file_gone(d->ed.path);
+                hdl().file_gone(d->ed.path);
                 const size_t slash = d->ed.path.rfind('/');
                 notify(d->ed.path.substr(slash + 1) + " is no longer on disk: its tab keeps the text, and saving writes it back", 1);
                 continue;
@@ -904,8 +910,8 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     if (bytes) d.ed.open_bytes(d.ed.path, *bytes);
     else read = d.ed.open(d.ed.path.c_str(), &err);
     if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
-    if (read && d.nb && !nb_script(d)) nb_load(d);  // (a notebook: the script of its cells again)
-    if (read && d.mlx) mlx_load(d);  // (a live script: its script again)
+    if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
+    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
     if (read) {
         const u64 last = d.ed.buf.line_count() - 1;
         d.ed.move_to(d.ed.off_at(std::min(line, last), col), false);

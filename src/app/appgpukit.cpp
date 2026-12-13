@@ -32,6 +32,7 @@
 #include "app.hpp"
 #include "appcmake.hpp"
 #include "builds.hpp"
+#include "appmachine.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
@@ -308,7 +309,7 @@ void App::gpu_devices_set(const std::string& root, std::string ids) {
     notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->machine) machine_fill(*d);
+            if (d->machine) machine().fill(*d);
 }
 
 // The GPUs the project's runs see, in words for the Machine tab ("" all).

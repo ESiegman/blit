@@ -39,6 +39,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appscratch.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -610,7 +611,7 @@ std::string App::session_text(const std::string& extra) {
         if (more.find('\n') == std::string::npos) out += "root\t" + more + "\n";
     if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
     out += dbg().debug_session_text();
-    out += py_session_text(u.folder);
+    out += python().session_text(u.folder);
     // The files pinned, and those of the folder used lately (Go to file's ranking).
     for (const std::string& pin : pins_)
         if (pin.find('\n') == std::string::npos) out += "pin\t" + pin + "\n";
@@ -1145,7 +1146,7 @@ void App::session_apply(Session& st) {
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) builds().build_choose(st.build);
         debug_session_take(st.debug);
-        py_session_take(st.python);
+        python().session_take(st.python);
         pins_ = std::move(st.pins);
         for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
         u.tabs[st.folder] = static_cast<int>(files);

@@ -14,6 +14,7 @@
 
 #include "appprojbox.hpp"
 #include "doc.hpp"
+#include "apppython.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "look.hpp"

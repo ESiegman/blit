@@ -470,7 +470,7 @@ void ClangFeature::includers_show() {
                                  " in all; a change rebuilds " + std::to_string(units.size()) + (units.size() == 1 ? " translation unit" : " translation units");
         ui().last_said = said;
         if (hits.empty()) return core_.notify("Nothing in the project includes " + what + " (" + std::to_string(units.size()) + " translation units rebuild)");
-        core_.results("Who includes " + what, std::move(hits));
+        core_.results_show("Who includes " + what, std::move(hits));
         core_.notify(said);
     });
 }

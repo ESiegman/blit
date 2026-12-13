@@ -321,7 +321,7 @@ void CxxToolsFeature::cmake_add_to_target() {
 void CxxToolsFeature::conan_install() {
     const std::string root = core_.build_root();
     if (fs_kind(root + "/conanfile.txt") != 1 && fs_kind(root + "/conanfile.py") != 1) return core_.notify("No conanfile.txt or conanfile.py in " + root, 1);
-    if (!core_.run_task_named("Conan install")) core_.notify("No \"Conan install\" task here", 1);
+    if (!core_.build_run_named("Conan install")) core_.notify("No \"Conan install\" task here", 1);
 }
 
 // ---------------------------------------------------------------- a compiler cache's hits

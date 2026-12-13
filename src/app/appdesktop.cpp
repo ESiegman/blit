@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "process.hpp"
@@ -192,7 +193,7 @@ void App::save_sudo() {
     const int fd = ::mkstemp(tmp.data());
     if (fd < 0) return notify(std::string("Save with sudo: ") + std::strerror(errno));
     ::fchmod(fd, 0600);
-    const std::string text = d.nb && !nb_script(d) ? nb_json(d) : d.ed.buf.text(0, d.ed.buf.size());
+    const std::string text = d.nb && !NotebookFeature::script(d) ? notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size());
     bool ok = true;
     for (size_t at = 0; ok && at < text.size();) {
         const ssize_t k = ::write(fd, text.data() + at, text.size() - at);

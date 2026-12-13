@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "applua.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
@@ -127,7 +128,7 @@ struct Graph {
 // report made of it.
 void App::debug_value_view(bool graph) {
     if (!debugui_) return notify("Nothing is being debugged", 1);
-    const std::string expr = expr_at_cursor();
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     notify("Reading " + expr + "\xE2\x80\xA6");
     dbg().debug_value_tree(expr, [this, expr, graph](std::shared_ptr<Node> v, const std::string& why) {

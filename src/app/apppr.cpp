@@ -8,10 +8,13 @@
 #include <cstdlib>
 
 #include <SDL3/SDL.h>
+#include <memory>
 
-#include "app.hpp"
+#include "apppr.hpp"
 #include "appgitlab.hpp"
 #include "appci.hpp"
+#include "doc.hpp"
+#include "frame.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -76,24 +79,24 @@ std::string first_line(std::string_view s) {
 // The command gh is run with, in the repository (its answer to done). A
 // repository on another machine: gh runs here, pointed at it by -R (its
 // origin's GitHub name), and gh api's {owner}/{repo} spelt out.
-void App::pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
-    const std::string root = git_root();
-    if (root.empty()) return notify("Not in a git repository");
+void PrFeature::run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
+    const std::string root = core_.git_root();
+    if (root.empty()) return core_.notify("Not in a git repository");
     std::string cwd = root;
     if (!gh_there(args, &cwd)) return;
     args.insert(args.begin(), gh_program());
-    script_run(std::move(args), cwd, std::move(done));
+    core_.script_run(std::move(args), cwd, std::move(done));
 }
 
 // For a repository on another machine (gh_run's): false, said, when gh
 // cannot be pointed at it.
-bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
-    const std::string root = git_root();
+bool PrFeature::gh_there(std::vector<std::string>& args, std::string* cwd) {
+    const std::string root = core_.git_root();
     std::string host, there;
     if (!split_remote(root, &host, &there)) return true;
-    const std::string repo = github_repo(git_origin());
+    const std::string repo = github_repo(core_.git_origin());
     if (repo.empty()) {
-        notify("The repository on " + host + " has no origin on GitHub, which gh needs", 1);
+        core_.notify("The repository on " + host + " has no origin on GitHub, which gh needs", 1);
         return false;
     }
     for (std::string& a : args)
@@ -105,14 +108,14 @@ bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
 }
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
-void App::pr_list() {
-    if (gitlab().origin()) return gitlab().mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
-    if (const std::string f = git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
-        return notify("Pull requests in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
+void PrFeature::list() {
+    if (core_.gitlab_origin()) return core_.gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
+    if (const std::string f = core_.git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
+        return core_.notify("Pull requests in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    pr_run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision"},
+    run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision"},
            [this](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+               if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                PrUi& u = *pr_;
                u.open.clear();
                json::Doc doc;
@@ -128,31 +131,31 @@ void App::pr_list() {
                        i.decision = std::string(p["reviewDecision"].str());
                        u.open.push_back(std::move(i));
                    }
-               if (u.open.empty()) return notify("No open pull requests");
+               if (u.open.empty()) return core_.notify("No open pull requests");
                std::vector<std::string> rows;
                for (const PrInfo& i : u.open) {
                    std::string state = i.draft ? "draft" : i.decision == "APPROVED" ? "approved" : i.decision == "CHANGES_REQUESTED" ? "changes asked for" : "";
                    rows.push_back("#" + std::to_string(i.number) + "  " + i.title + "  \xC2\xB7 " + i.author + ", " + i.branch + (state.empty() ? "" : "  \xC2\xB7 " + state));
                }
-               find_choose_item("Pull requests", std::move(rows), [this](int k) {
-                   if (k >= 0 && static_cast<size_t>(k) < pr_->open.size()) pr_menu(pr_->open[static_cast<size_t>(k)].number);
+               core_.choose("Pull requests", std::move(rows), [this](int k) {
+                   if (k >= 0 && static_cast<size_t>(k) < pr_->open.size()) menu(pr_->open[static_cast<size_t>(k)].number);
                });
            });
 }
 
-void App::pr_menu(i64 n) {
+void PrFeature::menu(i64 n) {
     const std::string tag = "#" + std::to_string(n);
     std::vector<std::string> rows = {"Check out " + tag, "Show the changes of " + tag, "The comments on its lines", "Approve " + tag, "Ask for changes to " + tag + "\xE2\x80\xA6",
                                      "Comment on " + tag + "\xE2\x80\xA6", "Open " + tag + " in a tab"};
-    find_choose_item("Pull request " + tag, std::move(rows), [this, n](int k) {
+    core_.choose("Pull request " + tag, std::move(rows), [this, n](int k) {
         switch (k) {
-            case 0: pr_checkout(n); break;
-            case 1: pr_changes(n); break;
-            case 2: pr_comments(n, true); break;
-            case 3: pr_review(n, "approve"); break;
-            case 4: pr_review(n, "request-changes"); break;
-            case 5: pr_review(n, "comment"); break;
-            case 6: pr_tab(n); break;
+            case 0: checkout(n); break;
+            case 1: changes(n); break;
+            case 2: comments(n, true); break;
+            case 3: review(n, "approve"); break;
+            case 4: review(n, "request-changes"); break;
+            case 5: review(n, "comment"); break;
+            case 6: tab(n); break;
             default: break;
         }
     });
@@ -160,28 +163,28 @@ void App::pr_menu(i64 n) {
 
 // Checked out (gh makes or updates its branch), and its comments asked for:
 // they show after their lines in the files from then on.
-void App::pr_checkout(i64 n) {
-    if (is_remote(git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
+void PrFeature::checkout(i64 n) {
+    if (is_remote(core_.git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
         const std::string branch = "pr-" + std::to_string(n);
-        git_->run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
-        git_act({"switch", branch}, "Switch to " + branch);
-        pr_comments(n, false);
+        core_.git_run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
+        core_.git_act({"switch", branch}, "Switch to " + branch, {});
+        comments(n, false);
         return;
     }
-    pr_run({"pr", "checkout", std::to_string(n)}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        git_switch_mark();  // (its branch's working set back without asking: it was checked out here)
-        if (cfg_.git) git_->refresh();
-        reload_changed();  // (the files are the pull request's now)
-        notify("Checked out #" + std::to_string(n));
-        pr_comments(n, false);
+    run({"pr", "checkout", std::to_string(n)}, [this, n](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        core_.git_switch_mark();  // (its branch's working set back without asking: it was checked out here)
+        core_.git_refresh();
+        core_.reload_changed();  // (the files are the pull request's now)
+        core_.notify("Checked out #" + std::to_string(n));
+        comments(n, false);
     });
 }
 
 // Its changes, as gh gives them, in a tab of their own, coloured as a diff.
-void App::pr_changes(i64 n) {
-    pr_run({"pr", "diff", std::to_string(n), "--color", "never"}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+void PrFeature::changes(i64 n) {
+    run({"pr", "diff", std::to_string(n), "--color", "never"}, [this, n](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         std::string text;
         std::vector<u32> off;
         std::vector<u8> style;
@@ -200,22 +203,22 @@ void App::pr_changes(i64 n) {
             text += '\n';
         }
         if (text.empty()) text = "(no changes)", off = {0}, style = {4};
-        Doc* d = add_doc(pane_->tab + 1);
+        Doc* d = core_.new_doc();
         d->title = "#" + std::to_string(n) + " (changes)";
         d->read_only = true;
-        debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
-        tab_show(pane_->tab + 1);
-        pick_theme();
+        core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+        core_.show_doc(d->id);
+        core_.theme_pick();
     });
 }
 
 // The comments on its lines (as threads: each answer under what it
 // answers), asked for; listed, if `show`: Enter goes to the line, and the
 // comment can be answered from there.
-void App::pr_comments(i64 n, bool show) {
+void PrFeature::comments(i64 n, bool show) {
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    pr_run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, show](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, show](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         PrUi& u = *pr_;
         u.number = n;
         u.comments.clear();
@@ -233,9 +236,9 @@ void App::pr_comments(i64 n, bool show) {
                 u.comments.push_back(std::move(m));
             }
         for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
-        dirty_ = true;
+        core_.redraw();
         if (!show) return;
-        if (u.comments.empty()) return notify("No comments on the lines of #" + std::to_string(n));
+        if (u.comments.empty()) return core_.notify("No comments on the lines of #" + std::to_string(n));
         // Threads: each first comment, then its answers.
         std::vector<size_t> order;
         for (size_t i = 0; i < u.comments.size(); ++i) {
@@ -249,39 +252,39 @@ void App::pr_comments(i64 n, bool show) {
             const PrComment& c = u.comments[i];
             rows.push_back((c.reply_to ? "    " : "") + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)") + "  " + c.author + ": " + first_line(c.body));
         }
-        find_choose_item("Comments on #" + std::to_string(n), std::move(rows), [this, order](int k) {
+        core_.choose("Comments on #" + std::to_string(n), std::move(rows), [this, order](int k) {
             if (k < 0 || static_cast<size_t>(k) >= order.size()) return;
-            pr_comment_menu(order[static_cast<size_t>(k)]);
+            comment_menu(order[static_cast<size_t>(k)]);
         });
     });
 }
 
 // A comment chosen: gone to (its file, at its line; one on a line taken
 // out, the file), or answered.
-void App::pr_comment_menu(size_t i) {
+void PrFeature::comment_menu(size_t i) {
     PrUi& u = *pr_;
     if (i >= u.comments.size()) return;
     const PrComment c = u.comments[i];
     const i64 line = c.taken_out ? 0 : c.line;
-    find_choose_item(c.author + ": " + first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, c, line](int k) {
+    core_.choose(c.author + ": " + first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, c, line](int k) {
         if (k == 0) {
-            remember_place();
-            if (!open_path((git_root() + "/" + c.path).c_str())) return;
+            core_.remember_place();
+            if (!core_.open_file((core_.git_root() + "/" + c.path).c_str())) return;
             if (line > 0) {
-                Editor& ed = pane_->doc->ed;
+                Editor& ed = core_.front_doc()->ed;
                 ed.move_to(ed.buf.line_start(std::min<u64>(static_cast<u64>(line - 1), ed.buf.line_count() - 1)), false);
-                scroll_to_cursor();
+                core_.cursor_shown();
             }
         } else if (k == 1) {
             const i64 to = c.reply_to ? c.reply_to : c.id;  // (an answer goes to the thread's first comment)
-            find_choose(kFindInput, "Answer " + c.author, {}, [this, to](const std::string& text) {
-                if (text.empty() || !confirm("Post this answer on GitHub?\n\n" + text, "Post")) return;
+            core_.ask("Answer " + c.author, {}, [this, to](const std::string& text) {
+                if (text.empty() || !core_.confirm("Post this answer on GitHub?\n\n" + text, "Post")) return;
                 const i64 n = pr_->number;
-                pr_run({"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments/" + std::to_string(to) + "/replies", "-f", "body=" + text},
+                run({"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments/" + std::to_string(to) + "/replies", "-f", "body=" + text},
                        [this, n](int code, const std::string& out, const std::string& err) {
-                           if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-                           notify("Answered");
-                           pr_comments(n, false);
+                           if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+                           core_.notify("Answered");
+                           comments(n, false);
                        });
             });
         }
@@ -290,19 +293,19 @@ void App::pr_comment_menu(size_t i) {
 
 // Approved, sent back for changes, or commented on (the text asked for, but
 // for approving); asked first, for it is posted.
-void App::pr_review(i64 n, const std::string& kind) {
+void PrFeature::review(i64 n, const std::string& kind) {
     auto send = [this, n, kind](const std::string& text) {
         const std::string what = kind == "approve" ? "Approve #" + std::to_string(n) + " on GitHub?" : kind == "request-changes" ? "Ask for changes to #" + std::to_string(n) + " on GitHub?" : "Post this comment on #" + std::to_string(n) + " on GitHub?";
-        if (!confirm(what + (text.empty() ? std::string() : "\n\n" + text), kind == "approve" ? "Approve" : "Post")) return;
+        if (!core_.confirm(what + (text.empty() ? std::string() : "\n\n" + text), kind == "approve" ? "Approve" : "Post")) return;
         std::vector<std::string> args = {"pr", "review", std::to_string(n), "--" + kind};
         if (!text.empty()) args.insert(args.end(), {"--body", text});
-        pr_run(std::move(args), [this, kind, n](int code, const std::string& out, const std::string& err) {
-            if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-            notify(kind == "approve" ? "Approved #" + std::to_string(n) : kind == "request-changes" ? "Asked for changes to #" + std::to_string(n) : "Commented on #" + std::to_string(n));
+        run(std::move(args), [this, kind, n](int code, const std::string& out, const std::string& err) {
+            if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+            core_.notify(kind == "approve" ? "Approved #" + std::to_string(n) : kind == "request-changes" ? "Asked for changes to #" + std::to_string(n) : "Commented on #" + std::to_string(n));
         });
     };
     if (kind == "approve") return send({});
-    find_choose(kFindInput, kind == "request-changes" ? "What should change" : "Comment", {}, [send](const std::string& text) {
+    core_.ask(kind == "request-changes" ? "What should change" : "Comment", {}, [send](const std::string& text) {
         if (!text.empty()) send(text);
     });
 }
@@ -311,15 +314,14 @@ void App::pr_review(i64 n, const std::string& kind) {
 // their lines in the files on show (those of the repository). One on a
 // line the pull request takes out is not: its line is the base's, and
 // the file has no such line to put it after.
-void App::pr_marks(FrameDesc& fd) {
+void PrFeature::marks(FrameDesc& fd, Font& font) {
     if (!pr_ || pr_->comments.empty()) return;
     PrUi& u = *pr_;
-    const std::string root = git_root();
+    const std::string root = core_.git_root();
     if (root.empty()) return;
-    Font& font = *font_;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->read_only) continue;
         const std::string full = full_path(d->ed.path);
         if (!full.starts_with(root + "/")) continue;
@@ -357,7 +359,7 @@ void App::pr_marks(FrameDesc& fd) {
 }
 
 // For the tests: the comments asked for, as "path:line author" each.
-std::string App::pr_dump() {
+std::string PrFeature::dump() {
     if (!pr_ || pr_->comments.empty()) return "no comments";
     std::string out = "#" + std::to_string(pr_->number) + ":";
     for (const PrComment& c : pr_->comments) out += " " + c.path + ":" + std::to_string(c.line) + " " + c.author + (c.reply_to ? "(answer)" : "") + (c.taken_out ? "(taken out)" : "");
@@ -412,14 +414,14 @@ std::string lower_words(std::string s) {
 }  // namespace
 
 // The pull request's tab, made (or made again) from what gh says of it and of its lines' comments.
-void App::pr_tab(i64 n) {
+void PrFeature::tab(i64 n) {
     if (!pr_) pr_ = std::make_shared<PrUi>();
     const std::string fields = "number,title,body,author,state,isDraft,reviewDecision,headRefName,baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable,url";
-    pr_run({"pr", "view", std::to_string(n), "--json", fields}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    run({"pr", "view", std::to_string(n), "--json", fields}, [this, n](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         auto view = std::make_shared<std::string>(out);
-        pr_run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, view](int code2, const std::string& out2, const std::string& err2) {
-            if (code2 != 0) notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
+        run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, view](int code2, const std::string& out2, const std::string& err2) {
+            if (code2 != 0) core_.notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
             // (its lines' comments kept, as pr_comments keeps them: threads, and the notes after the lines)
             PrUi& u = *pr_;
             u.number = n;
@@ -438,14 +440,14 @@ void App::pr_tab(i64 n) {
                     u.comments.push_back(std::move(m));
                 }
             for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
-            pr_tab_fill(n, *view);
+            tab_fill(n, *view);
         });
     });
 }
 
-void App::pr_tab_fill(i64 n, const std::string& view) {
+void PrFeature::tab_fill(i64 n, const std::string& view) {
     json::Doc doc;
-    if (!doc.parse(view)) return notify("gh's answer could not be read", 1);
+    if (!doc.parse(view)) return core_.notify("gh's answer could not be read", 1);
     const json::Value v = doc.root();
     auto tab = std::make_shared<PrTab>();
     tab->number = n;
@@ -552,41 +554,41 @@ void App::pr_tab_fill(i64 n, const std::string& view) {
         }
     }
     while (text.ends_with('\n')) text.pop_back();
-    u64& id = pr_tabs_[n];
-    Doc* d = debug_tab(id, ("PR #" + std::to_string(n)).c_str());
+    u64& id = tabs_[n];
+    Doc* d = core_.view_open(&id, ("PR #" + std::to_string(n)).c_str());
     d->prtab = tab;
     d->measurer = {};
     d->ed.open_bytes({}, text);
     d->ed.mark_saved();
     d->wrap_choice = 1;
-    set_language(*d, "markdown");
+    core_.set_language(*d, "markdown");
     // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
-    const std::string root = git_root();
+    const std::string root = core_.git_root();
     if (!root.empty() && is_remote(root))  // (there: by blit's git, which runs where the repository is)
-        git_->text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
+        core_.git_text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
     else if (!root.empty())
-        script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
-    dirty_ = true;
+        core_.script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
+    core_.redraw();
 }
 
 // Enter in a pull request's tab: a check's CI run, a file's diff, a comment's line.
-bool App::pr_tab_key(const SDL_KeyboardEvent& k) {
-    Doc* d = pane_->doc;
+bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
+    Doc* d = core_.front_doc();
     if (!d || !d->prtab || (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     const PrTab t = *d->prtab;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
-    term_drop_text_ = true;
+    core_.key_taken();
     if (line >= t.rows.size()) return true;
     const PrTab::Row& r = t.rows[line];
     switch (r.kind) {
-        case PrTab::Row::kCheck: ci().show_run(r.run, "run " + std::to_string(r.run)); break;
+        case PrTab::Row::kCheck: core_.ci_show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
-            git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);
+            core_.git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);
             break;
         }
         case PrTab::Row::kComment:
-            if (pr_ && pr_->number == t.number) pr_comment_menu(r.comment);
+            if (pr_ && pr_->number == t.number) comment_menu(r.comment);
             break;
         default: break;
     }
@@ -594,77 +596,77 @@ bool App::pr_tab_key(const SDL_KeyboardEvent& k) {
 }
 
 // The pull request whose tab is in front (else the last one opened): 0 if none.
-i64 App::pr_here() {
-    if (pane_->doc && pane_->doc->prtab) return pane_->doc->prtab->number;
+i64 PrFeature::here() {
+    if (core_.front_doc() && core_.front_doc()->prtab) return core_.front_doc()->prtab->number;
     return pr_ ? pr_->number : 0;
 }
 
 // What is told to it from its tab: a comment, a review, a merge (asked first).
-void App::pr_tell(const std::string& what) {
-    const i64 n = pr_here();
-    if (!n) return notify("No pull request open in a tab", 1);
+void PrFeature::tell(const std::string& what) {
+    const i64 n = here();
+    if (!n) return core_.notify("No pull request open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
     auto again = [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        pr_tab(n);
+        if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        tab(n);
     };
     if (what == "comment") {
-        find_choose(kFindInput, "Comment on " + tag, {}, [this, n, tag, again](const std::string& text) {
-            if (text.empty() || !confirm("Post this comment on " + tag + " on GitHub?\n\n" + text, "Post")) return;
-            pr_run({"pr", "comment", std::to_string(n), "--body", text}, again);
+        core_.ask("Comment on " + tag, {}, [this, n, tag, again](const std::string& text) {
+            if (text.empty() || !core_.confirm("Post this comment on " + tag + " on GitHub?\n\n" + text, "Post")) return;
+            run({"pr", "comment", std::to_string(n), "--body", text}, again);
         });
     } else if (what == "merge") {
-        find_choose_item("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
+        core_.choose("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
             if (k < 0 || k > 2) return;
             static const char* const kHow[] = {"--merge", "--squash", "--rebase"};
-            if (!confirm("Merge " + tag + " on GitHub (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
-            pr_run({"pr", "merge", std::to_string(n), kHow[k]}, again);
+            if (!core_.confirm("Merge " + tag + " on GitHub (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
+            run({"pr", "merge", std::to_string(n), kHow[k]}, again);
         });
     } else if (what == "approve" || what == "request-changes") {
-        pr_review(n, what);
+        review(n, what);
     }
 }
 
 // A comment on the line the cursor is on, kept for the pull request's pending review.
-void App::pr_pending_add() {
-    const i64 n = pr_here();
-    if (!n) return notify("No pull request open in a tab", 1);
-    Doc& d = *pane_->doc;
-    const std::string root = git_root();
+void PrFeature::pending_add() {
+    const i64 n = here();
+    if (!n) return core_.notify("No pull request open in a tab", 1);
+    Doc& d = *core_.front_doc();
+    const std::string root = core_.git_root();
     const std::string full = full_path(d.ed.path);
     const std::string rel = root.empty() || d.ed.path.empty() || !full.starts_with(root + "/") ? std::string() : full.substr(root.size() + 1);
-    if (rel.empty()) return notify("Not a file of the repository", 1);
+    if (rel.empty()) return core_.notify("Not a file of the repository", 1);
     const i64 line = static_cast<i64>(d.ed.buf.line_of(d.ed.cursor())) + 1;
-    find_choose(kFindInput, "Comment on " + rel + ":" + std::to_string(line), {}, [this, n, rel, line](const std::string& text) {
+    core_.ask("Comment on " + rel + ":" + std::to_string(line), {}, [this, n, rel, line](const std::string& text) {
         if (text.empty()) return;
         PrUi& u = *pr_;
         if (u.pending_number != n) u.pending.clear(), u.pending_number = n;
         u.pending.push_back({rel, line, text});
-        notify(std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " comment" : " comments") + " in the pending review of #" + std::to_string(n));
-        if (pr_tabs_.contains(n)) pr_tab(n);
+        core_.notify(std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " comment" : " comments") + " in the pending review of #" + std::to_string(n));
+        if (tabs_.contains(n)) tab(n);
     });
 }
 
 // The pending review sent, as one review: its line comments, with a verdict and a word.
-void App::pr_pending_submit() {
-    if (!pr_ || pr_->pending.empty()) return notify("No pending review", 1);
+void PrFeature::pending_submit() {
+    if (!pr_ || pr_->pending.empty()) return core_.notify("No pending review", 1);
     const i64 n = pr_->pending_number;
     const std::string tag = "#" + std::to_string(n);
-    find_choose_item("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag](int k) {
+    core_.choose("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag](int k) {
         if (k < 0 || k > 2) return;
         static const char* const kEvent[] = {"COMMENT", "APPROVE", "REQUEST_CHANGES"};
-        find_choose(kFindInput, "The review's own words", {}, [this, n, tag, k](const std::string& body) {
+        core_.ask("The review's own words", {}, [this, n, tag, k](const std::string& body) {
             const PrUi& u = *pr_;
-            if (!confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on GitHub?", "Send")) return;
+            if (!core_.confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on GitHub?", "Send")) return;
             std::vector<std::string> args = {"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/reviews", "-f", std::string("event=") + kEvent[k]};
             if (!body.empty()) args.insert(args.end(), {"-f", "body=" + body});
             for (const PrUi::Pending& p : u.pending)
                 args.insert(args.end(), {"-f", "comments[][path]=" + p.path, "-F", "comments[][line]=" + std::to_string(p.line), "-f", "comments[][body]=" + p.body});
-            pr_run(std::move(args), [this, n](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+            run(std::move(args), [this, n](int code, const std::string& out, const std::string& err) {
+                if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                 pr_->pending.clear();
-                notify("Review sent");
-                pr_tab(n);
+                core_.notify("Review sent");
+                tab(n);
             });
         });
     });
@@ -672,22 +674,22 @@ void App::pr_pending_submit() {
 
 // A pull request made of the branch checked out: its title (the last
 // commit's, to change) and its description asked for, then made (asked first).
-void App::pr_create() {
-    const std::string root = git_root();
-    if (root.empty()) return notify("Not in a git repository");
-    script_run({"git", "log", "-1", "--format=%s"}, root, [this](int, const std::string& subject, const std::string&) {
+void PrFeature::create() {
+    const std::string root = core_.git_root();
+    if (root.empty()) return core_.notify("Not in a git repository");
+    core_.script_run({"git", "log", "-1", "--format=%s"}, root, [this](int, const std::string& subject, const std::string&) {
         std::string first = subject.substr(0, subject.find('\n'));
-        find_choose(kFindInput, "Title", first, [this](const std::string& title) {
+        core_.ask("Title", first, [this](const std::string& title) {
             if (title.empty()) return;
-            find_choose(kFindInput, "Description", {}, [this, title](const std::string& body) {
-                if (!confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
-                pr_run({"pr", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
-                    if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+            core_.ask("Description", {}, [this, title](const std::string& body) {
+                if (!core_.confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
+                run({"pr", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
+                    if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                     const std::string url = first_line(out);
                     const size_t slash = url.rfind('/');
                     const i64 made = slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1);
-                    notify("Made " + (made ? "#" + std::to_string(made) : url));
-                    if (made) pr_tab(made);
+                    core_.notify("Made " + (made ? "#" + std::to_string(made) : url));
+                    if (made) tab(made);
                 });
             });
         });
@@ -702,13 +704,13 @@ namespace blit {
 // checks ("#12 ✓3 ✗1 ●1"), asked of gh in the background, again a minute
 // after it was last asked or when the branch changes; only for a
 // repository with a remote on GitHub.
-std::string App::pr_branch_state(const std::string& root, const std::string& branch) {
-    PrBranch& b = pr_branch_;
+std::string PrFeature::branch_state(const std::string& root, const std::string& branch) {
+    PrBranch& b = branch_;
     const std::string key = root + "\n" + branch;
     const u64 now = SDL_GetTicksNS();
     if (key != b.key) b.key = key, b.state.clear(), b.at_ns = 0;
     if (b.asking || (b.at_ns && now - b.at_ns < 60'000'000'000ull)) return b.state;
-    if (github_repo(git_origin()).empty()) {
+    if (github_repo(core_.git_origin()).empty()) {
         std::string config;
         if (is_remote(root) || !fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) {
             b.at_ns = now;  // (not GitHub's: not asked)
@@ -722,8 +724,8 @@ std::string App::pr_branch_state(const std::string& root, const std::string& bra
     if (is_remote(root)) args.insert(args.begin() + 2, branch);  // (gh cannot tell the branch checked out there: named)
     if (!gh_there(args, &cwd)) return b.state;
     args.insert(args.begin(), gh_program());
-    script_run(std::move(args), cwd, [this, key](int code, const std::string& out, const std::string&) {
-        PrBranch& p = pr_branch_;
+    core_.script_run(std::move(args), cwd, [this, key](int code, const std::string& out, const std::string&) {
+        PrBranch& p = branch_;
         p.asking = false;
         if (p.key != key) return;
         p.state.clear();
@@ -739,7 +741,7 @@ std::string App::pr_branch_state(const std::string& root, const std::string& bra
         if (pass) p.state += " \xE2\x9C\x93" + std::to_string(pass);
         if (fail) p.state += " \xE2\x9C\x97" + std::to_string(fail);
         if (wait) p.state += " \xE2\x97\x8F" + std::to_string(wait);
-        dirty_ = true;
+        core_.redraw();
     });
     return b.state;
 }

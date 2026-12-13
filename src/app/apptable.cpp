@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appreport.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
@@ -52,11 +53,11 @@ struct App::Tables final : TableTabs::Host {
         // (Waited for on the reader's thread: a first open before the
         // folder's Python is found asks the project's, not python3.)
         const std::string dir = parent_of(full);
-        if (const std::optional<PyFound> py = app.py_known(dir))
+        if (const std::optional<PyFound> py = app.python().known(dir))
             return [exe = !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3")] { return exe; };
-        return [py = app.py_ui(), dir, top = app.py_top(dir)] {
+        return [py = app.python().ui(), dir, top = app.python().top_of(dir)] {
             PyFound f;
-            App::py_wait(py, dir, top, &f);
+            PythonFeature::wait_for(py, dir, top, &f);
             return !f.exe.empty() && f.from != "uv" ? f.exe : std::string("python3");
         };
     }

@@ -15,6 +15,8 @@
 #include <functional>
 
 #include "app.hpp"
+#include "apppython.hpp"
+#include "apptcl.hpp"
 #include "appforward.hpp"
 #include "builds.hpp"
 #include "buildscan.hpp"
@@ -178,12 +180,12 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (command.empty() && !console) ide_term_env(s.dir, &s.env);  // (a shell's: `claude` run in it finds blit: appide.cpp)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
-    if (!command.empty() && !console) tcl_warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
+    if (!command.empty() && !console) tcl().warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).
     if (command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -193,7 +195,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     // there first) builds a pybind11 module for the project's Python, not
     // the system's (its .so then not one the project's Python can load).
     if (!command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (!is_remote(venv) ? fs_kind(venv + "/bin") == 2 : true) s.env.push_back("VIRTUAL_ENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -730,9 +732,9 @@ TermView* App::py_console(bool keyboard) {
     std::string dir = root ? *root : default_workdir();
     if (const std::string& p = editing->doc->ed.path; !editing->doc->term && (p.ends_with(".py") || p.ends_with(".pyi")))
         if (const std::string near = parent_of(is_remote(p) ? p : full_path(p)); near.starts_with(dir + "/")) dir = near;
-    const std::optional<PyFound> py = py_known(dir);
+    const std::optional<PyFound> py = python().known(dir);
     if (!py) {
-        py_when(dir, [this, keyboard] {
+        python().when(dir, [this, keyboard] {
             TermView* v = py_console(keyboard);
             if (!v || py_code_.empty()) return;
             terms().tabs.python_code(*v, std::exchange(py_code_, {}));
