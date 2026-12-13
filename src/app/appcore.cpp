@@ -127,6 +127,8 @@
 #include "appserial.hpp"
 #include "appfirmware.hpp"
 #include "appflash.hpp"
+#include "apprtt.hpp"
+#include "linktab.hpp"
 #include "crashscan.hpp"
 #include "uipaint.hpp"
 #include "buildscan.hpp"
@@ -1349,6 +1351,8 @@ struct App::Lent final : AppCore {
         if (app.build_waiting()) app.builds().build_settle();
     }
     void debug_under_reset() override { app.dbg().debug_board_under_reset(); }
+    u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) override { return app.term_open_link(std::move(spec), crash, focus); }
+    std::string debug_board_name() override { return app.dbg().debug_board_name(); }
 };
 
 struct App::Features {
@@ -1472,6 +1476,7 @@ struct App::Features {
     SerialFeature serial_mon{core};
     FirmwareFeature firmware{core};
     FlashFeature flashing{core};
+    RttFeature rtt{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1601,6 +1606,7 @@ RemoteFeature& App::remote() { return features().remote; }
 SerialFeature& App::serial_mon() { return features().serial_mon; }
 FirmwareFeature& App::firmware() { return features().firmware; }
 FlashFeature& App::flashing() { return features().flashing; }
+RttFeature& App::rtt() { return features().rtt; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();

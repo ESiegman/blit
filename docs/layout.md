@@ -513,7 +513,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
-- `apprtt.cpp`: A board's RTT channels and semihosting output as tabs (the embedded design's E6; rtt.hpp says what each tool offers, linktab.hpp what a tab is).
+- `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)

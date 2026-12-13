@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apprtt.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -2206,7 +2207,7 @@ void App::run_script(const char* script) {
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
         } else if (verb == "swodump") {  // what the SWO tab's DWT packets have said (itm.hpp's report, addresses unnamed)
-            std::fprintf(stderr, "%s\n", swo_dump().c_str());
+            std::fprintf(stderr, "%s\n", rtt().swo_dump().c_str());
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
         } else if (verb == "wavenamesagain") {  // wavenamesagain[:held], the design's names asked again of the open dumps (as when its index comes); held: with the wave tab in front's dump locked meanwhile, as its load locks it for each piece
@@ -2332,11 +2333,11 @@ void App::run_script(const char* script) {
             spec.dir = build_root().empty() ? default_workdir() : build_root();
             term_open_link(std::move(spec), crash_decode().options_of(nullptr), true);
         } else if (verb == "rttdump") {  // the board streams' tabs (each "TITLE: state kind port kept gaps ..."), and OpenOCD's drivers' steps
-            rtt_sync();
-            std::fprintf(stderr, "%s\n", rtt_dump().c_str());
+            rtt().sync();
+            std::fprintf(stderr, "%s\n", rtt().dump().c_str());
         } else if (verb == "rttwait") {  // rttwait:TEXT, what rttdump prints has TEXT in it (10 s at most)
-            if (!settle_until([&] { return rtt_dump().find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt_dump().c_str());
+            if (!settle_until([&] { return rtt().dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows

@@ -83,6 +83,7 @@ struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
 class LinkTab;
+struct LinkSpec;  // (linktab.hpp)
 struct TclEvent;
 struct HdlIndex;
 struct FileList;
@@ -1311,6 +1312,12 @@ public:
     virtual std::string build_last_output() = 0;
     virtual void build_settle_waiting() = 0;
     virtual void debug_under_reset() = 0;
+    // A board's stream's tab (linktab.hpp: an RTT channel, its semihosting
+    // output) in the terminals' split, its crash dumps decoded as `crash`
+    // says (focus: the keyboard on it): its tab's number; the board F5's
+    // session debugs, by its run configuration's name ("": none).
+    virtual u64 link_tab_open(LinkSpec spec, const CrashOptions& crash, bool focus) = 0;
+    virtual std::string debug_board_name() = 0;
 };
 
 }  // namespace blit

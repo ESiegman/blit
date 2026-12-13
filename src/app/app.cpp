@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apprtt.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -3065,7 +3066,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
-                rtt_sync();
+                rtt().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFirmware)) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)

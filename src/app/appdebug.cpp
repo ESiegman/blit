@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apprtt.hpp"
 #include "appflash.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
@@ -181,9 +182,9 @@ struct App::DebugUi final : Debugger::Host {
     bool flash_busy() override { return app.flashing().busy(); }
     void flash_forget() override { app.flashing().forget(); }
     void probe_choose() override { app.probe_picker().choose(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
-    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt_session_ready(c, elf, preset, std::move(go)); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
+    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }

@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apprtt.hpp"
 #include "appflash.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
@@ -1156,11 +1157,11 @@ void App::commands_create() {
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
-    own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Open the board's RTT", {}, [this] { rtt().open(); });
     own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); });
     own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
-    own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
-    own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
+    own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); });
+    own("Stop the board's RTT server", {}, [this] { rtt().stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
     in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
     own("Show the value at the cursor", {}, [this] { value_at_cursor(); });

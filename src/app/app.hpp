@@ -173,6 +173,7 @@ class RemoteFeature;
 class SerialFeature;
 class FirmwareFeature;
 class FlashFeature;
+class RttFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1897,33 +1898,6 @@ private:
     // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
     std::string debug_agent_json(std::string_view what);
     std::string wave_state_json(std::string_view at);
-    // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
-    // rtt.hpp): planned for its preset, served with its debug session (the
-    // plan made again as it starts) or by its tool alone ("Open the board's
-    // RTT"); OpenOCD's channels found through its Tcl port, probe-rs's as
-    // DAP events (rtt_sync, on the main thread); the monitor tab in front.
-    struct RttUi;
-    std::shared_ptr<RttUi> rttui_;
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
-    void rtt_serve(const BuildTask& c, const std::string& elf, const BoardStreams& s);
-    u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
-    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
-    void rtt_open();
-    void swo_show();
-    std::string swo_dump();
-    u64 swo_doc_ = 0;
-    void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
-    // A board on another machine (its ELF there): made ready on a worker
-    // (its ELF fetched here, its streams' files there), then `then`.
-    void rtt_far(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then);
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go);
-    std::string rtt_readable(const std::string& elf);
-    void rtt_stop();
-    void rtt_probe_rs(const BuildTask& c, const std::string& elf);
-    void rtt_sync();
-    void rtt_show(u64 doc);
-    std::optional<BuildTask> rtt_config(const std::string& name);
-    std::string rtt_dump();
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
@@ -2253,6 +2227,7 @@ private:
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();
     FlashFeature& flashing();
+    RttFeature& rtt();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
