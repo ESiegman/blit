@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appasm.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appspell.hpp"
@@ -696,7 +697,7 @@ App::~App() {
     waves_keep();
     // (The threads that hand their news to the main thread through main_,
     // capturing this: stopped and joined while all they touch is here.)
-    sweep_end();
+    assembly().sweep_end();
     copy_threads_end();
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) d->git = nullptr;

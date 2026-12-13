@@ -378,7 +378,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
-- `appasm.cpp`: A file's assembly in a tab beside it ("Show the assembly")
+- `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)

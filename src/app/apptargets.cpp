@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appasm.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appinstall.hpp"
@@ -2235,7 +2236,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     // (What the other sections are made from: the profile, the stack depths, the
     // remarks, blame, the debugger, the tests, the lenses, the assembly, what came back.)
     {
-        const Doc* asm_doc = asm_tab_of(&d);
+        const Doc* asm_doc = assembly().asm_tab_of(&d);
         for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
                       debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
@@ -3231,7 +3232,7 @@ bool App::lab_mouse_down(int px, int py) {
             Doc* of = find_doc(u.word_doc);
             if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
             else if (what == "stack") stack_depth().show();
-            else if (what == "asm") asm_open();
+            else if (what == "asm") assembly().asm_open();
             else if (what == "watch") dbg().debug_watch_add(arg);
             else if (what == "live") dbg().debug_live_add_many({arg});
             else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
@@ -3552,9 +3553,9 @@ void App::inspector_symbol_more(InspectorFacts& f) {
 
     // The code the compiler made of it: instructions (from the file's
     // assembly tab), the GPU's registers and occupancy (a kernel's).
-    if (f.callable && (c_family(f.lang) || (native_lang(f.lang) && remark_insns >= 0) || isa_resources_of(f.path))) {
+    if (f.callable && (c_family(f.lang) || (native_lang(f.lang) && remark_insns >= 0) || assembly().isa_resources_of(f.path))) {
         u32 insns = 0;
-        if (const Doc* at = asm_tab_of(&f.d); at && at->asmv && body) {
+        if (const Doc* at = assembly().asm_tab_of(&f.d); at && at->asmv && body) {
             const AsmTab& a = *at->asmv;
             for (size_t k = 0; k < a.line.size(); ++k) {
                 if (a.line[k] < ext.first || a.line[k] > ext.second) continue;
@@ -3567,7 +3568,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             }
         }
         const KernelResources* kr = nullptr;
-        if (const std::vector<KernelResources>* res = isa_resources_of(f.path))
+        if (const std::vector<KernelResources>* res = assembly().isa_resources_of(f.path))
             for (const KernelResources& r : *res)
                 if (last_name(demangled(r.name)) == f.word) kr = &r;
         f.head("Generated code", insns ? "from the assembly tab" : remark_insns >= 0 ? "from the remarks" : "");
@@ -3580,7 +3581,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             if (kr->scratch > 0) f.kv("scratch", std::to_string(kr->scratch) + " bytes a lane", kTAmber);
             if (kr->vgpr_spill > 0 || kr->sgpr_spill > 0) f.kv("spills", std::to_string(std::max(0, kr->vgpr_spill)) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr_spill)) + " SGPR", kTRed);
         }
-        if (c_family(f.lang)) f.cmd(asm_tab_of(&f.d) ? "Go to the assembly" : "Open the assembly", "", "asm");
+        if (c_family(f.lang)) f.cmd(assembly().asm_tab_of(&f.d) ? "Go to the assembly" : "Open the assembly", "", "asm");
     }
 
     // Its bytes in the program: where the linker put it, how big it is,

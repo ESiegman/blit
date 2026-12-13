@@ -28,6 +28,14 @@
 // taken in, core dumps debugged; a tab saved from its pane, the build's
 // problem at the cursor.
 //
+// For the assembly, ISA and GPU kit's tabs: splits as tokens a feature
+// arranges tabs in (one made beside another, one lent for what opens next,
+// each tab with its split, a tab made after another), a line shown in the
+// other splits, the profile shown in the code, modal editing at rest, a
+// run's problems, hipify's and the GPU dumps' output, the Machine tabs
+// filled again, init.lua's words for an instruction, CMake's clangd
+// command, a place in the file in front shown.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -84,6 +92,7 @@ struct GitStatus;       // (git.hpp)
 struct GitCommit;
 struct GitBranch;
 struct GitStash;
+struct LspServer;  // (lsp.hpp)
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -978,6 +987,41 @@ public:
     // A missing program offered in a message with Install on it (text: what it
     // says), or on the message that said it was missing already, if one did.
     virtual void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) = 0;
+    // A split made to the right of one (null: no room for it).
+    virtual Pane* split_beside(Pane* split) = 0;
+    // What opens next opened in this split (new_doc, show_doc), as if it had the
+    // keyboard, without focusing it: lent, and given back (split_lend again with
+    // keys_split's, or keys_back).
+    virtual void split_lend(Pane* split) = 0;    // A new tab right after a tab, in its split (null: it is not open); not shown.
+    virtual Doc* new_doc_after(u64 id) = 0;
+    // Each split but the keyboard's that shows a tab in front scrolled (smoothly)
+    // to have a line of it a third of the way down.
+    virtual void line_shown_beside(u64 id, u64 line) = 0;
+    // The profile whose times are shown in the code (null: none).
+    virtual const Profile* profile_shown() = 0;
+    // Whether modal editing takes no key itself now: not in Command, Insert,
+    // Replace or Visual mode, waiting for no character and with nothing typed
+    // pending.
+    virtual bool vim_at_rest() = 0;
+    // Problems found in a run's terminal tab's output, as the build's.
+    virtual void run_problems(u64 doc, std::vector<BuildProblem> found) = 0;
+    // A run's terminal that printed hipify-clang's statistics: them in a tab
+    // (appgpu.cpp); a failed run's rocr-debug-agent dump (as its command names
+    // it, from its folder) opened, its places problems.
+    virtual void hipify_output(u64 term) = 0;
+    virtual void gpu_dump_after(const std::string& dir, const std::string& dump) = 0;
+    // The Machine tabs open filled again (the GPUs the runs see changed).
+    virtual void machine_tabs_fill() = 0;
+    // init.lua's words for a GPU instruction (blit.gpu.insns; "": none).
+    virtual std::string script_gpu_insn(const std::string& mnemonic) = 0;
+    // The clangd command CMake's build would have (its database, its query driver).
+    virtual void cmake_server_args(LspServer* s) = 0;
+    // The file in front at a line and a byte of it (from 0), the line in the
+    // middle of the view.
+    virtual void place_shown(u64 line, u64 col) = 0;
+
+    // Each split's tabs, in turn, with the split they are in.
+    virtual void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) = 0;
 
     // Each split's tabs, in turn (in_front: the one its split shows).
     virtual void each_tab(const std::function<void(Doc& d, bool in_front)>& each) = 0;

@@ -117,6 +117,7 @@
 #include "apptest.hpp"
 #include "appcpp.hpp"
 #include "appcxxtools.hpp"
+#include "appasm.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -505,7 +506,7 @@ struct App::Lent final : AppCore {
     bool build_live() override { return app.build_live(); }
     bool debug_running() override { return app.dbg().debug_running(); }
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
-    Doc* asm_tab_of(Doc* d) override { return app.asm_tab_of(d); }
+    Doc* asm_tab_of(Doc* d) override { return app.assembly().asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
     void matlab_console() override { app.matlab().console(); }
     long matlab_pid() override { return app.matlab().ui().pid; }
@@ -609,7 +610,7 @@ struct App::Lent final : AppCore {
     Font& font() override { return *app.font_; }
     void find_wait(const std::string& what) override { app.find_wait(what); }
     bool find_waiting(const std::string& prompt) override { return app.find_waiting(prompt); }
-    std::string gpu_hip_pass(std::string* arch) override { return app.gpu_hip_pass(std::move(arch)); }
+    std::string gpu_hip_pass(std::string* arch) override { return app.assembly().gpu_hip_pass(std::move(arch)); }
     void tests_find() override { app.testing().find(); }
     void lsp_notify(const std::string& server, const std::string& method, const std::string& params) override { app.lsp_->notify_named(server, method, params); }
     bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) override {
@@ -950,13 +951,58 @@ struct App::Lent final : AppCore {
         app.toast_room();
         app.dirty_ = true;
     }
+    Pane* split_beside(Pane* split) override { return app.split_pane(split, kEdgeRight); }
+    void split_lend(Pane* split) override { app.pane_ = split; }
+    void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) each(p.get(), *d, p->doc == d.get());
+    }
+    Doc* new_doc_after(u64 id) override {
+        Pane* p = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &p, &at)) return nullptr;
+        Pane* const keep = app.pane_;
+        app.pane_ = p;
+        Doc* d = app.add_doc(at + 1);
+        app.pane_ = keep;
+        return d;
+    }
+    void line_shown_beside(u64 id, u64 line) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_) {
+            if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
+            Pane* const keep = app.pane_;
+            app.pane_ = p.get();
+            const double ch = app.text_ch(), vh = app.view_h();
+            app.pane_->target_y = std::clamp(static_cast<double>(app.row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, app.max_scroll_y()));
+            if (app.pane_->scroll_y != app.pane_->target_y) {
+                if (!app.animating_) app.last_step_ns_ = now_ns() - 8'000'000;
+                app.animating_ = true;
+            }
+            app.pane_ = keep;
+        }
+    }
+    const Profile* profile_shown() override { return app.prof_shown(); }
+    bool vim_at_rest() override {const Vim::Mode m = app.vim_->mode();
+        return !(m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || app.vim_->visual() || app.vim_->awaiting_char() || !app.vim_->showcmd().empty());
+    }
+    void run_problems(u64 doc, std::vector<BuildProblem> found) override { app.build_found(doc, std::move(found)); }
+    void hipify_output(u64 term) override { app.gpu_dumps().hipify_output(term); }
+    void gpu_dump_after(const std::string& dir, const std::string& dump) override { app.gpu_dumps().dump_after(dir, dump); }
+    void machine_tabs_fill() override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (d->machine) app.machine().fill(*d);
+    }
+    std::string script_gpu_insn(const std::string& mnemonic) override { return app.script_gpu_insn(mnemonic); }
+    void cmake_server_args(LspServer* s) override { app.cmake().server_args(s); }
+    void place_shown(u64 line, u64 col) override { app.show_place(line, col); }
     void each_tab(const std::function<void(Doc& d, bool in_front)>& each) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& d : p->docs) each(*d, p->doc == d.get());
     }
-    std::string gpu_choice_root() override { return app.gpu_choice_root(); }
-    std::string gpu_devices_chosen() override { return app.gpu_devices_chosen(); }
-    void gpu_devices_set(const std::string& root, std::string ids) override { app.gpu_devices_set(root, std::move(ids)); }
+    std::string gpu_choice_root() override { return app.assembly().gpu_choice_root(); }
+    std::string gpu_devices_chosen() override { return app.assembly().gpu_devices_chosen(); }
+    void gpu_devices_set(const std::string& root, std::string ids) override { app.assembly().gpu_devices_set(root, std::move(ids)); }
 };
 
 struct App::Features {
@@ -964,6 +1010,7 @@ struct App::Features {
     UlpFeature ulp{core};
     SpiceFeature spice{core};
     WokwiFeature wokwi{core};
+    AsmFeature assembly{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
     CxxToolsFeature cxx_tools{core};
@@ -1083,6 +1130,7 @@ App::Features& App::features() {
 UlpFeature& App::ulp() { return features().ulp; }
 SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
+AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }

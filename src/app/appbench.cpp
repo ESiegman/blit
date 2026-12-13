@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -1845,9 +1846,9 @@ void App::run_script(const char* script) {
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
         } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
-            for (const u64 until = now_ns() + 60'000'000'000ull; isa_dump() == "asking" && now_ns() < until;) loop_once(5);
+            for (const u64 until = now_ns() + 60'000'000'000ull; assembly().isa_dump() == "asking" && now_ns() < until;) loop_once(5);
             frame();
-            std::fprintf(stderr, "%s", isa_dump().c_str());
+            std::fprintf(stderr, "%s", assembly().isa_dump().c_str());
         } else if (verb == "isacursor") {  // the front tab's line at its cursor, after an ISA tab's columns
             if (Doc* d = pane_->doc) {
                 const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
@@ -1859,27 +1860,27 @@ void App::run_script(const char* script) {
             std::string note;
             if (Doc* d = pane_->doc; d && d->asmv) {
                 const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
-                note = isa_insn_note(d->ed.buf.text(at, d->ed.line_end(l) - at));
+                note = assembly().isa_insn_note(d->ed.buf.text(at, d->ed.line_end(l) - at));
             }
             std::fprintf(stderr, "%s\n", note.empty() ? "none" : note.c_str());
         } else if (verb == "gpukitdump") {  // gpukitdump:choices|clangd|sweep, the GPU tools' state (appgpukit.cpp)
-            std::fprintf(stderr, "%s\n", gpukit_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", assembly().gpukit_dump(arg).c_str());
         } else if (verb == "sweepwait") {  // until the sweep has ended (60 s at most)
-            settle_until([&] { return gpukit_dump("sweep") != "running"; }, 60'000);
+            settle_until([&] { return assembly().gpukit_dump("sweep") != "running"; }, 60'000);
         } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
-            std::fprintf(stderr, "%s\n", isa_labels_dump().c_str());
+            std::fprintf(stderr, "%s\n", assembly().isa_labels_dump().c_str());
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
             const size_t at = arg.rfind('@');
-            isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
+            assembly().isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "hexoverlay") {  // the struct drawn over the hex view in front: each row's fields (ink@columns, * on a tint), and the note after it
             frame();
             std::fprintf(stderr, "%s\n", hex_overlay_dump().c_str());
         } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns
-            for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
+            for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
                 loop_once(5);
             }
             frame();
-            std::fprintf(stderr, "%s\n", asm_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", assembly().asm_dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
@@ -2124,7 +2125,7 @@ void App::run_script(const char* script) {
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
-            std::fprintf(stderr, "pareto: %s\n", sweep_pareto_dump().c_str());
+            std::fprintf(stderr, "pareto: %s\n", assembly().sweep_pareto_dump().c_str());
         } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
             std::fprintf(stderr, "probes: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)

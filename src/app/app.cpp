@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appasm.hpp"
 #include "apptest.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
@@ -1343,7 +1344,7 @@ bool App::save() {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
-        asm_saved(path);     // (its assembly made again)
+        assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -2097,7 +2098,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     caret_marks(fd);  // the other carets, and what each has selected
     share_marks(fd);  // the others in a shared session: their cursors, selections and names
     snippet_marks(fd);  // a snippet's stops still to come
-    asm_marks(fd);      // the lines of a file and of its assembly that go together
+    assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
@@ -2111,7 +2112,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     spelling().marks(fd);    // words not known, underlined
     if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
-    isa_marks(fd);   // GPU kernels' registers and memory after their definitions
+    assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
@@ -2825,7 +2826,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kAsm)) {  // a file's assembly has been read
-                asm_take();
+                assembly().asm_take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
@@ -3023,8 +3024,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (machine().key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
-        if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
-        if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
+        if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
+        if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys

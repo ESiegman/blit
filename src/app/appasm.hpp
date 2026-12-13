@@ -1,0 +1,99 @@
+#pragma once
+// "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp,
+// appisa.cpp, appgpukit.cpp): a feature of its own, through AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "appcore.hpp"
+#include "frame.hpp"
+
+namespace blit {
+
+struct TritonKernel;  // (triton.hpp)
+
+class AsmFeature {
+public:
+    explicit AsmFeature(AppCore& core) : core_(core) {}
+    void compilers_compare();
+    void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
+    void compilers_remove();  // the column in front (or one chosen) taken out
+    void asm_open(bool preprocessed = false);
+    void asm_options();
+    void asm_mangled();
+    Doc* asm_tab_of(Doc* d);
+    void analyze(bool whole);
+    void asm_saved(const std::string& path);
+    void asm_marks(FrameDesc& fd);
+    std::string asm_dump(const std::string& arg = {});
+    void asm_take();
+    void isa_marks(FrameDesc& fd);
+    bool isa_key(const SDL_KeyboardEvent& k);
+    void isa_binary_pick();
+    void isa_binary_open(const std::string& program, const std::string& arch);
+    std::string isa_dump();
+    std::string isa_labels_dump();
+    const std::vector<struct KernelResources>* isa_resources_of(const std::string& file);  // (a file's kernels' resources, if known)
+    std::string gpu_choice_root() const;
+    void gpu_rocm_choose();
+    void gpu_archs_choose();
+    void gpu_hip_pass_toggle();
+    std::string gpu_hip_pass(std::string* arch);
+    void gpu_devices_choose();
+    void gpu_devices_set(const std::string& root, std::string ids);
+    std::string gpu_devices_chosen() const;
+    void isa_occupancy();
+    void gpu_specs();
+    void isa_compare_before();
+    void isa_compare_kernels();
+    std::string isa_insn_note(const std::string& line);
+    void hipify_preview();
+    bool gpukit_key(const SDL_KeyboardEvent& k);
+    void port_lint();
+    void sweep_ask(bool kernels = false);
+    void sweep_stop();
+    bool sweep_running() const;
+    void sweep_end();  // (as blit goes: stopped, and its thread joined)
+    std::string sweep_pareto_dump();
+    std::string gpukit_dump(const std::string& what);
+    void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
+    void triton_pick();
+
+private:
+    void compilers_compare_with(const std::vector<std::string>& compilers);
+    std::vector<std::string> compilers_found();
+    Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
+    void asm_ask(Doc& d);
+    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    void isa_fill(Doc& d);
+    void isa_resources_seen(const std::vector<struct KernelResources>& res);
+    void isa_binary_ask(Doc& d);
+    void isa_build_output(u64 term, const std::string& dir);
+    std::string gpu_project_arch() const;
+    std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
+    void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
+    void isa_occupancy_show(const std::string& line);
+    void gpu_specs_fill();
+    void isa_made(u64 doc, const std::string& text);
+    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
+    std::string isa_insn_doc(const std::string& line, std::string* mnemonic);
+    void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
+    void sweep_start(const struct Sweep& sw, const std::string& pattern);
+    void sweep_fill();
+    void sweep_done();
+    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
+    void triton_open(const TritonKernel& k);
+    AppCore& core_;
+    std::shared_ptr<struct IsaUi> isa_;
+    std::shared_ptr<struct GpuKitUi> gpukit_;
+    bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
+    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    std::shared_ptr<struct AsmWork> asm_work_;
+    std::vector<GridDeco> asm_decos_[kMaxViews];
+    std::array<u64, 4> asm_seen_{};
+};
+
+}  // namespace blit

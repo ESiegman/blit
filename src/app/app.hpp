@@ -57,6 +57,7 @@ struct HdlIndex;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
+class AsmFeature;
 class MutationFeature;
 class KicadFeature;
 class CxxToolsFeature;
@@ -1856,97 +1857,26 @@ private:
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits; ELF files;
     // undefined references; two compilers' assembly.
-    void compilers_compare();
-    void compilers_compare_with(const std::vector<std::string>& compilers);
-    void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
-    void compilers_remove();  // the column in front (or one chosen) taken out
-    std::vector<std::string> compilers_found();
-    Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
-    void asm_open(bool preprocessed = false);
-    void asm_options();
-    void asm_mangled();
     void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
     void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
     void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
     void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
-    Doc* asm_tab_of(Doc* d);
-    void analyze(bool whole);
-    void asm_ask(Doc& d);
-    void asm_saved(const std::string& path);
-    void asm_marks(FrameDesc& fd);
-    std::string asm_dump(const std::string& arg = {});
-    void asm_take();
-    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
     // its kernels' resources after their definitions, PC samples beside it.
-    void isa_fill(Doc& d);
-    void isa_resources_seen(const std::vector<struct KernelResources>& res);
-    void isa_marks(FrameDesc& fd);
-    bool isa_key(const SDL_KeyboardEvent& k);
-    void isa_binary_pick();
-    void isa_binary_open(const std::string& program, const std::string& arch);
-    void isa_binary_ask(Doc& d);
-    void isa_build_output(u64 term, const std::string& dir);
-    std::string isa_dump();
-    std::string isa_labels_dump();
-    std::shared_ptr<struct IsaUi> isa_;
-    const std::vector<struct KernelResources>* isa_resources_of(const std::string& file);  // (a file's kernels' resources, if known)
     // The GPU's smaller tools (appgpukit.cpp): the project's ROCm, GPU
     // architectures, GPUs and clangd's view of HIP files; the occupancy
     // calculator and the architectures' figures; the ISA compared; hipify
     // shown first and the porting lint; parameter sweeps.
-    std::shared_ptr<struct GpuKitUi> gpukit_;
-    std::string gpu_choice_root() const;
-    std::string gpu_project_arch() const;
-    std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
-    void gpu_rocm_choose();
-    void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
-    void gpu_archs_choose();
-    void gpu_hip_pass_toggle();
-    std::string gpu_hip_pass(std::string* arch);
-    void gpu_devices_choose();
-    void gpu_devices_set(const std::string& root, std::string ids);
-    std::string gpu_devices_chosen() const;
-    void isa_occupancy();
-    void isa_occupancy_show(const std::string& line);
-    void gpu_specs();
-    void gpu_specs_fill();
-    void isa_made(u64 doc, const std::string& text);
-    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
-    void isa_compare_before();
-    void isa_compare_kernels();
-    std::string isa_insn_note(const std::string& line);
-    std::string isa_insn_doc(const std::string& line, std::string* mnemonic);
-    void hipify_preview();
-    bool gpukit_key(const SDL_KeyboardEvent& k);
-    void port_lint();
-    void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
-    void sweep_ask(bool kernels = false);
-    bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
-    void sweep_start(const struct Sweep& sw, const std::string& pattern);
-    void sweep_stop();
-    bool sweep_running() const;
-    void sweep_end();  // (as blit goes: stopped, and its thread joined)
-    void sweep_fill();
-    void sweep_done();
-    std::string sweep_pareto_dump();
-    std::string gpukit_dump(const std::string& what);
-    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
     void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
-    void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
-    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
-    std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
     std::shared_ptr<struct TraceUi> traceui_;
     void trace_pick();
     void trace_open(const std::string& path);
     void trace_memory();
-    void triton_pick();
-    void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
@@ -1957,8 +1887,6 @@ private:
     bool trace_mouse_down(const SDL_MouseButtonEvent& b);
     bool trace_wheel(const SDL_MouseWheelEvent& w);
     std::string trace_dump(const std::string& what);
-    std::vector<GridDeco> asm_decos_[kMaxViews];
-    std::array<u64, 4> asm_seen_{};
     void md_layout(FrameDesc& fd);
     bool md_hit(int px, int py, Pane** pane, u32* row, u32* col);
     bool md_key(const SDL_KeyboardEvent& k);
@@ -2491,6 +2419,7 @@ private:
     UlpFeature& ulp();
     SpiceFeature& spice();
     WokwiFeature& wokwi();
+    AsmFeature& assembly();
     MutationFeature& mutation();
     KicadFeature& kicad();
     CxxToolsFeature& cxx_tools();

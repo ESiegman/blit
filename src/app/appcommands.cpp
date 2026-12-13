@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -987,7 +988,7 @@ void App::commands_create() {
     own("Highlight this large file anyway", {}, [this] { syntax_force(); });
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
-    own("Show the assembly beside the file", {}, [this] { asm_open(); });
+    own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
     own("Show CMake's cache", {}, [this] { cxx_tools().cmake_cache_show(); });
     own("Debug the CMake configure", {}, [this] { cmake_debug(); });
@@ -999,9 +1000,9 @@ void App::commands_create() {
     own("Inspect an ELF file", {}, [this] { cxx_tools().elf_inspect(); });
     own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { cxx_tools().elf_compare(); });
     own("Find the library that defines the undefined symbol", {}, [this] { cxx_tools().link_symbol_find(); });
-    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
-    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
-    own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });
+    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { assembly().compilers_compare(); });
+    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { assembly().compilers_add(); });
+    own("Remove the compiler from the comparison", {}, [this] { assembly().compilers_remove(); });
     own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
     own("Show this file's compile command", {}, [this] { clang_tools().compile_command_show(); });
     own("Choose the header's context\xE2\x80\xA6", {}, [this] { clang_tools().header_context_pick(); });
@@ -1017,29 +1018,29 @@ void App::commands_create() {
     own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
     own("Refactor\xE2\x80\xA6", {}, [this] { lsp_actions_only(1); });
     own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp_rename_preview(); });
-    own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
-    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
-    own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
+    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
+    own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
     own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
-    own("Run the static analyzer on the file", {}, [this] { analyze(false); });
-    own("Run the static analyzer on the project", {}, [this] { analyze(true); });
+    own("Run the static analyzer on the file", {}, [this] { assembly().analyze(false); });
+    own("Run the static analyzer on the project", {}, [this] { assembly().analyze(true); });
     own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
-    own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
-    own("Compare the ISA with its build before", {}, [this] { isa_compare_before(); });
-    own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { isa_compare_kernels(); });
-    own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { isa_occupancy(); });
-    own("Show the GPU architectures' figures", {}, [this] { gpu_specs(); });
-    own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { gpu_rocm_choose(); });
-    own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { gpu_archs_choose(); });
-    own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { gpu_devices_choose(); });
-    own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { gpu_hip_pass_toggle(); });
-    own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
-    own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
+    own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { assembly().isa_binary_pick(); });
+    own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
+    own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { assembly().isa_compare_kernels(); });
+    own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { assembly().isa_occupancy(); });
+    own("Show the GPU architectures' figures", {}, [this] { assembly().gpu_specs(); });
+    own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { assembly().gpu_rocm_choose(); });
+    own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { assembly().gpu_archs_choose(); });
+    own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { assembly().gpu_devices_choose(); });
+    own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { assembly().gpu_hip_pass_toggle(); });
+    own("Port the file from CUDA (hipify, shown first)", {}, [this] { assembly().hipify_preview(); });
+    own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { assembly().port_lint(); });
     own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); });
     own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); });
-    own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
-    own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(true); });
-    own("Stop the sweep", {}, [this] { sweep_stop(); });
+    own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(); });
+    own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); });
+    own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });
@@ -1384,7 +1385,7 @@ void App::commands_create() {
     own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); });
     own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
-    own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
+    own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { assembly().triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
     own("Fetch the Git LFS file", {}, [this] { lfs().fetch(false); });
     own("Fetch the Git LFS files", {}, [this] { lfs().fetch(true); });
