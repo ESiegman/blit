@@ -880,6 +880,16 @@ public:
     // A state file written on the session's writer (beside itself, then in its
     // place).
     virtual void state_write(std::string file, std::string text) = 0;
+
+    // A message kept in the messages' list (not shown as a toast).
+    virtual void keep_message(const std::string& text, int level) = 0;
+
+    // Whether the box at the top is asking a question (sudo's password).
+    virtual bool asking() = 0;
+
+    // A missing program offered in a message with Install on it (text: what it
+    // says), or on the message that said it was missing already, if one did.
+    virtual void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) = 0;
 };
 
 }  // namespace blit

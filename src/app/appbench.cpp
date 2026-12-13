@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appinstall.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -1630,12 +1631,12 @@ void App::run_script(const char* script) {
         } else if (verb == "missing") {  // missing:KEY[@HOST], a feature found KEY not installed there (as not_installed says it)
             const size_t at = arg.find('@');
             not_installed(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
-            install_sync();
+            installs().sync();
         } else if (verb == "install") {  // install:KEY[@HOST], as its offer's Install was clicked; then installwait
             const size_t at = arg.find('@');
-            install_offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
+            installs().offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
-            if (!settle_until([&] { return install_idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
+            if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
         } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
@@ -1660,9 +1661,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", hdl().schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
             const size_t at = arg.find('@');
-            std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
+            std::fprintf(stderr, "%s\n", installs().plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
         } else if (verb == "installdump") {  // what has been offered, each one's state
-            std::fprintf(stderr, "%s\n", install_dump().c_str());
+            std::fprintf(stderr, "%s\n", installs().dump().c_str());
         } else if (verb == "memdump") {  // this process's memory, MB: its own (no file's pages), resident, resident at most (bench/scenarios.py's session_memory)
             size_t docs = 0;
             for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();

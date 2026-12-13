@@ -452,7 +452,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
-- `appinstall.cpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp).
+- `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp`: One blit takes the files (instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
@@ -552,7 +552,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
-- `appupdate.cpp`: Updates: the latest release on GitHub looked for (at the start and then hourly, once a day at most, with updates.check; or with "Check for updates"), and, if...
+- `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed), the About box and the manual
 - `appusbdesc.cpp, appusbdesc.hpp`: "Show a USB device's descriptors…" (appusbdesc.cpp)
 - `appvalidusage.cpp, appvalidusage.hpp`: "Show the Vulkan spec's statement of the picked problem's VUID" (appvalidusage.cpp)
 - `appvariant.cpp, appvariant.hpp`: "Wrap the lines in variants", "Switch the variant", where a build came from and benchmark results kept and compared (appvariant.cpp, appprov.cpp, appbenchres...

@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appinstall.hpp"
+#include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -550,7 +552,7 @@ bool App::init(std::string* err) {
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
-    update_check(false);  // (a newer release, once a day: appupdate.cpp)
+    updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
 }
@@ -2747,7 +2749,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
-                install_done();
+                installs().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGrammar)) {  // a grammar has finished installing, or failed to
@@ -2860,7 +2862,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kUpdate)) {  // an hour has passed: a newer release, if a day has
-                update_tick();
+                updates().tick();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
@@ -3486,7 +3488,7 @@ bool App::loop_once(int block_ms) {
         if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
-    install_sync();  // (a program found missing since: offered)
+    installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
@@ -3611,5 +3613,9 @@ std::vector<std::string> App::busy_now() const {
     for (const char* f : features_busy()) add(true, f);
     return out;
 }
+
+// What this blit is (appupdate.cpp, where the version is known).
+std::string App::version() { return UpdateFeature::version(); }
+std::string App::build_line() { return UpdateFeature::build_line(); }
 
 }  // namespace blit

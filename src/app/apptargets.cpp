@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appinstall.hpp"
 #include "appsize.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
@@ -1093,7 +1094,7 @@ bool App::lab_ready(int kind) const {
 
 bool App::lab_run(const std::string& command) {
     if (command.starts_with("\x04")) {
-        install_offer(command.substr(1), "");
+        installs().offer(command.substr(1), "");
         return true;
     }
     return command_by_title(command);

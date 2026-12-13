@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appinstall.hpp"
+#include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
@@ -618,7 +620,7 @@ void App::commands_create() {
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
     own("Open init.lua", {}, [this] { open_config(); });
-    own("Check for updates", {}, [this] { update_check(true); });
+    own("Check for updates", {}, [this] { updates().check(true); });
     own("Choose a theme\xE2\x80\xA6", {}, [this] { theme_choose(); });
     sent("Quit", {key(SDLK_Q, kP)});
     // Finding.
@@ -805,7 +807,7 @@ void App::commands_create() {
     sent("Go back", {mac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
-    own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
     own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
@@ -917,9 +919,9 @@ void App::commands_create() {
     own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
     own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
     // blit's own help: its manual, its keys as they are now, what it is.
-    own("Open the manual", {key(SDLK_F1)}, [this] { manual_open({}); });
+    own("Open the manual", {key(SDLK_F1)}, [this] { updates().manual_open({}); });
     own("Show the keys", {}, [this] { keys_show(); });
-    own("About blit", {}, [this] { about_show(); });
+    own("About blit", {}, [this] { updates().about_show(); });
     // The messages' boxes from the keyboard: shut them (Esc does too, in
     // Normal mode), or press the newest one's button (Install, Trust ...).
     own("Dismiss the messages", {}, [this] {
@@ -2577,3 +2579,26 @@ void App::menu_take() {}
 void App::menu_filter() {}
 }  // namespace blit
 #endif
+
+namespace blit {
+
+// Every command's keys, as they are on this system now (and with the
+// changes init.lua's blit.keys made), in a tab of their own: the key
+// reference that never goes out of date.
+void App::keys_show() {
+    std::string out = "Keys of " + build_line() + "\n";
+    out += std::string(kPrimaryMod == SDL_KMOD_GUI ? "" : "(Ctrl is the editor's own key here, where a Mac has Cmd.)\n");
+    out += "Every command is also in the command search (" + chord_text(SDLK_P, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)) +
+           ") and in the command menu (\\ in Normal mode, or " + chord_text(SDLK_SEMICOLON, static_cast<SDL_Keymod>(kPrimaryMod)) + ").\n\n";
+    std::vector<std::pair<std::string, std::string>> rows;
+    size_t widest = 0;
+    for (const PaletteItem& it : palette_items(true)) {
+        if (it.keys.empty() || (it.id & 0xC0000000u)) continue;
+        rows.emplace_back(it.keys, it.title);
+        widest = std::max<size_t>(widest, width_of(it.keys));
+    }
+    for (const auto& [keys, title] : rows) out += keys + std::string(widest + 3 - width_of(keys), ' ') + title + "\n";
+    text_tab("Keys", out);
+}
+
+}  // namespace blit

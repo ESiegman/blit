@@ -3,6 +3,8 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appinstall.hpp"
+#include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
@@ -109,6 +111,7 @@
 #include "git.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
+#include "missing.hpp"
 #include "scripthooks.hpp"
 #include "table.hpp"
 #include "tests.hpp"
@@ -128,7 +131,7 @@ struct App::Lent final : AppCore {
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) override {
         app.notify_act(text, level, action, std::move(act));
     }
-    void install_offer(const std::string& key, const std::string& host) override { app.install_offer(key, host); }
+    void install_offer(const std::string& key, const std::string& host) override { app.installs().offer(key, host); }
     std::string work_root() override {
         std::string root = app.build_root();
         if (root.empty() && app.panel_root()) root = *app.panel_root();
@@ -784,6 +787,37 @@ struct App::Lent final : AppCore {
     bool panel_narrowed() override { return app.panel_narrowed(); }
     bool git_switched_here() override { return app.git_switched_here(); }
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
+    void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
+    bool asking() override { return app.find_ask_id() != 0; }
+    void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) override {
+        if (!app.script_) return;
+        std::erase_if(app.script_->toasts, [&](const ScriptUi::Toast& t) { return t.act && t.text == text; });  // (one offer of it at a time)
+        // What needed it may have said so already, in fuller words ("No
+        // language server for CMake: none of neocmakelsp or ... is
+        // installed"): that one toast gets the button, not a second toast.
+        ScriptUi::Toast* said = nullptr;
+        for (ScriptUi::Toast& t : app.script_->toasts)
+            if (!t.act && toast_says_missing(t.text, program, host)) said = &t;
+        if (said) {
+            said->action = "Install";
+            said->act = std::move(act);
+            said->level = std::max(said->level, static_cast<int>(kWarn));
+            said->box = {};
+            said->font = ~0u;
+            app.dirty_ = true;
+            return;
+        }
+        ScriptUi::Toast t;
+        t.text = text;
+        t.level = kWarn;
+        t.action = "Install";
+        t.act = std::move(act);
+        app.keep_message(t.text, kWarn);
+        app.a11y_say(t.text + " (Install: Press the message's button)", false);
+        app.script_->toasts.push_back(std::move(t));
+        app.toast_room();
+        app.dirty_ = true;
+    }
 };
 
 struct App::Features {
@@ -887,6 +921,8 @@ struct App::Features {
     PrFeature prs{core};
     GitMoreFeature git_more{core};
     WorksetFeature workset{core};
+    UpdateFeature updates{core};
+    InstallFeature installs{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -996,6 +1032,8 @@ NotebookFeature& App::notebooks() { return features().notebooks; }
 PrFeature& App::prs() { return features().prs; }
 GitMoreFeature& App::git_more() { return features().git_more; }
 WorksetFeature& App::workset() { return features().workset; }
+UpdateFeature& App::updates() { return features().updates; }
+InstallFeature& App::installs() { return features().installs; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;

@@ -27,6 +27,7 @@
 #include "app.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
+#include "appupdate.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
 #include "apppins.hpp"
@@ -686,7 +687,7 @@ App::App()
 // (Git goes before the documents do, and by then its worker has stopped: no
 // document needs to tell it anything on the way out.)
 App::~App() {
-    if (update_timer_) SDL_RemoveTimer(update_timer_);
+    if (features_) updates().timer_stop();  // (appupdate.cpp: the hourly look for a release)
     // (The wave views changed by hand since the last frame drew them: kept
     // all the same, by the views' thread before it stops.)
     waves_keep();

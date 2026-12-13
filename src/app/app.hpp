@@ -153,6 +153,8 @@ class NotebookFeature;
 class PrFeature;
 class GitMoreFeature;
 class WorksetFeature;
+class UpdateFeature;
+class InstallFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -548,13 +550,6 @@ private:
     // offered as each is found (a message with Install on it), and listed by
     // a command; asked about on that machine, then put to the owner with
     // where it comes from, then run there.
-    void install_sync();                                            // (each turn of the loop: new ones offered)
-    void install_offer(const std::string& key, const std::string& host);
-    void install_list();                                            // the command: every one offered, to choose
-    void install_done();                                            // (Wake::kInstall: a plan or a run has ended)
-    std::string install_dump();                                     // (tests)
-    bool install_idle() const;                                      // (tests) nothing being asked about or installed
-    std::string install_plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
     std::string toast_dump();                                       // (tests) the messages on show, a button's word in brackets
     void toast_click_newest();                                      // (tests) the newest message with a button: its button
     void toast_drop(size_t i, bool taken);                          // a message out of the boxes (an offer not taken: kept with it)
@@ -1249,25 +1244,14 @@ private:
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
     // Dev containers (appcontainer.cpp).
-    // Updates (appupdate.cpp).
+    // What this blit is (appupdate.cpp has it: UpdateFeature).
     static std::string version();
 public:
     static std::string build_line();  // "blit 1.2.3 · Linux x86_64 · GCC 16.1": --version, --info, About blit
 private:
-    static std::string manual_dir();  // blit's own manual (docs/*.md) beside the program, or the sources'; "" none
-    void manual_open(const std::string& page);  // a page of it ("" the first, "commands" ...) in the Markdown preview (appupdate.cpp)
-    void manual_help(const std::string& topic);  // :help TOPIC
-    void keys_show();   // every command's keys as they are now, in a tab
-    void about_show();  // what this blit is (with a button that copies it)
-    void update_check(bool asked);
+    void keys_show();   // every command's keys as they are now, in a tab (appcommands.cpp)
     // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
     // off as the setting is; at the start, a crash since the last offered.
-    void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
-    void update_verified(const std::string& version, const std::string& where, const std::string& file);
-    void update_install(const std::string& version, const std::string& where, const std::string& file);
-    void update_tick();  // (the hourly timer's: a day since the last look, looked again)
-    bool update_busy_ = false;
-    SDL_TimerID update_timer_ = 0;
     // The settings screen (appsettings.cpp).
     void settings_open();
     void settings_lay(Doc& d);
@@ -2701,6 +2685,8 @@ private:
     PrFeature& prs();
     GitMoreFeature& git_more();
     WorksetFeature& workset();
+    UpdateFeature& updates();
+    InstallFeature& installs();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3947,8 +3933,6 @@ private:
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     std::shared_ptr<RemoteUi> remote_;
-    struct InstallUi;
-    std::shared_ptr<InstallUi> install_;
     // Saving as root (appdesktop.cpp): the file in front written by pkexec,
     // sudo or a Mac's administrator prompt, on a thread; and the system's
     // own dialogs for opening and saving (files.native_dialogs).
