@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "asm.hpp"
 #include "asmtab.hpp"
 #include "buildscan.hpp"
@@ -29,6 +30,7 @@
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -102,7 +104,7 @@ std::string top_stall(const InsnSamples& s) {
     return out;
 }
 
-std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
 constexpr int kColumns = 34;  // "  31.2% ███▍    80%  ALU dependency   │"
 
@@ -356,8 +358,8 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.visual() || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->visual() || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     // ]s and [s: the next and previous hottest instruction (the tab's own ] and [; Vim's would look for a misspelt word).
     const int bracket = std::exchange(isa_bracket_, 0);
@@ -594,16 +596,12 @@ void App::isa_build_output(u64 term, const std::string& dir) {
 void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) {
     const bool failed = status != 0 && !stopped;
     std::string dump = failed ? gpu_dump_of(cmd) : std::string();
-    {
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, term, dir, failed, started_at, dump = std::move(dump)] {
-            isa_build_output(term, dir);
-            hipify_output(term);
-            if (failed) gpu_kernel_log(term, dir, started_at);
-            if (!dump.empty()) gpu_dump_after(dir, dump);
-        });
-    }
-    post_wake(Wake::kRemote);
+    main_.post([this, term, dir, failed, started_at, dump = std::move(dump)] {
+        isa_build_output(term, dir);
+        hipify_output(term);
+        if (failed) gpu_kernel_log(term, dir, started_at);
+        if (!dump.empty()) gpu_dump_after(dir, dump);
+    });
 }
 
 // A GPU program's run failed: the GPU driver's lines of the kernel's log

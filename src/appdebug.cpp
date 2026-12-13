@@ -18,7 +18,7 @@
 #include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
 #include "gpukit.hpp"
@@ -27,6 +27,7 @@
 #include "highlight.hpp"
 #include "rtt.hpp"
 #include "trust.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -39,7 +40,7 @@ struct App::DebugUi final : Debugger::Host {
     TabLooks looks() override { return app.tab_looks(); }
     void redraw() override { app.dirty_ = true; }
     bool modal() override { return app.cfg_.modal; }
-    bool vim_normal_idle() override { return app.vim_.mode() == Vim::kNormal && !app.vim_.pending() && app.vim_.showcmd().empty(); }
+    bool vim_normal_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
     bool inline_values() override { return app.cfg_.debug_inline_values; }
     bool debuginfod() override { return app.cfg_.debug_debuginfod; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
@@ -66,7 +67,7 @@ struct App::DebugUi final : Debugger::Host {
     void panel_focus(bool on) override { app.panel_focus(on); }
     Debugger::Front front() override {
         Doc& d = *app.pane_->doc;
-        return {d.id, &d.ed, !d.ed.path.empty() && !d.term && !d.prof, d.loading};
+        return {d.id, &d.ed, !d.ed.path.empty() && d.has_own_text(), d.loading};
     }
     Editor* editor_of(u64 doc) override {
         Doc* d = app.find_doc(doc);
@@ -282,7 +283,7 @@ bool App::debug_gutter_click(const SDL_MouseButtonEvent& b) {
     if (!debugui_ || b.button != SDL_BUTTON_LEFT || !gutter_px()) return false;
     Doc& d = *pane_->doc;
     const bool disasm = debugui_->dbg.debug_disasm_doc() && d.id == debugui_->dbg.debug_disasm_doc();
-    if (!disasm && (d.ed.path.empty() || d.term || d.prof || d.loading)) return false;
+    if (!disasm && (d.ed.path.empty() || d.drawn_over() || d.loading)) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);

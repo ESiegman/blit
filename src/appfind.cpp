@@ -22,8 +22,10 @@
 #include <mutex>
 #include <thread>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
@@ -36,9 +38,11 @@
 #include "regex.hpp"
 #include "syntax.hpp"
 #include "term.hpp"
+#include "termtabs.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
 #include "utf8.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -1091,7 +1095,7 @@ void App::command_used(const std::string& title) {
         for (const std::string& t : recent_commands_) out += t + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
         std::string err;
-        fs_write(file, out, &err);  // (beside it, then in its place)
+        (void)fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -1167,7 +1171,7 @@ bool App::Find::open_in(App& a, Pane* dest, const std::string& path, bool drop_b
         a.focus_pane(dest);
         for (size_t i = 0; drop_blank && i < a.pane_->docs.size() && a.pane_->docs.size() > 1; ++i) {
             const Doc& d = *a.pane_->docs[i];
-            if (d.id != id && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.title.empty() && !d.term && !d.prof) {
+            if (d.id != id && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.title.empty() && d.has_own_text()) {
                 a.tab_close(i, true);
                 break;
             }
@@ -1185,7 +1189,7 @@ bool App::Find::open_in(App& a, Pane* dest, const std::string& path, bool drop_b
 
 // A word on the bottom line: Vim's, with its modes on; else a message box.
 void App::Find::say(App& a, const std::string& text) {
-    if (a.cfg_.modal) a.vim_.say(text);
+    if (a.cfg_.modal) a.vim_->say(text);
     else a.notify(text);
     a.dirty_ = true;
 }
@@ -1514,7 +1518,8 @@ bool App::files_write(std::vector<FilesUndo::File>& files, bool all, std::vector
         }
         failed->push_back(name(f.path) + " (" + err + ")");
         if (all) {  // (those written put back: none changed)
-            for (const FilesUndo::File& w : written) fs_write(w.path, w.before, &err);
+            for (const FilesUndo::File& w : written)
+                if (std::string back; !fs_write(w.path, w.before, &back)) failed->push_back(name(w.path) + " not put back (" + back + ")");
             written.clear();
             break;
         }
@@ -1619,8 +1624,8 @@ void App::find_file_open(bool replace, const std::string& typed) {
     }
     if (cfg_.modal) {  // (out of Insert mode and the command line: the match is shown as Visual mode would select it)
         vim_attach();
-        if (vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace || vim_.mode() == Vim::kCommand) {
-            vim_.keys(d.ed, "<Esc>");
+        if (vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace || vim_->mode() == Vim::kCommand) {
+            vim_->keys(d.ed, "<Esc>");
             vim_after(Vim::kHandled);
         }
     }
@@ -2472,7 +2477,7 @@ void App::find_close(bool chosen) {
     qf_from_search();  // (and the quickfix list's: ]q, :cnext)
     if (f.mode == kFindFile && !f.pattern.empty() && !f.pattern.bad()) {  // what Cmd+G (and with modes n) goes on with
         f.last_file = f.pattern;
-        if (cfg_.modal) vim_.set_search(f.pattern);
+        if (cfg_.modal) vim_->set_search(f.pattern);
     }
     Find::term_let_go(*this);
     f.beside = f.all = f.asking = false;

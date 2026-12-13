@@ -8,6 +8,8 @@
 #include <string_view>
 #include <thread>
 
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "match.hpp"
@@ -21,30 +23,7 @@ namespace blit {
 
 namespace {
 
-bool plain_word(std::string_view s) {
-    if (s.empty()) return false;
-    for (const char c : s)
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '/' || c == ':'))
-            return false;
-    return true;
-}
-
-// For sh: as it is when it is a plain word, else in single quotes.
-std::string sh_quote(std::string_view s) {
-    if (plain_word(s)) return std::string(s);
-    std::string out = "'";
-    for (const char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 template <class Fn>
 void each_line(std::string_view text, Fn fn) {
@@ -208,22 +187,22 @@ void cmake(Look& c) {
         };
         shown("configurePresets", [&](const std::string& n) {
             presets = true;
-            c.add("Configure (" + n + ")", "cmake --preset " + sh_quote(n));
+            c.add("Configure (" + n + ")", "cmake --preset " + sh_word(n));
             if (std::string dir = preset_dir(configures, n); !dir.empty()) preset_dirs.push_back(dir);
         });
         shown("buildPresets", [&](const std::string& n) {
-            std::string cmd = "cmake --build --preset " + sh_quote(n);
+            std::string cmd = "cmake --build --preset " + sh_word(n);
             // Its folder not configured yet (a fresh clone): configured
             // first. (Not when where it is cannot be known here: a
             // $env{} one, say, would be configured again at every build.)
             if (const std::string conf = build_configure(builds, n); !conf.empty()) {
                 const std::string dir = preset_dir(configures, conf);
-                if (!dir.empty() && !configured(dir)) cmd = "cmake --preset " + sh_quote(conf) + " && " + cmd;
+                if (!dir.empty() && !configured(dir)) cmd = "cmake --preset " + sh_word(conf) + " && " + cmd;
             }
             c.add("Build (" + n + ")", cmd, !built);
             built = true;
         });
-        shown("testPresets", [&](const std::string& n) { c.add("Test (" + n + ")", "ctest --preset " + sh_quote(n)); });
+        shown("testPresets", [&](const std::string& n) { c.add("Test (" + n + ")", "ctest --preset " + sh_word(n)); });
     }
     // Folders configured already: build*, cmake-build-*, out, and those one level in (build/debug).
     std::vector<std::string> dirs;
@@ -239,7 +218,7 @@ void cmake(Look& c) {
     // A preset's folder is built with its preset when it has a build preset.
     for (const std::string& dir : dirs) {
         if (built && std::find(preset_dirs.begin(), preset_dirs.end(), dir) != preset_dirs.end()) continue;
-        const std::string tag = dir == "build" ? "" : " (" + dir + ")", q = sh_quote(dir);
+        const std::string tag = dir == "build" ? "" : " (" + dir + ")", q = sh_word(dir);
         c.add("Build" + tag, "cmake --build " + q + " --parallel", !built);
         built = true;
         c.add("Test" + tag, "ctest --test-dir " + q + " --output-on-failure");
@@ -416,7 +395,7 @@ void python_scripts(Look& c) {
         each_line(head, [&](std::string_view line) {
             if (trim(line) == "# /// script" && line.starts_with('#')) block = true;
         });
-        if (block) c.add("Run " + e.name + " (uv)", "uv run --script " + sh_quote(e.name));
+        if (block) c.add("Run " + e.name + " (uv)", "uv run --script " + sh_word(e.name));
     }
 }
 
@@ -460,11 +439,11 @@ void python(Look& c) {
     std::string runs, env;
     if (c.file("main.py")) runs = "main.py";
     else if (!package.empty() && fs_kind(c.root + "/src/" + package + "/__main__.py") == 1) {
-        runs = "-m " + sh_quote(package);
+        runs = "-m " + sh_word(package);
         // Under src/ with no build system to install it: found by the path.
         if (pyproject.find("[build-system]") == std::string::npos && !c.file("setup.py") && !c.file("setup.cfg")) env = "PYTHONPATH=src ";
     } else if (!package.empty() && fs_kind(c.root + "/" + package + "/__main__.py") == 1)
-        runs = "-m " + sh_quote(package);
+        runs = "-m " + sh_word(package);
     const bool tests = c.dir("tests") || c.dir("test") || c.file("conftest.py") || c.file("pytest.ini") || pyproject.find("pytest") != std::string::npos;
     // (uv's, by its lock or its settings; or by dependency groups (PEP 735),
     // which uv installs and an older pip does not, where no other tool's
@@ -474,7 +453,7 @@ void python(Look& c) {
     const bool first_script = runs.empty() && !scripts.empty();  // (the Run button's, where nothing else runs it)
     if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos || groups) {
         if (!runs.empty()) c.add("Run", env + "uv run python " + runs, true);
-        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], "uv run " + sh_quote(scripts[k]), first_script && k == 0);
+        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], "uv run " + sh_word(scripts[k]), first_script && k == 0);
         c.add("Run the file", "uv run python ${file}");
         if (tests) c.add("Test", "uv run pytest", runs.empty() && !first_script);
         c.add("Sync", "uv sync", runs.empty() && !tests && !first_script);
@@ -484,7 +463,7 @@ void python(Look& c) {
     const std::string py = !venv.empty() ? venv + "/bin/python" : "python3";
     if (!runs.empty()) c.add("Run", env + py + " " + runs, true);
     if (!venv.empty())  // (installed in it: pip install -e .)
-        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], venv + "/bin/" + sh_quote(scripts[k]), first_script && k == 0);
+        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], venv + "/bin/" + sh_word(scripts[k]), first_script && k == 0);
     c.add("Run the file", py + " ${file}");
     if (tests) c.add("Test", py + " -m pytest", runs.empty() && !(first_script && !venv.empty()));
     if (project) c.add("Install (editable)", py + " -m pip install -e .", runs.empty() && !tests);
@@ -534,14 +513,14 @@ void matlab(Look& c) {
     if (!mex.empty()) {
         std::string all;
         for (const std::string& m : mex) all += (all.empty() ? "" : "; ") + mex_statement(m, {});
-        c.add("Build the MEX files", "matlab -batch " + sh_quote(all), !buildfile && !any);
-        c.add("Build the MEX file", "cd ${fileDirname} && matlab -batch " + sh_quote(mex_statement("${fileBasename}", ".")));
+        c.add("Build the MEX files", "matlab -batch " + sh_word(all), !buildfile && !any);
+        c.add("Build the MEX file", "cd ${fileDirname} && matlab -batch " + sh_word(mex_statement("${fileBasename}", ".")));
     }
     if (!any) return;
     if (buildfile) c.add("Build", "matlab -batch buildtool", true);
-    c.add("Run the file", "cd ${fileDirname} && matlab -batch " + sh_quote(matlab_statement("${fileBasenameNoExtension}", true)), !buildfile);
+    c.add("Run the file", "cd ${fileDirname} && matlab -batch " + sh_word(matlab_statement("${fileBasenameNoExtension}", true)), !buildfile);
     if (c.dir("tests") || c.dir("test") || buildfile)
-        c.add("Test", "matlab -batch " + sh_quote(matlab_statement("r = runtests('IncludeSubfolders', true); assert(~isempty(r), 'No tests ran: runtests found none (test*.m, *Test.m)'); assertSuccess(r)", false)));
+        c.add("Test", "matlab -batch " + sh_word(matlab_statement("r = runtests('IncludeSubfolders', true); assert(~isempty(r), 'No tests ran: runtests found none (test*.m, *Test.m)'); assertSuccess(r)", false)));
 }
 
 // Firmware's (buildsdk.cpp). An ESP-IDF project's CMakeLists.txt is
@@ -568,8 +547,6 @@ const std::vector<std::string>& build_systems() {
     }();
     return names;
 }
-
-std::string sh_word(std::string_view word) { return sh_quote(word); }
 
 std::vector<std::string> cmake_preset_names(const std::string& root) {
     const PresetFiles f(root);
@@ -723,12 +700,12 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
         std::string cmd;
         if (!t.env.empty()) {
             cmd = "env";
-            for (const std::string& e : t.env) cmd += " " + sh_quote(e);
+            for (const std::string& e : t.env) cmd += " " + sh_word(e);
             cmd += " ";
         }
         cmd += command;
         if (j["args"].is_string()) cmd += " " + std::string(j["args"].str());
-        for (const json::Value a : j["args"]) cmd += " " + sh_quote(a.str());
+        for (const json::Value a : j["args"]) cmd += " " + sh_word(a.str());
         t.cmd = std::move(cmd);
         out.push_back(std::move(t));
     }
@@ -772,14 +749,14 @@ std::string with_vars(std::string_view cmd, const TaskVars& vars) {
             continue;
         }
         if (quote == '\'') {  // (inside '...': a quote ends them, is said, and starts them again)
-            for (const char v : value) out += v == '\'' ? std::string("'\\''") : std::string(1, v);
+            out += sh_quote_inside(value);
         } else if (quote == '"') {  // (inside "...": what sh would take there, escaped)
             for (const char v : value) {
                 if (v == '\\' || v == '"' || v == '$' || v == '`') out += '\\';
                 out += v;
             }
         } else {
-            out += sh_quote(value);
+            out += sh_word(value);
         }
         i = end;
     }
@@ -839,9 +816,9 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
                     : program[0] != '/'                                                ? root + "/" + program
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
-        if (!statement.empty()) t.args = "-batch " + sh_quote(matlab_statement(statement, true)), t.matlab = statement;
+        if (!statement.empty()) t.args = "-batch " + sh_word(matlab_statement(statement, true)), t.matlab = statement;
         if (c["args"].is_array()) {
-            for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_quote(expand(a.str()));
+            for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_word(expand(a.str()));
         } else if (c["args"].is_string()) {
             t.args += (t.args.empty() ? "" : " ") + std::string(c["args"].str());  // (a line for the shell, which expands it)
         }
@@ -864,7 +841,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         for (const json::Value m : c["problems"]) t.problems.emplace_back(m.str());
         if (const json::Value d = c["debug"]; d.is_object()) {
             if (d["adapter"].is_array()) {  // (a command's words)
-                for (const json::Value w : d["adapter"]) t.debug.adapter += (t.debug.adapter.empty() ? "" : " ") + sh_quote(w.str());
+                for (const json::Value w : d["adapter"]) t.debug.adapter += (t.debug.adapter.empty() ? "" : " ") + sh_word(w.str());
             } else {
                 t.debug.adapter = std::string(d["adapter"].str());
             }
@@ -938,15 +915,15 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     std::string cmd;
     if (!t.env.empty()) {
         cmd = "env";
-        for (const std::string& v : t.env) cmd += " " + sh_quote(v);
+        for (const std::string& v : t.env) cmd += " " + sh_word(v);
         cmd += " ";
     }
     std::string h, program_there;
     // (A Python module's, and a .py file's, with the project's Python: a
     // .py file is not run as a program, which it need not be, exit 126.)
-    const std::string python = t.python.empty() ? std::string("python3") : sh_quote(t.python);
-    const std::string file = sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
-    const std::string program = t.program.starts_with("-m ") ? python + " -m " + sh_quote(t.program.substr(3))
+    const std::string python = t.python.empty() ? std::string("python3") : sh_word(t.python);
+    const std::string file = sh_word(split_remote(t.program, &h, &program_there) ? program_there : t.program);
+    const std::string program = t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
                                 : t.program.ends_with(".py")  ? python + " " + file
                                                               : file;
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
@@ -975,7 +952,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
             "mkdir -p \"${f%/*}\" && rm -f \"$f\"; echo $$ > \"${f%.*}.pid\"; exec \"$@\"";
         // (The configuration's variables and the environment's before it, so
         // that their ROCM_PATH, or an HSA_TOOLS_LIB of their own, are its.)
-        t.cmd = cmd + "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(dump) + " " + program + (t.args.empty() ? "" : " " + t.args);
+        t.cmd = cmd + "sh -c " + sh_word(kScript) + " " + kGpuDumpWord + " " + sh_word(dump) + " " + program + (t.args.empty() ? "" : " " + t.args);
     }
 }
 

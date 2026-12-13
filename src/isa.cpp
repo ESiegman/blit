@@ -1,5 +1,8 @@
 #include "isa.hpp"
 
+#include "strutil.hpp"
+#include "csv.hpp"
+#include "shell.hpp"
 #include "json.hpp"
 
 #include <algorithm>
@@ -12,11 +15,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 int number(std::string_view s) {
     s = trim(s);
@@ -38,10 +37,7 @@ void each_line(std::string_view text, F f) {
     }
 }
 
-std::string base_of(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
-}
+std::string base_of(std::string_view path) { return std::string(path_base(path)); }
 
 std::string kb(int bytes) {  // (one style: bytes under a KB, else KB to a tenth: 4.1 KB, 1 KB)
     if (bytes < 1024) return std::to_string(bytes) + " B";
@@ -323,15 +319,6 @@ std::vector<std::string> bundle_archs(std::string_view list) {
     return out;
 }
 
-namespace {
-
-std::string quoted(const std::string& s) {
-    std::string q = "'";
-    for (const char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return q + "'";
-}
-
-}  // namespace
 
 std::vector<std::string> hip_flags_without_rocm(const std::string& stub) { return {"-nogpuinc", "-nogpulib", "-isystem", stub}; }
 
@@ -364,7 +351,7 @@ std::string hip_db_without_rocm(std::string_view db, const std::string& stub) {
                 } else end = std::min(cmd.find(' '), cmd.size());
                 std::string out(cmd.substr(0, end));
                 for (const std::string& f : flags)
-                    out += " " + (f.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./=:+,-") == std::string::npos ? f : quoted(f));
+                    out += " " + (f.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./=:+,-") == std::string::npos ? f : sh_quote(f));
                 out += cmd.substr(end);
                 w.value(out);
             } else {
@@ -484,7 +471,7 @@ std::string isa_from_binary_script(const std::string& program, const std::string
     // bundle, compressed or not: the bundler reads both), or with the new
     // offloading driver in .llvm.offloading (llvm-objdump --offloading takes
     // them out). An object file (.o) holds a bundle the bundler reads as it is.
-    std::string s = "p=" + quoted(program) + "; a=" + quoted(arch) +
+    std::string s = "p=" + sh_quote(program) + "; a=" + sh_quote(arch) +
                     "; d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
                     "if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then "
@@ -561,30 +548,6 @@ std::string insn_key(std::string_view text) {
     return tidy;
 }
 
-namespace {
-
-// A CSV line's fields (RFC 4180's quotes). (Fields with a line end in them are not expected here.)
-std::vector<std::string> csv_fields(std::string_view l) {
-    std::vector<std::string> out(1);
-    bool q = false;
-    for (size_t i = 0; i < l.size(); ++i) {
-        const char c = l[i];
-        if (q) {
-            if (c == '"' && i + 1 < l.size() && l[i + 1] == '"') out.back() += '"', ++i;
-            else if (c == '"') q = false;
-            else out.back() += c;
-        } else if (c == '"') {
-            q = true;
-        } else if (c == ',') {
-            out.emplace_back();
-        } else {
-            out.back() += c;
-        }
-    }
-    return out;
-}
-
-}  // namespace
 
 bool read_isa_samples(std::string_view csv, const std::string& prefix, IsaSamples* out, std::string* why) {
     std::vector<std::string> head;

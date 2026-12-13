@@ -1,7 +1,15 @@
+#include <SDL3/SDL.h>
+
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "process.hpp"
+#include "gitpanel.hpp"
+#include "grammars.hpp"
 #include "loginpath.hpp"
 #include "lfs.hpp"
-#include "applua.hpp"
+#include "lsp.hpp"
+#include "render.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 
 #include "doclib.hpp"
@@ -13,6 +21,7 @@
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "datafile.hpp"
+#include "vim.hpp"
 #include "wavetabs.hpp"
 
 #include <algorithm>
@@ -42,13 +51,21 @@
 
 namespace blit {
 
+Doc::~Doc() {
+    if (git) git->forget(id);
+}
+
 namespace {
 
 constexpr u64 kPreciseWindowNs = 200'000'000;
 
 // What a new init.lua starts as: every setting, commented out.
 const char kInitTemplate[] = {
+#if BLIT_HAS_EMBED
 #embed "../init.example.lua" suffix(, )
+#else
+#include "embed/init.example.lua.inc"
+#endif
     0};
 constexpr float kThumbOpacity = 0.55f;
 
@@ -125,7 +142,7 @@ void on_quit_signal(int) {
 }
 
 void watch_quit_signals() {
-    if (pipe(g_signal_pipe) != 0) return;
+    if (!pipe_cloexec(g_signal_pipe)) return;
     std::thread([] {
         char byte;
         while (read(g_signal_pipe[0], &byte, 1) == 1) {
@@ -216,7 +233,7 @@ int App::run(const Options& opt) {
                                         : pane_->doc->ed.path.empty()   ? "no file"
                                         : lang.empty()       ? "unknown file type"
                                                              : ("no language server installed for " + lang).c_str());
-        std::printf("gpu         %s\n", gpu_.driver());
+        std::printf("gpu         %s\n", gpu_->driver());
         const char* readers = blit_picture_readers();
         std::printf("pictures    %s\n", *readers ? readers : "none on this system yet");
         if (opt_.doctor) doctor();
@@ -262,7 +279,8 @@ bool App::init(std::string* err) {
 #else
     const std::string mine = std::to_string(::getpid());
 #endif
-    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored)) fs_write(loading, mine, &ignored);
+    if (std::string ignored; !loading.empty() && fs_mkdirs(state, &ignored))
+        (void)fs_write(loading, mine, &ignored);  // (not marked: a stop while loading goes unnoticed next time, nothing worse)
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (std::string now; !loading.empty() && fs_read(loading, &now) && now == mine) std::remove(loading.c_str());  // (not another blit's, started since)
     if (stopped_loading)
@@ -382,7 +400,7 @@ bool App::init(std::string* err) {
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
     blit_gpu_prefer(cfg_.window_gpu.c_str());  // (window.gpu: the GPU built in, or one of its own)
-    if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
+    if (!gpu_->init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     // blit's own environment is set (setenv: the login shell's, the plots'
     // and MATLAB's helpers', above, and the Vulkan driver chosen by the
     // GPU's start): no thread of blit's may read it or spawn with it as that
@@ -390,7 +408,7 @@ bool App::init(std::string* err) {
     // start only now. (blit sets nothing in it after this.)
     env_settled_ = true;
     if (script_ && script_->jobs) script_->jobs->release();
-    if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
+    if (gpu_->software() && !gpu_->gpu_failed().empty()) notify("The GPU could not be used (" + gpu_->gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
     apply_present_mode();
     update_refresh();
@@ -402,7 +420,7 @@ bool App::init(std::string* err) {
         px_w_ = opt_.off_w;
         px_h_ = opt_.off_h;
         scale_ = density_ = 2;
-        if (!gpu_.set_offscreen(px_w_, px_h_)) {
+        if (!gpu_->set_offscreen(px_w_, px_h_)) {
             *err = "cannot create offscreen target";
             return false;
         }
@@ -443,7 +461,7 @@ bool App::init(std::string* err) {
         const int ch = font_->cell_h();
         px_w_ += strip_px() + rstrip_px();
         px_h_ += toolbar_px() + (status_px() ? status_px() - (ch + ch / 4) : 0);  // (and its taller status bar)
-        if (!gpu_.set_offscreen(px_w_, px_h_)) {
+        if (!gpu_->set_offscreen(px_w_, px_h_)) {
             *err = "cannot create offscreen target";
             return false;
         }
@@ -506,7 +524,7 @@ void App::apply_present_mode() {
         if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN)) mode = Renderer::kImmediate;
 #endif
     }
-    if (!gpu_.set_present_mode(mode)) gpu_.set_present_mode(Renderer::kVsync);
+    if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(Renderer::kVsync);
 }
 
 // The font the settings ask for, at a given display scale. --font and --size
@@ -529,7 +547,7 @@ FontSpec App::font_spec(float scale) const {
 }
 
 bool App::adopt_font(std::unique_ptr<Font> f, std::string* err) {
-    if (!gpu_.set_font(*f, err)) return false;
+    if (!gpu_->set_font(*f, err)) return false;
     const auto zoomed = zoom_cells();  // (the zoomed splits' cells, before their fonts are made again from this one)
     font_ = std::move(f);
     pad_x_ = std::min(font_->cell_w(), font_->cell_w() / 2 + 2);  // at most one cell, see layout()
@@ -694,17 +712,17 @@ void App::want_grammars() {
         const GrammarSource* g = find_grammar(list, name);
         if (g && grammar_state(*g) == GrammarState::kInstalled) continue;
         if (!asked) {
-            grammars_.set_notify([] {  // on the installer's thread: wake the event loop
+            grammars_->set_notify([] {  // on the installer's thread: wake the event loop
                 post_wake(Wake::kGrammar);
             });
             asked = true;
         }
-        grammars_.request(list, name);
+        grammars_->request(list, name);
     }
 }
 
 void App::sync_grammars() {
-    for (const GrammarInstaller::Done& d : grammars_.poll()) {
+    for (const GrammarInstaller::Done& d : grammars_->poll()) {
         if (!d.ok) {
             notify("The " + language_name(d.name, cfg_.grammars) + " grammar was not installed: " + d.message, 2);
             continue;
@@ -730,7 +748,7 @@ void App::sync_grammars() {
 // is made again, not at every frame.
 bool App::grammar_missing() {
     const Doc& d = *pane_->doc;
-    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (!cfg_.syntax || d.syntax.active() || !d.syntax_wanted()) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
     SyntaxOptions so;
@@ -777,11 +795,11 @@ void App::grammar_install() {
     const GrammarSource* g = find_grammar(list, grammar_parser(list, lang));  // (an alias: the grammar it uses)
     if (!g || g->repo.empty()) return notify("No grammar is known for " + name, 1);
     if (!grammar_missing() && grammar_state(*g) == GrammarState::kInstalled) return notify("The " + name + " grammar is installed");
-    grammars_.set_notify([] {  // on the installer's thread: wake the event loop
+    grammars_->set_notify([] {  // on the installer's thread: wake the event loop
         post_wake(Wake::kGrammar);
     });
-    grammars_.forgive();  // (one that failed before may be tried again)
-    grammars_.request(list, g->name);
+    grammars_->forgive();  // (one that failed before may be tried again)
+    grammars_->request(list, g->name);
     notify("Installing the " + name + " grammar\xE2\x80\xA6");
 }
 
@@ -853,11 +871,11 @@ void App::apply_config(Config next) {
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
-    vim_.clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
+    vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
     for (size_t at = 0; at <= cfg_.clipboard.size();) {
         const size_t comma = std::min(cfg_.clipboard.find(',', at), cfg_.clipboard.size());
         const std::string_view one = std::string_view(cfg_.clipboard).substr(at, comma - at);
-        vim_.clipboard |= one == "unnamed" ? 1 : one == "unnamedplus" ? 2 : 0;
+        vim_->clipboard |= one == "unnamed" ? 1 : one == "unnamedplus" ? 2 : 0;
         at = comma + 1;
     }
     for (const std::unique_ptr<Pane>& p : panes_) {
@@ -875,7 +893,7 @@ void App::apply_config(Config next) {
         lsp_pending_ = true;
     }
     if (grammars_changed) {
-        grammars_.forgive();
+        grammars_->forgive();
         grammars_pending_ = true;
     }
     panel_apply_config(false);
@@ -1252,8 +1270,8 @@ bool App::save() {
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
         if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
-    } else if (lsp_.attached()) {
-        lsp_.did_save();
+    } else if (lsp_->attached()) {
+        lsp_->did_save();
     } else {
         lsp_pending_ = true;  // a new file has a name now: a server can have it
     }
@@ -1263,7 +1281,7 @@ bool App::save() {
         pane_->doc->disk_moved = pane_->doc->gone = false;
         watch_files();  // (a new file in its place: watched again)
     }
-    if (cfg_.git) git_.refresh();  // git has something new to say about it
+    if (cfg_.git) git_->refresh();  // git has something new to say about it
     const std::string path = pane_->doc->ed.path;
     if (saved) {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
@@ -1287,7 +1305,7 @@ bool App::save() {
 // finds things, which starts at the name it has (save_named() saves it).
 void App::save_as() {
     const Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table) return;  // (no text of its own to write)
+    if (d.read_only || d.drawn_over()) return;  // (no text of its own to write)
     if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
     save_as_box();
 }
@@ -1528,14 +1546,14 @@ struct App::Jumps {
 
 void App::jumps_create() {
     jumps_ = std::make_shared<Jumps>();
-    vim_.on_jump = [this](u64 off) { jump_note(*pane_->doc, off); };  // (Vim's long moves; Ctrl-O and Ctrl-I come back as requests)
+    vim_->on_jump = [this](u64 off) { jump_note(*pane_->doc, off); };  // (Vim's long moves; Ctrl-O and Ctrl-I come back as requests)
 }
 
 void App::jump_record() { jump_note(*pane_->doc, pane_->doc->ed.cursor()); }
 
 bool App::jump_note(const Doc& d, u64 off) {
     if (!jumps_ || jumps_->going) return false;
-    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
+    if (!d.restorable()) return false;  // (no text to come back to)
     Jumps& j = *jumps_;
     const Buffer& b = d.ed.buf;
     Jumps::Place p;
@@ -2156,8 +2174,8 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     // come into it); it is drawn where it has got to on its way there.
     if (focused && !panel_has_keyboard()) {
         const i64 bar = std::max<i64>(1, std::lround(scale_));
-        const bool on_char = cfg_.modal && vim_.mode() != Vim::kInsert;
-        const bool under = on_char && (vim_.mode() == Vim::kReplace || vim_.pending());
+        const bool on_char = cfg_.modal && vim_->mode() != Vim::kInsert;
+        const bool under = on_char && (vim_->mode() == Vim::kReplace || vim_->pending());
         const double x = static_cast<double>(static_cast<i64>(p.cur_x) * cw), y = static_cast<double>(static_cast<i64>(p.cur_row) * ch);
         const double want[4] = {x, under ? y + static_cast<double>(ch - std::max<i64>(2, ch / 6)) : y, on_char ? x + static_cast<double>(cw) : x + static_cast<double>(bar),
                                 y + static_cast<double>(ch)};
@@ -2254,7 +2272,7 @@ void App::pace() {
 // scrolls, then miss the display's pace now and then (up to a third of them
 // late in some runs). So: three while the view scrolls, two otherwise.
 void App::choose_images() {
-    if (win_ && !opt_.present) gpu_.set_images(animating_ ? 3 : 2);
+    if (win_ && !opt_.present) gpu_->set_images(animating_ ? 3 : 2);
 }
 
 bool App::on_screen() const {
@@ -2267,9 +2285,9 @@ void App::device_recover() {
         snap_due_ns_ = now_ns();
         snap_tick();
     }
-    const bool was_software = gpu_.software();
+    const bool was_software = gpu_->software();
     std::string err;
-    if (!gpu_.recover(&err)) {
+    if (!gpu_->recover(&err)) {
         device_retry_ns_ = now_ns() + 2'000'000'000ull;
         std::fprintf(stderr, "blit: the GPU could not be started again: %s\n", err.c_str());
         if (!device_box_said_ && win_) {
@@ -2284,9 +2302,9 @@ void App::device_recover() {
     frames_failed_ = 0;
     window_lost_ = false;
     picture_sync();  // (the pictures made again on the new device: PictureStore::sync)
-    std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_.driver());
+    std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_->driver());
     notify(std::string("The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again") +
-               (gpu_.software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
+               (gpu_->software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
            1);
     dirty_ = true;
 }
@@ -2310,7 +2328,7 @@ Renderer::Result App::frame(FrameStats* st) {
         dirty_ = true;
         return Renderer::kSkipped;
     }
-    if (!gpu_.acquired()) {
+    if (!gpu_->acquired()) {
         choose_images();
         pace();  // (else these were done before the frame was acquired)
     }
@@ -2335,7 +2353,7 @@ Renderer::Result App::frame(FrameStats* st) {
         // The first window with its own splits alone (if there are others:
         // appwindows.cpp); off a display, the window a script has chosen.
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
-        r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
+        r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
     }
     if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
     if (r == Renderer::kDrawn) picture_drawn();
@@ -2459,7 +2477,7 @@ void App::handle_event(const SDL_Event& e) {
             find_stale();
             reload_changed(); // and open files that were written
             py_again(false);  // and the projects' Pythons (a venv made or taken away)
-            if (cfg_.git) git_.refresh();
+            if (cfg_.git) git_->refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
@@ -2709,6 +2727,10 @@ void App::handle_event(const SDL_Event& e) {
                 take_measured();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kMain)) {  // work posted to the main thread
+                if (main_.run()) dirty_ = true;
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kRemote)) {  // a connection to another machine, or a file from one, has news
                 remote_sync();
                 break;
@@ -2863,7 +2885,7 @@ void App::on_text(const char* text) {
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
-        if (vim_.mode() == Vim::kInsert && !ed.multi()) {
+        if (vim_->mode() == Vim::kInsert && !ed.multi()) {
             const bool closer = closer_coming(text);
             const u64 line = ed.buf.line_of(ed.sel_min());
             if (pair_text(text)) {  // ("{}" under a bare if, as without Vim: out to it; a closer stepped over: as the cursor moving on, the signature asked again)
@@ -3011,7 +3033,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     // modes): the messages' boxes shut too (an offer on one stays in the
     // Messages list). It still goes on to do what it does.
     if (k.key == SDLK_ESCAPE && script_ && !find_open_ && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) &&
-        (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty())))
+        (!cfg_.modal || (vim_->mode() == Vim::kNormal && !vim_->pending() && vim_->showcmd().empty())))
         toasts_dismiss();
 
     if ((find_open_ || cmd || (kCtrlShared && (k.mod & SDL_KMOD_ALT))) && find_key(k)) return;  // the box that finds things is open, or this opens it
@@ -3023,8 +3045,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
     if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
-    if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_.placed() != ~0ull)) && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
-        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
+    if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_->placed() != ~0ull)) && (!cfg_.modal || (vim_->mode() == Vim::kNormal && !vim_->pending() && vim_->showcmd().empty()))) {
+        if (cfg_.modal) vim_->end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
         else pane_->doc->ed.clear_carets();
         dirty_ = true;
         return;
@@ -3041,33 +3063,33 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
+        if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where
         // Vim would.
         vim_attach();
-        const bool typing = vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace;
-        if (cmd && !typing && vim_.mode() != Vim::kCommand) {
+        const bool typing = vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace;
+        if (cmd && !typing && vim_->mode() != Vim::kCommand) {
             const char* keys = nullptr;
             switch (k.key) {
-                case SDLK_C: keys = vim_.visual() ? "\"+y" : "\"+yy"; break;
-                case SDLK_X: keys = vim_.visual() ? "\"+d" : "\"+dd"; break;
-                case SDLK_V: keys = vim_.visual() ? "\"+p" : "\"+P"; break;
+                case SDLK_C: keys = vim_->visual() ? "\"+y" : "\"+yy"; break;
+                case SDLK_X: keys = vim_->visual() ? "\"+d" : "\"+dd"; break;
+                case SDLK_V: keys = vim_->visual() ? "\"+p" : "\"+P"; break;
                 case SDLK_Z: keys = shift ? "<C-r>" : "u"; break;
                 case SDLK_Y: keys = "<C-r>"; break;
                 case SDLK_A: keys = "ggVG"; break;
                 default: break;
             }
             if (keys) {
-                vim_.keys(pane_->doc->ed, keys);
+                vim_->keys(pane_->doc->ed, keys);
                 return vim_after(Vim::kHandled);
             }
         }
         // Outside Insert mode the text is Vim's to change: the application's
         // chord on a key that edits (Cmd+Return, Cmd+Backspace, Cmd+Delete;
         // Ctrl's off a Mac) changes nothing, the same on every system.
-        if (cmd && !typing && vim_.mode() != Vim::kCommand &&
+        if (cmd && !typing && vim_->mode() != Vim::kCommand &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER))
             return;
         if (vim_key(k)) return;
@@ -3441,10 +3463,10 @@ bool App::loop_once(int block_ms) {
         // nothing (asking again would wait as long again).
         choose_images();
         pace();
-        const Renderer::Result got = gpu_.acquire();
+        const Renderer::Result got = gpu_->acquire();
         if (got == Renderer::kDrawn) while (running_ && SDL_PollEvent(&e)) handle(e);
         else no_image_ = got;  // (frame() says what is done about it)
-        if (!running_) gpu_.release();
+        if (!running_) gpu_->release();
     }
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
@@ -3452,7 +3474,7 @@ bool App::loop_once(int block_ms) {
         slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
-        gpu_.release();
+        gpu_->release();
     }
     if (!instance_waits_.empty()) instance_check_waits();
     if (ide_) ide_tick();  // (the selection told to Claude Code as it changes, the folders, the diffs closed)
@@ -3499,7 +3521,7 @@ std::vector<std::string> App::busy_now() const {
         if (busy) out.emplace_back(what);
     };
     add(build_busy(), "build");
-    add(grammars_.busy(), "grammars");
+    add(grammars_->busy(), "grammars");
     add(build_first_busy(), "build first");
     add(pictures_busy(), "pictures");
     add(pdfs_busy(), "pdfs");
@@ -3512,7 +3534,7 @@ std::vector<std::string> App::busy_now() const {
     add(panel_busy(), "tree");
     add(find_busy(), "find");
     add(remote_busy() || remote_listing_busy(), "remote");
-    add(!git_.idle() || git_due_ns_ != 0, "git");
+    add(!git_->idle() || git_due_ns_ != 0, "git");
     add(py_busy(), "python");
     add(project_busy(), "project");
     add(prof_busy(), "profile");
@@ -3539,8 +3561,7 @@ std::vector<std::string> App::busy_now() const {
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
     add(hdl_net_busy(), "the design's nets");
-    add(kicad_busy_ > 0, "kicad");
-    add(mutation_busy_ > 0, "mutation results");
+    for (const char* f : features_busy()) add(true, f);
     return out;
 }
 

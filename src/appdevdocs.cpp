@@ -165,7 +165,7 @@ void App::devdocs_done() {
                 const std::string dir = devdocs_dir() + "/" + c.slug;
                 std::string err;
                 if (!fs_mkdirs(dir, &err)) return notify(err, 1);
-                fs_write(dir + "/name", c.name, &err);
+                if (!fs_write(dir + "/name", c.name, &err)) return notify(err, 1);
                 notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
                 const std::string base = cfg_.docs_devdocs;
                 net_log("DevDocs set", set_url(base, c.slug, "db.json"));

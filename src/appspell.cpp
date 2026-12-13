@@ -119,7 +119,7 @@ enum Prose : u8 { kProseNone, kProseCode, kProseMarkdown, kProseAll };
 // (Never what blit wrote itself: a listing, a report, in its cache.)
 bool spell_checkable(const Doc& d) {
     static const std::string cache = cache_dir() + "/";
-    return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty() && !d.ed.path.starts_with(cache);
+    return !d.read_only && d.has_own_text() && !d.ed.path.empty() && !d.ed.path.starts_with(cache);
 }
 
 // In code, its comments and its documentation (a docstring): prose. Not

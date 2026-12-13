@@ -19,6 +19,8 @@
 #include "benchres.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
+#include "termtabs.hpp"
 
 namespace blit {
 
@@ -145,7 +147,7 @@ void App::bench_keep_text(const std::string& from, const std::string& text, bool
     const std::string ext = lines || from.ends_with(".jsonl") ? ".jsonl" : ".json";
     if (!fs_write(dir + "/" + name + ext, text, &err)) return notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
     const std::string power = bench_power();
-    fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);
+    (void)fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);  // (a note beside the results, which are kept: without it they show no commit)
     notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
 }
 

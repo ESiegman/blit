@@ -236,14 +236,6 @@ bool serial_set_lines(int fd, int dtr, int rts, std::string* err) {
     return true;
 }
 
-bool serial_get_lines(int fd, bool* dtr, bool* rts) {
-    int bits = 0;
-    if (::ioctl(fd, TIOCMGET, &bits) != 0) return false;
-    *dtr = bits & TIOCM_DTR;
-    *rts = bits & TIOCM_RTS;
-    return true;
-}
-
 bool serial_break(int fd, std::string* err) {
     if (::tcsendbreak(fd, 0) != 0) {
         *err = std::strerror(errno);

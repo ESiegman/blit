@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
 #include "diagram.hpp"
@@ -24,6 +25,7 @@
 #include "imagetabs.hpp"
 #include "ioc.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -61,10 +63,7 @@ std::string home() {
     return h && *h ? h : "";
 }
 
-std::string file_name(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string file_name(const std::string& p) { return std::string(path_base(p)); }
 
 bool is_file(const std::string& p) {
     struct stat st{};
@@ -510,7 +509,7 @@ void App::ioc_fetch() {
     ui.threads.emplace_back([keep, url, dir, name](std::stop_token) {
         IocUi::Done r;
         std::string why, out;
-        fs_mkdirs(dir, &why);
+        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
         const std::string to = dir + "/" + name + ".xml";
         net_log("CubeMX pin data", url);
         if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000)) {
@@ -557,7 +556,7 @@ void App::ioc_generate() {
     auto go = [this, exe, path = ui.path, project] {
         const std::string dir = cache_dir().empty() ? std::string("/tmp") : cache_dir() + "/cubemx";
         std::string why;
-        fs_mkdirs(dir, &why);
+        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
         const std::string script = dir + "/generate-" + std::to_string(::getpid()) + ".txt";
         // (A path with spaces quoted, for CubeMX's script reader.)
         const std::string at = path.find(' ') != std::string::npos ? "\"" + path + "\"" : path;
@@ -573,7 +572,7 @@ void App::ioc_generate() {
 bool App::ioc_key(const SDL_KeyboardEvent& k) {
     if (!iocui_ || !iocui_->doc || pane_->doc->id != iocui_->doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     IocUi& ui = *iocui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

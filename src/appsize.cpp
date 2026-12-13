@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "diagram.hpp"
 #include "elf.hpp"
@@ -25,6 +26,7 @@
 #include "imagetabs.hpp"
 #include "picturestore.hpp"
 #include "sizemap.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -67,10 +69,7 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string base_name(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string base_name(const std::string& p) { return std::string(path_base(p)); }
 
 std::string signed_words(i64 d) { return d == 0 ? "\xC2\xB1" "0" : (d > 0 ? "+" : "\xE2\x88\x92") + size_words(static_cast<u64>(d > 0 ? d : -d)); }
 
@@ -158,7 +157,7 @@ void App::size_read(const std::string& elf, const std::string& map, const std::s
             // (Kept, where it differs from the last kept: its own copy, by when it was made.)
             if (!keep_in.empty() && !map.empty()) {
                 std::string err;
-                fs_mkdirs(keep_in, &err);
+                (void)fs_mkdirs(keep_in, &err);  // (what is made in it says if this failed)
                 std::vector<std::string> kept;
                 for (const FsEntry& f : fs_list(keep_in))
                     if (!f.dir && f.name.ends_with(".map")) kept.push_back(f.name);
@@ -174,7 +173,7 @@ void App::size_read(const std::string& elf, const std::string& map, const std::s
                         std::snprintf(seq, sizeof seq, "-%02d", k);
                         name = std::string(stamp) + seq + ".map";
                     }
-                    fs_write(keep_in + "/" + name, text, &err);
+                    (void)fs_write(keep_in + "/" + name, text, &err);  // (a map kept for comparing later: the sizes are shown either way)
                     kept.push_back(name);
                     std::ranges::sort(kept);
                 }
@@ -453,7 +452,7 @@ void App::size_paint() {
 bool App::size_key(const SDL_KeyboardEvent& k) {
     if (!sizeui_ || !sizeui_->doc || pane_->doc->id != sizeui_->doc || !sizeui_->tree) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     SizeUi& ui = *sizeui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

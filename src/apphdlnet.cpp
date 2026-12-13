@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
@@ -45,7 +46,7 @@ struct HdlNetUi {
 
 namespace {
 
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
 

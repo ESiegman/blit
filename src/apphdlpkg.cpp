@@ -91,7 +91,7 @@ void App::hdl_core_sim() {
         if (f.files.empty()) return notify(c.name + (p.target.empty() ? "" : " " + p.target) + " has no files", 1);
         const std::string name = safe(c.kind == "FuseSoC" ? c.name.substr(c.name.find_first_not_of(':')) : c.name) + (p.target.empty() ? "" : "-" + p.target);
         std::string why;
-        fs_mkdirs(root + "/.blit/cores", &why);
+        (void)fs_mkdirs(root + "/.blit/cores", &why);  // (what is made in it says if this failed)
         const std::string list = ".blit/cores/" + name + ".f";
         if (!fs_write(root + "/" + list, hdl_flist(f), &why)) return notify("Cannot write " + list + ": " + why, 1);
         SimConfigs cs;
@@ -103,7 +103,7 @@ void App::hdl_core_sim() {
         std::erase_if(cs.configs, [&](const SimConfig& o) { return o.name == name; });
         cs.configs.push_back(sc);
         cs.active = name;
-        fs_mkdirs(root + "/.blit", &why);
+        (void)fs_mkdirs(root + "/.blit", &why);  // (what is made in it says if this failed)
         if (!fs_write(root + "/.blit/sim.json", sim_configs_text(cs), &why)) return notify("Cannot write .blit/sim.json: " + why, 1);
         std::string missing;
         for (const std::string& m : f.missing) missing += (missing.empty() ? "" : ", ") + m;

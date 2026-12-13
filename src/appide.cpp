@@ -37,7 +37,8 @@
 #include <thread>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "gitpanel.hpp"
+#include "scripthooks.hpp"
 #include "buildscan.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
@@ -46,6 +47,7 @@
 #include "lsp.hpp"
 #include "netlog.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -315,7 +317,7 @@ struct App::IdeUi {
         if (path.empty()) return {};
         const Buffer& b = d.ed.buf;
         u64 lo = d.ed.cursor(), hi = lo;
-        if (app.cfg_.modal && app.vim_.visual()) app.vim_.visual_range(d.ed, &lo, &hi);
+        if (app.cfg_.modal && app.vim_->visual()) app.vim_->visual_range(d.ed, &lo, &hi);
         else if (d.ed.has_selection()) lo = d.ed.sel_min(), hi = d.ed.sel_max();
         lo = std::min(lo, b.size()), hi = std::clamp(hi, lo, b.size());
         if (key) {
@@ -760,7 +762,7 @@ void App::ide_mention() {
     std::string host, there;
     split_remote(d.ed.path, &host, &there);
     u64 lo = d.ed.cursor(), hi = lo;
-    if (cfg_.modal && vim_.visual()) vim_.visual_range(d.ed, &lo, &hi);
+    if (cfg_.modal && vim_->visual()) vim_->visual_range(d.ed, &lo, &hi);
     else if (d.ed.has_selection()) lo = d.ed.sel_min(), hi = d.ed.sel_max();
     const Buffer& b = d.ed.buf;
     lo = std::min(lo, b.size()), hi = std::clamp(hi, lo, b.size());
@@ -825,7 +827,7 @@ std::string App::problems_json(const std::string& host, const std::string& only)
         std::string message, source;
     };
     std::map<std::string, std::vector<Item>> by_path;
-    for (const ProblemFile& f : lsp_.problems())
+    for (const ProblemFile& f : lsp_->problems())
         for (const ProblemFile::Item& x : f.items) by_path[f.path].push_back({x.line, x.col, x.severity, x.message, x.source});
     for (const BuildProblem& p : build_problems())
         if (!p.path.empty()) by_path[p.path].push_back({p.line ? p.line - 1 : 0, p.col ? p.col - 1 : 0, p.severity, p.message, p.code.empty() ? std::string("build") : "build: " + p.code});

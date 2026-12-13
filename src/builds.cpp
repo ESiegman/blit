@@ -24,6 +24,9 @@
 #include <thread>
 #include <unordered_map>
 
+#include "strutil.hpp"
+#include "json.hpp"
+#include "shell.hpp"
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
 #include "trust.hpp"
@@ -54,11 +57,7 @@ namespace blit {
 
 namespace {
 
-std::string trimmed(std::string_view s) {
-    const size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string_view::npos) return {};
-    return std::string(s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1));
-}
+std::string trimmed(std::string_view s) { return std::string(str_trim(s, kSpace)); }
 
 void wake() {
     post_wake(Wake::kBuild);
@@ -928,17 +927,6 @@ void Builds::build_first_take() {
 // by the Build tab's Build when there is one).
 namespace {
 
-std::string json_quote(std::string_view s) {
-    std::string o = "\"";
-    for (const char c : s) {
-        if (c == '"' || c == '\\') o += '\\';
-        if (c == '\n') o += "\\n";
-        else if (c == '\t') o += "\\t";
-        else o += c;
-    }
-    return o + "\"";
-}
-
 // Arguments on one line as a shell splits them (quotes, a backslash).
 std::vector<std::string> split_args(std::string_view line) {
     std::vector<std::string> out;
@@ -1027,7 +1015,7 @@ void Builds::run_config_edit() {
         if (!program.empty()) name = program.substr(program.find_last_of('/') + 1);
         const std::string rel = program.empty() ? "build/" + name : within(program);
         std::string list;
-        for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json_quote(a);
+        for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json::quoted(a);
         const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
         // (Built first by the folder's build: a preset's is "Build (debug)".)
         std::string build;
@@ -1037,9 +1025,9 @@ void Builds::run_config_edit() {
         // project names it, its ELF the program; its probe then chosen.)
         const std::string chip = firmware_chip(root, program.empty() ? root + "/" + rel : program);
         const bool board = !chip.empty();
-        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
-                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) +
-                                 (board ? ",\n      \"board\": {\n        \"chip\": " + json_quote(chip == "?" ? std::string() : chip) + ",\n        \"elf\": " + json_quote(rel) + "\n      }"
+        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json::quoted(name) + ",\n      \"program\": " + json::quoted(rel) +
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json::quoted(dir) + (build.empty() ? "" : ",\n      \"build\": " + json::quoted(build)) +
+                                 (board ? ",\n      \"board\": {\n        \"chip\": " + json::quoted(chip == "?" ? std::string() : chip) + ",\n        \"elf\": " + json::quoted(rel) + "\n      }"
                                         : std::string()) +
                                  "\n    }\n  ]\n}\n";
         std::string why;
@@ -1320,8 +1308,7 @@ void Builds::build_run(int index, const std::string& chosen) {
                                       const std::string call = trimmed(typed);
                                       if (call.empty()) return;
                                       said[file] = call;
-                                      std::string in_quotes;  // (in the command's '...')
-                                      for (const char c : call) in_quotes += c == '\'' ? std::string("'\\''") : std::string(1, c);
+                                      const std::string in_quotes = sh_quote_inside(call);  // (in the command's '...')
                                       std::string c = base;
                                       c.replace(c.find("${fileBasenameNoExtension}"), 26, in_quotes);
                                       const std::vector<BuildTask>& tasks = s_->tasks;

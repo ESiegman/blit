@@ -1,0 +1,256 @@
+#include "process.hpp"
+
+#if !defined(_WIN32)
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdint>
+#include <chrono>
+#include <cstring>
+#include <thread>
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "spawn.hpp"
+
+extern char** environ;
+
+namespace blit {
+namespace {
+
+void close_fd(int& fd) {
+    if (fd >= 0) ::close(fd);
+    fd = -1;
+}
+
+int status_of(int st) { return WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : kProcessFailed; }
+
+}  // namespace
+
+// A pipe both of whose ends are close-on-exec from the start: the child's
+// end goes to it by dup2, which clears the flag on the copy only.
+bool pipe_cloexec(int fds[2]) {
+#if defined(__APPLE__)
+    if (::pipe(fds) != 0) return false;
+    // (macOS has no pipe2: the window between these is the caller's thread
+    // only, as every other start in blit goes through here and closes all
+    // but 0, 1 and 2 in the child.)
+    ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    return true;
+#else
+    return ::pipe2(fds, O_CLOEXEC) == 0;
+#endif
+}
+
+i64 process_now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+bool process_start(const ProcessSpec& spec, Process* p, std::string* why) {
+    *p = {};
+    auto fail = [&](int e) {
+        if (why) *why = std::strerror(e);
+        errno = e;
+        return false;
+    };
+    if (spec.argv.empty()) return fail(EINVAL);
+    int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+    auto close_all = [&] {
+        for (int* fds : {in, out, err}) close_fd(fds[0]), close_fd(fds[1]);
+    };
+    if ((spec.in == Stdio::kPipe && !pipe_cloexec(in)) || (spec.out == Stdio::kPipe && !pipe_cloexec(out)) ||
+        (spec.err == Stdio::kPipe && !pipe_cloexec(err))) {
+        const int e = errno;
+        close_all();
+        return fail(e);
+    }
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    switch (spec.in) {
+        case Stdio::kNull: posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0); break;
+        case Stdio::kPipe: posix_spawn_file_actions_adddup2(&fa, in[0], 0); break;
+        default: break;
+    }
+    switch (spec.out) {
+        case Stdio::kNull: posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0); break;
+        case Stdio::kPipe: posix_spawn_file_actions_adddup2(&fa, out[1], 1); break;
+        default: break;
+    }
+    switch (spec.err) {
+        case Stdio::kNull: posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0); break;
+        case Stdio::kPipe: posix_spawn_file_actions_adddup2(&fa, err[1], 2); break;
+        case Stdio::kOut: posix_spawn_file_actions_adddup2(&fa, 1, 2); break;
+        case Stdio::kAppend: posix_spawn_file_actions_addopen(&fa, 2, spec.log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644); break;
+        case Stdio::kInherit: break;
+    }
+    if (!spec.cwd.empty()) {
+#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
+        posix_spawn_file_actions_addchdir(&fa, spec.cwd.c_str());
+#else
+        posix_spawn_file_actions_addchdir_np(&fa, spec.cwd.c_str());
+#endif
+    }
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
+    short flags = 0;
+#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#elif defined(__GLIBC__)
+    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
+#endif
+    if (spec.session) {
+        flags |= POSIX_SPAWN_SETSID;
+    } else if (spec.group) {
+        flags |= POSIX_SPAWN_SETPGROUP;
+        posix_spawnattr_setpgroup(&attr, 0);
+    }
+    spawn_attr_flags(&attr, flags);
+    std::vector<char*> args;
+    args.reserve(spec.argv.size() + 1);
+    for (const std::string& a : spec.argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+    std::vector<char*> envp;
+    if (spec.env) {
+        envp.reserve(spec.env->size() + 1);
+        for (const std::string& e : *spec.env) envp.push_back(const_cast<char*>(e.c_str()));
+        envp.push_back(nullptr);
+    }
+    char** const env = spec.env ? envp.data() : environ;
+    pid_t pid = -1;
+    const int rc = spec.argv[0].find('/') == std::string::npos ? ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), env)
+                                                               : ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), env);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&fa);
+    close_fd(in[0]), close_fd(out[1]), close_fd(err[1]);
+    if (rc != 0) {
+        close_all();
+        return fail(rc);
+    }
+    p->pid = pid;
+    p->in = in[1], p->out = out[0], p->err = err[0];
+    p->group = spec.group || spec.session;
+    return true;
+}
+
+int process_wait(pid_t pid, int ms) {
+    if (pid <= 0) return kProcessFailed;
+    int st = 0;
+    if (ms < 0) {
+        for (;;) {
+            const pid_t r = ::waitpid(pid, &st, 0);
+            if (r == pid) return status_of(st);
+            if (r < 0 && errno != EINTR) return kProcessFailed;
+        }
+    }
+    const i64 until = process_now_ms() + ms;
+    for (;;) {
+        const pid_t r = ::waitpid(pid, &st, WNOHANG);
+        if (r == pid) return status_of(st);
+        if (r < 0 && errno != EINTR) return kProcessFailed;
+        if (process_now_ms() >= until) return kProcessRunning;
+        ::usleep(2000);
+    }
+}
+
+void process_kill(const Process& p, int sig) {
+    if (p.pid > 0) ::kill(p.group ? -p.pid : p.pid, sig);
+}
+
+void process_read_all(int fd, std::string* out, i64 until_ms, std::stop_token stop, size_t most) {
+    char buf[16384];
+    for (;;) {
+        const i64 now = process_now_ms();
+        if (now >= until_ms || stop.stop_requested()) return;
+        pollfd p{fd, POLLIN, 0};
+        const int r = ::poll(&p, 1, static_cast<int>(std::min<i64>(until_ms - now + 1, stop.stop_possible() ? 200 : 1000)));
+        if (r < 0 && errno != EINTR) return;
+        if (r <= 0) continue;
+        const ssize_t k = ::read(fd, buf, sizeof buf);
+        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) return;
+        if (k > 0) out->append(buf, static_cast<size_t>(k));
+        if (out->size() > most) return;
+    }
+}
+
+int process_run(ProcessSpec spec, std::string* out, int ms, std::stop_token stop, std::string_view input, std::string* err) {
+    if (out) out->clear();
+    if (err) err->clear();
+    if (spec.in == Stdio::kPipe && input.empty()) spec.in = Stdio::kNull;
+    if (!out && spec.out == Stdio::kPipe) spec.out = Stdio::kNull;
+    if (!err && spec.err == Stdio::kPipe) spec.err = Stdio::kNull;
+    if (stop.stop_possible() && !spec.session) spec.group = true;  // (one that can be stopped is killed whole)
+    Process p;
+    if (!process_start(spec, &p, nullptr)) return kProcessFailed;
+    const i64 until = ms > 0 ? process_now_ms() + ms : INT64_MAX;
+    size_t wrote = 0;
+    if (p.in >= 0) ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
+    bool late = false;
+    while (p.in >= 0 || p.out >= 0 || p.err >= 0) {
+        const i64 now = process_now_ms();
+        if (now >= until || stop.stop_requested()) {
+            late = true;
+            break;
+        }
+        pollfd fds[3];
+        int n = 0;
+        if (p.in >= 0) fds[n++] = {p.in, POLLOUT, 0};
+        if (p.out >= 0) fds[n++] = {p.out, POLLIN, 0};
+        if (p.err >= 0) fds[n++] = {p.err, POLLIN, 0};
+        const int r = ::poll(fds, static_cast<nfds_t>(n), static_cast<int>(std::min<i64>(until - now + 1, stop.stop_possible() ? 200 : 1000)));
+        if (r < 0 && errno != EINTR) break;
+        if (r <= 0) continue;
+        for (int k = 0; k < n; ++k) {
+            if (!fds[k].revents) continue;
+            if (fds[k].fd == p.in) {
+                const ssize_t w = ::write(p.in, input.data() + wrote, input.size() - wrote);
+                if (w > 0) wrote += static_cast<size_t>(w);
+                if (wrote >= input.size() || (w < 0 && errno != EINTR && errno != EAGAIN)) close_fd(p.in);  // (all of it, or it reads no more)
+                continue;
+            }
+            const bool is_out = fds[k].fd == p.out;
+            int& fd = is_out ? p.out : p.err;
+            std::string* to = is_out ? out : err;
+            char buf[16384];
+            const ssize_t got = ::read(fd, buf, sizeof buf);
+            if (got > 0) to->append(buf, static_cast<size_t>(got));
+            if (got == 0 || (got < 0 && errno != EINTR && errno != EAGAIN) || to->size() > (64u << 20)) close_fd(fd);
+        }
+    }
+    close_fd(p.in), close_fd(p.out), close_fd(p.err);
+    if (!late) {
+        // (its output closed: now its end, in the time that is left)
+        for (;;) {
+            const i64 left = until == INT64_MAX ? -1 : std::max<i64>(0, until - process_now_ms());
+            const int code = process_wait(p.pid, stop.stop_possible() ? static_cast<int>(left < 0 ? 200 : std::min<i64>(left, 200)) : static_cast<int>(left));
+            if (code != kProcessRunning) return code;
+            if (stop.stop_requested() || (until != INT64_MAX && process_now_ms() >= until)) break;
+        }
+    }
+    process_kill(p, SIGKILL);
+    (void)process_wait(p.pid);  // (killed: only reaped)
+    return kProcessKilled;
+}
+
+bool process_start_apart(const std::vector<std::string>& argv, const std::string& cwd) {
+    ProcessSpec spec;
+    spec.argv = argv;
+    spec.cwd = cwd;
+    spec.in = spec.out = spec.err = Stdio::kNull;
+    spec.session = true;
+    Process p;
+    if (!process_start(spec, &p)) return false;
+    // (Waited for by a thread of its own, which nothing waits for: blit's
+    // child still, but never its zombie, and it goes on after blit.)
+    std::thread([pid = p.pid] { (void)process_wait(pid); }).detach();
+    return true;
+}
+
+}  // namespace blit
+
+#endif

@@ -15,19 +15,27 @@
 
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "debugger.hpp"
+#include "git.hpp"
+#include "lsp.hpp"
+#include "render.hpp"
+#include "scripthooks.hpp"
 #include "crash.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
 #include "projenv.hpp"
 #include "missing.hpp"
 #include "spell.hpp"
+#include "termtabs.hpp"
 #include "texdata.hpp"
 #include "engine.hpp"
 #include "forward.hpp"
 #include "share.hpp"
 #include "fsio.hpp"
+#include "process.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
@@ -36,9 +44,12 @@
 #include "linktab.hpp"
 #include "serialtab.hpp"
 #include "tree.hpp"
+#include "remotewatch.hpp"
+#include "watch.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
+#include "vim.hpp"
 #include "wake.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
@@ -102,7 +113,7 @@ struct Bench {
         const char* file = a.opt_.file ? a.opt_.file : "";
         if (const char* slash = std::strrchr(file, '/')) file = slash + 1;
         std::printf("{\"file\":\"%s\",\"bench\":\"%s\",\"driver\":\"%s\",\"target\":\"%s %dx%d\",\"bytes\":%llu,\"lines\":%llu",
-                    file, name, a.gpu_.driver(), a.win_ ? "window" : "offscreen", a.px_w_, a.px_h_,
+                    file, name, a.gpu_->driver(), a.win_ ? "window" : "offscreen", a.px_w_, a.px_h_,
                     static_cast<unsigned long long>(a.pane_->doc->ed.buf.size()),
                     static_cast<unsigned long long>(a.pane_->doc->ed.buf.line_count()));
     }
@@ -112,7 +123,7 @@ struct Bench {
     void frames(const char* name, int n, Step&& step) {
         Series fill, lay, cpu, edit, begin, upload, pass, submit, whole, turn;
         a.frame();  // warm up: pipelines, atlas upload, buffers
-        a.gpu_.wait_idle();
+        a.gpu_->wait_idle();
         const u64 t0 = now_ns();
         for (int i = 0; i < n; ++i) {
             const u64 e0 = now_ns();
@@ -133,7 +144,7 @@ struct Bench {
             if (a.win_ && (i & 63) == 0) SDL_PumpEvents();
         }
         const u64 t1 = now_ns();
-        a.gpu_.wait_idle();
+        a.gpu_->wait_idle();
         const u64 t2 = now_ns();
         // Whole turns of the main loop that draw a frame (its events, what
         // it looks at between frames, App::frame and the renderer), the
@@ -146,7 +157,7 @@ struct Bench {
             a.loop_once(0);
             turn.add(static_cast<double>(now_ns() - l0) * 1e-3);
         }
-        a.gpu_.wait_idle();
+        a.gpu_->wait_idle();
         header(name);
         std::printf(",\"frames\":%d", n);
         edit.print("step_us");
@@ -173,7 +184,7 @@ struct Bench {
         a.frame();
         const u64 t_submit = now_ns();
         const bool coloured = a.pane_->doc->syntax.active() && !a.pane_->doc->syntax.highlights().empty();
-        a.gpu_.wait_idle();
+        a.gpu_->wait_idle();
         const u64 t_done = now_ns();
         const double wall = wall_seconds();
         a.settle_syntax();  // if the colours were not in yet, when do they arrive?
@@ -194,7 +205,7 @@ struct Bench {
         {
             u64 lib = 0, pipes = 0;
             bool cached = false;
-            a.gpu_.setup_times(&lib, &pipes, &cached);
+            a.gpu_->setup_times(&lib, &pipes, &cached);
             std::printf(",\"gpu_setup\":{\"shaders_ms\":%.2f,\"pipelines_ms\":%.2f,\"pipelines_cached\":%d}", static_cast<double>(lib) * 1e-6, static_cast<double>(pipes) * 1e-6,
                         cached ? 1 : 0);
         }
@@ -304,11 +315,11 @@ struct Bench {
     int assist() {
         const u64 until = now_ns() + 10'000'000'000ull;
         a.start_lsp();
-        while (!a.lsp_.ready() && a.lsp_.attached() && now_ns() < until) {
+        while (!a.lsp_->ready() && a.lsp_->attached() && now_ns() < until) {
             a.sync_lsp();
             SDL_Delay(1);
         }
-        if (!a.lsp_.ready()) {
+        if (!a.lsp_->ready()) {
             std::fprintf(stderr, "assist needs a language server for this file\n");
             return 1;
         }
@@ -342,7 +353,7 @@ struct Bench {
             }
             return done();
         };
-        if (!pump(10000, [&] { return a.lsp_.ready() || !a.lsp_.attached(); }) || !a.lsp_.ready()) {
+        if (!pump(10000, [&] { return a.lsp_->ready() || !a.lsp_->attached(); }) || !a.lsp_->ready()) {
             std::fprintf(stderr, "popups needs a language server for this file\n");
             return 1;
         }
@@ -474,7 +485,7 @@ struct Bench {
             k_upload.add(static_cast<double>(st.upload_ns) * 1e-3);
             k_pass.add(static_cast<double>(st.pass_ns) * 1e-3);
             k_submit.add(static_cast<double>(st.submit_ns) * 1e-3);
-            a.gpu_.wait_idle();
+            a.gpu_->wait_idle();
             const u64 t2 = now_ns();
             to_submit.add(static_cast<double>(t1 - t0) * 1e-3);
             to_done.add(static_cast<double>(t2 - t0) * 1e-3);
@@ -537,7 +548,7 @@ struct Bench {
             a.dirty_ = true;  // (always something to draw, as while the view moves)
             if (late) {
                 a.pace();
-                if (a.gpu_.acquire() == Renderer::kDrawn) take();
+                if (a.gpu_->acquire() == Renderer::kDrawn) take();
             }
             a.frame();
             const u64 t = SDL_GetTicksNS();
@@ -615,11 +626,11 @@ struct Bench {
                 last = in->timing();
                 tr.add(last.transform_ms), up.add(last.upload_ms);
             }
-            a.gpu_.wait_idle();
+            a.gpu_->wait_idle();
             std::printf("{\"bench\":\"inspect\",\"case\":\"%s\",\"driver\":\"%s\",\"target\":\"%s %dx%d\",\"picture\":\"%s %dx%dx%d\",\"step\":%d,\"tiles\":%u,\"texels\":%llu,"
                         "\"threads\":%u,\"frames\":%d,\"transform_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},\"upload_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},"
                         "\"frame_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},\"mtexels_per_s\":%.0f}\n",
-                        zoom, a.gpu_.driver(), a.win_ ? "window" : "offscreen", a.px_w_, a.px_h_, t.format.c_str(), t.w, t.h, t.channels, in->step(), last.tiles,
+                        zoom, a.gpu_->driver(), a.win_ ? "window" : "offscreen", a.px_w_, a.px_h_, t.format.c_str(), t.w, t.h, t.channels, in->step(), last.tiles,
                         static_cast<unsigned long long>(last.texels), std::clamp(std::thread::hardware_concurrency(), 1u, 16u), n, tr.mean(), tr.pct(0.5), tr.pct(1.0), up.mean(), up.pct(0.5),
                         up.pct(1.0), whole.mean(), whole.pct(0.5), whole.pct(1.0), static_cast<double>(last.texels) / std::max(1e-9, tr.pct(0.5) * 1e-3) * 1e-6);
             std::fflush(stdout);
@@ -680,7 +691,7 @@ int App::run_bench() {
     const char* name = opt_.bench;
     if (win_ && std::strcmp(name, "pace") != 0 && std::strcmp(name, "idle") != 0 && std::strcmp(name, "keypress") != 0 &&
         std::strcmp(name, "motionkeys") != 0 && std::strcmp(name, "startup") != 0)
-        gpu_.set_present_mode(Renderer::kImmediate);
+        gpu_->set_present_mode(Renderer::kImmediate);
     if (!std::strcmp(name, "startup")) return b.startup();
     // A script sets the scene first: more tabs, splits, a side panel.
     if (opt_.script) {
@@ -896,7 +907,7 @@ void App::run_script(const char* script) {
                 lsp_pending_ = false;
                 start_lsp();
             }
-            const u64 gen = lsp_.diagnostics_generation();
+            const u64 gen = lsp_->diagnostics_generation();
             if (grammars_pending_) {
                 grammars_pending_ = false;
                 want_grammars();
@@ -910,9 +921,9 @@ void App::run_script(const char* script) {
                             lsp_pending_ = false;
                             start_lsp();
                         }
-                        const bool none = !lsp_.attached() && !lsp_waiting();
-                        if (verb == "ready") return lsp_.ready() || none;
-                        return lsp_.diagnostics_generation() != gen || none;
+                        const bool none = !lsp_->attached() && !lsp_waiting();
+                        if (verb == "ready") return lsp_->ready() || none;
+                        return lsp_->diagnostics_generation() != gen || none;
                     },
                     10'000);
             sync_lsp();
@@ -929,7 +940,7 @@ void App::run_script(const char* script) {
                             lsp_pending_ = false;
                             start_lsp();
                         }
-                        return lsp_.diagnosed() || (!lsp_.attached() && !lsp_waiting());
+                        return lsp_->diagnosed() || (!lsp_->attached() && !lsp_waiting());
                     },
                     10'000))
                 std::fprintf(stderr, "diagwait: no diagnostics\n");
@@ -944,8 +955,8 @@ void App::run_script(const char* script) {
                         lsp_pending_ = false;
                         start_lsp();
                     }
-                    const std::string d = lsp_.servers_dump();
-                    const u64 g = lsp_.diagnostics_generation() + lsp_.problems_generation();
+                    const std::string d = lsp_->servers_dump();
+                    const u64 g = lsp_->diagnostics_generation() + lsp_->problems_generation();
                     if (g != gen || d.find("starting") != std::string::npos || lsp_pending_ || lsp_waiting()) gen = g, quiet_since = now_ns();
                     return now_ns() - quiet_since > 150'000'000ull;
                 },
@@ -965,13 +976,13 @@ void App::run_script(const char* script) {
                             lsp_pending_ = false;
                             start_lsp();
                         }
-                        quiet = lsp_asking() || (indexed && lsp_.progressing()) ? 0 : quiet + 1;
+                        quiet = lsp_asking() || (indexed && lsp_->progressing()) ? 0 : quiet + 1;
                         return quiet >= 2;
                     },
                     20'000))
                 std::fprintf(stderr, "lspwait: still waiting for the servers\n");
         } else if (verb == "lspanswered") {  // the language server has answered what the box that finds things asked of it (references, the project's symbols), 10 s at most
-            if (!settle_until([&] { return !lsp_.finding(); }, 10'000)) std::fprintf(stderr, "lspanswered: no answer\n");
+            if (!settle_until([&] { return !lsp_->finding(); }, 10'000)) std::fprintf(stderr, "lspanswered: no answer\n");
         } else if (verb == "lspdumpwait") {  // lspdumpwait:TEXT, what lspdump prints has TEXT in it ("starting": a server being started, there too), 10 s at most
             if (!settle_until([&] { return lsp_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "lspdumpwait: no \"%s\" in %s\n", arg.c_str(), lsp_dump().c_str());
         } else if (verb == "lspdump") {
@@ -1049,7 +1060,7 @@ void App::run_script(const char* script) {
             };
             if (!settle_until([&] { return !running(); }, 20'000)) std::fprintf(stderr, "lspgone: %s still running\n", arg.c_str());
         } else if (verb == "lspidle") {
-            lsp_.set_idle_stop_ms(static_cast<u64>(std::atoll(arg.c_str())));
+            lsp_->set_idle_stop_ms(static_cast<u64>(std::atoll(arg.c_str())));
         } else if (verb == "panel") {  // let the file tree finish reading folders (10 s at most)
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
@@ -1117,7 +1128,7 @@ void App::run_script(const char* script) {
             open_path(arg.c_str());
         } else if (verb == "vim") {  // keys in Vim's notation, straight to Vim
             vim_attach();
-            vim_.keys(pane_->doc->ed, arg);
+            vim_->keys(pane_->doc->ed, arg);
             vim_after(Vim::kHandled);
         } else if (verb == "vimdump") {
             std::fprintf(stderr, "%s\n", vim_dump().c_str());
@@ -1167,10 +1178,10 @@ void App::run_script(const char* script) {
                 settle_until(
                     [&] {
                         if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
-                        if (!git_.idle() || git_due_ns_ || gitui_scanning()) return quiet = 0, false;
+                        if (!git_->idle() || git_due_ns_ || gitui_scanning()) return quiet = 0, false;
                         frame();
                         sync_git();
-                        quiet = git_.idle() && !git_due_ns_ && !gitui_scanning() ? quiet + 1 : 0;
+                        quiet = git_->idle() && !git_due_ns_ && !gitui_scanning() ? quiet + 1 : 0;
                         return quiet >= 2;
                     },
                     20'000);
@@ -1285,17 +1296,17 @@ void App::run_script(const char* script) {
         } else if (verb == "emojidump") {
             // The colour emoji the last frame drew as pictures: how many, and
             // the cells each covers ("t" in the text, "b" in a box).
-            std::string out = "emoji " + std::to_string(gpu_.emoji_drawn().size()) + ":";
-            for (const PictureDraw& pd : gpu_.emoji_drawn())
+            std::string out = "emoji " + std::to_string(gpu_->emoji_drawn().size()) + ":";
+            for (const PictureDraw& pd : gpu_->emoji_drawn())
                 out += " " + std::to_string(static_cast<int>(std::lround((pd.rect[2] - pd.rect[0]) / font_->cell_w()))) + (pd.after ? "b" : "t");
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "rowsdump") {  // rowsdump:N, the first N rows of the split in front as drawn (ASCII; # anything else)
-            gpu_.keep_view(static_cast<int>(pane_->view));
+            gpu_->keep_view(static_cast<int>(pane_->view));
             settle_syntax();
             frame();
-            gpu_.keep_view(-1);
+            gpu_->keep_view(-1);
             u32 cols = 0;
-            const std::vector<u32>& cells = gpu_.kept_cells(&cols);
+            const std::vector<u32>& cells = gpu_->kept_cells(&cols);
             std::string out = "rows";
             for (size_t r = 0; cols && r < cells.size() / cols && r < static_cast<size_t>(std::max(1, std::atoi(arg.c_str()))); ++r) {
                 std::string row;
@@ -1478,7 +1489,12 @@ void App::run_script(const char* script) {
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
             std::fprintf(stderr, "%s\n", tree_marks_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
-            if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
+            if (watch_) watch_->held([&] {
+                ProcessSpec sh;
+                sh.argv = {"/bin/sh", "-c", arg};
+                sh.out = sh.err = Stdio::kInherit;
+                (void)process_run(sh, nullptr, 0);  // (a test's: what it did is looked at after)
+            });
         } else if (verb == "remotelog") {  // each host's connection log, its times taken out
             std::string t = remote_log_text();
             for (size_t at = 0; (at = t.find("  ", at)) != std::string::npos;) {
@@ -1507,8 +1523,8 @@ void App::run_script(const char* script) {
             // (Watched, not waited for with the main loop: what is caught is
             // git under way, which the loop would let it finish.)
             const u64 until = now_ns() + 20'000'000'000ull;
-            while (!git_.working_on(pane_->doc->id) && now_ns() < until) SDL_Delay(1);
-            if (!git_.working_on(pane_->doc->id)) std::fprintf(stderr, "gitbusy: git is not running for it\n");
+            while (!git_->working_on(pane_->doc->id) && now_ns() < until) SDL_Delay(1);
+            if (!git_->working_on(pane_->doc->id)) std::fprintf(stderr, "gitbusy: git is not running for it\n");
         } else if (verb == "remotestream") {
             std::string there;
             const std::shared_ptr<Remote> r = remote_for(full_path(pane_->doc->ed.path), &there, kRemoteWaitMs);
@@ -1590,6 +1606,18 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", hdl_wave_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
             if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+        } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn
+            float x = 0, y = 0;
+            if (!schematic_node_at(arg, &x, &y)) {
+                std::fprintf(stderr, "schematicclick: no node %s on show\n", arg.c_str());
+            } else {
+                e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                e.button.button = SDL_BUTTON_LEFT;
+                e.button.x = x, e.button.y = y, e.button.clicks = 1;
+                handle(e);
+                e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                handle(e);
+            }
         } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
             std::fprintf(stderr, "%s\n", schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
@@ -2158,23 +2186,23 @@ void App::run_script(const char* script) {
             int x = 0, y = 0, w = 0, h = 0;
             std::sscanf(arg.c_str(), "%d,%d", &x, &y);
             std::vector<u8> rgba;
-            if (gpu_.read_pixels(rgba, &w, &h) && x >= 0 && y >= 0 && x < w && y < h) {
+            if (gpu_->read_pixels(rgba, &w, &h) && x >= 0 && y >= 0 && x < w && y < h) {
                 const u8* p = rgba.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
                 std::fprintf(stderr, "pixel %d,%d: %d %d %d\n", x, y, p[0], p[1], p[2]);
             } else {
                 std::fprintf(stderr, "pixel %d,%d: none\n", x, y);
             }
         } else if (verb == "gpulose") {  // the GPU's device taken as lost, as a GPU reset or a driver after suspend loses it: the next frame finds it so and makes it again
-            gpu_.test_lose();
+            gpu_->test_lose();
             dirty_ = true;
         } else if (verb == "gpudump") {  // how many times the GPU's device has been made again, and whether frames fail
-            std::fprintf(stderr, "gpu: made again %u, failing %d, waiting %s\n", gpu_.device_generation(), frames_failed_, device_retry_ns_ ? "yes" : "no");
+            std::fprintf(stderr, "gpu: made again %u, failing %d, waiting %s\n", gpu_->device_generation(), frames_failed_, device_retry_ns_ ? "yes" : "no");
         } else if (verb == "shotnow") {  // shotnow:FILE.bmp, a frame drawn now and written as --shot writes the last (a flash under way, say)
             term_sync();
             dirty_ = true;  // (drawn now, though nothing has changed)
             std::vector<u8> rgba;
             int w = 0, h = 0;
-            SDL_Surface* s = frame() == Renderer::kDrawn && gpu_.read_pixels(rgba, &w, &h) ? SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4) : nullptr;
+            SDL_Surface* s = frame() == Renderer::kDrawn && gpu_->read_pixels(rgba, &w, &h) ? SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4) : nullptr;
             if (!s || !SDL_SaveBMP(s, arg.c_str())) std::fprintf(stderr, "shotnow: cannot write %s\n", arg.c_str());
             SDL_DestroySurface(s);
         } else if (verb == "reload") {  // what coming back to the window does: files changed on disk read again
@@ -2723,14 +2751,14 @@ void App::run_script(const char* script) {
 }
 
 int App::run_shot() {
-    if (opt_.off_w == 0 && !gpu_.set_offscreen(px_w_, px_h_)) return 1;
+    if (opt_.off_w == 0 && !gpu_->set_offscreen(px_w_, px_h_)) return 1;
     if (opt_.script) run_script(opt_.script);
     if (!running_) session_save(kSaveQuit);  // (it quit: as loop() ending does)
     settle_syntax();  // the picture should not depend on how fast the worker was
     if (frame() != Renderer::kDrawn) return 1;
     std::vector<u8> rgba;
     int w = 0, h = 0;
-    if (!gpu_.read_pixels(rgba, &w, &h)) return 1;
+    if (!gpu_->read_pixels(rgba, &w, &h)) return 1;
     SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4);
     const bool ok = s && SDL_SaveBMP(s, opt_.shot);
     SDL_DestroySurface(s);

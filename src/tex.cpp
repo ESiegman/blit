@@ -1,6 +1,8 @@
 // LaTeX and Typst documents: their roots, their builds, SyncTeX read (tex.hpp).
 
 #include "tex.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 
 #include <cstdlib>
 
@@ -8,17 +10,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
-
-std::string quoted(const std::string& s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // A "Key:value" line's value, of the first record (before a second "Output:" or the end).
 bool field(std::string_view out, std::string_view key, std::string* value) {
@@ -80,12 +72,12 @@ bool tex_is_root(std::string_view text) {
 }
 
 std::string tex_build_command(const std::string& root_leaf, const std::string& program) {
-    if (tex_is_typst(root_leaf)) return "typst compile " + quoted(root_leaf);
+    if (tex_is_typst(root_leaf)) return "typst compile " + sh_quote(root_leaf);
     const std::string engine = program.empty() ? "pdflatex" : program;
     const char* flag = engine == "xelatex" ? "-pdfxe" : engine == "lualatex" ? "-pdflua" : "-pdf";
     const std::string opts = " -synctex=1 -interaction=nonstopmode -file-line-error ";
-    return "if command -v latexmk >/dev/null 2>&1; then latexmk " + std::string(flag) + opts + quoted(root_leaf) + "; else " + quoted(engine) + opts +
-           quoted(root_leaf) + "; fi";
+    return "if command -v latexmk >/dev/null 2>&1; then latexmk " + std::string(flag) + opts + sh_quote(root_leaf) + "; else " + sh_quote(engine) + opts +
+           sh_quote(root_leaf) + "; fi";
 }
 
 std::string tex_pdf_of(const std::string& root) {

@@ -28,6 +28,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "projenv.hpp"
 #include "fsio.hpp"
 #include "inspect.hpp"
@@ -44,6 +45,7 @@
 #include "remote.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -374,7 +376,7 @@ void App::nb_script_kernel() {
         if (!nb_run_cell()) notify("The file has no # %% cells");
         return;
     }
-    if (d.term || d.read_only || d.md || d.table || d.prof) return notify("Not a script", 1);
+    if (d.drawn_over() || d.read_only) return notify("Not a script", 1);
     const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
     if (!python) return notify("Only a Python script's cells run in a kernel", 1);
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
@@ -957,7 +959,7 @@ bool App::nb_key(const SDL_KeyboardEvent& k) {
         return nb_command_mode();
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if ((!pane_->doc->nb && !nb_matlab_here(*pane_->doc)) || find_open_ || panel_has_keyboard()) return false;
-    if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;
+    if (cfg_.modal && vim_->mode() == Vim::kCommand) return false;
     const SDL_Keymod mods = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT);
     if (mods && !(mods & ~SDL_KMOD_CTRL)) return nb_cell(CellOp::kRunStay);
     if (mods && !(mods & ~SDL_KMOD_GUI)) return nb_cell(CellOp::kRunStay);
@@ -1030,8 +1032,8 @@ void App::nb_jupyter_keep(Doc& d) {
     for (const auto& [k, v] : all) w.key(k).begin_object().key("jupyter").value(v.first).key("kernel").value(v.second).end_object();
     w.end_object();
     std::string err;
-    fs_mkdirs(cache_dir(), &err);
-    fs_write(path, w.out + "\n", &err);
+    (void)fs_mkdirs(cache_dir(), &err);  // (what is made in it says if this failed)
+    (void)fs_write(path, w.out + "\n", &err);  // (remembered for the next time only)
 }
 
 // "Choose the notebook's kernel…": blit's own (the project's Python), a
@@ -1676,7 +1678,7 @@ void App::nb_gather() {
 // A MATLAB script with %% sections: Ctrl+Return and Shift+Return run them
 // (in the MATLAB blit keeps running, appmatlab.cpp), as a notebook's cells.
 bool App::nb_matlab_here(const Doc& d) {
-    if (d.nb || d.term || d.read_only || d.table || d.md || d.prof) return false;
+    if (d.nb || d.drawn_over() || d.read_only) return false;
     if (doc_language(d) != "matlab" && !d.ed.path.ends_with(".m")) return false;
     const std::vector<CellLines> lines = notebook_cell_lines(d.ed.buf.text(0, std::min<u64>(d.ed.buf.size(), 8u << 20)));
     return !lines.empty() && !(lines.size() == 1 && lines[0].head == lines[0].first);

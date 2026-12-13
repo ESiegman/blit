@@ -4,6 +4,7 @@
 #include <cctype>
 #include <map>
 
+#include "strutil.hpp"
 #include "svd.hpp"
 
 namespace blit {
@@ -39,11 +40,7 @@ bool read_digits(std::string_view s, int base, char sep, u64* value, size_t* cou
     return n > 0;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 

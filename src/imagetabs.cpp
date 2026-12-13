@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "strutil.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
@@ -35,10 +36,7 @@ std::string size_text(u64 bytes) {
     return b;
 }
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

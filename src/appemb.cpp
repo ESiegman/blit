@@ -35,11 +35,13 @@
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "json.hpp"
+#include "lsp.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
 #include "sizemap.hpp"
 #include "streamtab.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -405,7 +407,7 @@ void App::serial_frames_show() {
     }
     const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/frames";
     std::string why;
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     std::string name = f->name + " frames.csv";
     for (char& c : name)
         if (c == '/') c = '_';
@@ -940,7 +942,7 @@ bool App::emb_key(const SDL_KeyboardEvent& k) {
     const u64 id = pane_->doc->id;
     if (id != ui.gpio_doc && id != ui.clock_doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     if (k.key != SDLK_R) return false;
     term_drop_text_ = true;
     if (id == ui.gpio_doc) gpio_show();
@@ -1039,9 +1041,13 @@ void App::perms_check() {
     const std::string rules_path = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/60-blit-probes.rules";
     std::string why;
     const std::string rules = udev_rules_text(serial_group, exists("plugdev"));
-    fs_write(rules_path, rules, &why);
+    const bool rules_kept = fs_write(rules_path, rules, &why);
     out.emplace_back("#What to run");
-    if (missing_rule || !any) {
+    if ((missing_rule || !any) && !rules_kept) {
+        // (Nothing to copy: the rules are below, to be saved by hand.)
+        out.push_back("  the rules could not be written to " + rules_path + " (" + why + "): save the rules below as /etc/udev/rules.d/60-blit-probes.rules, then");
+        out.emplace_back("  sudo udevadm control --reload-rules && sudo udevadm trigger");
+    } else if (missing_rule || !any) {
         out.push_back("  sudo cp " + sh_word(rules_path) + " /etc/udev/rules.d/");
         out.emplace_back("  sudo udevadm control --reload-rules && sudo udevadm trigger");
         fixes.emplace_back("rules");
@@ -1157,9 +1163,9 @@ void App::cubemx_preview() {
     std::string name = base_name(ioc);
     name = name.substr(0, name.size() - 4);
     std::string why;
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     const std::string copy = dir + "/" + name + "/" + name + ".ioc";
-    fs_mkdirs(dir + "/" + name, &why);
+    (void)fs_mkdirs(dir + "/" + name, &why);  // (what is made in it says if this failed)
     std::string text;
     if (!fs_read(ioc, &text, 16u << 20) || !fs_write(copy, text, &why)) return notify("Cannot copy " + ioc + " to " + copy, 1);
     const std::string script = dir + "/generate.txt";

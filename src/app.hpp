@@ -1,6 +1,10 @@
 #pragma once
 // The application: window, input, scrolling, and the frame loop.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_messagebox.h>
+#include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
 
 #include <array>
 #include <atomic>
@@ -17,32 +21,26 @@
 #include <unordered_map>
 #include <vector>
 
+#include "compat.hpp"
 #include "build.hpp"
-#include "builds.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
-#include "debugger.hpp"
 #include "editor.hpp"
 #include "folds.hpp"
+#include "frame.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
-#include "git.hpp"
-#include "gitpanel.hpp"
-#include "grammars.hpp"
+#include "githunk.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
-#include "lsp.hpp"
-#include "picturestore.hpp"
+#include "mainqueue.hpp"
+#include "wake.hpp"
 #include "project.hpp"
-#include "remotefiles.hpp"
-#include "render.hpp"
-#include "termtabs.hpp"
 #include "syntax.hpp"
-#include "vim.hpp"
-#include "remotewatch.hpp"
-#include "watch.hpp"
+#include "remotefiles.hpp"
+#include "vimpattern.hpp"
 #include "wrap.hpp"
 
 namespace blit {
@@ -55,8 +53,11 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
-struct KicadDesign;
-struct MutationReport;
+class UlpFeature;
+class SpiceFeature;
+class WokwiFeature;
+class MutationFeature;
+class KicadFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -195,6 +196,41 @@ class SerialTab;     // a serial monitor's tab (serialtab.hpp)
 class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
+class Lsp;           // the language servers' client (lsp.hpp)
+enum class LspPlaceKind : u8;
+struct LspWorkspaceEdit;
+struct CompletionItem;  // (lsp.hpp)
+struct InlayHint;
+struct LspLink;
+struct LspLocation;
+struct LspPlace;
+struct LspSymbol;
+class Git;           // git, run on a worker (git.hpp)
+struct GitBlame;
+struct GitBranch;
+struct GitCode;
+struct GitCodeRun;
+struct GitCommit;
+struct GitStash;
+struct GitStatus;
+class Vim;           // modal editing (vim.hpp)
+struct VimKey;
+struct VimRequest;
+class Renderer;      // the GPU that draws a frame (render.hpp)
+class Debugger;      // the debugger's engine (debugger.hpp)
+struct DebugVar;
+struct DebugProbeNote;
+class Builds;        // the Build tab's engine (builds.hpp)
+struct BuildGroup;
+struct BuildJobRow;
+struct GitResult;    // (git.hpp)
+struct TermLit;      // a terminal's text found on screen (termtabs.hpp)
+struct TermLines;    // a terminal's lines (termtabs.hpp)
+struct PrintedPort;  // a port a program on another machine printed (forward.hpp)
+class DirWatch;      // the folder worked in, watched (watch.hpp)
+class RemoteWatch;   // the same on another machine (remotewatch.hpp)
+struct PictureInfo;  // a picture read (picturestore.hpp)
+class GrammarInstaller;  // tree-sitter grammars fetched and built (grammars.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 // What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
@@ -241,6 +277,9 @@ struct OtherViews final : EditWatch {
     Doc* doc = nullptr;
     void edited(u64 start, u64 old_end, u64 new_end) override;
 };
+
+// What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
+enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave };
 
 struct Doc {
     Editor ed;
@@ -358,9 +397,9 @@ struct Doc {
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
     std::shared_ptr<struct SvTab> sv;            // a SystemVerilog view's tab: a regression, a simulation's log, assertions, coverage, UVM's structure, registers (appsv.cpp)
-    std::shared_ptr<struct ContainersTab> containers;
-    std::shared_ptr<struct MachineTab> machine;
-    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)
+    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -376,6 +415,29 @@ struct Doc {
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
+    // What the tab is: its text (a file's, or the lines of a tab of blit's
+    // own: Git's, results, settings...), or a view of its own drawn over the
+    // text area, one of those above. Asked through these, not by a list of
+    // the views at each place, so that a new view is added once: here.
+    DocKind kind() const {
+        if (term) return DocKind::kTerminal;
+        if (prof) return DocKind::kProfile;
+        if (trace) return DocKind::kTrace;
+        if (md) return DocKind::kMarkdown;
+        if (image) return DocKind::kImage;  // (a schematic's too: its picture is image's)
+        if (pdf) return DocKind::kPdf;
+        if (table) return DocKind::kTable;
+        if (wave) return DocKind::kWave;
+        return DocKind::kText;
+    }
+    // A view drawn over the text area: the text under it is not what is
+    // seen, and is not edited, completed, parsed, saved or brought back.
+    bool drawn_over() const { return kind() != DocKind::kText; }
+    bool has_own_text() const { return kind() == DocKind::kText; }
+    // Its text parsed for syntax; its tab brought back with the session (one
+    // with no file and no text: nothing to come back to).
+    bool syntax_wanted() const { return has_own_text(); }
+    bool restorable() const { return has_own_text() && !(ed.path.empty() && ed.buf.size() == 0); }
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
     bool ui_face = false;  // a page of blit's own (Settings): its text drawn in the UI face (App::ui_view_layout)
@@ -397,10 +459,8 @@ struct Doc {
         }
     } closers;
 
-    // (Git's worker may be reading the text: it lets go first.)
-    ~Doc() {
-        if (git) git->forget(id);
-    }
+    // (Git's worker may be reading the text: it lets go first. app.cpp)
+    ~Doc();
 };
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
@@ -530,7 +590,7 @@ struct ResultHit {
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct ResultReplace {
-    Vim::Pattern pattern;
+    VimPattern pattern;
     std::string with;
     bool rules = false;
 };
@@ -573,7 +633,7 @@ private:
     void on_mouse_motion(const SDL_MouseMotionEvent& m);
     void drag_thumb(float y);
 
-    Renderer::Result frame(FrameStats* st = nullptr);
+    FrameResult frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
     void choose_images();  // how many images of the window may be under way, for what is drawn now
     // The GPU's device lost (a reset, a driver after suspend, a compositor
@@ -590,7 +650,7 @@ private:
     int frames_failed_ = 0;  // frames in a row the GPU did not draw (not lost: failed)
     bool window_lost_ = false;  // (another window's frame found the device lost)
     u64 redraw_ns_ = 0;  // (the window's next image not had in time: a frame tried again then)
-    Renderer::Result no_image_ = Renderer::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
+    FrameResult no_image_ = FrameResult::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
     // The first window can be seen: not minimized, hidden, nor covered whole
     // (as its window system says). A frame is not drawn while it cannot be;
     // one is drawn as it can be again.
@@ -773,7 +833,6 @@ private:
     std::shared_ptr<HdlCheckUi> hdlcheck_;
     void hdl_source_check(const std::string& path);
     void hdl_lint_done();  // (Wake::kHdlLint)
-    bool hdl_lint_busy() const;
     void hdl_insert_instance();
     void hdl_connect_ports(bool all);
     // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
@@ -844,8 +903,10 @@ private:
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
     std::string schematic_dump();                  // (tests) the tab in front's schematic
-    void schematic_paint(u64 doc, SchView& v, bool relayout);
-    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)  // (its module laid out again or not, painted on a thread)
+    bool schematic_click(Doc& d, float px, float py);  // a click on a node (window pixels): it chosen
+    bool schematic_node_at(const std::string& name, float* x, float* y);  // (tests) where a node is in the window, in points
+    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
     void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
@@ -1244,7 +1305,7 @@ private:
     // declarations (one gone to, several listed as references are); the
     // header for a source file or the source for a header; the file's
     // outline; the project's symbols, asked for as they are typed.
-    void lsp_places(Lsp::PlaceKind kind);
+    void lsp_places(LspPlaceKind kind);
     void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
     void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
     void lsp_switch_header();
@@ -1308,7 +1369,7 @@ private:
     bool tab_close(size_t i, bool force = false, bool quit_if_last = false);  // false: the user said no (force: without asking)
     void tab_move(size_t from, size_t to);
     void tab_step(int by);
-    void for_each_doc(std::function_ref<void()> fn);  // runs fn with each document in front in turn
+    void for_each_doc(function_ref<void()> fn);  // runs fn with each document in front in turn
     void renamed_on_disk(const std::string& from, const std::string& to);
     int tabs_px() const;
     bool tabs_key(const SDL_KeyboardEvent& k);
@@ -2063,7 +2124,7 @@ private:
     void find_file_open(bool replace, const std::string& typed);  // appfind.cpp
     void find_replace_in_files();                // appfind.cpp
     void find_file_step(int by);                 // appfind.cpp
-    const Vim::Pattern* find_highlight() const;  // appfind.cpp
+    const VimPattern* find_highlight() const;  // appfind.cpp
     // The box's toggles: regular expressions (Option+R), exact case
     // (Option+C), whole words (Option+W), the case of each match kept when
     // replacing (Option+P), and in Search in files vendored code left out
@@ -2329,7 +2390,7 @@ private:
     void job_submit();
     void jobs_sync();
     bool jobs_busy();
-    std::vector<Builds::Host::Job> jobs_rows();
+    std::vector<BuildJobRow> jobs_rows();
     std::string jobs_word();
     std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
     bool gpu_live();
@@ -2357,14 +2418,16 @@ private:
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
-    std::mutex later_mu_;
-    std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
+    // Work for the main thread, from any thread (run on Wake::kMain). A
+    // worker that may outlive the App posts through main_.handle(), not
+    // through `this`: once the App goes, that is dropped, not run.
+    MainQueue main_{[] { post_wake(Wake::kMain); }};
     std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
     struct CopyThread {
         std::shared_ptr<std::atomic<bool>> ended;
         std::jthread thread;
     };
-    std::vector<CopyThread> copy_threads_;  // (after later_ and copy_said_, which they write to: joined before those go)
+    std::vector<CopyThread> copy_threads_;  // (after main_ and copy_said_, which they write to: joined before those go)
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
@@ -2862,19 +2925,9 @@ private:
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
     void misra_check();  // cppcheck's misra addon over the project, the findings by rule after (appmisra.cpp)
-    void ulp_show();   // the ESP-IDF project's ULP programs, their variables and memory (appulp.cpp)
-    void ulp_watch();  // their shared variables in the live watch
-    bool ulp_read(struct UlpReport* r);
-    bool wokwi_ready(std::string* root);  // wokwi.toml and the token there (appwokwi.cpp)
-    void wokwi_run();
-    void wokwi_scenario();
     void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
     void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
     u64 cython_problems_ = 0;
-    u64 kicad_problems_ = 0;  // (appkicad.cpp)
-    u32 kicad_busy_ = 0;      // (kicad-cli running)
-    u64 mutation_problems_ = 0;  // (appmutation.cpp)
-    u32 mutation_busy_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -3215,7 +3268,6 @@ private:
     void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
     void matlab_raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
     void matlab_interrupt();
-    bool matlab_busy() const;
     void matlab_stopped();  // (it has stopped in its debugger: where, said)
     // The command window.
     void matlab_console();
@@ -3542,6 +3594,22 @@ private:
     void prof_toggle_labels();
 
     // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
+    // The features that are classes of their own (appcore.hpp), each
+    // owning its state and reaching the rest of blit through AppCore, which
+    // App lends them (App::Lent); made together when one is first asked for.
+    struct Lent;
+    struct Features;
+    struct FeaturesGone {
+        void operator()(Features* f) const;
+    };
+    std::unique_ptr<Features, FeaturesGone> features_;
+    Features& features();
+    UlpFeature& ulp();
+    SpiceFeature& spice();
+    WokwiFeature& wokwi();
+    MutationFeature& mutation();
+    KicadFeature& kicad();
+    std::vector<const char*> features_busy() const;  // (busy_now) those at work, by name
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
@@ -3585,7 +3653,7 @@ private:
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
     // A board's stop at a fault (fault.hpp): read, named, reported.
-    using DebugVar = Debugger::DebugVar;  // a member of a reference, as the debugger gives it (debug_variables)
+    // (DebugVar: a member of a reference, as the debugger gives it; debugger.hpp)
     void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
     void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
     void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
@@ -3608,7 +3676,7 @@ private:
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
     void debug_probes_clear();
     std::string debug_probe_dump();
-    std::vector<Debugger::ProbeNote> debug_probe_notes(u32 vi) const;
+    std::vector<DebugProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();
@@ -3741,14 +3809,6 @@ private:
     void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
     void cxx_module_go();        // the interface the import at the cursor names
     void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
-    void kicad_show();           // the KiCad schematic drawn (kicad-cli), its parts and nets (appkicad.cpp)
-    void kicad_check();          // its MCU's pins against the CubeMX project's
-    void kicad_root(std::function<void(const std::string&)> then);
-    void kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
-    void mutation_run();          // mutmut or mull, the survivors as problems (appmutation.cpp)
-    void mutation_report_open();  // a mutation-testing-elements report's
-    void mutation_show_report(const MutationReport& r, const std::string& root, const std::string& name);
-    void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);
@@ -4062,7 +4122,6 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
-    std::string session_folder_of(const std::string& path) const;
     void session_folder_add();     // "Add a folder beside the project…"
     void session_folder_remove();  // "Remove a folder added beside the project…"
     void session_folder_window();  // "Open a folder in a new window…"
@@ -4072,7 +4131,7 @@ private:
     // one column or two; and the offer a change's mark in the gutter makes.
     void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0);
     void git_view_ask(Doc& d, bool again);
-    void git_view_set(Pane& p, Doc& d, Git::Result& r);
+    void git_view_set(Pane& p, Doc& d, GitResult& r);
     void git_view_want(Doc& d);
     void git_view_note(FrameDesc& fd);
     void git_offer_layout(FrameDesc& fd);
@@ -4210,7 +4269,7 @@ private:
     std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
     bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
     void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
-    void for_each_pane(std::function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
+    void for_each_pane(function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
     Pane* pane_at(int px, int py) const;
     void focus_pane(Pane* p);
     enum Edge : u8 { kEdgeLeft, kEdgeRight, kEdgeTop, kEdgeBottom, kEdgeNone };
@@ -4528,7 +4587,6 @@ public:
     u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
     size_t command_count() const;
     const std::string& command_title(size_t id) const;
-    bool command_has_leaf(std::string_view title) const;  // (appleader.cpp) in the command menu's tree
 private:
     friend struct ScriptApi;
     // Right-click menus (appplugin.cpp): one at a time, over everything.
@@ -4765,7 +4823,7 @@ private:
 
     Options opt_;
     SDL_Window* win_ = nullptr;
-    Renderer gpu_;
+    std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
     std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
     std::shared_ptr<Pdfs> pdfs_;  // (after gpu_ too)
     std::shared_ptr<Tables> tables_;
@@ -4791,12 +4849,12 @@ private:
     std::shared_ptr<Terms> terms_;    // (made the first time)
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
-    Lsp lsp_;
+    std::unique_ptr<Lsp> lsp_;
     Doc* lsp_doc_ = nullptr;  // the document the language server is following, if any
     u64 lsp_marks_gen_ = 0;   // counts up whenever lsp_gutter()'s marks may have changed
-    Git git_;                 // (after the documents too: its worker reads their text)
+    std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
     std::shared_ptr<GitUi> gitui_;
-    Vim vim_;                 // modal editing, for the document in front
+    std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
     u64 vim_doc_ = 0;         // which document that was when Vim last looked
     u64 vim_pane_ = 0;        // and in which split (a file two splits show: its selection is drawn in that one)
     std::shared_ptr<VimUi> vimui_;
@@ -5079,7 +5137,7 @@ private:
     u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
     u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)
     std::unique_ptr<Assist> assist_;  // popups and squiggles; see applsp.cpp
-    GrammarInstaller grammars_;
+    std::unique_ptr<GrammarInstaller> grammars_;
     std::shared_ptr<Side> side_;  // the side panel; see apppanel.cpp
     std::shared_ptr<Drag> drag_;  // a divider, tab, tab group or file being dragged; see appsplit.cpp
     u32 focus_view_ = 0;          // which of the frame's text views is the focused pane's

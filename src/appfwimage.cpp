@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
@@ -24,6 +25,7 @@
 #include "job.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -63,10 +65,7 @@ struct App::FwUi {
 
 namespace {
 
-std::string base_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 
 std::string size_text(u64 b) {
     char out[32];
@@ -282,7 +281,7 @@ bool App::fwimage_busy() const { return fwui_ && fwui_->busy > 0; }
 bool App::fwimage_key(const SDL_KeyboardEvent& k) {
     if (!fwui_ || !pane_->doc || !fwui_->views.contains(pane_->doc->id)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     const u64 id = pane_->doc->id;
     FwUi::View& v = fwui_->views[id];
     if (!v.img) return false;
@@ -467,7 +466,7 @@ void App::fwimage_readback() {
     if (iface.empty() || tgt.empty())
         return notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
     spec.argv = {"openocd", "-c", "gdb_port disabled", "-c", "tcl_port disabled", "-c", "telnet_port disabled", "-f", iface};
     if (!openocd_adapter(b).empty()) spec.argv.insert(spec.argv.end(), {"-c", openocd_adapter(b)});

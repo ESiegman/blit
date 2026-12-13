@@ -21,6 +21,7 @@
 #include <string_view>
 
 #include "build.hpp"
+#include "strutil.hpp"
 #include "common.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
@@ -32,11 +33,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 template <class Fn>
 void each_line(std::string_view text, Fn fn) {

@@ -236,8 +236,8 @@ void App::proj_toggle() {
                 if (v.key() != key) w.key(v.key()), w.value(v.str());
         w.key(key), w.value(trim(ex));
         w.end_object();
-        fs_mkdirs(store.substr(0, store.rfind('/')), &err);
-        fs_write(store, w.out + "\n", &err);
+        (void)fs_mkdirs(store.substr(0, store.rfind('/')), &err);  // (what is made in it says if this failed)
+        (void)fs_write(store, w.out + "\n", &err);  // (remembered for the next time only)
         start(trim(ex));
     });
 }
@@ -262,10 +262,9 @@ void App::proj_run() {
     const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
     cpp_job([text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void(App&)> {
         std::string err, out;
-        fs_mkdirs(tmp, &err);
-        fs_write(tmp + "/tracer.py", kTracer, &err);
-        fs_write(tmp + "/source.py", text, &err);
-        fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(func) + " " + sh_word(example), &out, 8000);
+        if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
+            out = "{\"error\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}";
+        else fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(func) + " " + sh_word(example), &out, 8000);
         return [out, path, func](App& app) {
             if (!app.proj_ || app.proj_->path != path || app.proj_->func != func) return;
             ProjUi& q = *app.proj_;

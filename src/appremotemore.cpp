@@ -13,7 +13,8 @@
 #include <sstream>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "gitpanel.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
@@ -82,16 +83,12 @@ void App::remote_room_check(const std::string& host) {
         if (fake_df.empty()) fs_run(root, "command -v quota >/dev/null 2>&1 && quota -w 2>/dev/null", &quota, 15000);
         std::vector<std::string> said = room_warnings(host, df, quota);
         if (said.empty() || stop.stop_requested()) return;
-        {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, said = std::move(said)] {
-                for (const std::string& s : said) {
-                    notify(s, 1);
-                    room_said_.push_back(s);
-                }
-            });
-        }
-        post_wake(Wake::kRemote);
+        main_.post([this, said = std::move(said)] {
+            for (const std::string& s : said) {
+                notify(s, 1);
+                room_said_.push_back(s);
+            }
+        });
     });
 }
 

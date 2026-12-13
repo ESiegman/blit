@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "mlx.hpp"
 #include "table.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -272,8 +273,7 @@ void App::matlab_console_enter(const std::string& typed) {
             std::string all, err;
             for (const std::string& h : u.history)
                 if (h.find('\n') == std::string::npos) all += h + "\n";
-            fs_mkdirs(cache_dir() + "/matlab", &err);
-            fs_write(history_file(), all, &err);
+            if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) notify("MATLAB's command history is not kept: " + err, 1);
         }
     }
     u.hist = u.history.size();
@@ -402,7 +402,7 @@ bool App::matlab_console_text(const char* text) {
     MatlabUi& u = *matlabui_;
     const std::string_view t = text;
     if (cfg_.modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_.mode() != Vim::kNormal || vim_.pending() || !vim_.showcmd().empty()) return false;
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty()) return false;
         u.typing = true;
         if (t == "I") u.cur = 0;
         if (t == "A") u.cur = u.input.size();
@@ -742,7 +742,7 @@ void App::matlab_release_pick() {
                 if (!l.starts_with("blit.opt.matlab.release")) kept += l + "\n";
             }
             if (!unpin) kept += "blit.opt.matlab.release = \"" + pin + "\"\n";
-            fs_mkdirs(root + "/.blit", &err);
+            (void)fs_mkdirs(root + "/.blit", &err);  // (what is made in it says if this failed)
             if (!fs_write(file, kept, &err)) notify(".blit/init.lua not written: " + err, 1);
         }
         cfg_.matlab_release = pin;

@@ -30,10 +30,13 @@
 #include <string>
 #include <vector>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
 #include "libraries.hpp"
 #include "look.hpp"
@@ -506,7 +509,7 @@ void App::recent_add(const std::string& path, bool dir) {
     const size_t slash = file.find_last_of('/');
     if (slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
     std::string err;
-    fs_write(file, out, &err);  // (beside it, then in its place)
+    (void)fs_write(file, out, &err);  // (beside it, then in its place)
     for (Recent& r : s.recent) r.there = -1;  // (the list has changed: each is asked about again when next wanted)
     s.key = 0;  // (shown afresh)
 }

@@ -1,4 +1,5 @@
 #include "cython.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -7,12 +8,6 @@
 namespace blit {
 
 namespace {
-
-std::string q(std::string_view w) {
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
 
 // Text in HTML: its tags out, its entities read.
 std::string plain(std::string_view h) {
@@ -81,7 +76,7 @@ std::string cython_command(const std::string& source, std::string_view text, con
     const bool cpp = text.find("# distutils: language = c++") != std::string_view::npos || text.find("# distutils: language=c++") != std::string_view::npos;
     return "if [ -x .venv/bin/cython ]; then C=.venv/bin/cython; elif command -v cython >/dev/null 2>&1; then C=cython; "
            "elif python3 -c 'import Cython' 2>/dev/null; then C='python3 -m cython'; else echo 'Cython is not installed (pip install cython)' >&2; exit 127; fi; "
-           "$C -a" + std::string(cpp ? " --cplus" : "") + " -o " + q(out_c) + " " + q(source);
+           "$C -a" + std::string(cpp ? " --cplus" : "") + " -o " + sh_quote(out_c) + " " + sh_quote(source);
 }
 
 std::string cython_markdown(const std::vector<CythonLine>& lines, const std::string& name, const std::string& path) {

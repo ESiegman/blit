@@ -25,6 +25,7 @@
 #include <cstdio>
 
 #include "buildscan.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -32,11 +33,7 @@ namespace {
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 u32 number(std::string_view s) {
     u64 n = 0;

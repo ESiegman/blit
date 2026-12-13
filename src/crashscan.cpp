@@ -28,6 +28,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "strutil.hpp"
 #include "match.hpp"
 
 namespace blit {
@@ -82,11 +83,7 @@ std::vector<u64> hexes(std::string_view s) {
     return out;
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 std::string base_name(std::string_view path) {
     const size_t slash = path.find_last_of("/\\");
@@ -97,11 +94,6 @@ std::string base_name(std::string_view path) {
 
 CrashScan::CrashScan(CrashOptions o) : o_(std::move(o)) {
     while (o_.root.size() > 1 && o_.root.ends_with('/')) o_.root.pop_back();
-}
-
-bool CrashScan::pattern_ok(std::string_view pattern, std::string* why) {
-    if (pattern.empty()) return *why = "an empty pattern", false;
-    return lua_pattern_check(pattern, why) >= 0;
 }
 
 bool CrashScan::decodes_itself(std::string_view command) {

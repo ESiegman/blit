@@ -27,7 +27,8 @@
 #include <format>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "gitpanel.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"

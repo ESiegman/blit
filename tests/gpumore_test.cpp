@@ -2,7 +2,8 @@
 // tolerance (arraycmp.hpp), a Triton kernel's metadata and assembly read
 // (triton.hpp), a kernel tuning sweep's run read (gpukit.hpp's
 // sweep_kernels_read), and rocprofv3's CSV of two ranks as one trace
-// (tracereaders.hpp's read_rocprof_csv). The CSV and Triton texts are
+// (tracereaders.hpp's read_rocprof_csv), and what each instruction family
+// does (gpukit.hpp's insn_doc_table). The CSV and Triton texts are
 // written in the shape rocprofv3 (ROCm 7) and Triton 3 write them.
 #include <cmath>
 #include <cstdio>
@@ -103,6 +104,23 @@ int main() {
     check("tracks: the collectives first, each rank's, its threads and memory", tracks, "RCCL collectives, Process 11, Process 12, Thread 11, Process 11, Thread 12, Process 12, GPU 2 memory in use (MiB)");
     check("counts", std::to_string(about.api) + " API, " + about.program, "4 API, 2 processes");
     check("what was never freed, and what allocated it", about.memory.find("| `0x7f00` | 2.0 MiB | 2 | `hipMalloc` | 1 |") != std::string::npos ? "yes" : about.memory, "yes");
+
+    // ---- what an instruction does: insn_doc_table's families, each found by
+    // its own name (none hidden behind another's, none empty)
+    {
+        const std::string table = insn_doc_table();
+        size_t families = 0, unfound = 0;
+        for (size_t at = 0; at < table.size();) {
+            const size_t nl = table.find('\n', at), tab = table.find('\t', at);
+            const std::string prefix = table.substr(at, tab - at), text = table.substr(tab + 1, nl - tab - 1);
+            ++families;
+            if (text.empty() || insn_doc(prefix) != text) std::printf("FAIL: the family %s not found by its name: [%s]\n", prefix.c_str(), insn_doc(prefix).c_str()), ++unfound;
+            at = nl + 1;
+        }
+        failed += static_cast<int>(unfound);
+        check("insn_doc_table: families", families > 20 ? "many" : std::to_string(families), "many");
+        check("insn_doc: an encoding's note after its family's", insn_doc("v_mov_b32_dpp").ends_with("without LDS.)") ? "yes" : insn_doc("v_mov_b32_dpp"), "yes");
+    }
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("all passed\n");

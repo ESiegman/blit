@@ -348,17 +348,4 @@ std::string fuzz_harness(const FuzzPlan& p, const std::vector<u64>& constants) {
     return s;
 }
 
-FuzzSaid fuzz_said(std::string_view line) {
-    FuzzSaid f;
-    const size_t at = line.rfind("fuzz: ");
-    if (at == std::string_view::npos) return f;
-    const std::string s(line.substr(at));
-    unsigned long long runs = 0, cov = 0, pts = 0, kept = 0, fail = 0;
-    double secs = 0;
-    if (std::sscanf(s.c_str(), "fuzz: %lf s, %llu runs, %llu of %llu points, %llu kept, %llu failing", &secs, &runs, &cov, &pts, &kept, &fail) == 6) {
-        f.seconds = secs, f.runs = runs, f.covered = cov, f.points = pts, f.kept = kept, f.failing = fail, f.ok = true;
-    }
-    return f;
-}
-
 }  // namespace blit

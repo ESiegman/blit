@@ -1,5 +1,7 @@
 // C and C++ text read and written for the build and the code insight (cxxtext.hpp).
 #include "cxxtext.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -12,11 +14,7 @@ namespace {
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kSpace); }
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -329,24 +327,7 @@ std::vector<std::string> include_dirs(const std::vector<std::string>& words, con
     return out;
 }
 
-std::string command_line(const std::vector<std::string>& words) {
-    std::string out;
-    for (const std::string& w : words) {
-        if (!out.empty()) out += ' ';
-        const bool plain = !w.empty() && std::ranges::all_of(w, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::strchr("-_./=:+,@%", c); });
-        if (plain) {
-            out += w;
-            continue;
-        }
-        out += '\'';
-        for (const char c : w) {
-            if (c == '\'') out += "'\\''";
-            else out += c;
-        }
-        out += '\'';
-    }
-    return out;
-}
+std::string command_line(const std::vector<std::string>& words) { return sh_join(words, "=+,@%"); }
 
 // ---------------------------------------------------------------- includes
 

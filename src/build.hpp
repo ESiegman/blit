@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fsio.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -223,8 +224,7 @@ std::string gpu_dump_of(std::string_view cmd);
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).
 void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string& root);
-// A word as sh reads it back (in single quotes when it needs them).
-std::string sh_word(std::string_view word);
+// (sh_word: shell.hpp.)
 // A project's configure presets (CMakePresets.json's and
 // CMakeUserPresets.json's, hidden ones left out), and one's binaryDir
 // (relative to the folder, the macros that can be known here filled in;
@@ -265,5 +265,14 @@ std::string arduino_chip(std::string_view fqbn);
 // "ssh://host/..."): "ESP-IDF is not installed on lab (not in IDF_PATH, ~/esp
 // or ~/.espressif)"; "" where it is. (A worker's call, kept as find_esp_idf's.)
 std::string esp_idf_missing(const std::string& where);
+
+// What the Build tab, the Run button and the status bar draw from: counted
+// up as they change, and how many errors and warnings the runs have (the
+// app's own, so that the status bar asks at every key with no pointer).
+struct BuildCounts {
+    u64 gen = 1;       // what the Build tab or the Run button shows may have changed
+    u64 prob_gen = 1;  // the problems changed
+    u32 errors = 0, warnings = 0;
+};
 
 }  // namespace blit

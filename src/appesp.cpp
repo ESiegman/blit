@@ -10,6 +10,7 @@
 // file (nvs_partition_gen.py's, or a dump).
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
@@ -22,10 +23,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& p) {
-    const size_t slash = p.find_last_of('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 }  // namespace
 
@@ -104,7 +102,7 @@ void App::esp_nvs_read() {
     if (!is_remote(root)) port = esp_port_here(chip, port);
     const std::string dir = cache_dir() + "/nvs";
     std::string why;
-    fs_mkdirs(dir, &why);
+    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     const std::string out = dir + "/" + nvs->name + ".bin";
     char range[64];
     std::snprintf(range, sizeof range, "0x%x 0x%x", nvs->offset, nvs->size);

@@ -4,13 +4,15 @@
 // all of them; the file in front locked and unlocked; the files LFS keeps
 // and their locks shown.
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "lfs.hpp"
 
 namespace blit {
 
 namespace {
-std::string leaf_of(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 }  // namespace
 
 // The repository and the file in front, relative to it ("" none).

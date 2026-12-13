@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <mutex>
 
+#include "strutil.hpp"
 #include "engine.hpp"
 #include "flash.hpp"
 #include "missing.hpp"
@@ -52,11 +53,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 // "0x0403:0x6010" as the probe picker writes ids: "0403:6010".
 std::string usb_ids(std::string_view s) {

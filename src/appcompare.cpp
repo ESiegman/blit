@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -74,10 +75,7 @@ std::vector<FolderCompare::Row> folder_rows(std::string_view out, const std::str
     return rows;
 }
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string trimmed_dir(std::string p) {
     while (p.size() > 1 && p.back() == '/') p.pop_back();

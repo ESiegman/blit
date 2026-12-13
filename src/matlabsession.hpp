@@ -76,11 +76,6 @@ struct MatlabDiff {
 };
 bool matlab_test_diff(std::string_view diagnostic, MatlabDiff* out);
 
-// The text of what MATLAB prints for a test run (runtests' table of
-// failures, its "Failure Summary") cut into each failed test's diagnostic:
-// the test's name ("tMath/testAdd") and the lines of its failure.
-std::vector<std::pair<std::string, std::string>> matlab_test_failures(std::string_view output);
-
 }  // namespace blit
 
 namespace blit {

@@ -1,4 +1,6 @@
 #include "misra.hpp"
+#include "json.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -11,15 +13,8 @@ namespace blit {
 
 namespace {
 
-std::string qw(std::string_view w) {
-    bool plain = !w.empty();
-    for (const char c : w)
-        plain &= (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '.' || c == '_' || c == '-' || c == ':' || c == '=' || c == '+' || c == ',');
-    if (plain) return std::string(w);
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+// A word for sh: as it is when it is plain (= + , too), else quoted (shell.hpp).
+std::string qw(std::string_view w) { return sh_word(w, "=+,"); }
 
 // "10.4" before "10.10", "2.1" before "10.1".
 bool rule_less(const std::string& a, const std::string& b) {
@@ -43,15 +38,6 @@ bool rule_less(const std::string& a, const std::string& b) {
     return a < b;
 }
 
-std::string json_str(const std::string& s) {
-    std::string o = "\"";
-    for (char c : s) {
-        if (c == '"' || c == '\\') o += '\\';
-        o += c;
-    }
-    return o + "\"";
-}
-
 }  // namespace
 
 std::vector<std::string> misra_vendor_dirs(const std::vector<std::string>& entries, bool (*is_dir)(const std::string&, const void*), const void* ctx) {
@@ -68,7 +54,7 @@ std::vector<std::string> misra_vendor_dirs(const std::vector<std::string>& entri
 
 std::string misra_addon_json(const std::string& rule_texts) {
     std::string j = "{\"script\": \"misra.py\"";
-    if (!rule_texts.empty()) j += ", \"args\": [" + json_str("--rule-texts=" + rule_texts) + "]";
+    if (!rule_texts.empty()) j += ", \"args\": [" + json::quoted("--rule-texts=" + rule_texts) + "]";
     return j + "}\n";
 }
 

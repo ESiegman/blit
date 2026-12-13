@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "process.hpp"
 #include "serial.hpp"
 
 namespace blit {
@@ -38,7 +39,7 @@ public:
         if (in_ >= 0) ::close(in_);
         if (child_ > 0) {
             ::kill(child_, SIGTERM);
-            ::waitpid(child_, nullptr, 0);
+            (void)process_wait(child_);  // (only reaped: it was told to go)
         }
     }
     bool send(const std::string& cmd, std::string* answer, std::string* why) override {
@@ -265,33 +266,19 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
             return std::make_unique<FdLink>(fd, fd, timeout_ms);
         }
         case ScpiAddress::kVisa: {
-            int to[2], from[2];
-            if (::pipe(to) != 0 || ::pipe(from) != 0) {
-                *why = std::string("pipe: ") + errno_text(errno);
-                return nullptr;
-            }
             const char* python = std::getenv("BLIT_SCPI_PYTHON");
-            const std::string py = python && *python ? python : "python3";
-            const std::string timeout = std::to_string(timeout_ms);
             const char* backend = std::getenv("BLIT_VISA_BACKEND");  // ("@py": pyvisa-py; empty: the system's VISA)
-            const pid_t pid = ::fork();
-            if (pid == 0) {
-                ::dup2(to[0], 0), ::dup2(from[1], 1);
-                ::close(to[0]), ::close(to[1]), ::close(from[0]), ::close(from[1]);
-                if (backend && *backend)
-                    ::execlp(py.c_str(), py.c_str(), "-u", "-c", kVisaHelper, a.resource.c_str(), timeout.c_str(), backend, static_cast<char*>(nullptr));
-                else
-                    ::execlp(py.c_str(), py.c_str(), "-u", "-c", kVisaHelper, a.resource.c_str(), timeout.c_str(), static_cast<char*>(nullptr));
-                ::_exit(127);
-            }
-            ::close(to[0]), ::close(from[1]);
-            if (pid < 0) {
-                ::close(to[1]), ::close(from[0]);
-                *why = std::string("fork: ") + errno_text(errno);
+            ProcessSpec spec;
+            spec.argv = {python && *python ? python : "python3", "-u", "-c", kVisaHelper, a.resource, std::to_string(timeout_ms)};
+            if (backend && *backend) spec.argv.emplace_back(backend);
+            spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kInherit;
+            Process p;
+            if (std::string e; !process_start(spec, &p, &e)) {
+                *why = "python: " + e;
                 return nullptr;
             }
             // (its first line: "ready", or why not; opening may take a while)
-            auto link = std::make_unique<VisaLink>(std::make_unique<FdLink>(from[0], to[1], timeout_ms + 10000, pid));
+            auto link = std::make_unique<VisaLink>(std::make_unique<FdLink>(p.out, p.in, timeout_ms + 10000, p.pid));
             if (!link->ready(why)) return nullptr;
             return link;
         }

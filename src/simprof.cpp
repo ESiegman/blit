@@ -1,5 +1,6 @@
 // (simprof.hpp)
 #include "simprof.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -23,11 +24,7 @@ std::vector<std::string_view> lines_of(std::string_view t) {
     return out;
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " "); }
 
 // The whitespace-separated words of a line, the last `rest` of them... as
 // the line's tail whole (a C++ name has spaces in it).

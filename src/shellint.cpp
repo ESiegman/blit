@@ -1,4 +1,6 @@
 #include "shellint.hpp"
+#include "shell.hpp"
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 
 #include <cstdio>
 #include <string_view>
@@ -10,25 +12,30 @@ namespace blit {
 namespace {
 
 const char kZsh[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/zshenv.zsh" suffix(, )
+#else
+#include "embed/zshenv.zsh.inc"
+#endif
     0};
 const char kBash[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/bash.bash" suffix(, )
+#else
+#include "embed/bash.bash.inc"
+#endif
     0};
 const char kFish[] = {
+#if BLIT_HAS_EMBED
 #embed "shell/blit.fish" suffix(, )
+#else
+#include "embed/blit.fish.inc"
+#endif
     0};
 
 std::string_view zsh() { return {kZsh, sizeof kZsh - 1}; }
 std::string_view bash() { return {kBash, sizeof kBash - 1}; }
 std::string_view fish() { return {kFish, sizeof kFish - 1}; }
-
-// A word for sh, in single quotes.
-std::string quoted(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
 
 // sh that writes one file (under "$d"), a heredoc of it to a temporary
 // name, moved into place: a shell starting meanwhile in another tab never
@@ -55,7 +62,7 @@ std::vector<std::string> shell_integration_argv(const std::string& prelude, cons
         for (const char c : f) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
     char hex[17];
     std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
-    const std::string base = dir.empty() ? std::string("\"${XDG_CACHE_HOME:-$HOME/.cache}/blit/shell\"") : quoted(dir);
+    const std::string base = dir.empty() ? std::string("\"${XDG_CACHE_HOME:-$HOME/.cache}/blit/shell\"") : sh_quote(dir);
     std::string sh = prelude;
     sh += "s=\"${SHELL:-/bin/sh}\"\n";
     sh += "d=" + base + "/" + hex + "\n";

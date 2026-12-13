@@ -20,34 +20,12 @@
 #include <set>
 
 #include "tracereaders.hpp"
+#include "strutil.hpp"
+#include "csv.hpp"
 
 namespace blit {
 
 namespace {
-
-// One CSV record's fields (quotes, doubled quotes, commas in quotes).
-std::vector<std::string> csv_fields(std::string_view line) {
-    std::vector<std::string> out;
-    std::string f;
-    bool q = false;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const char c = line[i];
-        if (q) {
-            if (c == '"' && i + 1 < line.size() && line[i + 1] == '"') f += '"', ++i;
-            else if (c == '"') q = false;
-            else f += c;
-        } else if (c == '"') {
-            q = true;
-        } else if (c == ',') {
-            out.push_back(std::move(f));
-            f.clear();
-        } else if (c != '\r') {
-            f += c;
-        }
-    }
-    out.push_back(std::move(f));
-    return out;
-}
 
 struct Table {
     std::map<std::string, size_t> col;
@@ -88,7 +66,7 @@ u64 agent_of(const std::string& s) {
     return d == std::string::npos ? 0 : std::strtoull(s.c_str() + d, nullptr, 10);
 }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 std::string parent(const std::string& p) {
     const size_t s = p.find_last_of('/');
     return s == std::string::npos ? std::string() : p.substr(0, s);

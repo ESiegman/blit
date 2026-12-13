@@ -13,7 +13,9 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "lsp.hpp"
 #include "report.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -37,7 +39,7 @@ std::string design_name(std::string word) {
 // The report in front, read (again, when its text has changed); null if the file is no report.
 const Report* App::report_here() {
     Doc* d = pane_->doc;
-    if (!d || d->term || d->table || d->pdf || d->image || !report_path(d->ed.path)) return nullptr;
+    if (!d || d->drawn_over() || !report_path(d->ed.path)) return nullptr;
     auto& [rev, rep] = reports_[d->id];
     if (rev != d->ed.revision() + 1) {
         rep = std::make_shared<Report>(report_read(d->ed.buf.text(0, d->ed.buf.size())));
@@ -101,7 +103,7 @@ bool App::report_outline() {
 // Enter in a report: a table's line, its table; else the word's place in the design.
 bool App::report_key(const SDL_KeyboardEvent& k) {
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     const Report* r = report_here();
     if (!r) return false;
     Doc& d = *pane_->doc;

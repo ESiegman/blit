@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 
+#include "addrsrc.hpp"
 #include "app.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"
@@ -263,16 +264,12 @@ void App::asm_ask(Doc& d) {
             std::vector<std::string> argv;
             std::string dir, from;
             const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra, &from);
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
-                    if (asm_work_ && asm_work_->reading) --asm_work_->reading;
-                    Doc* const tab = find_doc(id);
-                    if (tab && tab->asmv) tab->asmv->from = std::move(from);
-                    if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
+                if (asm_work_ && asm_work_->reading) --asm_work_->reading;
+                Doc* const tab = find_doc(id);
+                if (tab && tab->asmv) tab->asmv->from = std::move(from);
+                if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
+            });
         });
     }
 }

@@ -9,14 +9,24 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
 
+#include "addrsrc.hpp"
 #include "app.hpp"
-#include "applua.hpp"
+#include "appkicad.hpp"
+#include "appmutation.hpp"
+#include "appspice.hpp"
+#include "appulp.hpp"
+#include "appwokwi.hpp"
+#include "debugger.hpp"
+#include "git.hpp"
+#include "lsp.hpp"
+#include "scripthooks.hpp"
 #include "flash.hpp"
 #include "imagetabs.hpp"
 #include "look.hpp"
@@ -26,6 +36,7 @@
 #include "regex.hpp"
 #include "remote.hpp"
 #include "tabletabs.hpp"
+#include "vim.hpp"
 #include "wavetabs.hpp"
 #include "wake.hpp"
 
@@ -82,10 +93,6 @@ std::string word_at(const Buffer& buf, u64 off) {
     while (w1 < buf.size() && w1 - off < 200 && buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
     return buf.text(w0, w1 - w0);
 }
-
-// A tab with text of its own to search (not a terminal, a profile, a
-// preview, a picture, a PDF or waves).
-bool has_text(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
 
 // What a command needs to be offered (App::CommandNeed), by its name: the
 // one place that says it, for the command search, the command menu and the
@@ -421,22 +428,22 @@ bool App::Commands::git_ready(App& a) {
 // selection on, round the ends, and chosen.
 void App::Commands::find_next(App& a, bool forward) {
     Doc& d = *a.pane_->doc;
-    if (!has_text(d)) return;
+    if (!d.has_own_text()) return;
     if (a.panel_has_keyboard()) a.panel_focus(false);
     Editor& ed = d.ed;
     a.lsp_close(kPopAll);
     if (a.cfg_.modal) {
         a.vim_attach();
         const char* keys = forward ? "n" : "N";
-        if (a.vim_.mode() == Vim::kCommand) {
+        if (a.vim_->mode() == Vim::kCommand) {
             // A search being typed is looked for (Enter); a command line is left alone.
-            const std::string line = a.vim_.status();
+            const std::string line = a.vim_->status();
             if (line.empty() || (line[0] != '/' && line[0] != '?')) return;
             keys = forward ? "<CR>" : "<CR>N";
-        } else if (a.vim_.mode() == Vim::kInsert || a.vim_.mode() == Vim::kReplace) {
+        } else if (a.vim_->mode() == Vim::kInsert || a.vim_->mode() == Vim::kReplace) {
             keys = forward ? "<C-o>n" : "<C-o>N";  // (and on typing there)
         }
-        a.vim_.keys(ed, keys);
+        a.vim_->keys(ed, keys);
         a.vim_after(Vim::kHandled);
         return;
     }
@@ -737,11 +744,11 @@ void App::commands_create() {
     own("Show the C++ module graph", {}, [this] { cxx_modules_show(); });
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
     own("Go to the imported module", {}, [this] { cxx_module_go(); });
-    own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
-    own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
-    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation_run(); });
-    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation_report_open(); });
-    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
+    own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
+    own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
+    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation().run(); });
+    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation().report_open(); });
+    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
@@ -1260,7 +1267,7 @@ void App::commands_create() {
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {
-        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);
+        if (cfg_.modal) vim_->end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
         dirty_ = true;
     });
@@ -1294,14 +1301,14 @@ void App::commands_create() {
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
-    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
-    own("Simulate the board in Wokwi", {}, [this] { wokwi_run(); });
+    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); });
+    own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
     own("Annotate the Cython file (cython -a)", {}, [this] { cython_annotate(); });
     own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync_show(); });
     own("Show the Python import graph", {}, [this] { py_imports_show(); });
     own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
-    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi_scenario(); });
-    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
+    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); });
+    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
@@ -1685,14 +1692,14 @@ u32 App::front_have() const {
     if (front.pdf) have |= kNeedPdf;
     if (front.hex) have |= kNeedHex;
     const std::string& path = front.ed.path;
-    if (front.jtree || (has_text(front) && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
+    if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
     if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
     else if (self.stream_here(nullptr, false)) have |= kNeedStream;
-    if (has_text(front)) have |= kNeedText;
+    if (front.has_own_text()) have |= kNeedText;
     return have;
 }
 
@@ -1722,15 +1729,15 @@ bool App::command_here(std::string_view title) const {
 // either case, the box that finds (and replaces) in the file.
 void App::comment_lines() {
     Doc& d = *pane_->doc;
-    if (!has_text(d) || d.settings) return;
+    if (!d.has_own_text() || d.settings) return;
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
     vim_language();  // (the file's comment syntax)
-    if (vim_.comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
+    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
     Editor& ed = d.ed;
-    if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
-        const bool visual = vim_.mode() == Vim::kVisual || vim_.mode() == Vim::kVisualLine || vim_.mode() == Vim::kVisualBlock;
-        vim_.keys(ed, visual ? "gc" : "gcc");
+    if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
+        const bool visual = vim_->mode() == Vim::kVisual || vim_->mode() == Vim::kVisualLine || vim_->mode() == Vim::kVisualBlock;
+        vim_->keys(ed, visual ? "gc" : "gcc");
         vim_after(Vim::kHandled);
         dirty_ = true;
         return;
@@ -1739,8 +1746,8 @@ void App::comment_lines() {
     const u64 l0 = ed.buf.line_of(lo);
     u64 l1 = ed.buf.line_of(hi);
     if (hi > lo && l1 > l0 && hi == ed.buf.line_start(l1)) --l1;  // (a selection that ends where a line starts leaves that line be)
-    vim_.toggle_comment(ed, l0, l1);
-    if (!vim_.message().empty()) notify(vim_.message());
+    vim_->toggle_comment(ed, l0, l1);
+    if (!vim_->message().empty()) notify(vim_->message());
     vim_after(Vim::kHandled);
     dirty_ = true;
 }
@@ -1753,7 +1760,7 @@ void App::find_in_file(bool replace) {
         find_file_open(false, {});
         return;
     }
-    if (!has_text(d) || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
+    if (!d.has_own_text() || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
     if (panel_has_keyboard()) panel_focus(false);
     Editor& ed = d.ed;
     u64 lo = ed.sel_min(), hi = ed.sel_max();
@@ -1767,7 +1774,7 @@ void App::find_in_file(bool replace) {
     lsp_close(kPopAll);
     if (cfg_.modal && !replace) {
         if (find_open_) find_close(false);
-        vim_.open_command(ed, '/', regex_escape(what), true);
+        vim_->open_command(ed, '/', regex_escape(what), true);
         vim_after(Vim::kHandled);
         return;
     }
@@ -2086,7 +2093,7 @@ void App::tab_to_split(Edge edge) {
         // The split was made with a new empty file in it: that goes.
         for (size_t i = 0; i < to->docs.size(); ++i) {
             const Doc& d = *to->docs[i];
-            if (to->docs.size() > 1 && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && d.title.empty()) {
+            if (to->docs.size() > 1 && d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty()) {
                 Pane* const keep = pane_;
                 pane_ = to;
                 tab_close(i, true);

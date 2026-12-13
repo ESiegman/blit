@@ -1,5 +1,6 @@
 #include "git.hpp"
 
+#include "shell.hpp"
 #include "remote.hpp"
 
 #include <algorithm>
@@ -22,13 +23,12 @@
 #include "missing.hpp"
 #include "qos.hpp"
 #include "utf8.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1739,31 +1739,7 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
             std::string_view input, bool guarded = true) {
     if (is_remote(root)) return run_git_remote(child, root, args, input, guarded);
     Ran r;
-    int in[2], out[2], err[2];
-    if (pipe(in) != 0) return r;
-    if (pipe(out) != 0) {
-        close(in[0]), close(in[1]);
-        return r;
-    }
-    if (pipe(err) != 0) {
-        close(in[0]), close(in[1]), close(out[0]), close(out[1]);
-        return r;
-    }
-    for (const int fd : {in[1], out[0], err[0]}) {
-        fcntl(fd, F_SETFD, FD_CLOEXEC);
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    }
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, err[1], 2);
-    for (const int fd : {in[0], out[1], err[1]}) posix_spawn_file_actions_addclose(&fa, fd);
-
     std::vector<std::string> words = git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{});
-    std::vector<char*> argv;
-    for (std::string& w : words) argv.push_back(w.data());
-    argv.push_back(nullptr);
     const std::vector<std::string> ours = git_env();
     std::vector<std::string> env;
     for (char** e = environ; e && *e; ++e) {
@@ -1781,32 +1757,22 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
         if (name != "BLIT_ASKPASS_SOCKET=" && std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); })) continue;
         env.push_back(std::move(v));
     }
-    std::vector<char*> envp;
-    for (std::string& e : env) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    // Nothing else this process has open goes into git: not the pipes of
-    // another program being started at the same time on another thread
-    // (whose reader would then wait for git to end, and git for it).
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-    pid_t pid = 0;
-    const int rc = posix_spawn(&pid, program.c_str(), &fa, &attr, argv.data(), envp.data());
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    close(in[0]), close(out[1]), close(err[1]);
-    if (rc != 0) {
-        close(in[1]), close(out[0]), close(err[0]);
-        r.err = std::string("cannot run git: ") + std::strerror(rc);
+    // (Nothing else this process has open goes into git: not the pipes of
+    // another program being started at the same time on another thread,
+    // whose reader would then wait for git to end, and git for it.)
+    ProcessSpec spec;
+    spec.argv = std::move(words);
+    spec.env = &env;
+    spec.in = spec.out = spec.err = Stdio::kPipe;
+    Process p;
+    if (std::string why; !process_start(spec, &p, &why)) {
+        r.err = "cannot run git: " + why;
         return r;
     }
+    for (const int fd : {p.in, p.out, p.err}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    const pid_t pid = p.pid;
     child.started(pid);
-    pump(in[1], out[0], err[0], input, r);
+    pump(p.in, p.out, p.err, input, r);
     int status = 0;
     // Waited for without letting go of it, so that a stop can still signal
     // it; then reaped, and forgotten, under the lock a stop takes.
@@ -1967,11 +1933,7 @@ bool goes_out(const std::vector<std::string>& args) {
 
 std::string git_guard_sh(const std::string& root) {
     const std::vector<std::string> guard = git_guard("git", root);
-    auto word = [](std::string_view w) {
-        std::string q = "'";
-        for (const char c : w) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        return q + "'";
-    };
+    const auto word = [](std::string_view w) { return sh_quote(w); };
     std::string env;
     int n = 0;
     for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {

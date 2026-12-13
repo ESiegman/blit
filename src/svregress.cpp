@@ -6,6 +6,7 @@
 #include <cstring>
 #include <map>
 
+#include "strutil.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -36,12 +37,7 @@ std::string strip_comment(const std::string& s) {
     return s;
 }
 
-std::string trim(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 // Where a "key: value" line's colon is (outside quotes and brackets), or npos.
 size_t key_colon(std::string_view s) {

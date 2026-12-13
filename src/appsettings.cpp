@@ -13,9 +13,13 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "strutil.hpp"
+#include "scripthooks.hpp"
 #include "fsio.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -32,11 +36,7 @@ struct SettingsView {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // Where a line's comment starts (outside quotes), else npos.
 size_t comment_at(std::string_view s) {
@@ -712,8 +712,8 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     const std::string key = settings_key_here();
     switch (k.key) {

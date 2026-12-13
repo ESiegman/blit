@@ -27,8 +27,6 @@ inline constexpr u32 kWorkPlaceLines = 30;     // lines that count as the same p
 // already kept is within kWorkPlaceLines (that one moves to the front, as
 // the line now). True if what is kept changed.
 bool workset_visit(std::vector<WorkFile>& files, const std::string& path, u32 line, i64 now);
-// A file's place nearest the line (0: none kept).
-u32 workset_place(const WorkFile& f, u32 line);
 
 // Kept as text: a line a file, "BRANCH\tPATH\tWHEN\tLINE,LINE".
 std::string workset_text(const WorkSets& sets);

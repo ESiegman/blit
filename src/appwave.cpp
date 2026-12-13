@@ -10,10 +10,13 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "watch.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 #include "table.hpp"
 #include "tabletabs.hpp"
+#include "vim.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
 #include "waveview.hpp"
@@ -24,7 +27,7 @@ struct App::Waves final : WaveTabs::Host {
     App& app;
     WaveTabs tabs;
 
-    explicit Waves(App& a) : app(a), tabs(*this, a.gpu_) {}
+    explicit Waves(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     void source_of(const std::string& path) override { app.hdl_go_path(path); }
@@ -281,7 +284,7 @@ void App::wave_run(int index) {
 
 bool App::wave_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc->wave) return false;
-    if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;  // (Vim's command line has the keys)
+    if (cfg_.modal && vim_->mode() == Vim::kCommand) return false;  // (Vim's command line has the keys)
     // (`:` opens Vim's command line, :qa say, as in a file's tab.)
     if (cfg_.modal && k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const WaveTabs::Key took = waves_->tabs.key(*pane_->doc->wave, k, cfg_.modal);

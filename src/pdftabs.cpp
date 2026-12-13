@@ -34,6 +34,7 @@
 #include <mutex>
 #include <thread>
 
+#include "strutil.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
@@ -70,10 +71,7 @@ i64 stamp_of(const std::string& path) {
     return !is_remote(path) && SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
 }
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string size_text(u64 bytes) {
     char b[32];

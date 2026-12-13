@@ -1,3 +1,6 @@
+// blit's start: its arguments (files, --version, --drive, --bench...), a
+// blit started apart from the terminal, files handed to a blit already
+// running, then the App.
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -15,11 +18,14 @@
 #endif
 #endif
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "benchres.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
 #include "matlabsession.hpp"
+#include "process.hpp"
 #include "remote.hpp"
 #include "sign.hpp"
 #if defined(__APPLE__)
@@ -116,19 +122,7 @@ blit::OpenAsk place_of(const char* a) {
 bool start_apart() {
     const std::string self = blit::program_path();
     if (self.empty()) return false;
-    const pid_t pid = ::fork();
-    if (pid < 0) return false;
-    if (pid == 0) {
-        ::setsid();
-        if (const int null = ::open("/dev/null", O_RDWR); null >= 0) {
-            ::dup2(null, 0);
-            ::dup2(null, 1);
-            ::dup2(null, 2);
-        }
-        ::execl(self.c_str(), self.c_str(), static_cast<char*>(nullptr));
-        ::_exit(127);
-    }
-    return true;
+    return blit::process_start_apart({self});
 }
 
 // `blit --uninstall`: the installer's script that came with this blit

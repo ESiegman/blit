@@ -25,6 +25,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "render.hpp"
 
 namespace blit {
 
@@ -271,7 +272,7 @@ void App::window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y) 
         if (placed) SDL_SetWindowPosition(w->sdl, x - pt(60), y - pt(12));  // (its tab bar under the pointer, about)
         else if (SDL_GetWindowPosition(win_, &wx, &wy)) SDL_SetWindowPosition(w->sdl, wx + pt(40), wy + pt(40));
         std::string err;
-        w->gpu = gpu_.add_window(w->sdl, &err);
+        w->gpu = gpu_->add_window(w->sdl, &err);
         if (!w->gpu) {
             SDL_DestroyWindow(w->sdl);
             return notify("Cannot draw in another window: " + err, 2);
@@ -370,7 +371,7 @@ void App::window_close(u32 id) {
     std::erase_if(windows_, [](const std::unique_ptr<AppWindow>& x) { return !x; });
     if (drive_window_ == id) drive_window_ = 0;
     if (gone->sdl) {
-        gpu_.drop_window(gone->gpu);
+        gpu_->drop_window(gone->gpu);
         SDL_DestroyWindow(gone->sdl);
     }
     if (pane_ && pane_->win == 0 && win_) SDL_RaiseWindow(win_);
@@ -488,11 +489,11 @@ void App::windows_draw() {
         }
         const bool keyboard = pane_ && (pane_->win == w.id || (keys_ && keys_->win == w.id));
         if (!w.dirty && !keyboard && key == w.key) continue;
-        if (!gpu_.use_window(w.gpu)) continue;
+        if (!gpu_->use_window(w.gpu)) continue;
         WindowScope s(*this, static_cast<int>(w.id));
         if (!s.on) continue;
         FrameStats st;
-        const Renderer::Result r = gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+        const Renderer::Result r = gpu_->draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
         if (r == Renderer::kLost) {
             window_lost_ = true;  // (frame() makes the device again)
             break;
@@ -504,7 +505,7 @@ void App::windows_draw() {
             if (title != w.title) SDL_SetWindowTitle(w.sdl, title.c_str()), w.title = std::move(title);
         }
     }
-    gpu_.use_window(0);
+    gpu_->use_window(0);
 }
 
 std::string App::window_title_of(const Pane& p) {

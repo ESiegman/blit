@@ -37,6 +37,7 @@
 
 #include "app.hpp"
 #include "datafile.hpp"
+#include "debugger.hpp"
 #include "gpusample.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -652,7 +653,7 @@ void App::glyph_marks(FrameDesc& fd) {
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         const TextView& v = fd.views[vi];
         Doc* d = find_doc(v.grid.doc);
-        if (!d || d->machine || d->prof || d->trace || d->term || d->loading) continue;
+        if (!d || d->machine || d->drawn_over() || d->loading) continue;
         // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
         for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
             if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;

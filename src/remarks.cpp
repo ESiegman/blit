@@ -4,17 +4,14 @@
 #include <charconv>
 #include <map>
 
+#include "strutil.hpp"
 #include "addrsrc.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 u32 number(std::string_view s) {
     u32 n = 0;

@@ -1,4 +1,5 @@
 #include "docstub.hpp"
+#include "strutil.hpp"
 
 #include <cctype>
 
@@ -8,12 +9,7 @@ namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string trim(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // What is between the ( at `open` and its ), split at the commas outside
 // brackets and strings; `close` where it ends (npos if it does not).

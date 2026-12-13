@@ -3,27 +3,15 @@
 #include <algorithm>
 #include <cctype>
 
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
-
-// A word for sh, in single quotes.
-std::string quoted(std::string_view w) {
-    std::string out = "'";
-    for (const char c : w) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // A query's words in a URL.
 std::string url_words(std::string_view s) {
@@ -145,16 +133,16 @@ std::string header_not_found(std::string_view code, std::string_view message) {
 }
 
 std::string fw_lib_install(std::string_view system, const FwLib& lib) {
-    if (system == "PlatformIO") return "pio pkg install --library " + quoted(lib.id + (lib.version.empty() ? "" : "@^" + lib.version));
-    if (system == "Arduino") return "arduino-cli lib install " + quoted(lib.id + (lib.version.empty() ? "" : "@" + lib.version));
-    if (system == "ESP-IDF") return "idf.py add-dependency " + quoted(lib.id + (lib.version.empty() ? "" : "^" + lib.version));
+    if (system == "PlatformIO") return "pio pkg install --library " + sh_quote(lib.id + (lib.version.empty() ? "" : "@^" + lib.version));
+    if (system == "Arduino") return "arduino-cli lib install " + sh_quote(lib.id + (lib.version.empty() ? "" : "@" + lib.version));
+    if (system == "ESP-IDF") return "idf.py add-dependency " + sh_quote(lib.id + (lib.version.empty() ? "" : "^" + lib.version));
     return {};
 }
 
 std::string fw_lib_search(std::string_view system, std::string_view query) {
-    if (system == "PlatformIO") return "pio pkg search " + quoted("type:library " + std::string(query));
-    if (system == "Arduino") return "arduino-cli lib search " + quoted(query) + " --format json";
-    if (system == "ESP-IDF") return "curl -fsSL --max-time 30 " + quoted("https://components.espressif.com/api/components?q=" + url_words(query) + "&per_page=50");
+    if (system == "PlatformIO") return "pio pkg search " + sh_quote("type:library " + std::string(query));
+    if (system == "Arduino") return "arduino-cli lib search " + sh_quote(query) + " --format json";
+    if (system == "ESP-IDF") return "curl -fsSL --max-time 30 " + sh_quote("https://components.espressif.com/api/components?q=" + url_words(query) + "&per_page=50");
     return {};
 }
 

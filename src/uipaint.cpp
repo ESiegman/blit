@@ -226,14 +226,6 @@ int UiPaint::width_in(int face, std::string_view s, float pt) {
     return w;
 }
 
-int UiPaint::line_h(float pt) {
-    if (faces_.empty()) return static_cast<int>(pt * scale_ * 1.3f);
-    const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
-    Face* f = faces_[0].get();
-    f->size(px);
-    return static_cast<int>(std::ceil((f->face->size->metrics.ascender - f->face->size->metrics.descender) / 64.0));
-}
-
 const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face, const float rgba[4]) {
     if (faces_.empty() || !gpu_ || s.empty()) return nullptr;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));

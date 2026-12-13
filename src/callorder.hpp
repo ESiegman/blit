@@ -32,9 +32,6 @@ struct CoFunc {
 // Is this file a test's? (tests/, test_x.c, x_test.go, x.test.ts, x_spec.rb...)
 bool co_test_path(std::string_view path);
 
-// Does `body` call `name`? (name(, or name instance ( for an HDL's instance)
-bool co_calls(std::string_view body, std::string_view name);
-
 struct CoRow {
     size_t fn = 0;      // into the functions
     u32 depth = 0;      // how far down its chain

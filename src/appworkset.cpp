@@ -8,6 +8,8 @@
 // them.
 #include <ctime>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "fsio.hpp"
 #include "workset.hpp"

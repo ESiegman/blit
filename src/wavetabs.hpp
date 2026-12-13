@@ -7,7 +7,7 @@
 // A tab's view (WaveView) is the app's to keep, with its tab; it is opaque
 // to it, and given back here to be drawn and asked. What changes wakes the
 // main loop as Wake::kWave.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <array>
 #include <functional>
@@ -146,7 +146,6 @@ public:
     // while the reading has the dump).
     static size_t var_count(const WaveView& v);
     static std::vector<std::string> var_paths(const WaveView& v);
-    static std::vector<std::string> var_names(const WaveView& v);
     void add_var(WaveView& v, u32 var);
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);

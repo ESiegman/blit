@@ -1,4 +1,6 @@
 #include "hls.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -7,11 +9,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // A boxed table's row "| a | b |" as its cells, untrimmed.
 std::vector<std::string_view> cells(std::string_view line) {
@@ -199,15 +197,11 @@ std::string parent(const std::string& p) {
     const size_t s = p.find_last_of('/');
     return s == std::string::npos ? std::string() : p.substr(0, s);
 }
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(p, '/')); }
 
-std::string shq(const std::string& s) {
-    if (!s.empty() && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./=") == std::string::npos) return s;
-    std::string o = "'";
-    for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return o + "'";
-}
+// A word for sh: as it is when it is plain (= too), else quoted (shell.hpp).
+std::string shq(std::string_view w) { return sh_word(w, "="); }
 
 }  // namespace
 

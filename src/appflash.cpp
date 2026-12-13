@@ -260,7 +260,7 @@ bool sector_plan(const std::string& root, const BuildTask& c, const std::string&
     if (!d.why.empty() || !d.changed || !d.same) return false;  // (none changed is the unchanged image's; all changed, a whole flash)
     std::string why;
     if (!fs_mkdirs(root + "/.blit/flash", &why)) return false;
-    fs_write(root + "/.blit/flash/.gitignore", "*\n", &why);  // (what is written for a flash is no part of the project)
+    (void)fs_write(root + "/.blit/flash/.gitignore", "*\n", &why);  // (what is written for a flash is no part of the project)
     FlashImage img;
     img.sectors = true;
     for (const auto& [addr, bytes] : d.runs) {

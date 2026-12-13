@@ -16,11 +16,13 @@
 #include "app.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
 #include "hipify.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "termtabs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -79,11 +81,7 @@ void App::gpu_tick() {
         kGpuEveryMs,
         [](void* app, SDL_TimerID, Uint32) -> Uint32 {
             App* a = static_cast<App*>(app);
-            {
-                std::lock_guard lock(a->later_mu_);
-                a->later_.push_back([a] { a->gpu_tick(); });
-            }
-            post_wake(Wake::kRemote);
+            a->main_.post([a] { a->gpu_tick(); });
             return 0;
         },
         this);

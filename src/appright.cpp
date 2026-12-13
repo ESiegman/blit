@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "git.hpp"
 #include "history.hpp"
 #include "lsp.hpp"
@@ -122,7 +122,7 @@ KindLook kind_look(u8 k) {
     }
 }
 
-bool texty(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave; }
+bool texty(const Doc& d) { return d.has_own_text() || d.md; }  // (a Markdown preview's: its file's)
 
 std::string clock_of(i64 ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
@@ -184,7 +184,7 @@ void App::right_outline_ask() {
     r.rev = d.ed.revision();
     r.doc = d.id;
     r.asked_doc = d.id;
-    if (lsp_.ready() && lsp_doc_ == pane_->doc && lsp_.can_outline()) {
+    if (lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline()) {
         r.waiting = true;
         lsp_outline_dock();
         return;
@@ -216,7 +216,7 @@ void App::right_outline_take(std::vector<LspSymbol> symbols, bool server) {
         return;
     }
     r.syms = std::move(symbols);
-    r.from = server ? lsp_.server_name() : r.from.empty() ? std::string("the file") : r.from;
+    r.from = server ? lsp_->server_name() : r.from.empty() ? std::string("the file") : r.from;
     r.cur_shown = -2;
     dirty_ = true;
 }
@@ -232,7 +232,7 @@ void App::right_tick() {
     if (r.tool == kRightOutline && texty(d)) {
         const u64 rev = d.ed.revision();
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
-        const bool server_now = r.from == "the syntax tree" && lsp_.ready() && lsp_doc_ == pane_->doc && lsp_.can_outline();  // (its server has come up since)
+        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline();  // (its server has come up since)
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }

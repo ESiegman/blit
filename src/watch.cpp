@@ -1,4 +1,5 @@
 #include "watch.hpp"
+#include "process.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -323,7 +324,7 @@ struct DirWatch::Impl {
             std::lock_guard lock(mu);
             warn = std::string("inotify could not be used (") + std::strerror(errno) + "): the folders are looked at every " + std::to_string((poll_ms + 999) / 1000) +
                    " s instead";
-        } else if (pipe(wake) != 0) {
+        } else if (!pipe_cloexec(wake)) {
             ::close(fd);
             fd = -1;
             no_inotify = true;

@@ -1,5 +1,6 @@
 // (ghactions.hpp)
 #include "ghactions.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -23,12 +24,6 @@ std::string unquoted(std::string_view v) {
     }
     if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'') && v.back() == v.front()) v = v.substr(1, v.size() - 2);
     return std::string(v);
-}
-
-std::string quoted(std::string_view w) {
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
 }
 
 }  // namespace
@@ -97,8 +92,8 @@ std::string actionlint_command() {
 
 std::string act_command(const std::string& file, const std::string& job) {
     const std::string images = " -P ubuntu-latest=catthehacker/ubuntu:act-latest -P ubuntu-24.04=catthehacker/ubuntu:act-24.04 -P ubuntu-22.04=catthehacker/ubuntu:act-22.04";
-    return "if [ -f \"$HOME/.actrc\" ] || [ -f .actrc ] || [ -f \"${XDG_CONFIG_HOME:-$HOME/.config}/act/actrc\" ]; then P=; else P='" + images + "'; fi; act -W " + quoted(file) + " -j " +
-           quoted(job) + " $P";
+    return "if [ -f \"$HOME/.actrc\" ] || [ -f .actrc ] || [ -f \"${XDG_CONFIG_HOME:-$HOME/.config}/act/actrc\" ]; then P=; else P='" + images + "'; fi; act -W " + sh_quote(file) + " -j " +
+           sh_quote(job) + " $P";
 }
 
 }  // namespace blit

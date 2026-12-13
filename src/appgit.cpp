@@ -15,7 +15,10 @@
 
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
+#include "shell.hpp"
 #include "git.hpp"
 #include "secretscan.hpp"
 #include "datafile.hpp"
@@ -32,6 +35,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "trust.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -168,7 +172,7 @@ struct App::GitUi final : GitPanel::Host {
     GitModel& m() { return panel.model(); }
     const GitModel& m() const { return panel.model(); }
 
-    explicit GitUi(App& a) : app(a), panel(*this, a.git_, a.git_gen_) {}
+    explicit GitUi(App& a) : app(a), panel(*this, *a.git_, a.git_gen_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     void redraw() override { app.dirty_ = true; }
@@ -344,7 +348,7 @@ void App::sync_git() {
     // nothing on screen (a status while the Git tab is shut, changed lines
     // that are the ones already marked) costs no frame.
     bool shows = false;
-    for (Git::Result& r : git_.poll()) {
+    for (Git::Result& r : git_->poll()) {
         switch (r.kind) {
             case Git::kStatus: {
                 if (!r.ok) {
@@ -574,7 +578,7 @@ void App::sync_git() {
             default: break;
         }
     }
-    shows |= g.panel.take_busy(git_.busy());
+    shows |= g.panel.take_busy(git_->busy());
     ++git_gen_;
     git_rows();
     dirty_ = dirty_ || shows;
@@ -611,7 +615,7 @@ void App::git_act(std::vector<std::string> args, const std::string& label, std::
     if (!args.empty() && (args[0] == "checkout" || args[0] == "switch")) git_switch_mark();  // (its working set back without asking)
     g.m().busy = label;
     g.m().note.clear();
-    git_.run(std::move(args), label, std::move(input));
+    git_->run(std::move(args), label, std::move(input));
     ++git_gen_;
     dirty_ = true;
 }
@@ -622,7 +626,7 @@ void App::git_act(std::vector<std::string> args, const std::string& label, std::
 void App::git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) {
     const u64 id = (1ull << 62) + ++git_asked_;  // (above any document's number)
     git_asks_[id] = std::move(then);
-    git_.text(id, std::move(args), label);
+    git_->text(id, std::move(args), label);
 }
 
 void App::git_switch_mark() {
@@ -681,10 +685,10 @@ void App::git_want(Doc& d) {
     if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
         const u64 rev = d.ed.revision();
         if (cfg_.git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
-            d.git = &git_;
+            d.git = git_.get();
             d.blame_asked = rev;
-            git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
-            git_.blame_at(d.id, rev, d.blame_at, d.blame_rel);
+            git_->set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
+            git_->blame_at(d.id, rev, d.blame_at, d.blame_rel);
         }
         return;
     }
@@ -698,9 +702,9 @@ void App::git_want(Doc& d) {
     if ((cfg_.line_numbers || cfg_.status_bar) && d.hunks_asked != rev && d.hunks_asked == d.hunks_rev) {
         std::vector<Piece> pieces;
         d.ed.buf.snapshot(&pieces);
-        d.git = &git_;
+        d.git = git_.get();
         d.hunks_asked = rev;
-        git_.hunks(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
+        git_->hunks(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
     }
     if ((blame_shown(d) || (lab_inspector_on() && &d == pane_->doc)) && d.blame_asked != rev && d.blame_asked == d.blame_rev) {  // (git is not asked until blame is turned on, or the Inspector shows who changed a line last)
         if (now - d.changed_ns < kBlameAfterNs) {  // still typing: come back to it
@@ -710,10 +714,10 @@ void App::git_want(Doc& d) {
         }
         std::vector<Piece> pieces;
         d.ed.buf.snapshot(&pieces);
-        d.git = &git_;
+        d.git = git_.get();
         d.blame_asked = rev;
-        git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
-        git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
+        git_->set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
+        git_->blame(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
     }
 }
 
@@ -865,7 +869,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
         if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
         if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
             reread_lines(d.ed, *now)) {
-            git_.forget(d.id);
+            git_->forget(d.id);
             d.disk_moved = false;  // (what is on disk is what it has now)
             d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
             d.blame.reset();
@@ -886,7 +890,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
         lsp_pending_ = true;
     }
     stop_syntax();
-    git_.forget(d.id);
+    git_->forget(d.id);
     remote_forget(d.id);
     d.measurer = {};
     d.disk_moved = false;  // (what is on disk is what it has now)
@@ -981,17 +985,17 @@ bool App::git_picture_view(const std::vector<std::string>& args, const std::stri
     d->read_only = true;
     d->image = picture_compare_view({}, {}, {}, {});
     std::string dir = cache_dir() + "/git-pictures", err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string ext = rel.substr(rel.find_last_of('.'));
     PicDiff& p = pic_diffs_[d->id];
     p.a = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(d->id) + "-a" + ext;
     p.name_a = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
-    git_.text(d->id, {"show", old_rev + ":" + rel}, {});
+    git_->text(d->id, {"show", old_rev + ":" + rel}, {});
     ++p.waiting;
     if (kind == kViewStaged) {
         p.b = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(d->id) + "-b" + ext;
         p.name_b = "staged";
-        git_.text(d->id, {"show", ":" + rel}, {});
+        git_->text(d->id, {"show", ":" + rel}, {});
         ++p.waiting;
     } else {
         p.b = root + "/" + rel;
@@ -1012,7 +1016,7 @@ void App::git_view_ask(Doc& d, bool again) {
     v.asked = true;
     const Pane& at = where ? *where : *pane_;
     const u32 cols = v.two ? text_cols(at, pane_font(at).cell_w(), minimap_px(at)) : 0;
-    git_.view(d.id, v.args, again ? v.source : nullptr, cols, d.ed.tab_width);
+    git_->view(d.id, v.args, again ? v.source : nullptr, cols, d.ed.tab_width);
 }
 
 void App::git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path) {
@@ -1151,8 +1155,8 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
     if (!same) {
         if (front && cfg_.modal) {  // (Visual mode's ends are in the text that goes)
             vim_attach();
-            if (vim_.visual()) {
-                vim_.keys(d.ed, "<Esc>");
+            if (vim_->visual()) {
+                vim_->keys(d.ed, "<Esc>");
                 vim_after(Vim::kHandled);
             }
         }
@@ -1235,10 +1239,10 @@ void App::git_stage_here(bool stage) {
             if ((h.kind == GitHunk::kDeleted && h.line == line) || (h.kind != GitHunk::kDeleted && line >= h.line && line < u64(h.line) + h.count)) {
                 std::vector<Piece> pieces;
                 d.ed.buf.snapshot(&pieces);
-                d.git = &git_;
+                d.git = git_.get();
                 g.m().busy = label;
                 g.m().note.clear();
-                git_.stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label, d.encoding);
+                git_->stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label, d.encoding);
                 ++git_gen_;
                 dirty_ = true;
                 return;
@@ -1260,7 +1264,7 @@ void App::git_stage_here(bool stage) {
     if (cfg_.modal) {
         vim_attach();
         if (vim_selection(&lo, &hi)) {
-            vim_.keys(d.ed, "<Esc>");
+            vim_->keys(d.ed, "<Esc>");
             vim_after(Vim::kHandled);
         } else {
             lo = hi = d.ed.cursor();
@@ -1295,7 +1299,7 @@ void App::git_stage_here(bool stage) {
     args.push_back("-");
     g.m().busy = label;
     g.m().note.clear();
-    git_.run(std::move(args), label, patch);
+    git_->run(std::move(args), label, patch);
     ++git_gen_;
     dirty_ = true;
 }
@@ -1635,11 +1639,11 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
                     } else {
                         std::vector<Piece> pieces;
                         d->ed.buf.snapshot(&pieces);
-                        d->git = &git_;
+                        d->git = git_.get();
                         const bool stage = a == kActStageHere;
                         g.m().busy = stage ? "Stage" : "Unstage";
                         g.m().note.clear();
-                        git_.stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy, d->encoding);
+                        git_->stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy, d->encoding);
                         ++git_gen_;
                     }
                 }
@@ -1658,8 +1662,8 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
         !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {  // a blame tab: the line's commit
         if (cfg_.modal) {
             vim_attach();
-            const Vim::Mode m = vim_.mode();
-            if (m == Vim::kCommand || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+            const Vim::Mode m = vim_->mode();
+            if (m == Vim::kCommand || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
         }
         git_blame_commit();
         term_drop_text_ = true;
@@ -1669,8 +1673,8 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     Doc& d = *pane_->doc;
     GitView& v = *d.gitview;
@@ -1718,8 +1722,8 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
                         break;
                     }
             }
-            if (cfg_.modal && vim_.visual()) {
-                vim_.keys(d.ed, "<Esc>");
+            if (cfg_.modal && vim_->visual()) {
+                vim_->keys(d.ed, "<Esc>");
                 vim_after(Vim::kHandled);
             }
             d.ed.move_to(d.ed.buf.line_start(to), false);
@@ -1961,7 +1965,7 @@ void App::git_rebase_open(const std::string& base) {
                 d.rebase->asked = true;
                 d.read_only = true;
                 d.title = "Rebase onto " + base;
-                git_.text(d.id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
+                git_->text(d.id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
                 return;
             }
     Doc* d = add_doc(pane_->tab + 1);
@@ -1970,7 +1974,7 @@ void App::git_rebase_open(const std::string& base) {
     d->rebase = std::make_shared<RebaseView>();
     d->rebase->base = base;
     d->rebase->asked = true;
-    git_.text(d->id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
+    git_->text(d->id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
     tab_show(pane_->tab + 1);
     panel_focus(false);
 }
@@ -2124,19 +2128,6 @@ bool App::git_rebase_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-namespace {
-
-// Text quoted for sh, whatever is in it.
-std::string sh_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
-}  // namespace
 
 // The rebase started, with the tab's to-do: git's sequence editor is `cat >`,
 // which writes it into git's file from what blit sends it (so that it
@@ -2178,7 +2169,7 @@ void App::git_rebase_start() {
     GitUi& g = *gitui_;
     g.m().busy = "Rebase";
     g.m().note.clear();
-    git_.run({"-c", "sequence.editor=cat >", "rebase", "-i", rv.base}, "Rebase", todo);
+    git_->run({"-c", "sequence.editor=cat >", "rebase", "-i", rv.base}, "Rebase", todo);
     ++git_gen_;
     Pane* where = nullptr;
     size_t at = 0;
@@ -2235,7 +2226,7 @@ void App::git_merge_open(const std::string& full) {
     d->merge->full = full;
     d->merge->rel = rel;
     d->merge->asked = true;
-    git_.merge(d->id, full);
+    git_->merge(d->id, full);
     tab_show(pane_->tab + 1);
     panel_focus(false);
 }
@@ -2292,8 +2283,8 @@ void App::git_merge_lay(Doc& d, i64 chunk) {
     d.measurer = {};  // (it may be reading the text that goes)
     if (cfg_.modal && where == pane_ && pane_->doc == &d) {  // (Visual mode's ends are in the text that goes)
         vim_attach();
-        if (vim_.visual()) {
-            vim_.keys(d.ed, "<Esc>");
+        if (vim_->visual()) {
+            vim_->keys(d.ed, "<Esc>");
             vim_after(Vim::kHandled);
         }
     }
@@ -2343,8 +2334,8 @@ bool App::git_merge_key(const SDL_KeyboardEvent& k) {
     if (!mv.m || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
         vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        const Vim::Mode m = vim_->mode();
+        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
     }
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     using C = GitMerge::Chunk;
@@ -2372,8 +2363,8 @@ bool App::git_merge_key(const SDL_KeyboardEvent& k) {
             if (to < 0) break;
             for (size_t r = 0; r < mv.chunk_of_row.size(); ++r)
                 if (mv.chunk_of_row[r] == static_cast<u32>(to)) {
-                    if (cfg_.modal && vim_.visual()) {
-                        vim_.keys(d.ed, "<Esc>");
+                    if (cfg_.modal && vim_->visual()) {
+                        vim_->keys(d.ed, "<Esc>");
                         vim_after(Vim::kHandled);
                     }
                     d.ed.move_to(d.ed.buf.line_start(r), false);
@@ -2427,7 +2418,7 @@ void App::git_merge_save() {
     GitUi& g = *gitui_;
     g.m().busy = "Stage";
     g.m().note.clear();
-    git_.run({"add", "--", mv.rel}, "Stage");
+    git_->run({"add", "--", mv.rel}, "Stage");
     ++git_gen_;
     notify("Saved and staged " + mv.rel);
 }
@@ -2819,7 +2810,7 @@ void App::git_blame_open(const std::string& rev, const std::string& rel, u32 lin
     d->goto_line = line;
     tab_show(pane_->tab + 1);
     panel_focus(false);
-    git_.text(d->id, {"show", rev + ":" + rel}, {});
+    git_->text(d->id, {"show", rev + ":" + rel}, {});
     dirty_ = true;
 }
 

@@ -1,4 +1,5 @@
 #include "instance.hpp"
+#include "process.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -298,15 +299,13 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got) {
         }
     }
     ::umask(was);
-    if (!bound || ::listen(fd_, 8) != 0 || ::pipe(wake_) != 0) {
+    if (!bound || ::listen(fd_, 8) != 0 || !pipe_cloexec(wake_)) {
         if (bound) ::unlink(path_.c_str());
         ::close(fd_);
         fd_ = -1;
         path_.clear();
         return false;
     }
-    cloexec(wake_[0]);
-    cloexec(wake_[1]);
     thread_ = std::jthread([this, got = std::move(got)] {
         for (;;) {
             pollfd p[2] = {{fd_, POLLIN, 0}, {wake_[0], POLLIN, 0}};

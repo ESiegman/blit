@@ -5,11 +5,11 @@
 // debugger shows which; nothing outside blit sees them.
 #pragma once
 
-#include <SDL3/SDL.h>
+#include <cstdint>
 
 namespace blit {
 
-enum class Wake : Sint32 {
+enum class Wake : std::int32_t {
     kSyntax = 3,        // the syntax worker has new colours
     kLsp = 4,           // the language server has sent something
     kGrammar = 5,       // a grammar has finished installing, or failed to
@@ -79,14 +79,11 @@ enum class Wake : Sint32 {
     kShare = 241,       // a shared session: a guest has come, a message, a connection gone (appshare.cpp)
     kIde = 242,         // Claude Code has connected, asked something, or gone (appide.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
+    kMain = 243,        // work posted to the main thread (App::main_, mainqueue.hpp)
 };
 
-// The main loop woken for w (from any thread).
-inline void post_wake(Wake w) {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = static_cast<Sint32>(w);
-    SDL_PushEvent(&ev);
-}
+// The main loop woken for w (from any thread): an SDL user event whose
+// code is w (src/wake.cpp, so that this header needs no SDL).
+void post_wake(Wake w);
 
 }  // namespace blit

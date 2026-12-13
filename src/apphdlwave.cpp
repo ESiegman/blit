@@ -11,6 +11,8 @@
 #include <map>
 #include <memory>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"

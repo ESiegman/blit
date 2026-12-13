@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -39,10 +40,7 @@ namespace {
 
 constexpr u64 kHexMost = 2ull << 30;  // (bytes of each file compared, at most)
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 bool binary_name(const std::string& rel) {
     static const char* const ext[] = {".o", ".obj", ".a", ".so", ".dylib", ".dll", ".exe", ".elf", ".axf", ".out", ".bin", ".wasm", ".class", ".pyc", ".img", ".uf2", ".dfu", ".lib"};
@@ -400,11 +398,11 @@ bool App::git_binary_view(const std::vector<std::string>& args, const std::strin
     w.kind = kind_of;
     w.a.name = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
     w.a.have = true;
-    git_.text(d.id, {"show", old_rev + ":" + rel}, {});
+    git_->text(d.id, {"show", old_rev + ":" + rel}, {});
     ++w.waiting;
     if (kind == gitui::kViewStaged) {
         w.b.name = "staged", w.b.have = true;
-        git_.text(d.id, {"show", ":" + rel}, {});
+        git_->text(d.id, {"show", ":" + rel}, {});
         ++w.waiting;
     } else {
         w.b.name = "now", w.b.path = file;

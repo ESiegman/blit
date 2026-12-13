@@ -206,9 +206,9 @@ void RemoteWatch::file(const std::string& path) {
     impl_->cv.notify_all();
 }
 
-DirWatch::Changed RemoteWatch::take() {
+DirChanges RemoteWatch::take() {
     std::lock_guard lock(impl_->mu);
-    DirWatch::Changed c;
+    DirChanges c;
     c.dirs.assign(impl_->heard.begin(), impl_->heard.end());
     c.trees.assign(impl_->trees.begin(), impl_->trees.end());
     impl_->heard.clear();

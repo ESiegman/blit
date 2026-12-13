@@ -1,4 +1,5 @@
 #include "report.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -7,10 +8,7 @@ namespace blit {
 
 namespace {
 
-std::string trim(std::string_view s) {
-    const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
-    return a == std::string_view::npos ? std::string() : std::string(s.substr(a, b - a + 1));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 bool all_of_chars(std::string_view s, std::string_view chars) {
     const std::string t = trim(s);

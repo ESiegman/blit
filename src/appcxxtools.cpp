@@ -22,6 +22,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "asmtab.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -52,7 +53,7 @@ CxxToolsUi& ui_of(std::shared_ptr<CxxToolsUi>& p) {
     return *p;
 }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string cell(std::string s) {
     for (char& c : s)

@@ -7,6 +7,7 @@
 
 #include <unistd.h>
 
+#include "shell.hpp"
 #include "engine.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
@@ -137,16 +138,6 @@ std::vector<std::string> words(std::string_view s) {
     return out;
 }
 
-// A word as the shell reads it, whatever is in it.
-std::string sq(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
 // Where installed programs are, which a PATH from a login may not have.
 constexpr const char* kPath = "PATH=\"${PATH:-/usr/bin:/bin}:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$HOME/.local/bin:/opt/rocm/bin\"; export PATH; ";
 
@@ -212,7 +203,7 @@ std::string megabytes(double bytes) {
 // What a way's step runs.
 InstallStep step_of(const std::string& manager, const std::vector<std::string>& pkgs) {
     std::string list;
-    for (const std::string& p : pkgs) list += " " + sq(p);
+    for (const std::string& p : pkgs) list += " " + sh_quote(p);
     std::string shown;
     for (const std::string& p : pkgs) shown += " " + p;
     if (manager == "apt") return {"apt-get install" + shown, "export DEBIAN_FRONTEND=noninteractive; apt-get install -y" + list, true};
@@ -224,7 +215,7 @@ InstallStep step_of(const std::string& manager, const std::vector<std::string>& 
     if (manager == "port") return {"port install" + shown, "port -N install" + list, true};
     if (manager == "brew") return {"brew install" + shown, "brew install" + list, false};
     std::string script;
-    for (const std::string& p : pkgs) script += (script.empty() ? "" : " && ") + std::string("uv tool install ") + sq(p);
+    for (const std::string& p : pkgs) script += (script.empty() ? "" : " && ") + std::string("uv tool install ") + sh_quote(p);
     return {"uv tool install" + shown, script, false};  // (uv)
 }
 
@@ -237,7 +228,7 @@ InstallStep venv_step(const std::string& program, const InstallHost& h) {
     if (program.starts_with("blit-")) {  // (blit's own helper: its requirements.txt where blit wrote it)
         s = "set -e; req=\"$HOME/.local/share/blit/" + program.substr(5) + "/requirements.txt\"; [ -f \"$req\" ] || { echo \"no $req\"; exit 1; }; echo \"Its packages: $req\"; ";
     } else {
-        s = "set -e; p=$(command -v " + sq(program) + ") || { echo " + sq(program + " is not there to read its requirements.txt from") + "; exit 1; }; ";
+        s = "set -e; p=$(command -v " + sh_quote(program) + ") || { echo " + sh_quote(program + " is not there to read its requirements.txt from") + "; exit 1; }; ";
         s += "d=$(dirname \"$(readlink -f \"$p\")\"); req=\"\"; ";
         s += "for f in \"$d/../libexec/rocprofiler-compute/requirements.txt\" \"$d/../libexec/" + program + "/requirements.txt\" \"$d/requirements.txt\"; do [ -f \"$f\" ] && { req=$f; break; }; done; ";
         s += "[ -n \"$req\" ] || { echo \"no requirements.txt beside $p\"; exit 1; }; echo \"Its packages: $req\"; ";
@@ -394,7 +385,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         const Cand& c = cands[i];
         std::string all = "ok=1; size=; from=; ";
         for (const std::string& pkg : c.pkgs) {
-            const std::string q = sq(pkg);
+            const std::string q = sh_quote(pkg);
             if (c.manager == "apt")
                 all += "z=$(apt-cache show --no-all-versions -- " + q + " 2>/dev/null | sed -n 's/^Size: //p' | head -n1); [ -n \"$z\" ] || ok=; "
                        "[ -n \"$from\" ] || from=$(apt-cache policy -- " + q + " 2>/dev/null | awk '/^ +[0-9-]+ +[a-z]+:\\/\\// {print $2; exit}'); ";
@@ -419,7 +410,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         }
         if (c.manager == "apt") {  // (what apt would fetch, its dependencies with it: bytes, and how many)
             std::string list;
-            for (const std::string& pkg : c.pkgs) list += " " + sq(pkg);
+            for (const std::string& pkg : c.pkgs) list += " " + sh_quote(pkg);
             all += "[ -n \"$ok\" ] && size=$(apt-get --print-uris -qq install" + list + " 2>/dev/null | awk '{s+=$3; n++} END {print s\"_\"n}'); ";
         }
         s += "( " + all + "[ -n \"$ok\" ] && echo \"" + std::to_string(i) + "|$from|$size\" ); ";
@@ -492,16 +483,16 @@ std::string install_run(const InstallPlan& p, const InstallHost& h, const std::f
         std::string script = std::string(kPath) + st.script, input;
         if (st.root && !h.root) {
             if (!h.sudo && h.doas_free) {
-                script = "doas -n /bin/sh -c " + sq(script);
+                script = "doas -n /bin/sh -c " + sh_quote(script);
             } else if (!h.sudo) {
                 return st.what + " needs root on " + machine_name(p.host) + ", and " +
                        (h.doas ? std::string("doas there asks for its password on a terminal, which blit cannot answer") : "sudo is not there");
             } else if (h.sudo_free) {
-                script = "sudo -n /bin/sh -c " + sq(script);
+                script = "sudo -n /bin/sh -c " + sh_quote(script);
             } else {
                 if (!asked) password = ask ? ask() : std::nullopt, asked = true;
                 if (!password) return "Called off: no password for sudo";
-                script = "sudo -k -S -p '' /bin/sh -c " + sq(script);
+                script = "sudo -k -S -p '' /bin/sh -c " + sh_quote(script);
                 input = *password + "\n";
             }
         }

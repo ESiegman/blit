@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -18,7 +17,7 @@
 #include <thread>
 
 #include "remote.hpp"
-#include "spawn.hpp"
+#include "process.hpp"
 
 extern char** environ;
 
@@ -65,14 +64,6 @@ bool watched(std::string_view command) {
                           "launch", "attach", "configurationDone", "initialize"})
         if (command == c) return false;
     return true;
-}
-
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
 }
 
 // Why a request failed: its message, or where it has none (lldb-dap's way
@@ -147,49 +138,26 @@ bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, st
     auto l = std::make_shared<Link>();
     l->notify = std::move(notify);
     int wake[2];
-    if (::pipe(wake)) return *err = "cannot make a pipe", false;
-    for (const int fd : wake) ::fcntl(fd, F_SETFD, FD_CLOEXEC), ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    if (!pipe_cloexec(wake)) return *err = "cannot make a pipe", false;
+    for (const int fd : wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     l->wake_r = wake[0], l->wake_w = wake[1];
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
         l->remote_dir = dir;  // (connected to, and started there, on the reader's thread)
         l->argv = argv;
     } else {
-        int in[2], out[2], er[2];
-        if (::pipe(in) || ::pipe(out) || ::pipe(er)) {
+        ProcessSpec spec;
+        spec.argv = argv;
+        spec.cwd = dir;
+        spec.in = spec.out = spec.err = Stdio::kPipe;
+        Process p;
+        if (std::string why; !process_start(spec, &p, &why)) {
             ::close(wake[0]), ::close(wake[1]);
-            return *err = "cannot make a pipe", false;
+            return *err = "cannot run " + argv[0] + ": " + why, false;
         }
-        for (const int fd : {in[1], out[0], er[0]}) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        posix_spawn_file_actions_t fa;
-        posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-        posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-        posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-        if (!dir.empty()) spawn_chdir(&fa, dir.c_str());
-        posix_spawnattr_t attr;
-        spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-        posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-        std::vector<std::string> words = argv;
-        std::vector<char*> args;
-        for (std::string& w : words) args.push_back(w.data());
-        args.push_back(nullptr);
-        const int rc = ::posix_spawnp(&l->pid, args[0], &fa, &attr, args.data(), environ);
-        posix_spawnattr_destroy(&attr);
-        posix_spawn_file_actions_destroy(&fa);
-        ::close(in[0]), ::close(out[1]), ::close(er[1]);
-        if (rc != 0) {
-            ::close(in[1]), ::close(out[0]), ::close(er[0]);
-            ::close(wake[0]), ::close(wake[1]);
-            l->pid = -1;
-            return *err = std::string("cannot run ") + argv[0] + ": " + std::strerror(rc), false;
-        }
-        ::fcntl(in[1], F_SETFL, ::fcntl(in[1], F_GETFL) | O_NONBLOCK);  // (what it does not take at once waits: send)
-        l->in = in[1], l->out = out[0], l->err = er[0];
+        l->pid = p.pid;
+        ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);  // (what it does not take at once waits: send)
+        l->in = p.in, l->out = p.out, l->err = p.err;
         l->up = true;
     }
     ::signal(SIGPIPE, SIG_IGN);

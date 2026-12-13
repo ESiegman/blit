@@ -33,7 +33,9 @@
 #include <set>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "strutil.hpp"
+#include "lsp.hpp"
+#include "scripthooks.hpp"
 #include "asm.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -86,7 +88,7 @@ bool source_file(const std::string& p) {
     return e == "c" || e == "cc" || e == "cpp" || e == "cxx" || e == "c++" || e == "m" || e == "mm" || e == "cu" || e == "hip";
 }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string stem(const std::string& p) {
     const std::string l = leaf(p);
@@ -560,7 +562,7 @@ void App::header_context_tell(const std::string& header) {
         json::quote(k, header);
         changes = "{" + k + ":{\"workingDirectory\":\"\",\"compilationCommand\":[]}}";  // (clangd's guess again: an empty command)
     }
-    lsp_.notify_named("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
+    lsp_->notify_named("clangd", "workspace/didChangeConfiguration", "{\"settings\":{\"compilationDatabaseChanges\":" + changes + "}}");
 }
 
 // clangd, as it starts: the headers' contexts in its initializationOptions,
@@ -662,8 +664,8 @@ void App::define_set_pick() {
             const std::string file = root + "/.blit/defines.json";
             if (fs_kind(file) != 1) {
                 std::string err;
-                fs_mkdirs(root + "/.blit", &err);
-                fs_write(file, "{\n  \"sets\": {\n    \"release\": [\"-DNDEBUG\"],\n    \"feature-x\": [\"-DFEATURE_X=1\", \"-DLOG_LEVEL=2\"]\n  }\n}\n", &err);
+                if (!fs_mkdirs(root + "/.blit", &err) || !fs_write(file, "{\n  \"sets\": {\n    \"release\": [\"-DNDEBUG\"],\n    \"feature-x\": [\"-DFEATURE_X=1\", \"-DLOG_LEVEL=2\"]\n  }\n}\n", &err))
+                    return notify("Cannot write " + file + ": " + err, 1);
             }
             open_path(file.c_str());
             return;
@@ -724,7 +726,7 @@ void App::macro_expand_here() {
     // call between two marks.
     const std::string dir = cache_dir() + "/macro";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string probe = dir + "/probe." + (ext_of(path) == "c" || (c.header && ext_of(c.source) == "c") ? std::string("c") : std::string("cpp"));
     const std::string text = b.text(0, ls) + "\n__blit_expand_begin__ " + call + " __blit_expand_end__\n";
     if (!fs_write(probe, text, &err)) return notify("Cannot write " + probe + ": " + err, 2);
@@ -884,7 +886,7 @@ bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names,
     if (clang.empty()) return *why = "A struct's layout is Clang's (-fdump-record-layouts): no clang on the PATH", false;
     const std::string dir = cache_dir() + "/layout";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string probe = dir + "/probe" + tag + "." + (is_c ? std::string("c") : std::string("cpp"));
     std::string body = text + "\n";
     for (size_t i = 0; i < names.size(); ++i)
@@ -1101,11 +1103,11 @@ void App::build_output_show() {
 
 void App::include_unused_remove() {
     Doc& d = *pane_->doc;
-    if (lsp_.front() != d.id) return notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
+    if (lsp_->front() != d.id) return notify("Unused includes are clangd's: open a C or C++ file with clangd running", 1);
     // (clangd's "included header ... is not used directly", code "unused-includes".)
     std::vector<u64> lines;
     const Buffer& b = d.ed.buf;
-    for (const Diagnostic& x : lsp_.diagnostics())
+    for (const Diagnostic& x : lsp_->diagnostics())
         if (x.code == "unused-includes" || x.message.find("not used directly") != std::string::npos) lines.push_back(b.line_of(x.start));
     std::ranges::sort(lines);
     lines.erase(std::unique(lines.begin(), lines.end()), lines.end());

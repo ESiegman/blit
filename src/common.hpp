@@ -1,4 +1,6 @@
 #pragma once
+// What every file of blit uses: the integer types (u8 to i64), a clock
+// that only goes forward, and the few small helpers kept beside them.
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>

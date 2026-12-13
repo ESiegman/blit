@@ -23,6 +23,8 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
+#include "process.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -100,10 +102,10 @@ void App::clip_history_show() {
         if (d->read_only) return notify("The tab in front is not one to type in");
         const ClipEntry e = clip_hist_[static_cast<size_t>(i)];
         clip_note(e.text, e.linewise);  // (to the front: the newest again)
-        if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {
+        if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_attach();
-            vim_.set_register('"', e.text, e.linewise);
-            vim_.keys(d->ed, "p");
+            vim_->set_register('"', e.text, e.linewise);
+            vim_->keys(d->ed, "p");
             vim_after(Vim::kHandled);
         } else {
             std::string text = e.text;
@@ -142,7 +144,7 @@ bool App::clip_primary_paste(u64 at) {
     ed.clear_carets();
     ed.move_to(std::min(at, ed.buf.size()), false);
     ed.insert(text);
-    if (cfg_.modal) vim_.adopt_selection(ed);
+    if (cfg_.modal) vim_->adopt_selection(ed);
     scroll_to_cursor();
     dirty_ = true;
     return true;
@@ -157,12 +159,13 @@ void App::clip_handoff() {
     if (clip_owned_.empty() || !win_) return;
     if (clip_get() != clip_owned_) return;  // (another program's now: not blit's to hand over)
     const bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
-    const char* tool = wayland && on_path("wl-copy") ? "wl-copy" : on_path("xclip") ? "xclip -selection clipboard -i" : on_path("xsel") ? "xsel --clipboard --input" : nullptr;
-    if (!tool) return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
-    if (FILE* f = ::popen(tool, "w")) {
-        std::fwrite(clip_owned_.data(), 1, clip_owned_.size(), f);
-        ::pclose(f);  // (they go on in the background, holding it)
-    }
+    ProcessSpec tool;
+    if (wayland && on_path("wl-copy")) tool.argv = {"wl-copy"};
+    else if (on_path("xclip")) tool.argv = {"xclip", "-selection", "clipboard", "-i"};
+    else if (on_path("xsel")) tool.argv = {"xsel", "--clipboard", "--input"};
+    else return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
+    tool.in = Stdio::kPipe, tool.out = tool.err = Stdio::kInherit;
+    (void)process_run(tool, nullptr, 5000, {}, clip_owned_);  // (they go on in the background, holding it; if not, nothing more can be done as blit quits)
 #endif
 }
 

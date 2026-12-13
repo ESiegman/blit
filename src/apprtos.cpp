@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "rtos.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -225,7 +226,7 @@ void App::rtos_fill(i64 at) {
 bool App::rtos_key(const SDL_KeyboardEvent& k) {
     if (!rtosui_ || !rtosui_->doc || pane_->doc->id != rtosui_->doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     RtosUi& ui = *rtosui_;
     const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
     if (k.key == SDLK_R) {

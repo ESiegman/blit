@@ -7,11 +7,14 @@
 #include <cmath>
 #include <cstring>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "tabbar.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -112,7 +115,7 @@ struct App::Drag {
 
 void App::splits_create() { drag_ = std::make_shared<Drag>(); }
 
-void App::for_each_pane(std::function_ref<void()> fn) {
+void App::for_each_pane(function_ref<void()> fn) {
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (!p->doc) continue;
@@ -180,7 +183,7 @@ void App::focus_pane(Pane* p) {
     // ends there, at that view's cursor) and takes up the other's.
     if (cfg_.modal && pane_ && pane_->doc && p->doc == pane_->doc && vim_doc_ == pane_->doc->id) {
         place_view(pane_);
-        vim_.suspend(pane_->doc->ed);
+        vim_->suspend(pane_->doc->ed);
         pane_->doc->ed.watch = nullptr;
         vim_doc_ = 0;
     }
@@ -273,7 +276,7 @@ void App::split_close() {
         windows_closing_.push_back(p->win);
         return;
     }
-    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && d.title.empty(); };
+    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty(); };
     const bool last = std::ranges::none_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane(); });
     if (last) {  // (beside the terminals' split, if that is on show, there is no other)
         for (size_t i = p->docs.size(); i-- > 0;) {

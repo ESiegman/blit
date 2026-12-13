@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
 #include "asmtab.hpp"
@@ -95,7 +96,7 @@ std::vector<std::string> overlay(const std::string& root) {
 
 [[maybe_unused]] const bool g_overlaid = (project_env_overlay(overlay), true);
 
-std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
 // A line's instruction's name: past the ISA tab's columns of samples (to "│ "), its first word.
 std::string mnemonic_of(std::string_view l) {
@@ -733,21 +734,15 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             bool said = fpga_results_take("", out + err, &fp.fpga);
             if (host.empty()) said |= sweep_fpga_files(dir, file_t0, &fp.fpga);
             fp.built = said && ran && code == 0 && !fp.fpga.empty();
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, s, r = std::move(r), fp = std::move(fp)] {
-                    s->fpga.push_back(fp);
-                    s->rows.push_back(r);
-                    if (gpukit_ && gpukit_->sweep == s) sweep_fill();
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, s, r = std::move(r), fp = std::move(fp)] {
+                s->fpga.push_back(fp);
+                s->rows.push_back(r);
+                if (gpukit_ && gpukit_->sweep == s) sweep_fill();
+            });
         }
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, s] {
+        main_.post([this, s] {
             if (gpukit_ && gpukit_->sweep == s) sweep_done();
         });
-        post_wake(Wake::kRemote);
     });
 }
 
@@ -842,7 +837,7 @@ void App::sweep_done() {
             std::vector<std::string> params;
             for (const auto& p : s->sw.params) params.push_back(p.first);
             const std::string base = dir + "/sweep-" + stamp;
-            fs_mkdirs(base, &why);
+            (void)fs_mkdirs(base, &why);  // (what is made in it says if this failed)
             for (size_t i = 0; i < s->fpga.size(); ++i) {
                 ParetoPoint& p = s->fpga[i];
                 if (!p.built) continue;

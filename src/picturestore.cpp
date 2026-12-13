@@ -141,7 +141,7 @@ bool web_read(const std::string& url, std::string* bytes, std::string* why, std:
         bytes->assign(data, size);
         std::free(data);
         std::string ignored;
-        if (!kept.empty() && fs_mkdirs(dir + "/pictures", &ignored)) fs_write(kept, *bytes, &ignored);
+        if (!kept.empty() && fs_mkdirs(dir + "/pictures", &ignored)) (void)fs_write(kept, *bytes, &ignored);  // (a cache)
         return true;
     }
     if (have && fs_read_whole(kept, bytes, why, kMostBytes, st)) return true;

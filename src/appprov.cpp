@@ -206,13 +206,13 @@ void App::prov_ended(const std::string& dir, const std::string& cmd, const std::
         }
         const std::string state = project_state(root, "runs");
         std::string err;
-        fs_mkdirs(state, &err);
+        (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)
         std::string all;
         fs_read(state + "/runs.jsonl", &all, 64u << 20);
         // (The last thousand runs kept.)
         size_t n = static_cast<size_t>(std::ranges::count(all, '\n'));
         while (n >= 1000) all.erase(0, all.find('\n') + 1), --n;
-        fs_write(state + "/runs.jsonl", all + line_of(r) + "\n", &err);
+        (void)fs_write(state + "/runs.jsonl", all + line_of(r) + "\n", &err);  // (the provenance log: the run itself is done)
         return nullptr;
     });
 }

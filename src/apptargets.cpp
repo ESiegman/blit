@@ -44,9 +44,11 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
+#include "builds.hpp"
 #include "buildscan.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
@@ -55,8 +57,10 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
+#include "gitpanel.hpp"
 #include "isa.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
 #include "profile.hpp"
 #include "pyimports.hpp"
 #include "remarks.hpp"
@@ -1143,9 +1147,9 @@ void App::lab_tick() {
     // has rested there (on a channel of their own: the mouse's hover and F12
     // do not cancel it, nor it them). Their answers: lab_inspected().
     if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
-        lsp_doc_ == pane_->doc && (lsp_.can_hover() || lsp_.can_define() || lsp_.can_references())) {
+        lsp_doc_ == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
         u.asked_off = u.word_off;
-        lsp_.inspect(u.word_off);
+        lsp_->inspect(u.word_off);
         ++u.hover_gen;  // ("asking…")
         dirty_ = true;
     }
@@ -1156,7 +1160,7 @@ void App::lab_tick() {
 void App::lab_inspected() {
     if (!lab_) return;
     LabUi& u = *lab_;
-    const Lsp::Inspected& in = lsp_.inspected();
+    const Lsp::Inspected& in = lsp_->inspected();
     if (u.asked_off == ~0ull || in.offset != u.asked_off) return;
     u.insp = in;
     ++u.hover_gen;
@@ -1766,10 +1770,7 @@ bool callable_kind(const std::string& k) {
     return k == "function" || k == "method" || k == "constructor" || k == "destructor" || k == "operator" || k == "fn" || k == "func" || k == "def" || k == "subroutine" ||
            k == "procedure" || k == "lambda";
 }
-std::string leaf_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 std::string percent_text(double share) {
     char b[32];
     if (share > 0 && share < 0.001) return "<0.1%";
@@ -2194,7 +2195,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const int inner = width - pt(28);
     // What it inspects: the split in front, or (a terminal, a picture in
     // front) the split with text last in front.
-    auto texty = [](const Doc& x) { return !x.term && !x.prof && !x.trace && !x.image && !x.pdf && !x.table && !x.wave; };
+    auto texty = [](const Doc& x) { return x.has_own_text() || x.md; };  // (a Markdown preview's: its file's)
     Pane* src = pane_;
     if (!texty(*pane_->doc)) {
         for (const std::unique_ptr<Pane>& p : panes_)
@@ -2222,7 +2223,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     u64 key = 1469598103934665603ull;
     auto mixk = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
     for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git_gen_,
-                  build_counts_.prob_gen, lsp_.diagnostics_generation()})
+                  build_counts_.prob_gen, lsp_->diagnostics_generation()})
         mixk(v);
     // (What the other sections are made from: the profile, the stack depths, the
     // remarks, blame, the debugger, the tests, the lenses, the assembly, what came back.)
@@ -2230,7 +2231,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         const Doc* asm_doc = asm_tab_of(&d);
         for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
-                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, test_gen(), lsp_.lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
+                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, test_gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
     }
     if (key != u.insp_key) {
@@ -2439,7 +2440,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         if (!said && !u.word.empty() && !std::isdigit(static_cast<unsigned char>(u.word[0]))) {
             std::string server;
             bool ready = false;
-            if (const std::string* s = lsp_.server_of(d.id, &ready)) server = *s;
+            if (const std::string* s = lsp_->server_of(d.id, &ready)) server = *s;
             const Lsp::Inspected& in = u.insp;
             const bool answered = in.offset != ~0ull && in.offset == u.word_off;
             heading("Symbol", server);
@@ -2590,8 +2591,8 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             // token and its modifiers there): static, const, virtual, a member, ...
             {
                 std::vector<std::string> traits;
-                const std::vector<SemanticToken>* toks = lsp_.tokens(d.id);
-                const std::vector<std::string>* mods = lsp_.token_modifiers(d.id);
+                const std::vector<SemanticToken>* toks = lsp_->tokens(d.id);
+                const std::vector<std::string>* mods = lsp_->token_modifiers(d.id);
                 if (toks && mods)
                     for (const SemanticToken& tk : *toks) {
                         if (tk.start > u.word_off || tk.end <= u.word_off) continue;
@@ -2870,7 +2871,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 prose("Laying it out with Clang\xE2\x80\xA6", kTMuted, 1);
             }
             // The problem at the name, if any.
-            if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
+            if (const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id))
                 for (const Diagnostic& x : *diags) {
                     if (x.start > u.word_off + u.word.size() || std::max(x.end, x.start + 1) <= u.word_off) continue;
                     prose((x.severity == 1 ? "error: " : x.severity == 2 ? "warning: " : "") + x.message, x.severity == 1 ? kTRed : x.severity == 2 ? kTAmber : kTMuted, 4);
@@ -2920,7 +2921,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 kv("git", "as committed", kTMuted);
             }
             u32 errs = 0, warns = 0;
-            if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
+            if (const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id))
                 for (const Diagnostic& x : *diags) errs += x.severity == 1, warns += x.severity == 2;
             if (errs || warns) kv("problems", std::to_string(errs) + " errors \xC2\xB7 " + std::to_string(warns) + " warnings", errs ? kTRed : kTAmber);
             else kv("problems", "none", kTMuted);
@@ -3717,7 +3718,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             std::string text, from;
         };
         std::vector<Found> found;
-        if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(f.d.id))
+        if (const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(f.d.id))
             for (const Diagnostic& x : *diags) {
                 const u32 l = static_cast<u32>(f.d.ed.buf.line_of(std::min<u64>(x.start, f.d.ed.buf.size())) + 1);
                 if (l >= ext.first && l <= ext.second && x.severity <= 2) found.push_back({l, x.severity, x.message, x.source});
@@ -3760,15 +3761,15 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // What the servers offer to do here: their lenses on its line, the fixes and refactorings.
     {
         std::string server;
-        if (const std::string* s = lsp_.server_of(f.d.id)) server = *s;
+        if (const std::string* s = lsp_->server_of(f.d.id)) server = *s;
         std::vector<std::pair<size_t, std::string>> lenses;
-        if (const std::vector<CodeLens>* list = lsp_.lenses(f.d.id))
+        if (const std::vector<CodeLens>* list = lsp_->lenses(f.d.id))
             for (size_t k = 0; k < list->size(); ++k) {
                 const CodeLens& l = (*list)[k];
                 if (!l.title.empty() && l.off <= f.d.ed.buf.size() && f.d.ed.buf.line_of(l.off) == def_line) lenses.push_back({k, l.title});
             }
         bool fixable = false, unknown = false;
-        if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(f.d.id))
+        if (const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(f.d.id))
             for (const Diagnostic& x : *diags)
                 if (x.start <= u.word_off + f.word.size() && std::max(x.end, x.start + 1) > u.word_off) {
                     fixable = fixable || x.fixes;

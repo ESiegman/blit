@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "buffer.hpp"
+#include "githunk.hpp"
 
 namespace blit {
 
@@ -142,18 +143,7 @@ struct GitSubmodule {
     char state = ' ';
 };
 
-// A run of lines that differ from the committed text, in line numbers of
-// the text as it is now.
-struct GitHunk {
-    enum : u8 { kAdded = 1, kModified = 2, kDeleted = 3 };
-    u32 line = 0;
-    u32 count = 0;  // 0 for kDeleted: lines are gone from before `line`
-    u8 kind = 0;
-    u32 removed = 0;  // lines of the committed text it took the place of
-    bool staged = false;  // the text there is what is staged (the index has it)
-    u32 old_line = 0;     // where the lines it took the place of start in the committed text
-    bool operator==(const GitHunk&) const = default;
-};
+// (GitHunk: githunk.hpp.)
 
 // A diff as `git diff` prints it, read: where each hunk is, by line of the
 // text, and the header of the file it belongs to.
@@ -341,6 +331,33 @@ std::vector<std::string> git_guard(const std::string& program, const std::string
 // the shell runs, a program's (gitleaks', pre-commit's) too.
 std::string git_guard_sh(const std::string& root);
 
+struct GitResult {
+    u32 kind = 0;
+    bool ok = false;
+    u64 doc = 0, revision = 0;  // which document it is about, and which state of its text
+    std::string label;          // an action: what it was ("Push")
+    std::string text;           // output, or what went wrong
+    GitStatus status;
+    std::vector<GitBranch> branches;
+    std::vector<GitCommit> log;
+    std::string log_of;                // kStatus: the branch the log is of (empty: the one checked out; "--all": every one)
+    std::string log_find;              // and what it was searched for (empty: none)
+    bool log_more = false;             // and there may be more of it than is listed (log_more())
+    std::vector<std::string> tags;     // newest (by version) first
+    std::vector<GitStash> stashes;
+    std::vector<GitWorktree> worktrees;    // kStatus: every working tree, this one first
+    std::vector<GitSubmodule> submodules;  // and the submodules
+    std::vector<GitHunk> hunks;
+    bool tracked = false;  // kHunks: the file has a committed version to compare with
+    std::shared_ptr<const std::string> base;  // kHunks: that committed text (what a hunk took the place of, and goes back to)
+    std::shared_ptr<GitBlame> blame;
+    // kView: the diff as git printed it, read, and as the tab shows it.
+    std::shared_ptr<const std::string> source;
+    std::shared_ptr<const GitDiff> diff;
+    std::shared_ptr<GitDiffView> view;
+    std::shared_ptr<GitMerge> merge;  // kMerge
+};
+
 class Git {
 public:
     enum : u32 {
@@ -357,32 +374,7 @@ public:
         kRefreshIgnored = 1,  // what .gitignore leaves out, listed again (files may have come or gone)
         kRefreshAll = 2,      // everything read afresh, the index's record of the files brought up to date first (a refresh by hand)
     };
-    struct Result {
-        u32 kind = 0;
-        bool ok = false;
-        u64 doc = 0, revision = 0;  // which document it is about, and which state of its text
-        std::string label;          // an action: what it was ("Push")
-        std::string text;           // output, or what went wrong
-        GitStatus status;
-        std::vector<GitBranch> branches;
-        std::vector<GitCommit> log;
-        std::string log_of;                // kStatus: the branch the log is of (empty: the one checked out; "--all": every one)
-        std::string log_find;              // and what it was searched for (empty: none)
-        bool log_more = false;             // and there may be more of it than is listed (log_more())
-        std::vector<std::string> tags;     // newest (by version) first
-        std::vector<GitStash> stashes;
-        std::vector<GitWorktree> worktrees;    // kStatus: every working tree, this one first
-        std::vector<GitSubmodule> submodules;  // and the submodules
-        std::vector<GitHunk> hunks;
-        bool tracked = false;  // kHunks: the file has a committed version to compare with
-        std::shared_ptr<const std::string> base;  // kHunks: that committed text (what a hunk took the place of, and goes back to)
-        std::shared_ptr<GitBlame> blame;
-        // kView: the diff as git printed it, read, and as the tab shows it.
-        std::shared_ptr<const std::string> source;
-        std::shared_ptr<const GitDiff> diff;
-        std::shared_ptr<GitDiffView> view;
-        std::shared_ptr<GitMerge> merge;  // kMerge
-    };
+    using Result = GitResult;
 
     Git();
     Git(const Git&) = delete;

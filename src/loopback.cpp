@@ -1,4 +1,5 @@
 #include "loopback.hpp"
+#include "process.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -19,7 +20,6 @@ namespace {
 
 void nonblocking(int fd) {
     ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
 void no_sigpipe([[maybe_unused]] int fd) {
@@ -148,7 +148,7 @@ Loopback::Loopback(Options o, Events e) : o_(std::move(o)), e_(std::move(e)) {
     if (!o_.dial) o_.dial = [](const LoopbackEnd& end, std::string* why) { return loopback_dial_tcp(end, why); };
     if (o_.mode == Mode::kConnect) port_ = o_.end.port;
     int p[2];
-    if (::pipe(p) == 0) {
+    if (pipe_cloexec(p)) {
         wake_r_ = p[0], wake_w_ = p[1];
         nonblocking(wake_r_);
         nonblocking(wake_w_);

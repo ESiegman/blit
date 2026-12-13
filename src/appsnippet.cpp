@@ -8,9 +8,14 @@
 // filled in first; at its last stop the outer one goes on from that stop.
 #include <ctime>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "strutil.hpp"
+#include "lsp.hpp"
+#include "scripthooks.hpp"
 #include "snippet.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -28,10 +33,7 @@ struct App::SnippetRun {
 
 namespace {
 
-std::string base_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_of(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 
@@ -116,7 +118,7 @@ void App::snippet_expand(std::string_view body, u64 from, u64 to, const std::str
         else if (name == "CURRENT_HOUR") *value = two(t.tm_hour);
         else if (name == "CURRENT_MINUTE") *value = two(t.tm_min);
         else if (name == "CURRENT_SECOND") *value = two(t.tm_sec);
-        else if (name == "LINE_COMMENT") *value = cfg_.modal ? vim_.comment_left : std::string();
+        else if (name == "LINE_COMMENT") *value = cfg_.modal ? vim_->comment_left : std::string();
         else return false;
         return true;
     };
@@ -161,8 +163,8 @@ void App::snippet_go(size_t k) {
     for (const size_t i : r.stops[k]) ed.spans[i].sticky = true;
     if (cfg_.modal) {
         vim_attach();
-        if (vim_.visual()) vim_.keys(ed, "<Esc>");
-        if (vim_.mode() != Vim::kInsert) vim_.keys(ed, "i");
+        if (vim_->visual()) vim_->keys(ed, "<Esc>");
+        if (vim_->mode() != Vim::kInsert) vim_->keys(ed, "i");
         vim_after(Vim::kHandled);
     }
     ed.clear_carets();
@@ -191,7 +193,7 @@ void App::snippet_go(size_t k) {
 bool App::snippet_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_TAB || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table || find_open_ || panel_has_keyboard()) return false;
+    if (d.read_only || d.drawn_over() || find_open_ || panel_has_keyboard()) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = d.ed;
     if (snippet_live()) {
@@ -207,7 +209,7 @@ bool App::snippet_key(const SDL_KeyboardEvent& k) {
     if (shift || ed.has_selection() || ed.multi() || !script_) return false;
     if (cfg_.modal) {
         vim_attach();
-        if (vim_.mode() != Vim::kInsert) return false;
+        if (vim_->mode() != Vim::kInsert) return false;
     }
     const std::string lang = file_language();
     const u64 cur = ed.cursor();
@@ -264,7 +266,7 @@ void App::snippet_pick() {
             vim_attach();
             u64 lo = 0, hi = 0;
             if (vim_selection(&lo, &hi)) {  // (Visual mode's selection is what it goes over)
-                vim_.keys(ed, "<Esc>");
+                vim_->keys(ed, "<Esc>");
                 ed.move_to(lo, false);
                 ed.move_to(hi, true);
             }

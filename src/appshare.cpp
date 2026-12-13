@@ -33,9 +33,11 @@
 #include <cstdlib>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "base64.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -54,7 +56,7 @@ void wake() { post_wake(Wake::kShare); }
 constexpr u32 kShareInks[] = {kInkAccent, kInkAdded, kInkChanged, kInkDiagnostic + 2, kInkDiagnostic + 1, kInkDiagnostic};
 u32 share_ink(u64 id) { return kShareInks[id % (sizeof kShareInks / sizeof kShareInks[0])]; }
 
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // Operations as JSON: [[at, del, "base64"], ...].
 void put_ops(json::Writer& w, const ShareOps& ops) {
@@ -452,7 +454,7 @@ void App::share_stop() {
 namespace {
 
 bool session_file(const Doc& d) {
-    return !d.ed.path.empty() && d.title.empty() && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.hex && !d.nb && !d.sch && !d.trace &&
+    return !d.ed.path.empty() && d.title.empty() && d.has_own_text() && !d.hex && !d.nb && !d.sch &&
            !d.asmv && !d.dired && !d.merge && !d.rebase && !d.gitview && !d.loading && !d.settings;
 }
 

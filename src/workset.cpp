@@ -34,15 +34,6 @@ bool workset_visit(std::vector<WorkFile>& files, const std::string& path, u32 li
     return changed;
 }
 
-u32 workset_place(const WorkFile& f, u32 line) {
-    u32 best = 0, gap = ~0u;
-    for (const u32 l : f.lines) {
-        const u32 d = l > line ? l - line : line - l;
-        if (d < gap) best = l, gap = d;
-    }
-    return best;
-}
-
 std::string workset_text(const WorkSets& sets) {
     std::string out;
     for (const auto& [branch, files] : sets)

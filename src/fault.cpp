@@ -53,6 +53,7 @@
 //     (ESP_SEMIHOSTING_SYS_BREAKPOINT_SET): a trigger, dcsr.cause 2 when it
 //     stops there (RISC-V External Debug Support 0.13.2, dcsr), mepc the PC
 #include "fault.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -68,10 +69,7 @@ std::string hex8(u64 v) {
     return b;
 }
 
-std::string base_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 
 bool reg(const FaultFacts& f, std::string_view name, u64* v) {
     const auto it = f.regs.find(name);

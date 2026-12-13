@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
@@ -720,7 +721,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             remote_errand([this, dirs, which, coverage](std::stop_token stop) -> std::function<void()> {
                 std::unordered_map<std::string, std::string> caches;
                 std::string why;
-                for (const std::string& d : dirs) fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);
+                for (const std::string& d : dirs) (void)fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);  // (none: that folder is not CMake's)
                 return [this, caches = std::move(caches), which, coverage] {
                     testui_->preparing = false;
                     testui_->caches = std::move(caches);
@@ -2687,7 +2688,7 @@ void App::test_hypothesis_show() {
 // ------------------------------------------------- a failure made smaller
 
 namespace {
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 // Delta debugging over a file's lines (Zeller's ddmin, its complements):
 // a chunk taken away while the file still fails the same way (the
 // interestingness script exits 0); the file put back as it was, whatever

@@ -9,7 +9,9 @@
 #include "app.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
+#include "picturestore.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 
 namespace blit {
 
@@ -18,7 +20,7 @@ struct App::Pictures final : ImageTabs::Host {
     PictureStore store;
     ImageTabs tabs;
 
-    explicit Pictures(App& a) : app(a), store(a.gpu_), tabs(*this, store, a.gpu_) {}
+    explicit Pictures(App& a) : app(a), store(*a.gpu_), tabs(*this, store, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }
@@ -85,9 +87,9 @@ void App::preview_open() {
     if ((d.image && ImageTabs::source(*d.image)) || (!d.image && !d.md && ImageTabs::is_svg_path(d.ed.path))) svg_preview();
     else if (d.nb || (d.md && md_notebook(d))) nb_view_toggle();
     else if (report_here()) report_tables();  // (an FPGA tool's report: its tables)
-    else if (!d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_tree_open();  // (JSON: as a tree)
-    else if (!d.md && !d.term && !d.prof && !d.image && !d.pdf && !d.table && is_markup_path(d.ed.path)) markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
-    else if (d.md || (!d.term && !d.prof && !d.image && !d.pdf && !d.table && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) md_open();
+    else if (d.has_own_text() && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_tree_open();  // (JSON: as a tree)
+    else if (d.has_own_text() && is_markup_path(d.ed.path)) markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
+    else if (d.md || (d.has_own_text() && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) md_open();
     else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, another markup, a notebook or an SVG");
 }
 
@@ -225,6 +227,7 @@ bool App::image_mouse_down(const SDL_MouseButtonEvent& b) {
     focus_pane(pane);
     dirty_ = true;
     if (plots_mouse_down(*pane, b, px, py)) return true;  // (a live figure's axes: panned in its process)
+    if (b.button == SDL_BUTTON_LEFT && schematic_click(*pane->doc, px, py)) return true;  // (a schematic's node: chosen)
     pictures().tabs.mouse_down(*pane->doc->image, b, px, py);
     return true;
 }

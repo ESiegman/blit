@@ -36,6 +36,8 @@
 #include <thread>
 #include <tuple>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
@@ -712,7 +714,7 @@ void App::session_save(SaveWhy why) {
     bool later = false;  // (a large one's text not taken this time: the timer set again for it)
     if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
         for (Doc* d : open_docs()) {
-            if (!d->ed.modified() || d->term || d->prof || d->image || d->pdf || d->table || d->wave || d->nb || d->md || d->loading || !d->title.empty()) continue;
+            if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || !d->title.empty()) continue;
             if (scratch_kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
             if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
             SessionUi::Kept k;

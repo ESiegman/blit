@@ -1,4 +1,5 @@
 #include "matlabsession.hpp"
+#include "strutil.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -8,11 +9,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // A prompt, as MATLAB writes it before it reads a line: ">> " or "K>> " (with
 // no newline: what is left of the last line when the bytes stop).
@@ -263,30 +260,6 @@ bool matlab_test_diff(std::string_view diagnostic, MatlabDiff* out) {
         }
     }
     return true;
-}
-
-std::vector<std::pair<std::string, std::string>> matlab_test_failures(std::string_view output) {
-    std::vector<std::pair<std::string, std::string>> out;
-    const std::vector<std::string_view> ls = lines_of(output);
-    // "Verification failed in tMath/testAdd." (or Assertion, Assumption, Fatal assertion) starts one; it runs to the next, or to "Done tMath" / "====".
-    for (size_t i = 0; i < ls.size(); ++i) {
-        const std::string_view t = trim(ls[i]);
-        size_t in = t.find(" failed in ");
-        if (in == std::string_view::npos || !(t.starts_with("Verification") || t.starts_with("Assertion") || t.starts_with("Fatal assertion") || t.starts_with("Assumption"))) continue;
-        std::string name(t.substr(in + 11));
-        while (!name.empty() && name.back() == '.') name.pop_back();
-        std::string text;
-        size_t j = i + 1;
-        for (; j < ls.size(); ++j) {
-            const std::string_view u = trim(ls[j]);
-            if (u.find(" failed in ") != std::string_view::npos && (u.starts_with("Verification") || u.starts_with("Assertion") || u.starts_with("Fatal assertion") || u.starts_with("Assumption"))) break;
-            if (u.starts_with("=====") || u.starts_with("Done ") || u.starts_with("Failure Summary")) break;
-            text += std::string(ls[j]) + "\n";
-        }
-        out.emplace_back(std::move(name), std::move(text));
-        i = j - 1;
-    }
-    return out;
 }
 
 }  // namespace blit

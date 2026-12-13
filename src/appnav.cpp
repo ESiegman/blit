@@ -13,15 +13,19 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "datafile.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
+#include "lsp.hpp"
 #include "missing.hpp"
 #include "regex.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -29,13 +33,7 @@ namespace {
 
 constexpr const char* kQuickfixTab = "Quickfix";
 
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
-
-std::string shell_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 // A program run to its end on the machine a folder is on (in that folder):
 // what it printed, its exit status; false with *why if it could not run.
@@ -49,8 +47,8 @@ bool run_in(const std::string& folder, std::vector<std::string> argv, std::stop_
         argv.insert(argv.begin() + 1, guard.begin(), guard.end());
     }
     else {
-        std::string line = "cd " + shell_quote(there) + " && exec";
-        for (const std::string& a : argv) line += " " + shell_quote(a);
+        std::string line = "cd " + sh_quote(there) + " && exec";
+        for (const std::string& a : argv) line += " " + sh_quote(a);
         argv = {"/bin/sh", "-c", line};
     }
     return engine_capture(host, std::move(argv), {}, timeout_ms, stop, out, err, code, why);
@@ -108,7 +106,7 @@ void App::qf_from_problems() {
 }
 
 void App::qf_say(const std::string& text, bool error) {
-    if (cfg_.modal) vim_.say(text);
+    if (cfg_.modal) vim_->say(text);
     else notify(text, error ? 1 : 0);
     if (error) keep_message(text, 2);  // (applua.hpp's kError)
     dirty_ = true;
@@ -194,12 +192,12 @@ void App::qf_do(const std::string& cmd, bool per_file) {
                 break;
             }
             vim_attach();
-            vim_.say({});
-            vim_.ex(pane_->doc->ed, cmd);
+            vim_->say({});
+            vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             ++ran;
             qf_.at = static_cast<i64>(i);
-            const std::string& said = vim_.message();
+            const std::string& said = vim_->message();
             if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) {  // (a pattern not found on one line is no reason to stop)
                 qf_say(said, true);
                 return;

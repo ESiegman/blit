@@ -107,7 +107,7 @@ void App::hdl_fuzz_run(const std::string& top, double seconds) {
         }
     std::string err;
     const std::string dir = project_state(root, "hdl") + "/fuzz-" + top;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     if (!fs_write(dir + "/fuzz.cpp", fuzz_harness(plan, constants), &err)) return notify("Could not write " + dir + "/fuzz.cpp: " + err, 1);
     std::string srcs, incs;
     for (const std::string& f : files) srcs += " " + sh_word(f);

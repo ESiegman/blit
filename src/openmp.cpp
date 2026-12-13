@@ -1,4 +1,5 @@
 #include "openmp.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -9,10 +10,7 @@ namespace blit {
 namespace {
 
 
-std::string_view base_name(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+std::string_view base_name(std::string_view path) { return path_base(path); }
 
 // The OpenMP runtime a module is ("" none): libgomp.so.1, libomp.so(.5),
 // libiomp5.so; a Mac's libomp.dylib.

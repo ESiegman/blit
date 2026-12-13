@@ -12,6 +12,7 @@
 #include <map>
 
 #include "app.hpp"
+#include "render.hpp"
 
 namespace blit {
 
@@ -84,7 +85,7 @@ double row_at_line(const Pane& p, double line) {
 }  // namespace
 
 bool App::minimap_on(const Pane& p) const {
-    if (!cfg_.minimap || focus_mode_ || !p.doc || p.doc->term || p.doc->prof || p.doc->trace || p.doc->md || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->settings || p.floating || !font_) return false;
+    if (!cfg_.minimap || focus_mode_ || !p.doc || p.doc->drawn_over() || p.doc->settings || p.floating || !font_) return false;
     int lp = 0, cp = 0, w = 0;
     sizes(scale_, &lp, &cp, &w);
     return p.x1 - p.text_x >= 80 * pane_font(p).cell_w() + w;  // (only where the text keeps its room)
@@ -207,8 +208,8 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
 // made if they are not current, and the view's box over them.
 void App::minimap_layout(FrameDesc& fd) {
     minimap_due_ns_ = 0;
-    if (minimap_device_ != gpu_.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
-        minimap_device_ = gpu_.device_generation();
+    if (minimap_device_ != gpu_->device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        minimap_device_ = gpu_->device_generation();
         minimap_bg_ = minimap_box_ = 0;
     }
     for (const std::unique_ptr<Pane>& pp : panes_) {
@@ -219,8 +220,8 @@ void App::minimap_layout(FrameDesc& fd) {
         Doc& d = *p.doc;
         if (!d.minimap) d.minimap = std::make_shared<Minimap>();
         Minimap& m = *d.minimap;
-        if (m.device_gen != gpu_.device_generation()) {  // (its tiles made again, on the new device)
-            m.device_gen = gpu_.device_generation();
+        if (m.device_gen != gpu_->device_generation()) {  // (its tiles made again, on the new device)
+            m.device_gen = gpu_->device_generation();
             m.tiles.clear();
         }
         // The colours the tiles are drawn in, worked out again whenever the
@@ -265,8 +266,8 @@ void App::minimap_layout(FrameDesc& fd) {
         const u8 bg[4] = {static_cast<u8>(theme_.bg[0] * 255), static_cast<u8>(theme_.bg[1] * 255), static_cast<u8>(theme_.bg[2] * 255), 255};
         const u32 bg_key = (static_cast<u32>(bg[0]) << 16) | (static_cast<u32>(bg[1]) << 8) | bg[2];
         if (!minimap_bg_ || minimap_bg_key_ != bg_key) {
-            if (minimap_bg_) gpu_.image_drop(minimap_bg_);
-            minimap_bg_ = gpu_.image_add(bg, 1, 1);
+            if (minimap_bg_) gpu_->image_drop(minimap_bg_);
+            minimap_bg_ = gpu_->image_add(bg, 1, 1);
             minimap_bg_key_ = bg_key;
         }
         const u64 lines = d.ed.buf.line_count();
@@ -279,10 +280,10 @@ void App::minimap_layout(FrameDesc& fd) {
             if (!tile.image || want == m.gen_of.end() || tile.made != want->second) {
                 minimap_tile(d, t, minimap_rgba_);
                 if (!tile.image || minimap_rgba_ != tile.rgba) {
-                    if (tile.image) gpu_.image_drop(tile.image);
+                    if (tile.image) gpu_->image_drop(tile.image);
                     int lp2 = 0, cp2 = 0, w2 = 0;
                     sizes(scale_, &lp2, &cp2, &w2);
-                    tile.image = gpu_.image_add(minimap_rgba_.data(), w2, lp2 * static_cast<int>(kTileLines));
+                    tile.image = gpu_->image_add(minimap_rgba_.data(), w2, lp2 * static_cast<int>(kTileLines));
                     tile.rgba.swap(minimap_rgba_);
                 }
                 tile.made = m.gen;
@@ -312,7 +313,7 @@ void App::minimap_layout(FrameDesc& fd) {
         // (Tiles far from the view let go of.)
         for (auto it = m.tiles.begin(); it != m.tiles.end();) {
             if (it->first + 8 < t0 || it->first > t1 + 8) {
-                if (it->second.image) gpu_.image_drop(it->second.image);
+                if (it->second.image) gpu_->image_drop(it->second.image);
                 it = m.tiles.erase(it);
             } else {
                 ++it;
@@ -321,7 +322,7 @@ void App::minimap_layout(FrameDesc& fd) {
         // The view's place: a lighter box across the column.
         if (!minimap_box_) {
             const u8 white[4] = {255, 255, 255, 255};
-            minimap_box_ = gpu_.image_add(white, 1, 1);
+            minimap_box_ = gpu_->image_add(white, 1, 1);
         }
         if (minimap_box_ && fd.picture_count < kMaxPictures) {
             const double ch = pane_font(p).cell_h(), row = p.scroll_y / ch, view = static_cast<double>(p.y1 - p.text_y) / ch;
@@ -382,7 +383,7 @@ int App::minimap_wait_ms() const {
 void App::minimap_forget(const Doc& d) {
     if (!d.minimap) return;
     for (auto& [i, t] : d.minimap->tiles)
-        if (t.image) gpu_.image_drop(t.image);
+        if (t.image) gpu_->image_drop(t.image);
     d.minimap->tiles.clear();
 }
 

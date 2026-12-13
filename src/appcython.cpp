@@ -21,10 +21,10 @@ void App::cython_annotate() {
     fs_read(path, &text, 16u << 20);
     const std::string dir = cache_dir() + "/cython/" + std::to_string(std::hash<std::string>{}(path));
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string name = path.substr(path.rfind('/') + 1), stem = name.substr(0, name.rfind('.'));
     const std::string out_c = dir + "/" + stem + ".c", html = dir + "/" + stem + ".html";
-    fs_write(html, "", &err);
+    if (!fs_write(html, "", &err)) return notify("Cannot write " + html + ": " + err, 1);
     notify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
     host_run({}, {"sh", "-c", cython_command(path, text, out_c)}, parent_of(path), [this, path, name, html](int code, const std::string& out, const std::string& errs) {
         unnotify("Annotating " + name + " (cython -a)\xE2\x80\xA6");

@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 
 namespace blit {

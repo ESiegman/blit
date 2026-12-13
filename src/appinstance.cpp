@@ -9,8 +9,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "notify.hpp"
 #include "remote.hpp"
 #include "wake.hpp"

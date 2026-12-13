@@ -1,5 +1,6 @@
 #include "lsp.hpp"
 
+#include "shell.hpp"
 #include "remote.hpp"
 
 #include <algorithm>
@@ -18,9 +19,9 @@
 
 #include "cxxmodules.hpp"
 #include "finder.hpp"
+#include "process.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
-#include "spawn.hpp"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -30,7 +31,6 @@
 #include <fcntl.h>
 #include <ctime>
 #include <poll.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -253,19 +253,6 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
 
 namespace {
 
-#if !defined(_WIN32)
-// Has the child start in a folder: the call's name from macOS 26 on, the
-// older one before that and with glibc.
-inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
-#if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
-    return posix_spawn_file_actions_addchdir(fa, dir);
-#else
-    return posix_spawn_file_actions_addchdir_np(fa, dir);
-#endif
-}
-#endif
-
-
 // Whether clangd should be told of C++20 modules for a project: its
 // compile database (the folder's, else build/'s) builds them, and this
 // clangd (19 on) knows --experimental-modules-support (an older one stops
@@ -284,21 +271,20 @@ bool clangd_modules(const std::string& program, const std::string& root) {
     if (db.empty() || !cxx_compdb_has_modules(db)) return false;
     static std::mutex mu;
     static std::map<std::string, int> majors;
-    std::lock_guard l(mu);
-    auto it = majors.find(program);
-    if (it == majors.end()) {
-        std::string said;
-        std::string quoted = "'";  // (a quote in the path closed, given as \', and opened again)
-        for (const char c : program) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        if (FILE* p = popen((quoted + "' --version 2>&1").c_str(), "r")) {
-            char buf[512];
-            size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, p)) > 0) said.append(buf, n);
-            pclose(p);
-        }
-        it = majors.emplace(program, clangd_major(said)).first;
+    {
+        std::lock_guard l(mu);
+        if (const auto it = majors.find(program); it != majors.end()) return it->second >= 19;
     }
-    return it->second >= 19;
+    // (Asked with the lock let go: a slow clangd does not hold up the others'.)
+    ProcessSpec version;
+    version.argv = {program, "--version"};
+    version.err = Stdio::kOut;
+    std::string said;
+    if (process_run(version, &said, 10000) < 0) said.clear();
+    const int major = clangd_major(said);
+    std::lock_guard l(mu);
+    majors.emplace(program, major);
+    return major >= 19;
 }
 
 // clangd's background index as its command line has it: 0 not clangd, 1
@@ -1406,80 +1392,41 @@ struct Lsp::Conn::Worker {
             signal(SIGPIPE, SIG_IGN);
             return true;
         }
-        int in_pipe[2], out_pipe[2];
-        if (pipe(in_pipe) != 0) {
-            *why = "cannot create a pipe";
-            return false;
-        }
-        if (pipe(out_pipe) != 0) {
-            close(in_pipe[0]);
-            close(in_pipe[1]);
-            *why = "cannot create a pipe";
-            return false;
-        }
-        // Our ends must not be inherited by the server.
-        fcntl(in_pipe[1], F_SETFD, FD_CLOEXEC);
-        fcntl(out_pipe[0], F_SETFD, FD_CLOEXEC);
-
-        posix_spawn_file_actions_t fa;
-        posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_adddup2(&fa, in_pipe[0], 0);
-        posix_spawn_file_actions_adddup2(&fa, out_pipe[1], 1);
-        // What the server prints for people goes to its log in blit's cache
-        // ("Show the language server's log"), or to the file BLIT_LSP_LOG names.
-        const char* log = std::getenv("BLIT_LSP_LOG");
-        const std::string logp = log && *log ? std::string(log) : Lsp::log_path(c.server.name);
-        start_log(logp);
-        posix_spawn_file_actions_addopen(&fa, 2, logp.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-#if defined(__APPLE__) || defined(__GLIBC__)
-        spawn_chdir(&fa, c.root.c_str());
-#endif
-        posix_spawnattr_t attr;
-        spawn_attr_init(&attr);
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        // Everything else this program has open stays out of the server.
-        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#elif defined(__GLIBC__)
-        posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
-#endif
-
-        std::vector<char*> argv;
-        argv.push_back(c.program.data());
-        for (size_t i = 1; i < c.server.command.size(); ++i) argv.push_back(c.server.command[i].data());
+        ProcessSpec spec;
+        spec.argv.push_back(c.program);
+        for (size_t i = 1; i < c.server.command.size(); ++i) spec.argv.push_back(c.server.command[i]);
         // (A project that builds C++20 modules: clangd told so, where it is new enough.)
-        static std::string modules_flag = "--experimental-modules-support";
+        static const std::string modules_flag = "--experimental-modules-support";
         if (c.server.name == "clangd" && std::ranges::find(c.server.command, modules_flag) == c.server.command.end() && c.program.find('\'') == std::string::npos &&
             clangd_modules(c.program, c.root))
-            argv.push_back(modules_flag.data());
-        argv.push_back(nullptr);
+            spec.argv.push_back(modules_flag);
         std::vector<std::string> env_store;  // (blit's own, the project's over it, its PATH ours with the install folders)
         auto named = [](std::string_view e, std::string_view in) { return in.size() > e.find('=') && in.substr(0, e.find('=') + 1) == e.substr(0, e.find('=') + 1); };
         for (char** e = environ; e && *e; ++e)
             if (std::strncmp(*e, "PATH=", 5) != 0 && std::ranges::none_of(c.env, [&](const std::string& p) { return named(p, *e); })) env_store.emplace_back(*e);
         env_store.insert(env_store.end(), c.env.begin(), c.env.end());
         env_store.push_back("PATH=" + c.path_env);
-        std::vector<char*> envp;
-        for (std::string& e : env_store) envp.push_back(e.data());
-        envp.push_back(nullptr);
-
-        pid_t child = 0;
-        const int rc = posix_spawn(&child, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
-        posix_spawnattr_destroy(&attr);
-        posix_spawn_file_actions_destroy(&fa);
-        close(in_pipe[0]);
-        close(out_pipe[1]);
-        if (rc != 0) {
-            close(in_pipe[1]);
-            close(out_pipe[0]);
+        spec.env = &env_store;
+        spec.cwd = c.root;
+        spec.in = spec.out = Stdio::kPipe;
+        // What the server prints for people goes to its log in blit's cache
+        // ("Show the language server's log"), or to the file BLIT_LSP_LOG names.
+        const char* log = std::getenv("BLIT_LSP_LOG");
+        spec.log = log && *log ? std::string(log) : Lsp::log_path(c.server.name);
+        start_log(spec.log);
+        spec.err = Stdio::kAppend;
+        Process p;
+        if (!process_start(spec, &p)) {
+            const int rc = errno;
             // "No such file" about a file that is there means the program
             // it is a script for is not.
             *why = "cannot start " + c.program + ": " +
                    (rc == ENOENT && runnable(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
             return false;
         }
-        c.pid = child;
-        to_fd = in_pipe[1];
-        from_fd = out_pipe[0];
+        c.pid = p.pid;
+        to_fd = p.in;
+        from_fd = p.out;
         fcntl(to_fd, F_SETFL, fcntl(to_fd, F_GETFL) | O_NONBLOCK);
         fcntl(from_fd, F_SETFL, fcntl(from_fd, F_GETFL) | O_NONBLOCK);
         return true;
@@ -3362,11 +3309,8 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
 #else
     auto conn = std::make_shared<Conn>();
     int wake[2];
-    if (pipe(wake) != 0) return nullptr;
-    for (const int fd : wake) {
-        fcntl(fd, F_SETFD, FD_CLOEXEC);
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    }
+    if (!pipe_cloexec(wake)) return nullptr;
+    for (const int fd : wake) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     conn->wake_r = wake[0];
     conn->wake_w = wake[1];
     conn->server = server;
@@ -3546,12 +3490,19 @@ namespace {
 // descendants are noted, and a moment later (blit may have quit by then)
 // those that are still there and are MATLAB's are made to go.
 void reap_matlab(pid_t server) {
-    FILE* ps = popen("ps -A -o pid= -o ppid=", "r");
-    if (!ps) return;
+    ProcessSpec list;
+    list.argv = {"ps", "-A", "-o", "pid=", "-o", "ppid="};
+    std::string table;
+    if (process_run(list, &table, 5000) != 0) return;
     std::unordered_map<long, std::vector<long>> kids;
-    long pid = 0, ppid = 0;
-    while (std::fscanf(ps, "%ld %ld", &pid, &ppid) == 2) kids[ppid].push_back(pid);
-    pclose(ps);
+    for (size_t at = 0; at < table.size();) {
+        char* end = nullptr;
+        const long pid = std::strtol(table.c_str() + at, &end, 10);
+        const long ppid = std::strtol(end, &end, 10);
+        if (end == table.c_str() + at) break;
+        kids[ppid].push_back(pid);
+        at = static_cast<size_t>(end - table.c_str());
+    }
     std::vector<std::string> args{"/bin/sh", "-c",
                                   "( sleep 5; for p in \"$@\"; do ps -p \"$p\" -o command= 2>/dev/null | grep -qiE 'matlab|mathworks' && kill -9 \"$p\"; done ) "
                                   ">/dev/null 2>&1 </dev/null &",
@@ -3566,30 +3517,11 @@ void reap_matlab(pid_t server) {
         }
     }
     if (args.size() == 4) return;  // (none)
-    std::vector<char*> argv;
-    for (std::string& a : args) argv.push_back(a.data());
-    argv.push_back(nullptr);
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    posix_spawnattr_setpgroup(&attr, 0);  // (not blit's group: what ends it does not end this)
-#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
-#else
-    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP);
-#endif
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-#if !defined(POSIX_SPAWN_CLOEXEC_DEFAULT) && defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (blit's pipes not held open by it)
-#endif
-    pid_t sh = 0;
-    if (posix_spawn(&sh, "/bin/sh", &fa, &attr, argv.data(), environ) == 0) {
-        int status;
-        while (waitpid(sh, &status, 0) < 0 && errno == EINTR) {
-        }  // (the shell leaves at once, its child in the background)
-    }
-    posix_spawn_file_actions_destroy(&fa);
-    posix_spawnattr_destroy(&attr);
+    ProcessSpec later;
+    later.argv = std::move(args);
+    later.out = Stdio::kNull;
+    later.group = true;  // (not blit's group: what ends it does not end this)
+    (void)process_run(later, nullptr, 5000);  // (the shell leaves at once, its child in the background; if it could not start, nothing is reaped)
 }
 }  // namespace
 #endif
@@ -4009,7 +3941,7 @@ std::string Lsp::uri_path(std::string_view uri) {
     return uri_to_path(uri);
 }
 bool Lsp::can_references() const { return asked_doc(caps_references); }
-bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[kind]); }
+bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[static_cast<u8>(kind)]); }
 bool Lsp::can_highlight() const { return asked_doc(caps_highlight); }
 bool Lsp::can_hierarchy(bool types) const { return asked_doc(types ? caps_types : caps_calls); }
 bool Lsp::can_outline() const { return asked_doc(caps_outline); }
@@ -4207,7 +4139,7 @@ void Lsp::places(u64 offset, PlaceKind kind) {
     if (!can_place(kind)) return;
     static const char* const kMethods[] = {"textDocument/implementation", "textDocument/typeDefinition", "textDocument/declaration", "textDocument/definition"};
     place_kind_ = kind;
-    ask(asked_doc(kPlaceCaps[kind]), kMethods[kind], offset, kInPlaces, {}, &place_id_);
+    ask(asked_doc(kPlaceCaps[static_cast<u8>(kind)]), kMethods[static_cast<u8>(kind)], offset, kInPlaces, {}, &place_id_);
 }
 
 void Lsp::highlight(u64 offset) {

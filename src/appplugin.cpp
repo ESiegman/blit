@@ -22,8 +22,11 @@
 #include <cstdlib>
 
 #include "applua.hpp"
+#include "git.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
 #include "uipaint.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -1393,7 +1396,7 @@ bool App::context_pick(std::string_view label) {
 // is selected), and what is done to the text there and the plugins' items.
 void App::editor_context(float mx, float my) {
     Doc& d = *pane_->doc;
-    if (d.term || d.prof || d.loading || d.wave || d.sch || d.image || d.pdf || d.table) return;  // (text only: those have their own clicks)
+    if (d.drawn_over() || d.loading || d.sch) return;  // (text only: those have their own clicks)
     Editor& ed = d.ed;
     const u64 off = offset_at_point(mx, my);
     u64 lo = ed.sel_min(), hi = ed.sel_max();
@@ -1412,7 +1415,7 @@ void App::editor_context(float mx, float my) {
     if (writable) own("Paste");
     own("Select all");
     bool server_ready = false;
-    if (lsp_.server_of(d.id, &server_ready) && server_ready) {
+    if (lsp_->server_of(d.id, &server_ready) && server_ready) {
         items.push_back({});
         own("Show what this is");
         own("Go to the definition");
@@ -1425,7 +1428,7 @@ void App::editor_context(float mx, float my) {
         }
     }
     if (writable) vim_attach(), vim_language();  // (its comment syntax: the language's)
-    if (writable && !vim_.comment_left.empty()) {
+    if (writable && !vim_->comment_left.empty()) {
         if (items.empty() || !items.back().label.empty()) items.push_back({});
         own("Comment or uncomment the lines");
     }

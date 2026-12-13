@@ -12,7 +12,7 @@
 #include <set>
 #include <thread>
 
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"

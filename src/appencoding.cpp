@@ -8,7 +8,7 @@
 // Latin-1 cannot hold every character: a save that would lose one is
 // refused, and says so.
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 
@@ -64,7 +64,7 @@ bool App::encoding_write(Doc& d, std::string* err, unsigned flags) {
 void App::encoding_pick() {
     Doc& d = *pane_->doc;
     if (d.ed.path.empty() && d.ed.buf.size() == 0) return notify("The tab in front has no file");
-    if (d.read_only || d.term || d.image || d.pdf || d.table || d.hex) return notify("The tab in front is not a text file");
+    if (d.read_only || d.drawn_over() || d.hex) return notify("The tab in front is not a text file");
     std::vector<std::string> rows;
     for (const Encoding e : kEncodings) rows.push_back(std::string("Save as ") + encoding_name(e) + (static_cast<u8>(e) == d.encoding ? "  (now)" : ""));
     const bool on_disk = !d.ed.path.empty() && !is_remote(d.ed.path) && fs_kind(d.ed.path) == 1;

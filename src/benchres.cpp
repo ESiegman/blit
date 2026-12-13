@@ -7,11 +7,11 @@
 #include <map>
 #include <sstream>
 #if !defined(_WIN32)
-#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
 #include "json.hpp"
+#include "process.hpp"
 
 namespace blit {
 
@@ -242,18 +242,12 @@ int bench_bisect(int argc, char** argv) {
     std::printf("bench: not on Windows\n");
     return kSkip;
 #else
-    const pid_t pid = ::fork();
-    if (pid < 0) return kSkip;
-    if (pid == 0) {
-        ::execvp(argv[4], argv + 4);
-        std::perror(argv[4]);
-        ::_exit(127);
-    }
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0) {
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        std::printf("bench: the run failed (%d): skipped\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    ProcessSpec run;
+    run.argv.assign(argv + 4, argv + argc);
+    run.in = run.out = run.err = Stdio::kInherit;
+    const int status = process_run(run, nullptr, 0);
+    if (status != 0) {
+        std::printf("bench: the run failed (%d): skipped\n", status);
         return kSkip;
     }
 #endif

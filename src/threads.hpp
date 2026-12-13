@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <functional>
 
+#include "compat.hpp"
+
 namespace blit {
 
 // How many threads the machine runs at once (at least 1).
@@ -11,7 +13,7 @@ unsigned cores();
 
 // Runs `work` on `count` threads at once, this one among them, and returns
 // when every one of them has.
-void on_threads(unsigned count, std::function_ref<void()> work);
+void on_threads(unsigned count, function_ref<void()> work);
 
 // A thread with a stack as large as asked: a thread made by std::thread has
 // the system's (512 KB on macOS), which work walking deep trees runs out of.

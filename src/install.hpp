@@ -81,51 +81,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
 std::string install_run(const InstallPlan& p, const InstallHost& h, const std::function<void(std::string_view)>& on_line,
                         const std::function<std::optional<std::string>()>& ask, std::stop_token stop);
 
-// The folder of blit's own venv for a program there ("$HOME/.local/share/blit/venvs/NAME"),
-// as a shell word that expands there.
-inline std::string install_venv(std::string_view program) { return "\"$HOME/.local/share/blit/venvs/" + std::string(program) + "\""; }
-
-// What runs a ROCm tool there (sh -c this, "sh", then its words): ROCm's
-// own folder after the PATH, and for rocprof-compute blit's venv of its
-// packages first, where blit made one, and ROCm's version where ROCm 10's
-// layout keeps it (core-N.M/.info, not /opt/rocm/.info, which rocprof-compute
-// reads; else ROCM_VER says it).
-inline std::string rocm_tool_shell(bool compute) {
-    std::string s = "PATH=\"${PATH:-/usr/bin:/bin}:/opt/rocm/bin\"; ";
-    if (compute) {
-        s += "v=" + install_venv("rocprof-compute") + "/bin; [ -x \"$v/python3\" ] && PATH=\"$v:$PATH\"; ";
-        s += "[ -d /opt/rocm/.info ] || [ -n \"$ROCM_VER\" ] || for f in /opt/rocm/core*/.info/version; do [ -r \"$f\" ] && { ROCM_VER=$(head -n1 \"$f\"); export ROCM_VER; break; }; done; ";
-    }
-    return s + "export PATH; exec \"$@\"";
-}
-
-// rocprof-compute's check of its Python packages, failed: "The 'X==1.2'
-// package was not found in the current execution environment", "the
-// 'X==1.2' distribution does not meet version requirements".
-inline bool rocprof_compute_python_missing(std::string_view text) {
-    return text.find("package was not found in the current execution environment") != std::string_view::npos ||
-           text.find("does not meet version requirements to use rocprofiler-compute") != std::string_view::npos;
-}
-// Said so ("rocprof-compute's Python packages are not installed on lab
-// (plotext, plotille)"), and noted to be offered (missing.hpp).
-inline std::string rocprof_compute_python_text(std::string_view text, const std::string& host) {
-    missing_note("rocprof-compute:python", host);
-    std::vector<std::string> names;
-    for (size_t at = text.find('\''); at != std::string_view::npos; at = text.find('\'', at)) {
-        const size_t end = text.find('\'', at + 1);
-        if (end == std::string_view::npos) break;
-        std::string pin(text.substr(at + 1, end - at - 1));
-        at = end + 1;
-        const size_t eq = pin.find("==");
-        if (eq == std::string::npos || pin.find(' ') != std::string::npos) continue;
-        pin.resize(eq);
-        bool have = false;
-        for (const std::string& n : names) have = have || n == pin;
-        if (!have) names.push_back(pin);
-    }
-    std::string list;
-    for (const std::string& n : names) list += (list.empty() ? "" : ", ") + n;
-    return "rocprof-compute's Python packages are not installed on " + machine_name(host) + (list.empty() ? "" : " (" + list + ")");
-}
+// (install_venv, rocm_tool_shell and rocprof-compute's missing packages:
+// missing.hpp, which the profiler, below this file's library, uses too.)
 
 }  // namespace blit

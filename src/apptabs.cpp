@@ -6,7 +6,10 @@
 #include <cstring>
 #include <ctime>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
+#include "git.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
 #include "look.hpp"
@@ -106,7 +109,7 @@ bool App::find_open(const std::string& full, Pane** pane, size_t* index) const {
 // Runs fn once for every open file (once, however many splits show it),
 // with that file standing as the one in front of the focused split while
 // it runs.
-void App::for_each_doc(std::function_ref<void()> fn) {
+void App::for_each_doc(function_ref<void()> fn) {
     Pane* const focused = pane_;
     std::vector<const Doc*> seen;
     for (const std::unique_ptr<Pane>& p : panes_) {
@@ -187,7 +190,7 @@ void App::views_edited(Doc& d, u64 start, u64 old_end, u64 new_end) {
 // What can show in two splits at once: a file's text. (A terminal, a
 // profile, a preview, a picture or a PDF has one view, with state of its own.)
 bool App::shareable(const Doc& d) const {
-    return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.gitview && d.title.empty() && !d.ed.path.empty();
+    return d.has_own_text() && !d.gitview && d.title.empty() && !d.ed.path.empty();
 }
 
 // Shows, in the focused split, a file another split shows: the same
@@ -367,7 +370,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     if (pane_->docs.size() == 1) {
         const Doc& d = *pane_->doc;
-        if (d.ed.path.empty() && d.ed.buf.size() == 0 && !d.term && !d.prof && d.title.empty()) {  // (an empty file already)
+        if (d.ed.path.empty() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty()) {  // (an empty file already)
             if (quit_if_last) running_ = false;
             return true;
         }

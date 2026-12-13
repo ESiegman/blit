@@ -25,6 +25,11 @@ programs plugins run.
 
 ## Layout
 
+[layout.md](layout.md) lists every module in src/, under the library it
+is compiled into, with what its first comment says it is (written by
+`.github/ci/layout.py build-debug`, and checked current in CI). The main
+ones:
+
 ```
 src/buffer.*    piece tree, loading, saving
 src/editor.*    cursor, selection, movement, edits, undo
@@ -51,6 +56,9 @@ src/highlight.hpp  style runs, shared between the worker and the renderer
 src/match.*     Lua-pattern and regex matchers for query predicates
 src/grid.*      visible text -> cell grid
 src/render.*    a frame: the cells of each view and box, the uniforms and the draws
+src/frame.hpp   what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
+src/process.*   starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
+src/compat.hpp  stand-ins for the newest compiler and library (function_ref, #embed), so that clang tools on an older system can read the code
 src/gpu.h       the GPU interface (C): window or offscreen image, atlas, cells, draws
 src/gpu_metal.m the Metal side (Objective-C, built by Apple's clang)
 src/gpu_vulkan.cpp  the Vulkan side (Linux): the window's swapchain or an offscreen image, the pipelines and their cache
@@ -109,7 +117,8 @@ src/engine.*    engines run with no terminal tab, here or on another machine: pi
 src/buildprogress.cpp  a flash's or an FPGA load's progress read from its engine's output (each engine's shapes as a table), for the Run button and the task's row
 src/applua.cpp  scripts: the Lua state, mappings, commands, events, timers, plugins, boxes and messages
 src/luaapi.cpp  the functions scripts call (the table `blit`, all of it C++: blit ships no Lua of its own)
-src/applua.hpp  what those two share: helpers, the events, the state kept for scripts
+src/applua.hpp  what the Lua code shares: Lua's headers and helpers over them
+src/scripthooks.hpp  the scripts' state and events as the rest of App sees them (no Lua)
 src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
 src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
 src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
@@ -133,6 +142,19 @@ shaders/        GLSL sources (grid: the text; popup: boxes over it; image: pictu
 bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
+
+The app*.cpp files are App's methods, one file per feature, all declared
+in app.hpp. A feature can instead be a class of its own: it owns its
+state and its methods, and reaches the rest of blit only through AppCore
+(src/appcore.hpp: what the user is told, the folders worked in, the file
+in front, running a command, opening a page, a tab or a choice, the
+build's problems, the main thread's queue), which App lends it
+(App::Lent, src/appcore.cpp). Its header (src/appulp.hpp,
+src/appspice.hpp, src/appwokwi.hpp, src/appmutation.hpp,
+src/appkicad.hpp) does not include app.hpp, so a change to App rebuilds
+none of them. A feature moved out of App adds itself to App::Features and
+an accessor beside the others. Work a worker hands to the main thread goes
+through App::main_ (src/mainqueue.hpp), or a feature's own inbox.
 
 ## Shaders and GPU backends
 

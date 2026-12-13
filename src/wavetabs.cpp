@@ -30,6 +30,7 @@
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
 // what is asked of it is WaveTabs::Host (wavetabs.hpp).
 #include "json.hpp"
+#include "strutil.hpp"
 #include "wavetabs.hpp"
 #include "wavevirtual.hpp"
 
@@ -99,10 +100,7 @@ std::string fit_middle(std::string_view s, u32 cols) {
     return head + fit_text(s, cols / 2 + 1, true);  // (an ellipsis, and its end)
 }
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string size_text(u64 bytes) {
     char b[32];
@@ -549,8 +547,9 @@ struct WaveTabs::Impl {
             r.stamp = op.stamp;
             if (op.write) {
                 std::string err;
-                fs_mkdirs(parent_of(op.path), &err);
-                fs_write(op.path, op.text, &err);
+                // (The view's state, kept as it changes for the next time the dump is opened: a failure
+                // loses only that.)
+                if (fs_mkdirs(parent_of(op.path), &err)) (void)fs_write(op.path, op.text, &err);
             } else if (op.stamp) {
                 r.when = fs_remote_stamp(op.path);
             } else {
@@ -700,7 +699,7 @@ std::string scratch_dir() {
     const std::string base = cache_dir();
     const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
     std::string made;
-    fs_mkdirs(dir, &made);
+    (void)fs_mkdirs(dir, &made);  // (what is made in it says if this failed)
     return dir;
 }
 
@@ -3188,15 +3187,6 @@ std::vector<std::string> WaveTabs::var_paths(const WaveView& v) {
     std::shared_lock lock(v.wave->mu);
     out.reserve(v.wave->vars.size());
     for (u32 i = 0; i < v.wave->vars.size(); ++i) out.push_back(v.wave->path(i));
-    return out;
-}
-
-std::vector<std::string> WaveTabs::var_names(const WaveView& v) {
-    std::vector<std::string> out;
-    if (!v.started) return out;
-    std::shared_lock lock(v.wave->mu);
-    out.reserve(v.wave->vars.size());
-    for (const WaveVar& var : v.wave->vars) out.push_back(var.name);
     return out;
 }
 

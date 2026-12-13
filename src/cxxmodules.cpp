@@ -1,5 +1,6 @@
 // (cxxmodules.hpp)
 #include "cxxmodules.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -14,11 +15,7 @@ namespace {
 
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == ':'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // The text with its comments blanked (lines kept).
 std::string uncommented(std::string_view t) {

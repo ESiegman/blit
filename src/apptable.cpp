@@ -11,11 +11,13 @@
 #include <mutex>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "compute.hpp"
 #include "engine.hpp"
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "render.hpp"
 #include "table.hpp"
 #include "tabletabs.hpp"
 #include "tfevents.hpp"
@@ -28,7 +30,7 @@ struct App::Tables final : TableTabs::Host {
     App& app;
     TableTabs tabs;
 
-    explicit Tables(App& a) : app(a), tabs(*this, a.gpu_) {}
+    explicit Tables(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }
@@ -188,8 +190,7 @@ void App::tensorboard_open(const std::string& chosen) {
             csv = tf_table_csv(runs);
             wrote = fs_mkdirs(parent_of(out), &err) && fs_write(out, csv, &err);
         }
-        std::lock_guard lock(later_mu_);
-        later_.push_back([this, dir, out, files, runs = runs.size(), wrote, why, err] {
+        main_.post([this, dir, out, files, runs = runs.size(), wrote, why, err] {
             --copies_;
             if (!files) return notify("No TensorBoard events files in " + dir, 1);
             if (!runs) return notify("No scalars in TensorBoard's logs in " + dir + (why.empty() ? std::string() : " (" + why + ")"), 1);
@@ -200,7 +201,6 @@ void App::tensorboard_open(const std::string& chosen) {
             table_open(out);
             notify(std::to_string(runs) + (runs == 1 ? " run" : " runs") + " read: p plots a column, a Ctrl+V block several");
         });
-        post_wake(Wake::kRemote);
     });
 }
 
@@ -421,10 +421,7 @@ std::string compute_said(const std::string& text) {
     return out.empty() ? last : out;
 }
 
-std::string base_of(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_of(const std::string& path) { return std::string(path_base(path)); }
 
 // A workload folder's name: its parent's (".../saxpy-2026-12-01-142233/workload").
 std::string workload_name(const std::string& folder) {

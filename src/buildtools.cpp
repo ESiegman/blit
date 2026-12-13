@@ -8,6 +8,7 @@
 // What names no file is placed at the tool's name ("ld", "yosys"): listed,
 // with nowhere to go.
 #include "buildscan.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -24,11 +25,7 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool upper(char c) { return c >= 'A' && c <= 'Z'; }
 bool lower(char c) { return c >= 'a' && c <= 'z'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 // The digits at s[*at] as a number, *at moved past them; false if there are none.
 bool number_at(std::string_view s, size_t* at, u32* n) {

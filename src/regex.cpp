@@ -2460,7 +2460,6 @@ VimRegex::~VimRegex() = default;
 
 bool VimRegex::multiline() const { return prog_ && prog_->multiline; }
 bool VimRegex::has_zs() const { return prog_ && prog_->zs; }
-bool VimRegex::can_be_empty() const { return prog_ && prog_->empty; }
 bool VimRegex::backtracks() const { return prog_ && prog_->backtrack; }
 const std::string& VimRegex::required() const {
     static const std::string none;

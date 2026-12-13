@@ -223,7 +223,7 @@ bool App::json_busy() const { return json_ui_ && json_ui_->working; }
 // "Show as a tree": the JSON file in front (its text as it is now).
 void App::json_tree_open() {
     Doc* d = pane_->doc;
-    if (!d || d->term || d->table || d->image || d->pdf || d->jtree) return notify(d && d->jtree ? "Already a JSON tree" : "No JSON file in front", d && d->jtree ? 0 : 1);
+    if (!d || d->drawn_over() || d->jtree) return notify(d && d->jtree ? "Already a JSON tree" : "No JSON file in front", d && d->jtree ? 0 : 1);
     const std::string path = d->ed.path;
     if (!path.ends_with(".json") && !path.ends_with(".geojson") && !path.ends_with(".ipynb") && file_language() != "json") return notify("Not a JSON file", 1);
     std::string text = d->ed.buf.text(0, d->ed.buf.size());

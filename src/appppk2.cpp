@@ -232,7 +232,7 @@ void App::ppk2_start(bool source, int mv) {
     if (!fs_mkdirs(out_dir, &why)) return notify("Cannot make " + out_dir + ": " + why, 1);
     static u32 made = 0;
     const std::string path = out_dir + "/ppk2-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-    fs_write(path, "", &why);  // (empty: the tab waits for its header)
+    if (!fs_write(path, "", &why)) return notify("Cannot write " + path + ": " + why, 1);  // (empty: the tab waits for its header)
     if (!ppk2_) ppk2_ = std::make_shared<Ppk2Ui>();
     Ppk2Ui& u = *ppk2_;
     if (!u.jobs) u.jobs = std::make_unique<Jobs>();

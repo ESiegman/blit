@@ -6,7 +6,7 @@
 //
 // A tab's view (ImageView) is the app's to keep, with its tab; it is opaque
 // to it, and given back here to be drawn and asked.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <memory>

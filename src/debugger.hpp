@@ -8,7 +8,8 @@
 // logic; the app around it (appdebug.cpp) has the tabs, the splits, the
 // editor and the frame, and is the Host: what the debugger asks of the rest
 // of blit. What its debuggers say wakes the main loop as Wake::kDebug.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <stop_token>
@@ -35,6 +36,24 @@ struct TextBox;
 namespace json {
 class Value;
 }
+
+struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
+    std::string name, value, type;
+    i64 ref = 0, named = 0;
+    u64 addr = 0;
+    bool unreadable = false;  // the debugger could not read it: `value` says why
+    i64 indexed = 0;          // how many elements it has (an array's: DAP's indexedVariables)
+    // A row of `ref`'s elements, not a member: [chunk, chunk + chunk_count),
+    // read when it is opened (an array's of more than a hundred).
+    i64 chunk = -1, chunk_count = 0;
+    std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
+};
+
+struct DebugProbeNote {
+    u64 line;
+    u32 col;
+    std::string text;
+};
 
 class Debugger {
 public:
@@ -228,17 +247,7 @@ public:
     // it printed.
     void debug_shell(const std::string& dir, std::string cmd, int ms, std::function<void(bool, const std::string&)> then);
     // A board's stop at a fault (fault.hpp): read, named, reported.
-    struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
-        std::string name, value, type;
-        i64 ref = 0, named = 0;
-        u64 addr = 0;
-        bool unreadable = false;  // the debugger could not read it: `value` says why
-        i64 indexed = 0;          // how many elements it has (an array's: DAP's indexedVariables)
-        // A row of `ref`'s elements, not a member: [chunk, chunk + chunk_count),
-        // read when it is opened (an array's of more than a hundred).
-        i64 chunk = -1, chunk_count = 0;
-        std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
-    };
+    // (DebugVar: before the class, so that app.hpp can name it without this header.)
     // `ref`'s members; an array's (`indexed` elements) more than a hundred
     // given as rows of them (DebugVar::chunk), each read when opened by
     // asking for that range (start, count).
@@ -292,11 +301,7 @@ public:
     void debug_probe_marks(std::span<const View> views);
     std::string debug_probe_dump();
     // The probes' notes in view vi as last drawn: each one's line, column and words ("â " first, as put).
-    struct ProbeNote {
-        u64 line;
-        u32 col;
-        std::string text;
-    };
+    using ProbeNote = DebugProbeNote;
     std::vector<ProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
     void debug_live_trigger();         // "Set the live watch's trigger..."

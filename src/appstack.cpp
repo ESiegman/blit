@@ -15,6 +15,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -294,7 +295,7 @@ void App::stack_fill(i64 at) {
 bool App::stack_key(const SDL_KeyboardEvent& k) {
     if (!stackui_ || !stackui_->doc || pane_->doc->id != stackui_->doc || !stackui_->graph) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     StackUi& ui = *stackui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

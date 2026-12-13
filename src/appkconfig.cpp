@@ -19,6 +19,7 @@
 #include "kconfig.hpp"
 #include "remote.hpp"
 #include "rtt.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -261,7 +262,7 @@ void App::kconfig_set(u32 item, const KcValue& v) {
 bool App::kconfig_key(const SDL_KeyboardEvent& k) {
     if (!kcui_ || !kcui_->doc || pane_->doc->id != kcui_->doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     KcUi& ui = *kcui_;
     if (!ui.menus) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;

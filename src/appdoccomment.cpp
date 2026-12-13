@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "docstub.hpp"
 #include "vim.hpp"
 
@@ -15,12 +16,7 @@ namespace blit {
 
 namespace {
 
-std::string trimmed(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trimmed(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 std::string line_text(const Editor& ed, u64 l) { return ed.buf.text(ed.buf.line_start(l), ed.line_end(l) - ed.buf.line_start(l)); }
 
@@ -72,10 +68,10 @@ std::string python_body(const Editor& ed, u64 from, size_t indent) {
 bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
+    if (d.read_only || d.vendor_locked() || d.drawn_over() || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
     const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
     if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
@@ -113,7 +109,7 @@ bool App::doc_comment_key(const SDL_KeyboardEvent& k) {
 void App::doc_comment_insert() {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.term || d.image || d.pdf || d.table) return notify("Not in a file of code", 1);
+    if (d.read_only || d.drawn_over()) return notify("Not in a file of code", 1);
     const std::string lang = file_language();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;

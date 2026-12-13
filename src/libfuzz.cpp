@@ -1,4 +1,5 @@
 #include "libfuzz.hpp"
+#include "shell.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -7,12 +8,6 @@
 namespace blit {
 
 namespace {
-
-std::string q(const std::string& s) {
-    std::string o = "'";
-    for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return o + "'";
-}
 
 u64 num_after(std::string_view l, std::string_view key) {
     const size_t at = l.find(key);
@@ -36,19 +31,19 @@ std::string fuzz_command(const FuzzRun& r) {
     if (r.kind == FuzzKind::kAfl) {
         // (afl-fuzz needs a file to start from: one byte, when the corpus has none.)
         c += "if ! command -v afl-fuzz >/dev/null 2>&1; then echo 'AFL++ is not installed (afl-fuzz)'; (exit 127); else ";
-        c += "[ -n \"$(ls -A " + q(r.corpus) + ")\" ] || printf 0 > " + q(r.corpus + "/seed") + "; ";
-        c += "AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_NO_UI=1 afl-fuzz -i " + q(r.corpus) + " -o " + q(r.artifacts);
+        c += "[ -n \"$(ls -A " + sh_quote(r.corpus) + ")\" ] || printf 0 > " + sh_quote(r.corpus + "/seed") + "; ";
+        c += "AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_NO_UI=1 afl-fuzz -i " + sh_quote(r.corpus) + " -o " + sh_quote(r.artifacts);
         if (r.seconds > 0) c += " -V " + std::to_string(r.seconds);
-        c += " -- " + q(r.binary) + "; fi";
+        c += " -- " + sh_quote(r.binary) + "; fi";
     } else {
-        c += q(r.binary) + " -artifact_prefix=" + q(r.artifacts + "/") + " -print_final_stats=1";
+        c += sh_quote(r.binary) + " -artifact_prefix=" + sh_quote(r.artifacts + "/") + " -print_final_stats=1";
         if (r.seconds > 0) c += " -max_total_time=" + std::to_string(r.seconds);
         if (r.jobs > 1) c += " -fork=" + std::to_string(r.jobs) + " -ignore_crashes=1";
-        c += " " + q(r.corpus);
-        if (!r.seeds.empty()) c += " " + q(r.seeds);
+        c += " " + sh_quote(r.corpus);
+        if (!r.seeds.empty()) c += " " + sh_quote(r.seeds);
     }
     // (Its status kept past tee, which sh's pipes would give instead.)
-    return "mkdir -p " + q(r.artifacts) + " " + q(r.corpus) + " && { " + c + "; echo $? > " + q(r.log + ".status") + "; } 2>&1 | tee " + q(r.log) + "; exit \"$(cat " + q(r.log + ".status") + ")\"";
+    return "mkdir -p " + sh_quote(r.artifacts) + " " + sh_quote(r.corpus) + " && { " + c + "; echo $? > " + sh_quote(r.log + ".status") + "; } 2>&1 | tee " + sh_quote(r.log) + "; exit \"$(cat " + sh_quote(r.log + ".status") + ")\"";
 }
 
 std::vector<FuzzSample> fuzz_samples(std::string_view log) {

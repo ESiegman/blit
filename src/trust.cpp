@@ -54,8 +54,8 @@ std::map<std::string, std::string> read_trusted() {
 void write_trusted(const std::map<std::string, std::string>& all) {
     std::string text, err;
     for (const auto& [folder, hash] : all) text += folder + (hash.empty() ? "" : "\t" + hash) + "\n";
-    fs_mkdirs(cache_dir(), &err);
-    fs_write(cache_dir() + "/trusted-folders", text, &err);
+    (void)fs_mkdirs(cache_dir(), &err);  // (not remembered: the folder is asked about again next time)
+    (void)fs_write(cache_dir() + "/trusted-folders", text, &err);
 }
 
 bool inside(const std::string& root, const std::map<std::string, std::string>& all) {

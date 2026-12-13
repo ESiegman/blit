@@ -60,7 +60,6 @@ public:
     bool ignore_case() const { return icase_; }
     bool multiline() const;     // a match may take in a line break
     bool has_zs() const;        // a match may start after where it began (\zs)
-    bool can_be_empty() const;  // something matches nothing (x*, ^)
     // A piece of plain text every match has (for a search elsewhere to
     // narrow the files down): empty if there is none.
     const std::string& required() const;

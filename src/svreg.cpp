@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 
+#include "strutil.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
@@ -20,12 +21,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string trim(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // A number as the files write one: 16, 0x10, 0b101, 'h10, 8'h10, 8'd16 (_ allowed).
 bool number(std::string_view raw, u64* v) {

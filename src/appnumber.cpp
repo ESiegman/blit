@@ -6,6 +6,7 @@
 // and binary, Enter putting the one chosen in at the cursor.
 #include "app.hpp"
 #include "calc.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -19,7 +20,7 @@ bool c_like(const std::string& lang) {
 
 std::vector<std::string> App::number_hover(u64 off) const {
     const Doc& d = *pane_->doc;
-    if (d.term || d.image || d.pdf || d.table || d.wave || off >= d.ed.buf.size()) return {};
+    if (d.drawn_over() || off >= d.ed.buf.size()) return {};
     const u64 line = d.ed.buf.line_of(off), ls = d.ed.buf.line_start(line), le = d.ed.line_end(line);
     if (le - ls > 4096) return {};
     const std::string text = d.ed.buf.text(ls, le - ls);
@@ -63,8 +64,8 @@ void App::calc_open(const std::string& expr) {
             if (!d || d != pane_->doc || i < 0 || static_cast<size_t>(i) >= rows.size() || d->read_only) return;
             if (cfg_.modal) {
                 vim_attach();
-                vim_.set_register('"', rows[static_cast<size_t>(i)], false);
-                vim_.keys(d->ed, vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace ? "<C-r>\"" : "p");
+                vim_->set_register('"', rows[static_cast<size_t>(i)], false);
+                vim_->keys(d->ed, vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace ? "<C-r>\"" : "p");
                 vim_after(Vim::kHandled);
             } else {
                 d->ed.insert(rows[static_cast<size_t>(i)]);

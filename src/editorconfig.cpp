@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdlib>
 
+#include "strutil.hpp"
 #include "fsio.hpp"
 
 namespace blit {
@@ -16,11 +17,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // The brace that closes the one at `open` (nested ones skipped), else npos.
 size_t closing(std::string_view g, size_t open) {

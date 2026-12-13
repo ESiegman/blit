@@ -108,8 +108,8 @@ FpgaRead read_results(const FpgaLook& l) {
     FpgaResults was;
     const bool before = fs_read(kept, &was_text) && fpga_results_parse(was_text, &was) && !was.empty();
     if (fs_mkdirs(cache_dir() + "/results", &err)) {
-        if (before) fs_write(kept.substr(0, kept.size() - 5) + ".before.json", was_text, &err);
-        fs_write(kept, fpga_results_json(r), &err);
+        if (before) (void)fs_write(kept.substr(0, kept.size() - 5) + ".before.json", was_text, &err);  // (a cache, as below)
+        (void)fs_write(kept, fpga_results_json(r), &err);  // (a cache, for "what changed since": the results are shown either way)
     }
     out.words = fpga_results_words(r, before ? &was : nullptr);
     out.page = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name);

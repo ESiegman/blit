@@ -14,6 +14,7 @@
 #include "buffer.hpp"
 #include "callorder.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
 #include "syntax.hpp"
 #include "tests.hpp"
@@ -210,7 +211,7 @@ void App::review_calls_show(const std::string& rev) {
                 reviews()[root] = std::move(shown);
                 std::string err;
                 const std::string dir = project_state(root, "git");
-                fs_mkdirs(dir, &err);
+                (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
                 const std::string path = dir + "/review-in-call-order.md";
                 if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
                 reread_written(path, md);
@@ -241,7 +242,7 @@ void App::review_calls_mark() {
         if (!done.erase(key)) done.insert(key);
         std::string text, err;
         for (const std::string& k : done) text += k + "\n";
-        fs_mkdirs(project_state(root, "git"), &err);
+        (void)fs_mkdirs(project_state(root, "git"), &err);  // (what is made in it says if this failed)
         if (!fs_write(path, text, &err)) return notify("Could not write " + path + ": " + err, 1);
         review_calls_show(r->second.rev);
     });

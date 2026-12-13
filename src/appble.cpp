@@ -12,7 +12,6 @@
 // ~/.local/share/blit/ble/ each time it starts it. The helper speaks JSON
 // lines out, and takes commands a line each on its input.
 
-#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -28,6 +27,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "missing.hpp"
+#include "process.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -276,26 +276,15 @@ void App::ble_connect(const std::string& addr, const std::string& name) {
     ble_.reset();  // (one device at a time: the last one let go)
     auto u = std::make_shared<BleUi>();
     u->addr = addr, u->name = name, u->tab = tab;
-    int in[2], out[2];
-    if (::pipe(in) != 0 || ::pipe(out) != 0) return notify("BLE: no pipes", 1);
     const std::string script = helper_dir() + "/blit_ble.py";
-    const pid_t pid = ::fork();
-    if (pid == 0) {
-        ::dup2(in[0], 0), ::dup2(out[1], 1);
-        ::close(in[0]), ::close(in[1]), ::close(out[0]), ::close(out[1]);
-        ::execl(python.c_str(), python.c_str(), "-u", script.c_str(), "connect", addr.c_str(), static_cast<char*>(nullptr));
-        ::_exit(127);
-    }
-    ::close(in[0]), ::close(out[1]);
-    if (pid < 0) {
-        ::close(in[1]), ::close(out[0]);
-        return notify("BLE: could not start its helper", 1);
-    }
-    ::fcntl(in[1], F_SETFD, FD_CLOEXEC);
-    ::fcntl(out[0], F_SETFD, FD_CLOEXEC);
-    u->pid = pid, u->to = in[1];
+    ProcessSpec spec;
+    spec.argv = {python, "-u", script, "connect", addr};
+    spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kInherit;
+    Process p;
+    if (std::string why; !process_start(spec, &p, &why)) return notify("BLE: could not start its helper: " + why, 1);
+    u->pid = p.pid, u->to = p.in;
     std::weak_ptr<BleUi> w = u;
-    u->reader = std::thread([w, fd = out[0]] {
+    u->reader = std::thread([w, fd = p.out] {
         std::string buf;
         char chunk[4096];
         for (;;) {

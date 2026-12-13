@@ -49,9 +49,6 @@ enum class VarKind : u8 {
     kSupply0, kSupply1, kTri, kTriAnd, kTriOr, kTriReg, kTri0, kTri1, kWAnd, kWOr, kUWire,
     kOther,
 };
-
-// As the dump says them ("module", "reg"); kOther as "other".
-std::string_view scope_kind_name(ScopeKind k);
 std::string_view var_kind_name(VarKind k);
 
 struct WaveScope {

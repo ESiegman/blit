@@ -7,7 +7,7 @@
 
 #include <cstdlib>
 
-#include "app.hpp"
+#include "appulp.hpp"
 #include "elf.hpp"
 #include "espparts.hpp"
 #include "fsio.hpp"
@@ -15,11 +15,11 @@
 
 namespace blit {
 
-bool App::ulp_read(UlpReport* r) {
-    const std::string root = fs_root();
+bool UlpFeature::read(UlpReport* r) {
+    const std::string root = core_.work_root();
     std::string sdk;
     if (root.empty() || !fs_read(root + "/sdkconfig", &sdk, 1 << 20)) {
-        notify("No sdkconfig here: open an ESP-IDF project's folder (and build it once)", 1);
+        core_.notify("No sdkconfig here: open an ESP-IDF project's folder (and build it once)", 1);
         return false;
     }
     r->kind = ulp_kind(sdk);
@@ -59,11 +59,11 @@ bool App::ulp_read(UlpReport* r) {
     return true;
 }
 
-void App::ulp_show() {
+void UlpFeature::show() {
     UlpReport r;
-    if (!ulp_read(&r)) return;
+    if (!read(&r)) return;
     // The main core's sources: the project's components, the ULP's own left out.
-    const std::string root = fs_root();
+    const std::string root = core_.work_root();
     std::vector<std::pair<std::string, std::string>> sources;
     for (const char* d : {"/main", "/components"})
         for (const std::string& f : files_under(root + d, {".c", ".cpp", ".cc", ".h", ".hpp"}, 6, 4000)) {
@@ -72,19 +72,19 @@ void App::ulp_show() {
             if (fs_read(f, &text, 4u << 20)) sources.emplace_back(f.substr(root.size() + 1), std::move(text));
         }
     ulp_check(&r, sources);
-    docs_open("ULP programs", ulp_markdown(r));
-    if (!r.problems.empty()) notify("ULP: " + r.problems.front(), 1);
+    core_.open_page("ULP programs", ulp_markdown(r));
+    if (!r.problems.empty()) core_.notify("ULP: " + r.problems.front(), 1);
 }
 
-void App::ulp_watch() {
+void UlpFeature::watch() {
     UlpReport r;
-    if (!ulp_read(&r)) return;
+    if (!read(&r)) return;
     std::vector<std::string> names;
     for (const UlpProgram& p : r.programs)
         for (const UlpVar& v : p.vars) names.push_back(v.name);
-    if (names.empty()) return notify("No ULP variables: build the project (its ULP program's NAME.ld lists them)", 1);
-    debug_live_add_many(names);
-    notify("Watching " + std::to_string(names.size()) + " ULP variables live: their addresses are read once the board stops (F5, then a breakpoint or pause)");
+    if (names.empty()) return core_.notify("No ULP variables: build the project (its ULP program's NAME.ld lists them)", 1);
+    core_.watch_live(names);
+    core_.notify("Watching " + std::to_string(names.size()) + " ULP variables live: their addresses are read once the board stops (F5, then a breakpoint or pause)");
 }
 
 }  // namespace blit

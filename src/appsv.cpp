@@ -39,7 +39,8 @@
 #include <set>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "strutil.hpp"
+#include "scripthooks.hpp"
 #include "engine.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
@@ -55,6 +56,7 @@
 #include "svuvm.hpp"
 #include "svxtrace.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 #include "waveflow.hpp"
 #include "wavetabs.hpp"
@@ -75,10 +77,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string leaf(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string folder(const std::string& p) {
     const size_t s = p.find_last_of('/');
@@ -341,11 +340,11 @@ std::string build_dir(const std::string& root, const std::string& name) { return
 std::string write_flat(const std::string& root, const SimConfig& c, const FileList& fl) {
     const std::string dir = build_dir(root, c.name);
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (as below)
     const std::string flat = dir + "/files.f";
     const std::string text = sim_flat_list(fl, c.tool == "xsim");
     std::string had;
-    if (!fs_read(flat, &had) || had != text) fs_write(flat, text, &err);
+    if (!fs_read(flat, &had) || had != text) (void)fs_write(flat, text, &err);  // (not written: the simulator says it cannot open it)
     return flat;
 }
 
@@ -416,8 +415,7 @@ void App::sv_config_edit() {
         std::vector<std::string> lists = filelist_candidates(names, cfg_.hdl_filelist);
         if (lists.size() > 1) lists.resize(1);
         std::string err;
-        fs_mkdirs(*root + "/.blit", &err);
-        fs_write(path, config_template(lists, "tb"), &err);
+        if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, config_template(lists, "tb"), &err)) return notify("Cannot write " + path + ": " + err, 1);
     }
     open_path(path.c_str());
 }
@@ -628,8 +626,7 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
         std::weak_ptr<SvUi::Regress> weak = r;
         const std::string cname = c.name, log = dir + "/compile.log";
         r->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
+            main_.post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || rr->stopped) return;
                 if (code == 0) {
@@ -643,7 +640,6 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
                 }
                 sv_regress_next();
             });
-            post_wake(Wake::kRemote);
         }));
     }
     notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
@@ -687,8 +683,7 @@ void App::sv_regress_next() {
         r.began[i] = SDL_GetTicksNS();
         std::weak_ptr<SvUi::Regress> weak = u.reg;
         r.engines[i] = Engine::run(std::move(es), {}, [this, weak, i](const EngineExit& x) {
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, weak, i, x] {
+            main_.post([this, weak, i, x] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || i >= rr->run.jobs.size()) return;
                 RegressJob& job = rr->run.jobs[i];
@@ -709,12 +704,10 @@ void App::sv_regress_next() {
                 if (const auto it = rr->engines.find(i); it != rr->engines.end()) {
                     std::shared_ptr<Engine> e = std::move(it->second);
                     rr->engines.erase(it);
-                    std::lock_guard l2(later_mu_);
-                    later_.push_back([e] {});
+                    main_.post([e] {});
                 }
                 sv_regress_next();
             });
-            post_wake(Wake::kRemote);
         });
     }
     const bool all = r.next >= r.run.jobs.size() && r.engines.empty() && !compiling;
@@ -724,7 +717,7 @@ void App::sv_regress_next() {
             if (j.state == JobState::kWaiting || j.state == JobState::kRunning) j.state = JobState::kStopped;
         r.run.seconds = static_cast<double>(SDL_GetTicksNS() - r.started_ns) / 1e9;
         std::string err;
-        fs_write(r.json, regress_run_json(r.run), &err);
+        (void)fs_write(r.json, regress_run_json(r.run), &err);  // (the run's record, for the regressions' history: its results are shown either way)
         u32 passed = 0, failed = 0;
         for (const RegressJob& j : r.run.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
         notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + secs(r.run.seconds) + ")",
@@ -1424,7 +1417,7 @@ void App::sv_uvm_tlm() {
         if (c.kind == UvmCall::kConnect) md += "| `" + c.a + "` | `" + c.b + "` | " + c.in_class + " | " + leaf(c.at.file) + ":" + std::to_string(c.at.line) + " |\n";
     const std::string dir = cache_dir() + "/sv";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string* root = panel_root();
     const std::string path = dir + "/tlm-" + std::to_string(std::hash<std::string>{}(root ? *root : std::string())) + ".md";
     if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
@@ -1554,10 +1547,9 @@ void App::sv_rand_preview(u64 doc) {
     const bool listed = std::ranges::find(fl.files, t.path) != fl.files.end();
     const std::string dir = build_dir(*root, "rand-" + c.name);
     std::string err;
-    fs_mkdirs(dir, &err);
     const std::string test = dir + "/blit_rand_preview.sv";
     // (the class's own file in the list, or `included by the test; the test after the sources)
-    fs_write(test, sv_rand_test(t.rc, 20, listed ? std::string() : t.path), &err);
+    if (!fs_mkdirs(dir, &err) || !fs_write(test, sv_rand_test(t.rc, 20, listed ? std::string() : t.path), &err)) return notify("Cannot write " + test + ": " + err, 1);
     fl.files.push_back(test);
     if (!listed) fl.incdirs.push_back(folder(t.path));
     c.top = "blit_rand_preview";
@@ -1589,8 +1581,7 @@ void App::sv_rand_preview(u64 doc) {
                 std::lock_guard l(*mu);
                 text = *out;
             }
-            std::lock_guard lock(later_mu_);
-            later_.push_back([this, doc, text, x, tool] {
+            main_.post([this, doc, text, x, tool] {
                 sv_ui().rand_pending = false;
                 Doc* dd = find_doc(doc);
                 if (!dd || !dd->sv) return;
@@ -1609,7 +1600,6 @@ void App::sv_rand_preview(u64 doc) {
                 }
                 sv_rand_refill(*dd);
             });
-            post_wake(Wake::kRemote);
         });
     sv_rand_refill(*d);
 }
@@ -2145,7 +2135,7 @@ void App::sv_explain(const std::string& given) {
 bool App::sv_key(const SDL_KeyboardEvent& k) {
     Doc* d = pane_->doc;
     if (!d || !d->sv || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     SvTab& t = *d->sv;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());

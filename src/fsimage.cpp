@@ -1,6 +1,7 @@
 // Filesystem images for a board's flash (fsimage.hpp).
 
 #include "fsimage.hpp"
+#include "shell.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -9,15 +10,8 @@ namespace blit {
 
 namespace {
 
-std::string q(std::string_view w) {
-    bool plain = !w.empty();
-    for (const char c : w)
-        plain &= (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '.' || c == '_' || c == '-' || c == ':' || c == '=' || c == '+' || c == ',');
-    if (plain) return std::string(w);
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+// A word for sh: as it is when it is plain (= + , too), else quoted (shell.hpp).
+std::string q(std::string_view w) { return sh_word(w, "=+,"); }
 
 std::string hex(u32 v) {
     char b[16];

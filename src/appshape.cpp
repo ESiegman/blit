@@ -8,10 +8,12 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wrap.hpp"
 
 namespace blit {
@@ -113,7 +115,7 @@ void App::select_grow(bool grow) {
         } else {
             ed.move_to(r.first, false);
         }
-        if (cfg_.modal) vim_.adopt_selection(ed);
+        if (cfg_.modal) vim_->adopt_selection(ed);
         u64 a = 0, b = 0;
         const bool v = vim_selection(&a, &b);
         selected(ed, v, a, b, &g.now.first, &g.now.second);
@@ -220,7 +222,7 @@ struct Crumbs {
 int App::crumbs_px(const Pane& p) const {
     if (!cfg_.breadcrumbs || !font_ || !p.doc || focus_mode_) return 0;
     const Doc& d = *p.doc;
-    if (d.term || d.image || d.pdf || d.table || d.wave || d.md || d.prof || d.marks || d.ed.path.empty()) return 0;
+    if (d.drawn_over() || d.marks || d.ed.path.empty()) return 0;
     const int ch = font_->cell_h();
     return ch + ch / 4;
 }
@@ -510,7 +512,7 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch, const Wrap*
 // its view scrolled to y: what a place scrolled into view stays below.
 size_t App::sticky_rows(double y) {
     const Pane& p = *pane_;
-    if (!cfg_.sticky_scroll || !p.doc || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return 0;
+    if (!cfg_.sticky_scroll || !p.doc || p.doc->drawn_over() || p.doc->marks) return 0;
     return sticky_lines(*p.doc, y, text_ch(), wrap_on()).size();
 }
 
@@ -519,7 +521,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
     // (Gone first, whatever happens: a click where they were would go to a
     // line they no longer show.)
     if (p.sticky) p.sticky->lines.clear();
-    if (!cfg_.sticky_scroll || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return;
+    if (!cfg_.sticky_scroll || p.doc->drawn_over() || p.doc->marks) return;
     const int ch = text_ch(), cw = text_cw();
     std::vector<u64> lines = sticky_lines(*p.doc, p.scroll_y, ch, wrap_on());
     if (lines.empty() || fd.popup_count >= std::size(fd.popups)) return;
@@ -947,7 +949,7 @@ struct Ruler {
 void App::ruler_layout(const TextView& v) {
     Pane& p = *pane_;
     const Doc& d = *p.doc;
-    if (d.term || d.image || d.pdf || d.table || d.wave || d.md || d.prof) return;
+    if (d.drawn_over()) return;
     const int ch = text_ch(), cw = text_cw();
     const u32 rows = static_cast<u32>(std::max(0, v.h / ch));
     const u64 total = view_line_count();
@@ -957,7 +959,7 @@ void App::ruler_layout(const TextView& v) {
     }
     if (!p.ruler) p.ruler = std::make_shared<Ruler>();
     Ruler& r = *p.ruler;
-    const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id);
+    const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
     const std::vector<u64>* matches = find_file_matches(d.id);
     const u32 places = rows * 3;
     auto place_of = [&](u64 line) { return static_cast<u32>(std::min<u64>(places - 1, row_of_line(line) * places / total)); };
@@ -970,7 +972,7 @@ void App::ruler_layout(const TextView& v) {
     mix(rows);
     mix(total);
     mix(d.folds.generation());
-    mix(lsp_.diagnostics_generation());
+    mix(lsp_->diagnostics_generation());
     mix(diags ? diags->size() : 0);
     mix(d.hunks_gen);
     mix(debug_gen_);

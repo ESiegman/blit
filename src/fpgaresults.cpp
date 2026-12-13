@@ -7,17 +7,14 @@
 #include <cstdio>
 #include <tuple>
 
+#include "strutil.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    const size_t a = s.find_first_not_of(" \t\r");
-    if (a == std::string_view::npos) return {};
-    return s.substr(a, s.find_last_not_of(" \t\r") - a + 1);
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 std::string lower(std::string_view s) {
     std::string o(s);

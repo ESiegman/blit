@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
@@ -23,10 +24,7 @@ std::string folder_of(const std::string& p) {
     return slash == std::string::npos ? std::string(".") : p.substr(0, slash);
 }
 
-std::string leaf(const std::string& p) {
-    const size_t slash = p.find_last_of('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 bool exists(const std::string& p) {
     struct stat st;

@@ -408,8 +408,4 @@ private:
     std::unordered_map<std::string, std::vector<u16>, StrHash, std::equal_to<>> long_runs_;
 };
 
-// Finds a font file by family and style name in the system font folders.
-// Returns false if nothing matches.
-bool find_font(const std::string& family, const std::string& style, std::string* path, int* face_index);
-
 }  // namespace blit

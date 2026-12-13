@@ -1,4 +1,5 @@
 #include "archmodel.hpp"
+#include "strutil.hpp"
 #include "cxxmodules.hpp"
 
 #include <algorithm>
@@ -16,12 +17,7 @@ namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string trim(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 std::string ext_of(std::string_view p) {
     const size_t dot = p.find_last_of('.'), slash = p.find_last_of('/');

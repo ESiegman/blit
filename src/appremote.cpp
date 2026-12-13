@@ -15,8 +15,13 @@
 #include <map>
 #include <set>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
-#include "applua.hpp"
+#include "remotewatch.hpp"
+#include "gitpanel.hpp"
+#include "lsp.hpp"
+#include "scripthooks.hpp"
 #include "engine.hpp"
 #include "tabletabs.hpp"
 #include "termtabs.hpp"
@@ -232,9 +237,9 @@ void App::remote_saved() {
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
-        if (lsp_doc_ == d && lsp_.attached()) lsp_.did_save();
+        if (lsp_doc_ == d && lsp_->attached()) lsp_->did_save();
         else if (d == pane_->doc) lsp_pending_ = true;  // (a new file has a name now: a server can have it)
-        if (cfg_.git) git_.refresh();  // git has something new to say about it
+        if (cfg_.git) git_->refresh();  // git has something new to say about it
         if (script_) script_write(true, x.doc);
         // (As a save here does: the run configurations read again, a build
         // file's tabs following, once it is written there.)
@@ -478,7 +483,7 @@ void App::ask_kept(const std::string& key, bool kept) {
         for (const std::string& k : asks_kept_) out += k + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
         std::string err;
-        fs_write(file, out, &err);  // (beside it, then in its place)
+        (void)fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -522,7 +527,7 @@ void App::remote_sync() {
         ports_watch();  // (the project's machine's listening ports, a new one offered)
         panel_refresh();
         if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
-        if (cfg_.git) git_.refresh();
+        if (cfg_.git) git_->refresh();
         lsp_pending_ = true;
         remote_->files.listing_again();
         // (What could not be opened for want of the connection, opened now.)
@@ -841,26 +846,16 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
         [this, out, err, done = std::move(done), self](const EngineExit& x) {
             const int code = x.started ? x.code : -1;
             if (code < 0 && !x.error.empty()) err->append(x.error);
-            {
-                std::lock_guard lock(later_mu_);
-                later_.push_back([this, code, out, err, done, self] {
-                    std::erase(host_runs_, *self);
-                    self->reset();  // (it held itself, through this)
-                    done(code, *out, *err);
-                });
-            }
-            post_wake(Wake::kRemote);
+            main_.post([this, code, out, err, done, self] {
+                std::erase(host_runs_, *self);
+                self->reset();  // (it held itself, through this)
+                done(code, *out, *err);
+            });
         });
     host_runs_.push_back(*self);
 }
 
 void App::copy_sync() {
-    std::vector<std::function<void()>> later;
-    {
-        std::lock_guard lock(later_mu_);
-        later.swap(later_);
-    }
-    for (std::function<void()>& f : later) f();
     std::vector<std::pair<std::string, int>> said;
     {
         std::lock_guard lock(copy_mu_);

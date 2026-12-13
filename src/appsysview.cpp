@@ -38,7 +38,7 @@ void App::sysview_show() {
                       "with probe-rs, call SEGGER_SYSVIEW_Start() in the program)", 1);
     const std::string dir = cache_dir() + "/sysview";
     std::string err;
-    fs_mkdirs(dir, &err);
+    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     char when[32];
     const std::time_t now = std::time(nullptr);
     std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));

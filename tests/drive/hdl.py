@@ -124,6 +124,9 @@ def test_schematic(t):
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;schematicwait;key:l;schematicwait;key:Return;schematicwait;frame;schematicdump;key:BackSpace;schematicwait;schematicdump" % p,
               p + "/top.sv", cwd=p)
     t.check("into the submodule with Enter, and back out with Backspace", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None) and got.rstrip().endswith("| stack 1"), True)
+    # A click on a node chooses it, as h j k l do.
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;frame;schematicclick:u_cnt;schematicwait;frame;schematicdump" % p, p + "/top.sv", cwd=p)
+    t.check("a click on the submodule's box chooses it", "lit u_cnt | stack" in got, True)
 
 
 def test_source_to_schematic(t):

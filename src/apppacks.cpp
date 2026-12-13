@@ -65,7 +65,7 @@ bool run_sh(const std::string& script, std::string* why, u64 timeout_ms = 1'800'
 // A web address's file into `to` (written whole, or not at all).
 bool fetch(const std::string& url, const std::string& to, std::string* why) {
     std::string err;
-    fs_mkdirs(parent_of(to), &err);
+    (void)fs_mkdirs(parent_of(to), &err);  // (what is made in it says if this failed)
     const std::string part = to + ".part";
     net_log("chip pack", url);
     if (!run_sh("curl -fsSL --max-time 1800 -A blit -o " + sh_word(part) + " " + sh_word(url) + " && mv -f " + sh_word(part) + " " + sh_word(to), why)) {
@@ -193,7 +193,7 @@ void App::pack_take(const PackRef& ref, const std::string& chip, const std::stri
                     for (auto& [name, bytes] : got) {
                         std::string err;
                         const std::string to = dir + "/" + name;
-                        fs_mkdirs(parent_of(to), &err);
+                        (void)fs_mkdirs(parent_of(to), &err);  // (what is made in it says if this failed)
                         if (!fs_write(to, bytes, &err)) {
                             why = "Cannot write " + to + ": " + err;
                             break;

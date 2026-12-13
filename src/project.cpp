@@ -7,6 +7,7 @@
 #include <functional>
 #include <string_view>
 
+#include "shell.hpp"
 #include "hls.hpp"
 
 namespace blit {
@@ -130,15 +131,8 @@ std::string upper(std::string s) {
     return s;
 }
 
-// For sh: as it is when it is plain, else in single quotes.
-std::string sh_word(const std::string& s) {
-    bool plain = !s.empty();
-    for (const char c : s) plain &= std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '.' || c == '_' || c == '-' || c == '=' || c == ':' || c == '+';
-    if (plain) return s;
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+// A word for sh: as it is when it is plain (= + too), else quoted (shell.hpp).
+std::string project_word(std::string_view w) { return sh_word(w, "=+"); }
 
 std::string joined(const std::vector<std::string>& list, const std::string& sep) {
     std::string out;
@@ -591,10 +585,10 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     if (v.on("git"))
         p.files.push_back({".gitignore", std::string("build/\n.cache/\ncompile_commands.json\nCMakeUserPresets.json\n") + (vcpkg ? "vcpkg_installed/\n" : "") +
                                              (hip && v.on("profiling") ? "profile/\n" : "")});
-    const std::string configure = v.on("presets") ? "cmake --preset " + first : "cmake -S . -B build" + std::string(own_gen ? " -G " + sh_word(gen) : "");
+    const std::string configure = v.on("presets") ? "cmake --preset " + first : "cmake -S . -B build" + std::string(own_gen ? " -G " + project_word(gen) : "");
     std::vector<std::string> env;
-    if (vcpkg && !v["vcpkg_root"].empty()) env.push_back("VCPKG_ROOT=" + sh_word(v["vcpkg_root"]));
-    if (hip && !v["rocm_root"].empty()) env.push_back("ROCM_PATH=" + sh_word(v["rocm_root"]));
+    if (vcpkg && !v["vcpkg_root"].empty()) env.push_back("VCPKG_ROOT=" + project_word(v["vcpkg_root"]));
+    if (hip && !v["rocm_root"].empty()) env.push_back("ROCM_PATH=" + project_word(v["rocm_root"]));
     if (v.on("readme")) {
         const std::string build = v.on("presets") ? "cmake --build --preset " + first : "cmake --build build";
         const std::string test = testing ? (v.on("presets") ? "\nctest --preset " + first : "\nctest --test-dir build") : "";

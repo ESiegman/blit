@@ -1,4 +1,5 @@
 #include "linktab.hpp"
+#include "process.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -88,7 +89,7 @@ void LinkTab::start() {
             std::lock_guard lock(mu_);
             say(why, 1);
             note("[" + why + "]", wall_ns());
-        } else if (::pipe(defmt_wake_) == 0) {
+        } else if (pipe_cloexec(defmt_wake_)) {
             for (const int fd : defmt_wake_) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
             defmt_thread_ = std::jthread([this](std::stop_token stop) { defmt_run(stop); });
         }

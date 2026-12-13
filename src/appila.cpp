@@ -18,11 +18,13 @@
 #include <ctime>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "ila.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tclsession.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -31,7 +33,7 @@ namespace {
 bool is_ltx(std::string_view name) { return name.ends_with(".ltx"); }
 bool is_bit(std::string_view name) { return name.ends_with(".bit"); }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 // A path as Vivado on its machine names it (without ssh://host).
 std::string there_of(const std::string& path) {
@@ -341,7 +343,7 @@ void App::ila_tick() {
 // Enter; on a capture Enter; anywhere r, t, p and R.
 bool App::ila_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !ila_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     IlaUi& u = *ilaui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());

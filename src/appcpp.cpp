@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
-#include "applua.hpp"
+#include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
@@ -227,7 +227,7 @@ void App::tracy_capture_ask() {
 void App::tracy_capture(int seconds) {
     const std::string folder = cache_dir() + "/tracy";
     std::string err;
-    fs_mkdirs(folder, &err);
+    (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
     const std::time_t now = std::time(nullptr);
     char when[32];
     std::tm local{};
@@ -320,7 +320,7 @@ void App::crash_cores(bool listed, const std::string& out) {
         const Core c = cores[static_cast<size_t>(i)];
         const std::string folder = cache_dir() + "/cores";
         std::string err;
-        fs_mkdirs(folder, &err);
+        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string core = folder + "/core." + std::to_string(c.pid);
         notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
         cpp_job([dir = default_workdir(), c, core](std::stop_token) -> std::function<void(App&)> {
@@ -409,7 +409,7 @@ void App::run_crashed(const std::string& cmd, const std::string& dir, const std:
                             a.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [&a, pid, exe] {
                                 const std::string folder = cache_dir() + "/cores";
                                 std::string err;
-                                fs_mkdirs(folder, &err);
+                                (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
                                 const std::string core = folder + "/core." + std::to_string(pid);
                                 a.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
                                 a.cpp_job([dir = a.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void(App&)> {

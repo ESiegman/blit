@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "datafile.hpp"
@@ -24,6 +25,7 @@
 #include "pio.hpp"
 #include "remote.hpp"
 #include "svd.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -54,10 +56,7 @@ struct App::PioUi {
 
 namespace {
 
-std::string base_of(const std::string& p) {
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 
 // pioasm on the folder's machine: on the PATH; else built by the Pico
 // SDK's CMake in the build folder; else where the Pico extension for VS
@@ -326,7 +325,7 @@ void App::pio_fill(i64 at) {
 bool App::pio_key(const SDL_KeyboardEvent& k) {
     if (!pioui_ || !pioui_->doc || pane_->doc->id != pioui_->doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
     PioUi& ui = *pioui_;
     if (k.key == SDLK_R) {
         term_drop_text_ = true;

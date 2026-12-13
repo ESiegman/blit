@@ -17,6 +17,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "strutil.hpp"
 #include "buildscan.hpp"
 #include "chart.hpp"
 #include "compute.hpp"
@@ -85,11 +86,7 @@ std::string fit(std::string_view s, u32 n) {
     return out;
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 bool null_cell(std::string_view s) {
     s = trimmed(s);

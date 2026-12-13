@@ -32,7 +32,7 @@ std::string App::scratch_dir() const {
 }
 
 bool App::scratch_kept(const Doc& d) const {
-    return d.ed.path.empty() && d.title.empty() && !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.hex && !d.nb &&
+    return d.ed.path.empty() && d.title.empty() && !d.read_only && d.has_own_text() && !d.hex && !d.nb &&
            d.ed.buf.size() > 0 && d.ed.buf.size() <= kScratchMost && !scratch_dir().empty();
 }
 
@@ -56,7 +56,7 @@ void App::scratch_keep() {
     for (size_t i = 0; i < texts.size(); ++i) {
         char name[48];
         std::snprintf(name, sizeof name, "/scratch-%03zu.txt", i + 1);
-        fs_write(dir + name, texts[i], &err);
+        if (!fs_write(dir + name, texts[i], &err)) notify("A scratch buffer was not kept: " + err, 1);
     }
 }
 

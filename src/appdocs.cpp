@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
@@ -29,6 +30,7 @@
 #include "matlab.hpp"
 #include "matlabsession.hpp"
 #include "remote.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -416,7 +418,7 @@ bool App::docs_key(const SDL_KeyboardEvent& k) {
     if (!d || !d->docs) return false;
     // Enter on a link: a documentation page in the Docs tab; Shift+Enter: in the browser.
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-        if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+        if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
         const Buffer& b = d->ed.buf;
         const u64 at = d->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
         const std::string text = b.text(start, d->ed.line_end(line) - start);
@@ -460,7 +462,7 @@ bool App::docs_key(const SDL_KeyboardEvent& k) {
 
 // The hover shown, in the Docs tab (a second K or Cmd+I on the same place).
 void App::docs_from_hover(const std::string& word) {
-    const std::string& md = lsp_.hover_markdown();
+    const std::string& md = lsp_->hover_markdown();
     if (md.empty()) return notify("Nothing to show: the language server says nothing here", 1);
     docs_open(word.empty() ? "hover" : word, md);
 }
@@ -493,11 +495,7 @@ namespace {
 // (macOS's man is mandoc's), else man's text, else groff's of the page's
 // file. Its first line says which: "md", "text", or "none".
 std::string man_script(const std::string& name, const std::string& section, int cols) {
-    auto q = [](const std::string& s) {
-        std::string o = "'";
-        for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        return o + "'";
-    };
+    const auto q = [](const std::string& s) { return sh_quote(s); };
     // (Sections: one, or several to look in in turn, a space between: "3 2"; none, any.)
     std::string ss;  // (each a word: letters and digits, as man's sections are)
     for (const char c : section) ss += std::isalnum(static_cast<unsigned char>(c)) || c == ' ' ? c : ' ';
@@ -759,7 +757,7 @@ bool App::sphinx_lookup(const std::string& name) {
         notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
         // (written straight to the cache: it is zlib's bytes, not text)
         std::string err;
-        fs_mkdirs(cache_dir() + "/docs/inv", &err);
+        (void)fs_mkdirs(cache_dir() + "/docs/inv", &err);  // (what is made in it says if this failed)
         net_log("documentation index (docs.sphinx)", base + "objects.inv");
         docs_run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") + " && mv " +
                           sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
@@ -971,8 +969,8 @@ void App::man_done() {
                 continue;
             }
             std::string err;
-            fs_mkdirs(cache_dir() + "/docs/web", &err);
-            fs_write(web_cache(j->file), j->text, &err);
+            (void)fs_mkdirs(cache_dir() + "/docs/web", &err);  // (a cache: the page is shown either way)
+            (void)fs_write(web_cache(j->file), j->text, &err);
             const HtmlDoc h = html_read(j->text, j->file);
             docs_open(h.title.empty() ? j->title : h.title, h.markdown, j->file);
             continue;

@@ -19,6 +19,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "netlog.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -62,12 +63,6 @@ bool stamp(const std::string& path, i64* size, i64* mtime) {
 std::string env(const char* name) {
     const char* v = std::getenv(name);
     return v ? v : "";
-}
-
-std::string sh_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
 }
 
 // The copy fetched into the data folder.
@@ -331,7 +326,7 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
     if (path.empty() && fetch) {
         const std::string to = fetched_path(), dir = to.substr(0, to.rfind('/'));
         std::string err, said;
-        fs_mkdirs(dir, &err);
+        (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
         std::string url = env("BLIT_VALIDUSAGE_URL");  // (another, for the tests)
         if (url.empty()) url = std::string("https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/") + kTag + "/registry/validusage.json";
         if (url.starts_with('/')) url = "file://" + url;
