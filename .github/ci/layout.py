@@ -9,6 +9,7 @@ source's. Written from the files, so it never falls behind them; with
 module says nothing of what it is.
 """
 
+import difflib
 import os
 import re
 import sys
@@ -107,6 +108,7 @@ def main(argv):
         bad = 0
         if have != text:
             print("docs/layout.md is not current: run .github/ci/layout.py " + build)
+            sys.stdout.writelines(difflib.unified_diff(have.splitlines(True), text.splitlines(True), "docs/layout.md", "as written now"))
             bad = 1
         for s in silent:
             print(f"src/{s}: its first comment says nothing of what it is")
