@@ -7,7 +7,9 @@
 // open (doc.hpp, which a feature includes, not app.hpp), running a command or
 // a program, opening a page, a file, a table or the waves, a view of its
 // own in a tab, a choice or a question, the build's problems, the board
-// being debugged, work on a worker and the main thread's queue. It does
+// being debugged (its probe, its flash, a process attached to, QEMU's
+// recordings), MATLAB's console, the outline, the forge (GitLab's
+// pipelines, gh), work on a worker and the main thread's queue. It does
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
