@@ -540,7 +540,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
-- `apptable.cpp`: The table tabs in the app (tabletabs.hpp has what they show and are asked)
+- `apptable.cpp, apptable.hpp`: Tables (apptable.cpp; tabletabs.hpp)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
 - `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and "Send the lines to the Tcl console" (apptcl.cpp)
