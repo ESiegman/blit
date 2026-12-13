@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apphexdiff.hpp"
+#include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
@@ -2003,7 +2005,7 @@ void App::run_script(const char* script) {
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
             std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
-            if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
+            if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
             std::fprintf(stderr, "%s\n", gitlab().dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
@@ -2011,7 +2013,7 @@ void App::run_script(const char* script) {
         } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
             std::fprintf(stderr, "%s\n", folder_cmp().dump().c_str());
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
-            std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
+            std::fprintf(stderr, "%s\n", hexdiffs().dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
             std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
@@ -2341,7 +2343,7 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "serialrtt median %.2f ms, p90 %.2f ms, of %zu\n", ms[ms.size() / 2], ms[ms.size() * 9 / 10], ms.size());
         } else if (verb == "forward") {  // forward:TYPED, a port on the project's machine reached here (as "Reach a port on the project's machine…" with TYPED)
             std::string host, there;
-            if (split_remote(build_root(), &host, &there)) forward_open(host, arg);
+            if (split_remote(build_root(), &host, &there)) forwards().forward_open(host, arg);
             else std::fprintf(stderr, "forward: the project is on this machine\n");
         } else if (verb == "jobswait") {  // jobswait[:TEXT], the batch jobs' asks answered (and their rows with TEXT in them)
             settle_until([&] { return !slurm().jobs_busy() && (arg.empty() || slurm().jobs_dump().find(arg) != std::string::npos); }, 30'000);
@@ -2356,8 +2358,8 @@ void App::run_script(const char* script) {
                 },
                 30'000);
         } else if (verb == "forwardwait") {  // each -R port listening there, or failed (and said)
-            settle_until([&] { return forward_settled(); }, 30'000);
-            forward_sync();
+            settle_until([&] { return forwards().forward_settled(); }, 30'000);
+            forwards().forward_sync();
         } else if (verb == "listening") {  // listening:FILE, the ports `ss -ltnpH` or `lsof` printed in FILE, as the port picker reads them
             std::string text;
             fs_read(arg, &text);
@@ -2403,8 +2405,8 @@ void App::run_script(const char* script) {
             for (const PrintedPort& p : blit::ports_printed(arg)) said += (said.empty() ? "" : " | ") + std::to_string(p.port) + (p.url.empty() ? "" : " " + p.url);
             std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
-            forward_sync();
-            std::fprintf(stderr, "%s\n", forward_dump().c_str());
+            forwards().forward_sync();
+            std::fprintf(stderr, "%s\n", forwards().forward_dump().c_str());
         } else if (verb == "probedump") {  // the probe picker's last listing (waited for): each row's role, kind, ids and text
             std::fprintf(stderr, "%s\n", probe_picker().dump().c_str());
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen

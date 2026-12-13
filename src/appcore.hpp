@@ -503,6 +503,18 @@ public:
     virtual bool hdl_wait_far(std::function<void()> then) = 0;
     virtual void hdl_wave_add(const std::string& module, const std::string& name) = 0;
     virtual void schematic_open(bool fsm, std::string cone) = 0;
+    // A list to choose from whose rows change as the user types: `typed` told
+    // each new text, find_set_items() bringing its rows; whether the box at the
+    // top is open.
+    virtual void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
+    virtual void find_set_items(std::vector<std::string> items) = 0;
+    virtual bool find_open() = 0;
+    // The open tab of that title and kind brought to the front, the text given
+    // the keyboard (null: none is open).
+    virtual Doc* tab_titled(const std::string& title, const std::function<bool(const Doc&)>& kind) = 0;
+    // A git command's text for a tab (`doc`), as the Git tab asks for one: its
+    // answer given to that tab's feature (git show's, for a hex diff).
+    virtual void git_show(u64 doc, std::vector<std::string> args) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

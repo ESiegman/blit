@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apphexdiff.hpp"
+#include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
@@ -2891,7 +2893,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kForward)) {  // a port on another machine reached here has something to say (appforward.cpp)
-                forward_sync();
+                forwards().forward_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
@@ -2996,10 +2998,10 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
-        if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
-        if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
+        if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)

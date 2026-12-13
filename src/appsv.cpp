@@ -39,6 +39,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "apphexdiff.hpp"
 #include "appsim.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
@@ -995,8 +996,8 @@ void App::sv_log_diff(const std::string& a, const std::string& b) {
     if (!fs_read(a, &ta, 64u << 20) || !fs_read(b, &tb, 64u << 20)) return notify("Could not read the logs", 1);
     sa.path = a, sa.name = leaf(a), sa.bytes = log_masked(ta), sa.have = true;
     sb.path = b, sb.name = leaf(b) == sa.name ? leaf(folder(b)) + "/" + leaf(b) : leaf(b), sb.bytes = log_masked(tb), sb.have = true;
-    Doc& tab = hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + " (masked)");
-    hexdiff_run(tab, std::move(sa), std::move(sb), kDiffText);
+    Doc& tab = hexdiffs().tab_for(sa.name + " \xE2\x87\x84 " + sb.name + " (masked)");
+    hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
 }
 
 // ---------------------------------------------------------------- assertions

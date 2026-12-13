@@ -175,7 +175,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appfirmware.cpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (buildsdk.cpp's finders give them: BuildTask::action)
 - `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
 - `appfocus.cpp`: Distraction-free and presentation modes
-- `appforward.cpp`: Ports on another machine reached as ports here (forward.hpp)
+- `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
 - `appfpgagen.cpp`: What blit writes into an FPGA design's sources for you
 - `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
 - `appfpgaresults.cpp, appfpgaresults.hpp`: An FPGA build's results (appfpgaresults.cpp)
@@ -198,7 +198,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
-- `apphexdiff.cpp`: The hex diff (milestone 24; hexdiff.hpp)
+- `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphistory.cpp`: Local history (history.hpp)
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)

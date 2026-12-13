@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appforward.hpp"
 #include "buildscan.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -357,7 +358,7 @@ void App::term_sync() {
                 if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
             }
-            if (!n.printed.empty()) ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
+            if (!n.printed.empty()) forwards().ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
                 notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { term_report_problems(id); });
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
@@ -1209,7 +1210,7 @@ void App::term_open_uri(const std::string& uri, const std::string& dir) {
     // reached here first, then opened at the forward's port.
     if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
         if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
-            return forward_browse(host, ports[0].port, uri);
+            return forwards().forward_browse(host, ports[0].port, uri);
     // Any other scheme is asked about first, the whole address shown: a link
     // in untrusted output (another machine's, a file cat'ed) can hide one
     // that starts an app (smb:, vscode:, x-apple.systempreferences:) behind

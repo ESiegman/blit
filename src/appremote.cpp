@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appforward.hpp"
 #include "remotewatch.hpp"
 #include "gitpanel.hpp"
 #include "lsp.hpp"
@@ -524,7 +525,7 @@ void App::remote_sync() {
         was = st;
     }
     if (up) {
-        ports_watch();  // (the project's machine's listening ports, a new one offered)
+        forwards().ports_watch();  // (the project's machine's listening ports, a new one offered)
         panel_refresh();
         if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
         if (cfg_.git) git_->refresh();

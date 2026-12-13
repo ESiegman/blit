@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcompare.hpp"
+#include "apphexdiff.hpp"
 #include "appencoding.hpp"
 #include "shell.hpp"
 #include "git.hpp"
@@ -26,6 +28,7 @@
 #include "build.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
+#include "strutil.hpp"
 #include "texdata.hpp"
 #include "imagetabs.hpp"
 #include "gitpanel.hpp"
@@ -469,8 +472,8 @@ void App::sync_git() {
                     dirty_ = true;
                     break;
                 }
-                if (hex_waits_.contains(r.doc)) {  // a binary file's version, for its hex diff (git_binary_view)
-                    git_binary_text(r.doc, r.ok, std::move(r.text));
+                if (hexdiffs().git_waiting(r.doc)) {  // a binary file's version, for its hex diff (apphexdiff.cpp)
+                    hexdiffs().git_text(r.doc, r.ok, std::move(r.text));
                     dirty_ = true;
                     break;
                 }
@@ -928,7 +931,7 @@ void App::git_open_text(std::vector<std::string> args, const std::string& title)
 void App::git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line) {
     GitUi& g = *gitui_;
     if (git_picture_view(args, title, kind, path)) return;
-    if (git_binary_view(args, title, kind, path, g.m().status.root)) return;  // (a binary file's: a hex diff, apphexdiff.cpp)
+    if (hexdiffs().git_view(args, title, kind, path, g.m().status.root)) return;  // (a binary file's: a hex diff, apphexdiff.cpp)
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i) {
             Doc& d = *p->docs[i];
@@ -2230,6 +2233,22 @@ void App::git_merge_open(const std::string& full) {
     git_->merge(d->id, full);
     tab_show(pane_->tab + 1);
     panel_focus(false);
+}
+
+// blit --diff A B and blit --merge LOCAL REMOTE BASE MERGED (and git
+// difftool -d's two folders): the tab made, whose closing ends the wait
+// (0: none made).
+u64 App::compare_open(const std::string& how, const std::vector<std::string>& files) {
+    auto local_dir = [](const std::string& p) { return !is_remote(p) && fs_kind(p) == 2; };
+    if (how == "diff" && (files.size() == 2 || files.size() == 3)) {
+        if (local_dir(files[0]) && local_dir(files[1])) return folder_cmp().compare(files[0], files[1]);
+        // (git difftool's temporary files: the file's own name for both sides, where git gives it: blit --diff "$LOCAL" "$REMOTE" "$MERGED")
+        const std::string name = files.size() == 3 ? std::string(path_base(files[2])) : std::string();
+        return hexdiffs().files(files[0], files[1], name.empty() ? std::string() : name + " (A)", name.empty() ? std::string() : name + " (B)");
+    }
+    if (how == "merge" && files.size() == 4) return merge_files(files[0], files[1], files[2], files[3]);
+    notify("blit --diff takes two files or folders; blit --merge takes LOCAL REMOTE BASE MERGED", 1);
+    return 0;
 }
 
 // blit --merge (git mergetool): the three versions given as files, merged

@@ -59,6 +59,8 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class HexDiffFeature;
+class ForwardFeature;
 class FpgaResultsFeature;
 class IocFeature;
 class SizeFeature;
@@ -1328,20 +1330,6 @@ private:
     void machine_shown();
     std::string machine_dump(const std::string& arg);
     void machine_wait(u64 n);
-    // The hex diff (apphexdiff.cpp).
-    struct HexUi;
-    std::shared_ptr<HexUi> hex_ui_;
-    struct HexSide {
-        std::string path, name, bytes;
-        bool have = false;  // (bytes given: not read from path)
-    };
-    struct HexWait {
-        HexSide a, b;
-        int waiting = 0, got = 0;
-        u8 kind = 0;  // (how they are compared: hexdiff.hpp's kDiff…)
-    };
-    std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
-    void hexdiff_pick(bool bytes);
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     // LaTeX and Typst (apptex.cpp).
@@ -1358,15 +1346,6 @@ private:
     // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
     u64 compare_open(const std::string& how, const std::vector<std::string>& files);
     u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
-    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
-    Doc& hexdiff_tab(const std::string& title);
-    void hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind);
-    bool hexdiff_busy() const;
-    void hexdiff_done();
-    bool hexdiff_key(const SDL_KeyboardEvent& k);
-    bool git_binary_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root);
-    bool git_binary_text(u64 doc, bool ok, std::string text);
-    std::string hexdiff_dump();
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
@@ -1998,13 +1977,6 @@ private:
     std::vector<std::string> room_said_;  // (tests) what the room check said
     // (appforward.cpp) The Ports tab: every port reached, and those listening
     // on the project's machine; new ones found there offered as they come.
-    void ports_open();
-    void ports_fill();
-    bool ports_key(const SDL_KeyboardEvent& k);
-    void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
-    void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
-    void ports_printed(const std::string& host, std::vector<PrintedPort> ports);
-    void forward_browse(const std::string& host, u16 port, const std::string& url);
     // (appdebug.cpp) A bundle of the debug session's state for sharing.
     void debug_bundle();
     // A copy of a file saved on another machine, or on this one from another
@@ -2566,15 +2538,6 @@ private:
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
-    struct ForwardUi;
-    std::shared_ptr<ForwardUi> forwardui_;  // (made the first time)
-    void forward_pick();
-    void forward_open(const std::string& host, const std::string& typed);
-    void forward_stop_pick();
-    void forward_sync();
-    void forward_rows();          // the picker's rows for what is typed
-    bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
-    std::string forward_dump();  // (the tests: each port reached, and its connections now)
     // Claude Code's IDE integration (appide.cpp, ideserver.hpp): a
     // WebSocket server on 127.0.0.1 and its lock file, which `claude` in a
     // terminal of blit's connects to (on another machine through blit's
@@ -3045,6 +3008,8 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    HexDiffFeature& hexdiffs();
+    ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     SizeFeature& size_view();

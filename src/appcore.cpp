@@ -85,6 +85,8 @@
 #include "appsize.hpp"
 #include "appioc.hpp"
 #include "appfpgaresults.hpp"
+#include "appforward.hpp"
+#include "apphexdiff.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -280,7 +282,7 @@ struct App::Lent final : AppCore {
         app.matlab_question(what, args, std::move(done));
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
-    void forward_port(const std::string& host, const std::string& typed) override { app.forward_open(host, typed); }
+    void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
@@ -447,7 +449,7 @@ struct App::Lent final : AppCore {
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
     void flash_forget() override { app.flash_forget(); }
-    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiff_files(a, b, std::move(name_a), std::move(name_b)); }
+    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git_forge(); }
@@ -494,6 +496,21 @@ struct App::Lent final : AppCore {
     bool hdl_wait_far(std::function<void()> then) override { return app.hdl_wait_far(std::move(then)); }
     void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl_wave_add(module, name); }
     void schematic_open(bool fsm, std::string cone) override { app.schematic_open(fsm, std::move(cone)); }
+    void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_rows(prompt, typed, std::move(chose)); }
+    void find_set_items(std::vector<std::string> items) override { app.find_set_items(std::move(items)); }
+    bool find_open() override { return app.find_open_; }
+    Doc* tab_titled(const std::string& title, const std::function<bool(const Doc&)>& kind) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (size_t i = 0; i < p->docs.size(); ++i)
+                if (kind(*p->docs[i]) && p->docs[i]->title == title) {
+                    app.focus_pane(p.get());
+                    app.tab_show(i);
+                    app.panel_focus(false);
+                    return p->docs[i].get();
+                }
+        return nullptr;
+    }
+    void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -512,6 +529,8 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    HexDiffFeature hexdiffs{core};
+    ForwardFeature forwards{core};
     FpgaResultsFeature fpga_runs{core};
     IocFeature cubemx{core};
     SizeFeature size_view{core};
@@ -604,6 +623,8 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
+ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 SizeFeature& App::size_view() { return features().size_view; }
@@ -697,6 +718,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "sizes") return features_->size_view.busy();
     if (which == "fpga") return features_->fpga_runs.busy();
+    if (which == "hexdiff") return features_->hexdiffs.busy();
     return false;
 }
 

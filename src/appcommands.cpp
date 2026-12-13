@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apphexdiff.hpp"
+#include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
@@ -870,8 +872,8 @@ void App::commands_create() {
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
     own("Show the containers", {}, [this] { container_tabs().open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
-    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
-    own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
+    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
+    own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
@@ -1098,9 +1100,9 @@ void App::commands_create() {
     own("Reset the board through DTR (Arduino)", {}, [this] { serial_reset(false); });
     own("Send a break to the serial port", {}, [this] { serial_break(); });
     // A TCP port on the project's machine reached as one here (appforward.cpp).
-    own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forward_pick(); });
-    own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
-    own("Show the ports", {}, [this] { ports_open(); });
+    own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
+    own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });
+    own("Show the ports", {}, [this] { forwards().ports_open(); });
     // Claude Code's IDE integration (appide.cpp) and ghost text (applsp.cpp).
     own("Accept the change Claude Code proposed", {}, [this] { ide_decide(true); });
     own("Reject the change Claude Code proposed", {}, [this] { ide_decide(false); });
