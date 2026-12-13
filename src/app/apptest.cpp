@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "appfpgagen.hpp"
 #include "appsv.hpp"
@@ -2295,7 +2296,7 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
                 const size_t i = static_cast<size_t>(u.rows[u.sel].test);
                 const TestCase& t = u.tests[i];
                 MatlabDiff md;
-                if (t.result == TestCase::kFailed && matlab_test_diff(t.failure_text.empty() ? t.message : t.failure_text, &md)) matlab_test_diff_show(t.name, t.failure_text.empty() ? t.message : t.failure_text);
+                if (t.result == TestCase::kFailed && matlab_test_diff(t.failure_text.empty() ? t.message : t.failure_text, &md)) matlab().test_diff_show(t.name, t.failure_text.empty() ? t.message : t.failure_text);
                 else test_failure_show(i);
             }
             break;

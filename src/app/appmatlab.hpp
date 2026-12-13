@@ -1,0 +1,85 @@
+#pragma once
+// The MATLAB kept running, for runs and at its prompt for blit's own MATLAB
+// features (matlab.hpp, matlabsession.hpp): the command window, the
+// workspace, the path, figures, a script's %% sections, live scripts, its
+// debugger's stops: a feature of its own, through AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+struct Doc;
+struct MatlabSaid;
+
+class MatlabFeature {
+public:
+    struct MatlabUi;
+    explicit MatlabFeature(AppCore& core) : core_(core) {}
+    long pid() const;  // (the MATLAB kept running's process, 0 none)
+    void mlx_load(Doc& d);
+    MatlabUi& ui();
+    void tick();
+    int wait_ms() const;
+    std::string warm(const std::string& cmd, const std::string& dir) const;
+    std::string dump() const;
+    void settle(u64 limit_ms);
+    void answered(u64 limit_ms);
+    std::string eval(const std::string& code, std::function<void(const MatlabSaid&)> each);
+    void question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
+    void interrupt();
+    void console();
+    void command(const std::string& line, bool shown = true, std::function<void(int status)> ended = {});
+    void console_enter(const std::string& typed);
+    bool console_key(const SDL_KeyboardEvent& k);
+    bool console_text(const char* text);
+    void send_lines();
+    std::string console_dump() const;
+    void workspace();
+    void path();
+    void path_add();
+    void path_save();
+    void shadows();
+    void stop_on(int what);  // 0 errors, 1 warnings, 2 NaN or Inf: on or off
+    void release_pick();
+    void restart();
+    void figure_asked(long pid);
+    void export_figure();
+    void publish(const std::string& format);
+    void import_mlx();
+    void mlx_live();  // the .mlx in front as a plain-text live script
+    void viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
+    void test_diff_show(const std::string& name, const std::string& message);
+
+    void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
+
+private:
+    void stop();
+    void start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
+    std::string far_figure(const std::string& there);
+    std::string there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
+    std::string here(const std::string& path) const;   // and back, as blit names it
+    void take();
+    void fail(const std::string& why);
+    void pump();
+    void raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
+    void stopped();  // (it has stopped in its debugger: where, said)
+    void console_fill(bool to_input);
+    void console_line();
+    void console_state();
+    void console_said(const std::string& text, u8 style, const std::string& link = {});
+    void main_pane();
+    static void read_history(MatlabUi& u);
+    bool console_doc(const Doc& d) const;
+    void workspace_shown(const std::string& json);
+    void value(const std::string& name, const std::string& slice = {});
+    AppCore& core_;
+    std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
+};
+
+}  // namespace blit

@@ -3,6 +3,8 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
 #include "apparch.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
@@ -197,7 +199,7 @@ struct App::Lent final : AppCore {
                     Pane* const keep = app.pane_;
                     app.pane_ = p.get();
                     app.tab_close(i, true);
-                    app.pane_ = keep;
+                    if (keep != p.get()) app.pane_ = keep;  // (else it may have closed with its last tab)
                     return;
                 }
     }
@@ -287,11 +289,11 @@ struct App::Lent final : AppCore {
         if (const auto f = app.python().known(dir); f && !f->command.empty() && f->missing.empty()) return f->command;
         return {};
     }
-    void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
+    void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab().command(line, shown, std::move(ended)); }
     void restart_servers() override { app.lsp_restart(); }
     void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.build_command(dir, cmd, task.name, {}, &task); }
     void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string&, const std::string&)> done) override {
-        app.matlab_question(what, args, std::move(done));
+        app.matlab().question(what, args, std::move(done));
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
     void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
@@ -444,8 +446,8 @@ struct App::Lent final : AppCore {
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
     Doc* asm_tab_of(Doc* d) override { return app.asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
-    void matlab_console() override { app.matlab_console(); }
-    long matlab_pid() override { return app.matlab_ui().pid; }
+    void matlab_console() override { app.matlab().console(); }
+    long matlab_pid() override { return app.matlab().ui().pid; }
     bool debug_attached_to(i64 pid) override { return app.dbg().debug_attached_to(pid); }
     void debug_attach_quiet(i64 pid, const std::string& name, const std::vector<std::string>& quiet) override {app.dbg().debug_attach(pid, {}, name);
         app.dbg().debug_quiet_signals(quiet);
@@ -684,6 +686,55 @@ struct App::Lent final : AppCore {
     u64 git_gen() override { return app.git_gen_; }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
     void hdl_blocks_show(const std::string& module) override { app.hdl().hdl_blocks_show(module); }
+    void pictures_recheck() override { app.picture_recheck(); }
+    void matlab_figure_asked(long pid) override { app.matlab().figure_asked(pid); }
+    Doc* new_doc_beside() override {
+        Pane* const editing = app.pane_;
+        Pane* into = app.split_pane(editing, kEdgeRight);
+        if (!into) into = editing;
+        app.pane_ = into;
+        Doc* d = app.add_doc(app.pane_->tab + 1);
+        for (size_t i = 0; i < app.pane_->docs.size(); ++i)
+            if (app.pane_->docs[i].get() == d) app.tab_show(i);
+        app.pane_ = editing;
+        return d;
+    }
+    void tab_shown_there(u64 id) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &where, &at) || !where || where->tab == at) return;
+        Pane* const keys = app.pane_;
+        app.pane_ = where;
+        app.tab_show(at);
+        app.pane_ = keys;
+    }
+    void tab_room(u64 id, int* w, int* h) override {
+        Pane* in = nullptr;
+        if (id) app.find_doc(id, &in);
+        *w = 0, *h = 0;
+        if (in) *w = in->x1 - in->x0, *h = in->y1 - in->text_y;
+        else if (app.pane_) *w = (app.pane_->x1 - app.pane_->x0) / 2, *h = app.pane_->y1 - app.pane_->text_y;
+    }
+    long matlab_pid_here() override { return app.matlab().pid(); }
+    Pane* keys_split() override { return app.pane_; }
+    void keys_back(Pane* split) override { app.focus_pane(split); }
+    Pane* tab_split(u64 id) override {
+        Pane* where = nullptr;
+        return id && app.find_doc(id, &where) ? where : nullptr;
+    }
+    void keys_to_main(bool anyway) override {
+        if (!anyway && app.pane_ != app.dock_pane()) return;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != app.dock_pane() && !p->floating) {
+                app.pane_ = p.get();
+                return;
+            }
+    }
+    bool vim_selected(u64* lo, u64* hi) override { return app.vim_selection(lo, hi); }
+    bool build_has_matlab() override { return app.buildui_ && app.build_has_matlab(); }
+    void open_table_in(u64 doc, const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override { app.table_open_source(name, std::move(make), std::move(enter), doc); }
+    bool plots_current(std::string* name, long* pid, std::string* path, std::string* title) override { return app.plots().current(name, pid, path, title); }
+    void matlab_release_set(const std::string& release) override { app.cfg_.matlab_release = release; }
 };
 
 struct App::Features {
@@ -781,6 +832,8 @@ struct App::Features {
     PythonFeature python{core};
     PyToolsFeature py_tools{core};
     ArchFeature arch{core};
+    PlotsFeature plots{core};
+    MatlabFeature matlab{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -884,6 +937,8 @@ HdlFeature& App::hdl() { return features().hdl; }
 PythonFeature& App::python() { return features().python; }
 PyToolsFeature& App::py_tools() { return features().py_tools; }
 ArchFeature& App::arch() { return features().arch; }
+PlotsFeature& App::plots() { return features().plots; }
+MatlabFeature& App::matlab() { return features().matlab; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;

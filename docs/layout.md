@@ -471,7 +471,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp, appemb.cp...
 - `appmachine.cpp`: The Machine tab (docs/research/blit/native-general.md 8; milestone 24's part: CPU, memory and processes, the GPU section being milestone 20's)
 - `appmarkdown.cpp`: The Markdown preview
-- `appmatlab.cpp`: MATLAB's files in the editor (milestone 25)
+- `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
@@ -491,7 +491,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
-- `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
+- `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp`: Pull requests, through GitHub's own command, gh (its sign-in, its idea of which repository this is)

@@ -147,6 +147,8 @@ class HdlFeature;
 class PythonFeature;
 class PyToolsFeature;
 class ArchFeature;
+class PlotsFeature;
+class MatlabFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -288,14 +290,6 @@ class RemoteWatch;   // the same on another machine (remotewatch.hpp)
 struct PictureInfo;  // a picture read (picturestore.hpp)
 class GrammarInstaller;  // tree-sitter grammars fetched and built (grammars.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
-
-// What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
-// the Plots tab's data tips and brushing.
-struct PlotSeries {
-    int axes = 0;
-    std::string name;
-    std::vector<double> x, y;
-};
 
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
@@ -1096,28 +1090,6 @@ private:
     bool markdown_outline();
     struct ManJob;
     void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
-    // The Plots tab (appplots.cpp): what Python processes blit starts show.
-    void plots_start();
-    void matlab_helpers();
-    void plots_take();  // (Wake::kPlots)
-    void plots_show(bool make);
-    bool plots_key(const SDL_KeyboardEvent& k);
-    void plots_size();
-    bool plots_dump(std::string* out);
-    // A live matplotlib figure (its process going on): dragged in an axes it
-    // pans, the wheel zooms about the mouse, two clicks go back home; the
-    // mouse over it says where it is in the data. True: the Plots tab took it.
-    bool plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py);
-    bool plots_mouse_motion(float px, float py, bool held);
-    bool plots_mouse_up();
-    // (Its data tips and brushing: what its axes draw.)
-    const std::vector<PlotSeries>& plots_series(size_t fig);
-    size_t plots_brushed(std::vector<double>* xs, std::vector<double>* ys);
-    long matlab_pid() const;  // (the MATLAB kept running's process, 0 none)
-    bool plots_wheel(Pane& pane, float y, float mx, float my);
-    std::string plots_axes_dump();
-    struct Plots;
-    std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
     // "Search the documentation": what each row of its list opens (the
     // DevDocs sets', the docsets' entries, then the man pages), once read.
@@ -2459,70 +2431,7 @@ private:
     void py_send_lines();
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
-    void mlx_load(Doc& d);
-    // The MATLAB kept running, for runs and at its prompt for blit's own
-    // MATLAB features (appmatlab.cpp, matlabui.hpp): the command window, the
-    // workspace, the path, figures, a script's %% sections (appmatlabui.cpp).
-    struct MatlabUi;
-    MatlabUi& matlab_ui();
-    void matlab_tick();
-    bool build_has_matlab() const;
-    int matlab_wait_ms() const;
-    void matlab_stop();
-    void matlab_start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
-    std::string matlab_far_figure(const std::string& there);
-    std::string matlab_there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
-    std::string matlab_here(const std::string& path) const;   // and back, as blit names it
-    void matlab_take();
-    void matlab_fail(const std::string& why);
-    void matlab_pump();
-    std::string matlab_warm(const std::string& cmd, const std::string& dir) const;
-    std::string matlab_dump() const;
-    void matlab_settle(u64 limit_ms);
-    void matlab_answered(u64 limit_ms);
-    // Code run at its prompt (where the prompt is: the base workspace, or the
-    // debugger's frame); what it says back given to `each` as it comes. Its id.
-    std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each);
-    // One of blit_session's questions ("vars", "value", "path", ...): its JSON answer, or why not.
-    void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
-    void matlab_raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
-    void matlab_interrupt();
-    void matlab_stopped();  // (it has stopped in its debugger: where, said)
-    // The command window.
-    void matlab_console();
-    void matlab_console_fill(bool to_input);
-    void matlab_console_line();
-    void matlab_console_state();
-    void matlab_console_said(const std::string& text, u8 style, const std::string& link = {});
-    void matlab_command(const std::string& line, bool shown = true, std::function<void(int status)> ended = {});
-    void matlab_console_enter(const std::string& typed);
-    void matlab_main_pane();
-    static void matlab_read_history(MatlabUi& u);
-    bool matlab_console_doc(const Doc& d) const;
-    bool matlab_console_key(const SDL_KeyboardEvent& k);
-    bool matlab_console_text(const char* text);
-    void matlab_send_lines();
-    std::string matlab_console_dump() const;
-    // The workspace, a value, the path, functions that shadow MATLAB's.
-    void matlab_workspace();
-    void matlab_workspace_shown(const std::string& json);
-    void matlab_value(const std::string& name, const std::string& slice = {});
-    void matlab_path();
-    void matlab_path_add();
-    void matlab_path_save();
-    void matlab_shadows();
-    // Its debugger's stops, the release, figures, live scripts, viewers.
-    void matlab_stop_on(int what);  // 0 errors, 1 warnings, 2 NaN or Inf: on or off
-    void matlab_release_pick();
-    void matlab_restart();
-    void matlab_figure_asked(long pid);
-    bool plots_current(std::string* name, long* pid, std::string* path, std::string* title);  // (appplots.cpp) the figure the Plots tab shows
-    void matlab_export_figure();
-    void matlab_publish(const std::string& format);
-    void matlab_import_mlx();
-    void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
-    void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
-    void matlab_test_diff_show(const std::string& name, const std::string& message);
+    bool build_has_matlab() const;  // (the build runs MATLAB: appmatlab.hpp's feature starts it for that)
     bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
@@ -2888,6 +2797,8 @@ private:
     PythonFeature& python();
     PyToolsFeature& py_tools();
     ArchFeature& arch();
+    PlotsFeature& plots();
+    MatlabFeature& matlab();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -4093,7 +4004,6 @@ private:
     std::shared_ptr<DebugUi> debugui_;
     std::shared_ptr<BuildUi> buildui_;
     std::shared_ptr<TestUi> testui_;
-    std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.

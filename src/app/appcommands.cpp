@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appmatlab.hpp"
 #include "apparch.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
@@ -1164,27 +1165,27 @@ void App::commands_create() {
     own("Show the routed design", {}, [this] { fpga_runs().picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
-    own("Open the MATLAB command window", {}, [this] { matlab_console(); });
+    own("Open the MATLAB command window", {}, [this] { matlab().console(); });
     own("Debug the MEX file in MATLAB", {}, [this] { mex().debug(); });
-    own("Run the lines in MATLAB", {}, [this] { matlab_send_lines(); });
+    own("Run the lines in MATLAB", {}, [this] { matlab().send_lines(); });
     own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
     own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
-    own("Interrupt MATLAB", {}, [this] { matlab_interrupt(); });
-    own("Restart MATLAB", {}, [this] { matlab_restart(); });
-    own("Show MATLAB's workspace", {}, [this] { matlab_workspace(); });
-    own("Show MATLAB's path", {}, [this] { matlab_path(); });
-    own("Add a folder to MATLAB's path\xE2\x80\xA6", {}, [this] { matlab_path_add(); });
-    own("Save MATLAB's path in the project's startup.m", {}, [this] { matlab_path_save(); });
-    own("Find the project's functions that shadow MATLAB's", {}, [this] { matlab_shadows(); });
-    own("MATLAB: stop on errors (on or off)", {}, [this] { matlab_stop_on(0); });
-    own("MATLAB: stop on warnings (on or off)", {}, [this] { matlab_stop_on(1); });
-    own("MATLAB: stop on NaN or Inf (on or off)", {}, [this] { matlab_stop_on(2); });
-    own("Choose the project's MATLAB\xE2\x80\xA6", {}, [this] { matlab_release_pick(); });
-    own("Export the figure\xE2\x80\xA6", {}, [this] { matlab_export_figure(); });
-    own("Publish the MATLAB script as HTML", {}, [this] { matlab_publish("html"); });
-    own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
-    own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
-    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
+    own("Interrupt MATLAB", {}, [this] { matlab().interrupt(); });
+    own("Restart MATLAB", {}, [this] { matlab().restart(); });
+    own("Show MATLAB's workspace", {}, [this] { matlab().workspace(); });
+    own("Show MATLAB's path", {}, [this] { matlab().path(); });
+    own("Add a folder to MATLAB's path\xE2\x80\xA6", {}, [this] { matlab().path_add(); });
+    own("Save MATLAB's path in the project's startup.m", {}, [this] { matlab().path_save(); });
+    own("Find the project's functions that shadow MATLAB's", {}, [this] { matlab().shadows(); });
+    own("MATLAB: stop on errors (on or off)", {}, [this] { matlab().stop_on(0); });
+    own("MATLAB: stop on warnings (on or off)", {}, [this] { matlab().stop_on(1); });
+    own("MATLAB: stop on NaN or Inf (on or off)", {}, [this] { matlab().stop_on(2); });
+    own("Choose the project's MATLAB\xE2\x80\xA6", {}, [this] { matlab().release_pick(); });
+    own("Export the figure\xE2\x80\xA6", {}, [this] { matlab().export_figure(); });
+    own("Publish the MATLAB script as HTML", {}, [this] { matlab().publish("html"); });
+    own("Publish the MATLAB script as PDF", {}, [this] { matlab().publish("pdf"); });
+    own("Import the live script as a .m", {}, [this] { matlab().import_mlx(); });
+    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab().mlx_live(); });
     own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_tools().toolbox_package(); });
     own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_tools().depends(); });
     own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_tools().codegen(); });
@@ -1200,8 +1201,8 @@ void App::commands_create() {
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
     own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_actions().run_job(); });
     own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });
-    own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
-    own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
+    own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab().viewer(0); });
+    own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab().viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl().open(); });
     own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl().open_checkpoint(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl().send_lines(); });

@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "applibrary.hpp"
 #include "appdocsets.hpp"
@@ -871,7 +872,7 @@ void App::matlab_help(const std::string& name) {
     if (matlab_program().empty()) return notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
     notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
     auto said = std::make_shared<std::string>();
-    matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
+    matlab().eval("help " + name, [this, name, said](const MatlabSaid& e) {
         if (e.kind == MatlabSaid::kText) *said += e.text;
         if (e.kind != MatlabSaid::kEnd) return;
         // (Its links, <a href="matlab:...">x</a>, as their text.)

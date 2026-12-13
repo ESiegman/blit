@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appmatlab.hpp"
 #include "appsv.hpp"
 #include "appfpgaresults.hpp"
 #include "appslurm.hpp"
@@ -155,7 +156,7 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     const CrashOptions crash = crash_decode().options(task, cmd);
     // (A flash's tool's command first, dim: what writes the chip, seen.)
     const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
-    const u64 doc = term_open(dir, matlab_warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
+    const u64 doc = term_open(dir, matlab().warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
     if (!doc && into->docs.empty()) remove_pane(into);  // (a split made for it, and it could not start)
     if (old) {
         Pane* p = nullptr;

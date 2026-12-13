@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -1892,19 +1894,19 @@ void App::run_script(const char* script) {
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
-            matlab_tick();
-            matlab_settle(60000);
+            matlab().tick();
+            matlab().settle(60000);
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
-            std::fprintf(stderr, "%s\n", matlab_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().dump().c_str());
         } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
-            matlab_console_enter(arg);
+            matlab().console_enter(arg);
             dirty_ = true;
         } else if (verb == "matlabanswered") {  // what was asked of MATLAB answered (or it has stopped in its debugger)
-            matlab_answered(30000);
+            matlab().answered(30000);
             dirty_ = true;
         } else if (verb == "matlabconsole") {  // MATLAB's command window
-            std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
+            std::fprintf(stderr, "%s\n", matlab().console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
             python().settle();
             dirty_ = true;
@@ -2105,7 +2107,7 @@ void App::run_script(const char* script) {
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
@@ -2155,14 +2157,14 @@ void App::run_script(const char* script) {
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
-            std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
+            std::fprintf(stderr, "%s\n", plots().axes_dump().c_str());
         } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
             const std::string want = "@" + arg;
             std::string d;
-            if (!settle_until([&] { return plots_dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
+            if (!settle_until([&] { return plots().dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
-            plots_dump(&d);
+            plots().dump(&d);
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "pdfdump") {  // the PDF tab in front: what it shows, and how
             std::fprintf(stderr, "%s\n", pdf_dump().c_str());

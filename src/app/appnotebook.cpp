@@ -28,6 +28,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
@@ -825,7 +826,7 @@ void App::nb_value_at_cursor(bool picture) {
 // value at the cursor" shows it.
 void App::nb_variables() {
     Doc& d = *pane_->doc;
-    if ((d.nb && d.nb->lang == "matlab") || (!d.nb && doc_language(d) == "matlab")) return matlab_workspace();
+    if ((d.nb && d.nb->lang == "matlab") || (!d.nb && doc_language(d) == "matlab")) return matlab().workspace();
     if (!d.nb) return notify("Not a notebook", 1);
     NotebookTab& nb = *d.nb;
     if (!nb.kernel && !nb_start(d)) return;
@@ -1133,7 +1134,7 @@ void App::nb_next(Doc& d) {
         nb.started = false;
         nb.outs.clear();
         nb.clear_next = false;
-        matlab_eval(nb.running.code, [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { nb_matlab_said(doc, key, e); });
+        matlab().eval(nb.running.code, [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { nb_matlab_said(doc, key, e); });
         return;
     }
     if (!nb.kernel) {
@@ -1329,7 +1330,7 @@ void App::nb_run_all() {
 void App::nb_interrupt() {
     Doc* d = nb_of(*pane_->doc);
     if (!d) return notify("Not a notebook");
-    if (d->nb->lang == "matlab") return matlab_interrupt();
+    if (d->nb->lang == "matlab") return matlab().interrupt();
     if (d->nb->kernel && d->nb->running.key) d->nb->kernel->interrupt();
 }
 
@@ -1341,7 +1342,7 @@ void App::nb_restart() {
     NotebookTab& nb = *d->nb;
     if (nb.lang == "matlab") {  // (MATLAB's: started again; what it was running ends with it)
         drop_waiting(*d);
-        matlab_restart();
+        matlab().restart();
         nb.count = -1;
         return;
     }
@@ -1409,7 +1410,7 @@ std::string App::nb_kernel_status(Doc& d, bool* lost) {
     if (!src) return {};
     const NotebookTab& nb = *src->nb;
     if (nb.lang == "matlab") {
-        const std::string m = matlab_dump();
+        const std::string m = matlab().dump();
         const bool busy = nb.running.key || !nb.waiting.empty();
         if (m.starts_with("matlab: none")) return busy ? "MATLAB starting\xE2\x80\xA6" : "MATLAB not running";
         if (m.starts_with("matlab: starting")) return "MATLAB starting\xE2\x80\xA6";
@@ -1760,7 +1761,7 @@ void App::nb_matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             put_running(*d, false);
             nb.running = {};
             if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
-            if (matlabui_) matlabui_->vars_due = true;
+            matlab().vars_stale();
             nb_next(*d);
             break;
         case MatlabSaid::kPrompt: break;

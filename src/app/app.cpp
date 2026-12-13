@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appmatlab.hpp"
+#include "appplots.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
@@ -333,8 +335,8 @@ bool App::init(std::string* err) {
 #if !defined(_WIN32)
     adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
 #endif
-    plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
-    matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
+    plots().start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
+    plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;
@@ -362,7 +364,7 @@ bool App::init(std::string* err) {
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
             if (file_ok && is_notebook_path(opt_.file)) nb_load(*pane_->doc);  // (a notebook: the script of its cells)
-            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) mlx_load(*pane_->doc);       // (a live script: its script)
+            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) matlab().mlx_load(*pane_->doc);       // (a live script: its script)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
             if (file_ok) start_syntax(opt_.goto_line > 0 ? opt_.goto_line - 1 : 0, true);
@@ -403,7 +405,7 @@ bool App::init(std::string* err) {
     // folder made and emptied, just after it starts) woke nothing: there was
     // no SDL to wake. Taken, so the next figure wakes blit, as each one does
     // (a watch wakes only for the first change since the last taken).
-    plots_take();
+    plots().take();
 
     // The font is found, loaded and rasterized on another thread while the
     // window is being created. That needs the display scale before there is
@@ -1074,7 +1076,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
-        if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
+        if (is_mlx_path(full) || is_mlapp_path(full)) matlab().mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
@@ -2102,7 +2104,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
         hdl().schematic_wave_follow();
-        plots_size();  // (the size a figure is drawn at: the Plots tab's)
+        plots().size();  // (the size a figure is drawn at: the Plots tab's)
     }
     debug_marks(fd);  // and where the program being debugged has stopped
     if (keys) {
@@ -2380,7 +2382,7 @@ Renderer::Result App::frame(FrameStats* st) {
     for_each_pane([this] { sync_syntax(); });
     desktop_sync();
     sync_lsp();
-    matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
+    matlab().tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
     windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
@@ -2656,7 +2658,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPlots)) {  // a figure shown by a Python process
-                plots_take();
+                plots().take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
@@ -2923,7 +2925,7 @@ void App::on_text(const char* text) {
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
-    if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
+    if (matlab().console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2988,7 +2990,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
-        if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
+        if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
@@ -3037,7 +3039,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
-        if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
+        if (matlab().console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
@@ -3452,7 +3454,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3477,7 +3479,7 @@ bool App::loop_once(int block_ms) {
         if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
-        matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)

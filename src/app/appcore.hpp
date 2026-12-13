@@ -43,6 +43,7 @@ struct Svd;
 struct BuildTask;
 struct BuildProblem;
 struct Doc;
+struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
 class LinkTab;
 struct TclEvent;
@@ -695,6 +696,61 @@ public:
     // A block diagram of the HDL design (a module's, "": the one at the
     // cursor, else the top).
     virtual void hdl_blocks_show(const std::string& module) = 0;
+
+    // The pictures made and their tabs looked at again (one was drawn again
+    // on disk).
+    virtual void pictures_recheck() = 0;
+
+    // MATLAB's figures drawn again for the Plots tab (pid: the process the
+    // figure is of; nothing if it is not blit's MATLAB).
+    virtual void matlab_figure_asked(long pid) = 0;
+
+    // A tab of its own in a split made to the right of the one in front (in the
+    // one in front, when there is no room), shown there; the keyboard stays.
+    virtual Doc* new_doc_beside() = 0;
+
+    // A tab brought to the front of its split, the keyboard left where it is.
+    virtual void tab_shown_there(u64 id) = 0;
+
+    // The pixels a tab's text has (its split's), or half the split in front's
+    // when it is not open (0: neither).
+    virtual void tab_room(u64 id, int* w, int* h) = 0;
+
+    // blit's MATLAB's process, when it runs here (0: none started, or it is
+    // another machine's).
+    virtual long matlab_pid_here() = 0;
+
+    // The split with the keyboard, as a token a feature does not look into: kept
+    // while it opens something elsewhere, and given back (keys_back: the split
+    // focused, as a click on it would).
+    virtual Pane* keys_split() = 0;
+
+    virtual void keys_back(Pane* split) = 0;
+
+    // The split a tab is in (null: it is not open).
+    virtual Pane* tab_split(u64 id) = 0;
+
+    // What opens next opened in the first split of the text that does not float,
+    // not the dock below it: when the keyboard is in the dock, or anyway (a
+    // console's tab in front).
+    virtual void keys_to_main(bool anyway) = 0;
+
+    // Modal editing's selection in the file in front, if there is one.
+    virtual bool vim_selected(u64* lo, u64* hi) = 0;
+
+    // Whether the project's build runs MATLAB (a run configuration or task of its).
+    virtual bool build_has_matlab() = 0;
+
+    // A table from elsewhere put in that tab, in place of what it had.
+    virtual void open_table_in(u64 doc, const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) = 0;
+
+    // The figure the Plots tab shows (appplots.hpp): its name, its process, its
+    // picture's file and its title (false: none).
+    virtual bool plots_current(std::string* name, long* pid, std::string* path, std::string* title) = 0;
+
+    // The MATLAB release the settings pin (blit.opt.matlab.release; "": none),
+    // as .blit/init.lua now says.
+    virtual void matlab_release_set(const std::string& release) = 0;
 };
 
 }  // namespace blit
