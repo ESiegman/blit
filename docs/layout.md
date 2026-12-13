@@ -545,7 +545,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
 - `apptcl.cpp`: The Tcl console (native-fpga.md 8.2, 8.3)
 - `appterm.cpp`: Terminals in the editor
-- `apptest.cpp`: Testing: the side panel's Tests tab lists the project's tests (CTest's, so GoogleTest, Catch2 and doctest tests registered with it, and pytest's), found on a...
+- `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)
 - `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)

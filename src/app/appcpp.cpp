@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "debugger.hpp"
 #include "scripthooks.hpp"
 #include "build.hpp"
@@ -148,7 +149,7 @@ void App::coverage_open(const std::string& given) {
             size_t hit = 0, all = 0;
             for (const auto& [p, c] : files)
                 if (p.starts_with(root + "/")) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
-            const size_t n = a.test_take_coverage(std::move(files), root);
+            const size_t n = a.testing().take_coverage(std::move(files), root);
             a.notify(n ? name + " (" + kind + "): " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) +
                              "% of the lines in " + std::to_string(n) + (n == 1 ? " file" : " files")
                        : name + " (" + kind + ") has no coverage of " + root);

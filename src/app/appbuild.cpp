@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appcmake.hpp"
 #include "appfpgaresults.hpp"
 #include "appslurm.hpp"
@@ -88,7 +89,7 @@ struct App::BuildUi final : Builds::Host {
     std::vector<std::string> script_hidden_builds() override { return app.script_hidden_builds(); }
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) override {
         app.script_build_event(done, name, kind, command, status, errors, warnings, stopped, seconds);
-        if (done) app.test_task_ended(name, status, stopped);
+        if (done) app.testing().task_ended(name, status, stopped);
     }
     void config_taken(const BuildTask& t, const std::string& cwd) override {
         // (where it is written, for the Debug tab: "inventory (run.json)")
@@ -125,8 +126,8 @@ struct App::BuildUi final : Builds::Host {
         app.coz().ended(dir, name, status);
         app.omniprobe().ended(dir, name, status);
     }
-    void test_ended(u64 doc) override { app.test_ended(doc); }
-    void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
+    void test_ended(u64 doc) override { app.testing().ended(doc); }
+    void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void git_look() override { app.git_command("look", {}); }
     std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
@@ -378,8 +379,8 @@ bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_
 void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
-    test_junit_again();  // (a run that wrote a JUnit report: its results)
-    test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
+    testing().junit_again();  // (a run that wrote a JUnit report: its results)
+    testing().after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
@@ -401,7 +402,7 @@ void App::build_found(u64 doc, std::vector<BuildProblem> found) {
     buildui_->builds.build_hidden(doc, hidden);
 }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
-    test_live(doc, results);  // (the Tests tab's run's: each as it ends)
+    testing().live(doc, results);  // (the Tests tab's run's: each as it ends)
     buildui_->builds.build_outcome(doc, std::move(results), outcome);
 }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }

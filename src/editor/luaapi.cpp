@@ -5,6 +5,7 @@
 
 #include "applua.hpp"
 #include "appclang.hpp"
+#include "apptest.hpp"
 #include "builds.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
@@ -1906,7 +1907,7 @@ struct ScriptApi {
         std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == r.name; });
         s.runner_owners[r.name] = owner(L);
         s.test_runners.push_back(std::move(r));
-        app(L).tests_changed();
+        app(L).testing().tests_changed();
         return 0;
     }
     // blit.pane.zoom(n) -> n: the split with the keyboard drawn n points
@@ -1968,7 +1969,7 @@ struct ScriptApi {
         const std::string name(str_at(L, 1));
         std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == name; });
         if (std::ranges::find(s.test_hidden, name) == s.test_hidden.end()) s.test_hidden.push_back(name);
-        app(L).tests_changed();
+        app(L).testing().tests_changed();
         return 0;
     }
     // blit.tests.runners() -> the names of the runners looked for (besides CTest's, pytest's and sby's).

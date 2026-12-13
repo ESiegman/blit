@@ -1,6 +1,8 @@
 // What App lends the features that are classes of their own (appcore.hpp):
 // App::Lent, the AppCore over the App, and the features themselves, made
 // together the first time one is asked for.
+#include <cmath>
+
 #include "app.hpp"
 #include "appcore.hpp"
 #include "appkicad.hpp"
@@ -93,6 +95,7 @@
 #include "appprojbox.hpp"
 #include "appcmake.hpp"
 #include "appclang.hpp"
+#include "apptest.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -156,7 +159,7 @@ struct App::Lent final : AppCore {
     void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.dbg().debug_read_bytes(addr, len, std::move(then)); }
     void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.dbg().debug_repl(line, std::move(then)); }
     const Svd* svd() override { return app.debug_svd_now(); }
-    const FileCoverage* coverage_of(const std::string& path) override { return app.test_coverage_file(path); }
+    const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
     std::vector<Doc*> open_docs() override { return app.open_docs(); }
@@ -432,7 +435,7 @@ struct App::Lent final : AppCore {
             if (p->doc && p->doc->id == id) return true;
         return false;
     }
-    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) override { return app.test_take_coverage(std::move(files), root); }
+    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) override { return app.testing().take_coverage(std::move(files), root); }
     std::vector<WaveView*> wave_views(bool front) override { return app.wave_views(front); }
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.builds().build_crashes(doc, title, std::move(found)); }
     bool build_live() override { return app.build_live(); }
@@ -461,7 +464,7 @@ struct App::Lent final : AppCore {
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git_forge(); }
-    u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.test_take_outcomes(outcomes); }
+    u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl_vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
     std::string git_origin() override { return app.git_origin(); }
@@ -543,7 +546,7 @@ struct App::Lent final : AppCore {
     void find_wait(const std::string& what) override { app.find_wait(what); }
     bool find_waiting(const std::string& prompt) override { return app.find_waiting(prompt); }
     std::string gpu_hip_pass(std::string* arch) override { return app.gpu_hip_pass(std::move(arch)); }
-    void tests_find() override { app.test_find(); }
+    void tests_find() override { app.testing().find(); }
     bool run_task_named(const std::string& name) override { return app.builds().build_run_named(name); }
     void results(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
     void lsp_notify(const std::string& server, const std::string& method, const std::string& params) override { app.lsp_->notify_named(server, method, params); }
@@ -569,6 +572,43 @@ struct App::Lent final : AppCore {
         app.dirty_ = true;
     }
     u64 build_problem_doc(size_t i) override { return app.builds().build_problem_doc(i); }
+    std::string task_command(u64 doc) override { return app.build_run_command(doc); }
+    bool run_task_key(const std::string& key) override {
+        app.builds().build_choose(key);
+        if (app.build_chosen() != key) return false;
+        app.builds().build_run(-1);
+        return true;
+    }
+    std::function<std::string(const std::string& dir, const std::string& top)> python_waiter() override {
+        return [py = app.py_ui()](const std::string& dir, const std::string& top) { return App::py_wait(py, dir, top); };
+    }
+    std::vector<TestRunner> test_runners() override { return app.test_runners(); }
+    bool lab_hdl() override { return app.lab_hdl(); }
+    void counterexample(const std::string& dump, const std::string& path, u32 line) override { app.cex_props_[dump] = {path, line}; }
+    std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
+    bool hdl_bench_at(const Doc& d, u64 line, std::string* name) override { return app.hdl_bench_at(d, line, name); }
+    void hdl_run_testbench(const std::string& which) override { app.hdl_run_testbench(which); }
+    bool gutter_line(float x, float y, u64* line) override {
+        const int px = static_cast<int>(x * app.density_), py = static_cast<int>(y * app.density_), ch = app.text_ch();
+        const Pane& p = *app.pane_;
+        if (px < p.x0 || px >= p.x0 + app.text_cw() + app.look().edge || py < p.text_y || py >= p.y1) return false;
+        const i64 r = py - p.text_y + std::llround(p.scroll_y);
+        if (r < 0 || static_cast<u64>(r / ch) >= app.view_line_count()) return false;
+        *line = app.line_of_row(static_cast<u64>(r / ch));
+        return true;
+    }
+    void debug_pytest(const std::string& root, const std::string& id) override { app.dbg().debug_pytest(root, id); }
+    void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) override {
+        app.dbg().debug_take_once(program, args, cwd, env);
+        app.debug_start();
+    }
+    void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
+    void term_stop(u64 doc, bool hard) override { app.term_stop(doc, hard); }
+    void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab_test_diff_show(name, message); }
+    bool build_first_busy() override { return app.build_first_busy(); }
+    bool build_wait() override { return app.build_wait(); }
+    void restyle() override { app.pick_theme(); }
+    u64 run_tab(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.builds().build_command(dir, cmd, title); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -587,6 +627,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    TestsFeature testing{core};
     ClangFeature clang_tools{core};
     CmakeFeature cmake{core};
     ProjFeature proj_boxes{core};
@@ -686,6 +727,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }

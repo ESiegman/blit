@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
 class ProjFeature;
@@ -2934,6 +2935,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();
     ProjFeature& proj_boxes();
@@ -3059,81 +3061,23 @@ private:
     void build_create();
     u64 build_terminal(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
     // The Tests tab, test runs and their marks in the text (apptest.cpp).
-    struct TestUi;
-    void test_create();
-    void test_find();
-    bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
-    bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
-    void test_sync();
-    void test_run(const std::vector<size_t>& which, bool coverage = false);
-    void test_run_touched();  // the tests the change touches (testpick.hpp)
     void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
-    void test_run_failed();
-    void test_run_here();
-    void test_debug(size_t i);
-    void test_debug_cocotb(size_t i);
-    void test_debug_here();
-    void test_ended(u64 doc);
-    void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
-    void test_take_run(std::vector<std::string> texts);
     // A fault located (spectrum-based, Ochiai): each test run alone with
     // coverage, and the lines the failing ones ran and the passing ones did
     // not, most suspect first, as a heat on the line numbers; a test's
     // feature: the lines it runs that another test, or none of the others,
     // does; a property-based test's cases (Hypothesis's observability),
     // counted (apptest.cpp).
-    void test_each(std::vector<size_t> which, std::function<void(App&)> done);  // (done: with what each ran, until it returns)
-    void test_each_next();
-    void test_locate_fault();
-    void test_feature_lines();
-    void test_take_hypothesis(const std::string& jsonl);
-    void test_hypothesis_show();
-    std::string test_located_dump();
-    void test_reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
-    void tests_changed();  // looked for again (init.lua's runners changed)
     std::vector<struct TestRunner> test_runners();  // the runners looked for: the built-in ones init.lua left, then its own
-    void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
-    void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
-    void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
-    void test_task_ended(const std::string& task, int status, bool stopped);  // (a Build tab task the Tests tab lists, as `make test`: how it went)
-    void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
-    void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
-    void test_on_save_toggle();
-    std::vector<size_t> test_at_cursor();
     // (The Inspector's: the tests about a word (named after it, defined at
     // the cursor, or failing in the file), each its index, name and last
     // result (TestCase::Result), at most `most`; the most suspect line a
     // located fault scored in lines first..last of a file, and its score
     // (0: none); a number that changes whenever the tests or their results do.)
-    std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
-    double test_suspect_in(const std::string& path, u32 first, u32 last, u32* line);
-    u64 test_gen() const;
-    const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);
-    u32 test_gutter(const Doc& d, u64 line);
-    bool test_gutter_click(const SDL_MouseButtonEvent& b);
-    std::vector<size_t> test_row_tests(u32 row);
-    void test_panel_draw(struct TextBox& box, bool focused);
-    void test_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    bool test_panel_key(const SDL_KeyboardEvent& k);
-    std::string test_dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
-    const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
-    void test_coverage_toggle();
-    const struct FileCoverage* test_coverage_file(const std::string& full);  // (the lines the last run with coverage ran in a file, shown or not)
-    bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
-    void test_junit_pick();
-    void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
-    u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
-    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
-    std::string coverage_dump();
     // A failed test's assertion, its expected and actual values side by side
     // with what differs marked (tests.hpp's parse_test_failure); a test run
     // over and over until it fails; those that failed and then passed
     // marked flaky (apptest.cpp).
-    void test_failure_show(size_t i);
-    void test_failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
-    void test_until_fails(size_t times = 0);  // (0: as test.repeat says)
-    void test_until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
-    std::string test_failure_dump();  // (the tests: the failure tab's lines)
     // Python's project tools (apppytools.cpp): the project environment's
     // packages and how they differ from its lockfile, a dependency added for
     // an import not found, a wheel and sdist built and a wheel's files
@@ -3344,7 +3288,6 @@ private:
     void git_history_of(const Doc& d, u64 first, u64 last);  // (lines first..last, from 0: git log -L's)
     void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
-    void test_after_build(u64 doc, int status);  // (apptest.cpp)
     std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
     void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
     void git_compare(const std::string& rev, const std::string& rel);
@@ -4050,7 +3993,6 @@ private:
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
     std::shared_ptr<DebugUi> debugui_;
     std::shared_ptr<BuildUi> buildui_;
-    std::shared_ptr<TestUi> testui_;
     std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
@@ -4155,7 +4097,6 @@ private:
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
-    u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
     std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)

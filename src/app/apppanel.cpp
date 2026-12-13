@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "apparchive.hpp"
 #include "appvalidusage.hpp"
 #include "builds.hpp"
@@ -1165,7 +1166,7 @@ void App::project_files_check(const std::string& saved) {
         const bool git_was = project_sig_.find(".git:") != std::string::npos, git_now = sig.find(".git:") != std::string::npos;
         project_sig_ = std::move(sig);
         build_changed();  // (its tasks and run configurations read again)
-        test_find();      // (its tests found again)
+        testing().find();      // (its tests found again)
         if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
     }
     if (db != project_db_) {
@@ -1725,7 +1726,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     if (s.tab == kTabProfile) return prof_panel_key(k) || !cmd;
     if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
     if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
-    if (s.tab == kTabTests) return test_panel_key(k) || !cmd;
+    if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
     if (s.tab == kTabScript) return script_panel_key(panel_script_id_, k) || !cmd;
 
@@ -2013,7 +2014,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabTests) {
-        test_panel_click(row, col, b);
+        testing().panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabTargets) {
@@ -2244,7 +2245,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
-                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_) ||
+                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
                        (s.drawn_script != script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
@@ -2260,7 +2261,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_debug = debug_gen_;
         s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
-        s.drawn_tests = test_gen_;
+        s.drawn_tests = testing().shown_gen();
         s.drawn_script = script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
@@ -2502,7 +2503,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         } else if (s.tab == kTabBuild) {
             builds().build_panel_draw(box, s.focus);
         } else if (s.tab == kTabTests) {
-            test_panel_draw(box, s.focus);
+            testing().panel_draw(box, s.focus);
         } else if (s.tab == kTabTargets) {
             // (The cards are drawn in the UI face, over the panel: below.)
         } else if (s.tab == kTabScript) {

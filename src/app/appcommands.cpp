@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
@@ -1095,7 +1096,7 @@ void App::commands_create() {
     own("Show the PIO state machines", {}, [this] { pio().show(); });
     own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
     own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
-    own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });
+    own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
     own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
     own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
     own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
@@ -1279,7 +1280,7 @@ void App::commands_create() {
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { dbg().debug_attach_pick(); });
-    own("Test on each save", {}, [this] { test_on_save_toggle(); });
+    own("Test on each save", {}, [this] { testing().on_save_toggle(); });
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { dbg().debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { dbg().debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { dbg().debug_native_too(); });
@@ -1326,7 +1327,7 @@ void App::commands_create() {
     own("Run the logpoint over the whole recording", {}, [this] { dbg().debug_sweep_at_cursor(); });
     own("Open the logpoint's hits as a table", {}, [this] { dbg().debug_hits_open(); });
     own("Record the program until it fails (rr chaos mode)", {}, [this] { dbg().debug_until_fails(static_cast<u32>(cfg_.test_repeat)); });
-    own("Record the test until it fails (rr chaos mode)", {}, [this] { test_until_fails_recorded(); });
+    own("Record the test until it fails (rr chaos mode)", {}, [this] { testing().until_fails_recorded(); });
     own("Stop at the first NaN (on or off)", {}, [this] { dbg().debug_nan_toggle(); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { dbg().debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
@@ -1431,22 +1432,22 @@ void App::commands_create() {
     own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage().readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });
-    own("Run the tests", {}, [this] { test_run({}); });
-    own("Run the failed tests again", {}, [this] { test_run_failed(); });
-    own("Run the tests the change touches", {}, [this] { test_run_touched(); });
-    own("Run the tests with coverage", {}, [this] { test_run({}, true); });
-    own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
-    own("Locate the fault (each test alone, with coverage)", {}, [this] { test_locate_fault(); });
-    own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { test_feature_lines(); });
-    own("Show the property-based tests' statistics", {}, [this] { test_hypothesis_show(); });
-    own("Reduce this failure\xE2\x80\xA6", {}, [this] { test_reduce(); });
+    own("Run the tests", {}, [this] { testing().run({}); });
+    own("Run the failed tests again", {}, [this] { testing().run_failed(); });
+    own("Run the tests the change touches", {}, [this] { testing().run_touched(); });
+    own("Run the tests with coverage", {}, [this] { testing().run({}, true); });
+    own("Show or hide coverage", {}, [this] { testing().coverage_toggle(); });
+    own("Locate the fault (each test alone, with coverage)", {}, [this] { testing().locate_fault(); });
+    own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { testing().feature_lines(); });
+    own("Show the property-based tests' statistics", {}, [this] { testing().hypothesis_show(); });
+    own("Reduce this failure\xE2\x80\xA6", {}, [this] { testing().reduce(); });
     own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
-    own("Run the test at the cursor", {}, [this] { test_run_here(); });
-    own("Run the test until it fails", {}, [this] { test_until_fails(); });
-    own("Show the test's failure", {}, [this] { test_failure_chosen(); });
-    own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
-    own("Look for the tests again", {}, [this] { test_find(); });
-    own("Show the test's waves", {}, [this] { test_waves_chosen(); });
+    own("Run the test at the cursor", {}, [this] { testing().run_here(); });
+    own("Run the test until it fails", {}, [this] { testing().until_fails(); });
+    own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
+    own("Debug the test at the cursor", {}, [this] { testing().debug_here(); });
+    own("Look for the tests again", {}, [this] { testing().find(); });
+    own("Show the test's waves", {}, [this] { testing().waves_chosen(); });
     own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
     own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); });
     own("Look for targets again", {}, [this] { lab_rescan(); });

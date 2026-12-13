@@ -22,6 +22,9 @@
 // servers (told something, their problems, their edits made), the build's
 // tasks by name and the tabs its problems came from, the tests found again.
 //
+// And what the Tests tab needs: the build's runs and tasks, the debugger
+// started on a test, the project's Python, HDL testbenches, the gutter.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -62,6 +65,7 @@ struct TestOutcome;
 struct ImageView;
 struct PictureInfo;
 struct TabLooks;
+struct TestRunner;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -569,6 +573,37 @@ public:
     virtual void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) = 0;
     // The tab the build's problem `i` was read from (its number; 0: none).
     virtual u64 build_problem_doc(size_t i) = 0;
+    // The tests' (apptest.hpp): the command a run's tab ran; a build task
+    // run by its key (false: it is not there); the project's Python found
+    // from a worker thread (dir, top; waits for it); the test runners
+    // (init.lua's and the built-in ones); whether the folder has HDL
+    // sources; a counterexample's dump's failed property; a Python named as
+    // a message names it; a Verilog testbench at a line, run; the line whose
+    // gutter is at a window point in the text in front; a test debugged (a
+    // pytest test, a program in an environment, debugpy listened for); a
+    // terminal's program stopped (hard: killed); MATLAB's failed test's
+    // difference shown; the build's first run under way, waited for; the
+    // theme's styles picked again.
+    virtual std::string task_command(u64 doc) = 0;
+    virtual bool run_task_key(const std::string& key) = 0;
+    virtual std::function<std::string(const std::string& dir, const std::string& top)> python_waiter() = 0;
+    virtual std::vector<TestRunner> test_runners() = 0;
+    virtual bool lab_hdl() = 0;
+    virtual void counterexample(const std::string& dump, const std::string& path, u32 line) = 0;
+    virtual std::string python_named(const std::string& python, const std::string& root) = 0;
+    virtual bool hdl_bench_at(const Doc& d, u64 line, std::string* name) = 0;
+    virtual void hdl_run_testbench(const std::string& which) = 0;
+    virtual bool gutter_line(float x, float y, u64* line) = 0;
+    virtual void debug_pytest(const std::string& root, const std::string& id) = 0;
+    virtual void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) = 0;
+    virtual void debug_python_listen(i64 port, int wait_s) = 0;
+    virtual void term_stop(u64 doc, bool hard) = 0;
+    virtual void matlab_test_diff_show(const std::string& name, const std::string& message) = 0;
+    virtual bool build_first_busy() = 0;
+    virtual bool build_wait() = 0;
+    virtual void restyle() = 0;
+    // A command run as run_command runs it, its tab's number (0: not run).
+    virtual u64 run_tab(const std::string& dir, const std::string& cmd, const std::string& title) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

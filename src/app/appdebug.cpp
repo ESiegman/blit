@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appcmake.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
@@ -297,7 +298,7 @@ bool App::debug_gutter_click(const SDL_MouseButtonEvent& b) {
     const u64 line = line_of_row(static_cast<u64>(y / ch));
     if (line >= d.ed.buf.line_count()) return false;
     if (!debug_gutter(d, line)) {
-        if (test_gutter(d, line)) return false;
+        if (testing().gutter(d, line)) return false;
         if (const Folds* f = folds_on(); f && f->header(line)) return false;
     }
     // (With Alt, a breakpoint there disabled or enabled again.)

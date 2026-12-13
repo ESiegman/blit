@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
 #include "applibrary.hpp"
@@ -346,7 +347,7 @@ bool App::init(std::string* err) {
     prof_start();
     debug_create();
     build_create();
-    test_create();
+    testing().create();
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
@@ -1331,7 +1332,7 @@ bool App::save() {
         asm_saved(path);     // (its assembly made again)
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
-        test_saved(path);    // (the tests run again, when that is on)
+        testing().saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
@@ -2814,7 +2815,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
-                test_sync();
+                testing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read

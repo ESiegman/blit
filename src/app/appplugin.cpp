@@ -22,6 +22,7 @@
 #include <cstdlib>
 
 #include "applua.hpp"
+#include "apptest.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "look.hpp"
@@ -299,7 +300,7 @@ void App::plugin_teardown(const std::string& owner) {
     if (!keys.empty() && std::erase_if(script_settings_, [&](const ConfigSetting& c) { return std::ranges::find(keys, c.key) != keys.end(); }))
         apply_config(make_config(all_settings()));
     if (builds) build_changed();
-    if (s.test_runners.size() != runners) tests_changed();
+    if (s.test_runners.size() != runners) testing().tests_changed();
     dirty_ = true;
 }
 

@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
@@ -1809,7 +1810,7 @@ void App::run_script(const char* script) {
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
             std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
-            std::fprintf(stderr, "%s\n", test_failure_dump().c_str());
+            std::fprintf(stderr, "%s\n", testing().failure_dump().c_str());
         } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
             settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
             std::fprintf(stderr, "%s\n", dbg().debug_mixed_dump().c_str());
@@ -2249,13 +2250,13 @@ void App::run_script(const char* script) {
         } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
             std::fprintf(stderr, "%s\n", proj_boxes().dump().c_str());
         } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))
-            test_dump();
-            std::fprintf(stderr, "%s\n", test_located_dump().c_str());
+            testing().dump();
+            std::fprintf(stderr, "%s\n", testing().located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
-            std::fprintf(stderr, "%s\n", coverage_dump().c_str());
+            std::fprintf(stderr, "%s\n", testing().coverage_dump().c_str());
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
-            std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
             builds().build_settle();
             if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());

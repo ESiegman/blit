@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apptest.hpp"
 #include "git.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
@@ -467,7 +468,7 @@ bool App::tabs_key(const SDL_KeyboardEvent& k) {
 bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (script_sign_click(b)) return true;  // a plugin's sign, where no breakpoint or test is drawn over it: SignClick (applua.cpp)
     if (debug_gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
-    if (test_gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
+    if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
     if (lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
     if (git_gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
     TabBar& t = *pane_->bar;
@@ -844,10 +845,10 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp_marks_gen_ * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + test_gen_ * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
-    const FileCoverage* cov = test_coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
+    const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
     if (same_rows && pane_->cur_line != t.g_current && !blame && !relative && !cov) {
         // Only the cursor has gone to another line: the number of the line
         // it left and of the one it is on change colour, nothing else.
@@ -933,7 +934,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             }
             for (u64 n = number; n > 0 && end > row; n /= 10) *--end = static_cast<u32>('0' + n % 10) | ink;
             if (const u32 mark = debug_gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
-            else if (const u32 test = test_gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
+            else if (const u32 test = testing().gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
             else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
             else if (const u32 sign = script_gutter(doc, at)) row[0] = sign;  // a plugin's sign (blit.mark)

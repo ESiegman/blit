@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "apptest.hpp"
 #include "appclang.hpp"
 #include "appsize.hpp"
 #include "apppyimports.hpp"
@@ -2236,7 +2237,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         const Doc* asm_doc = asm_tab_of(&d);
         for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
-                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, test_gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
+                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
     }
     if (key != u.insp_key) {
@@ -3235,7 +3236,7 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
             else if (what == "actions") lsp_actions();
             else if (what == "include") lsp_actions_only(2);
-            else if (what == "test") test_run({std::strtoul(arg.c_str(), nullptr, 10)});
+            else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
             else if (what == "commit") git_open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
             else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
             else if (what == "includers") clang_tools().includers_show();
@@ -3684,7 +3685,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // Its tests: how much of it the last run with coverage ran, the most
     // suspect line a located fault found in it, the tests about it.
     {
-        const FileCoverage* cov = body ? test_coverage_file(f.path) : nullptr;
+        const FileCoverage* cov = body ? testing().coverage_file(f.path) : nullptr;
         std::vector<u32> hit, missed;
         if (cov) {
             for (const u32 l : cov->hit)
@@ -3693,8 +3694,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 if (l >= ext.first && l <= ext.second) missed.push_back(l);
         }
         u32 suspect_line = 0;
-        const double suspect = body ? test_suspect_in(f.path, ext.first, ext.second, &suspect_line) : 0;
-        const auto tests = tests_about(f.word, f.path, 6);
+        const double suspect = body ? testing().suspect_in(f.path, ext.first, ext.second, &suspect_line) : 0;
+        const auto tests = testing().tests_about(f.word, f.path, 6);
         if (!hit.empty() || !missed.empty() || suspect > 0 || !tests.empty()) {
             f.head("Tests", tests.empty() ? std::string() : std::to_string(tests.size()) + " about it");
             if (!hit.empty() || !missed.empty()) {

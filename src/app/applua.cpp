@@ -25,6 +25,7 @@
 // The functions scripts call are in src/editor/luaapi.cpp.
 #include "applibrary.hpp"
 #include "applua.hpp"
+#include "apptest.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
 #include "netlog.hpp"
@@ -2907,7 +2908,7 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
     const u64 line = line_of_row(static_cast<u64>(y / ch));
     Doc& d = *pane_->doc;
-    if (!script_gutter(d, line) || debug_gutter(d, line) || test_gutter(d, line)) return false;  // (what is drawn there is the click's)
+    if (!script_gutter(d, line) || debug_gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
     ScriptUi& s = *script_;
     auto it = s.marks.find(d.id);
     if (it == s.marks.end()) return false;
