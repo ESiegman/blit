@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
 #include "missing.hpp"
@@ -146,7 +147,7 @@ void App::firmware_monitor(const BuildTask& task) {
     cfg.baud = c.board.baud > 0 ? static_cast<u32>(c.board.baud) : cfg_.serial_baud;
     SerialReturn ret = SerialReturn::kCR;
     serial_return_parse(cfg_.serial_line_end, &ret);
-    serial_open(id, cfg, ret, &c);  // (its crash dumps decoded with its ELF)
+    serial_mon().open(id, cfg, ret, &c);  // (its crash dumps decoded with its ELF)
 }
 
 void App::firmware_sync() {
@@ -190,7 +191,7 @@ void App::firmware_holding(u64 doc) {
 void App::firmware_ended(u64 doc) {
     if (!firmwareui_ || !doc || firmwareui_->holding != doc) return;
     firmwareui_->holding = 0;
-    serial_reclaim();
+    serial_mon().reclaim();
 }
 
 void App::firmware_settle() {

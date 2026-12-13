@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "appcxxtools.hpp"
@@ -110,7 +111,7 @@ struct App::BuildUi final : Builds::Host {
     void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flash_ended(doc, ok, kind); }
     void firmware_monitor(const BuildTask& t) override { app.firmware_monitor(t); }
     void hold_board(const BuildTask& t, u64 doc) override {
-        app.serial_release(app.firmware_board(t).board);
+        app.serial_mon().release(app.firmware_board(t).board);
         app.firmware_holding(doc);
     }
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }

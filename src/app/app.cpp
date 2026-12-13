@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appprofile.hpp"
@@ -2228,7 +2229,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
         lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
         right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
-        serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
+        serial_mon().dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
         status_layout(w, h, fd);
         studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     }
@@ -3050,7 +3051,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
-                serial_sync();
+                serial_mon().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kShare)) {  // a shared session has news (appshare.cpp)
@@ -3744,7 +3745,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");
-    add(serial_ports_busy(), "serial ports");
+    add(feature_busy("serial ports"), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(feature_busy("capture"), "capture");
     add(sudo_busy(), "saving as root");

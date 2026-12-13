@@ -519,7 +519,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
-- `appserial.cpp`: Serial monitors: "Open a serial port…" lists the ports of the USB devices plugged in here (named as the probe picker names them, probes.cpp; on Linux each wi...
+- `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)

@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -2303,12 +2304,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%d\n", build_wait_ms());
         } else if (verb == "serial") {  // serial:PATH[,BAUD], a serial tab on that port (as "Open a serial port…" with a path typed: ssh://host/dev/... there)
             const size_t comma = arg.find(',');
-            const SerialPortId id = serial_port_at(arg.substr(0, comma));
+            const SerialPortId id = serial_mon().port_at(arg.substr(0, comma));
             SerialConfig cfg;
             cfg.baud = comma == std::string::npos ? cfg_.serial_baud : static_cast<u32>(std::atol(arg.c_str() + comma + 1));
             SerialReturn ret = SerialReturn::kCR;
             serial_return_parse(cfg_.serial_line_end, &ret);
-            serial_open(id, cfg, ret, nullptr);
+            serial_mon().open(id, cfg, ret, nullptr);
         } else if (verb == "link") {  // link:KIND,PORT[,listen][,defmt=ELF][,channel=N][,jlink=N][,file=PATH], a board stream's tab on a port here (or a file), opened by hand
             LinkSpec spec;
             size_t at = 0;
@@ -2335,9 +2336,9 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return rtt_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt_dump().c_str());
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
-            serial_settle();
+            serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
-            std::fprintf(stderr, "%s\n", serial_dump().c_str());
+            std::fprintf(stderr, "%s\n", serial_mon().dump().c_str());
         } else if (verb == "serialstate") {  // serialstate:STATE, the serial tab (as serialdump's) is open, gone, released or opening (10 s at most)
             // (The main loop run meanwhile, as when one waits for it: a tab
             // asked for before the folder's tasks were read opens once they
@@ -2345,20 +2346,20 @@ void App::run_script(const char* script) {
             const bool there = settle_until(
                 [&] {
                     term_sync();  // (the tabs' titles from their state, as it is read just after)
-                    const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
+                    const std::shared_ptr<SerialTab> s = serial_mon().here(nullptr, false);
                     return s && s->dump().starts_with(arg + " ");
                 },
                 10'000);
-            if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_dump().c_str());
+            if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_mon().dump().c_str());
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;
             (arg.starts_with("/") ? b.port : b.probe) = arg;
-            serial_release(b);
+            serial_mon().release(b);
         } else if (verb == "serialreclaim") {  // and given back, as the flash's end does
-            serial_reclaim();
+            serial_mon().reclaim();
         } else if (verb == "serialrtt") {  // serialrtt:N, N keys typed one at a time to a board that echoes them, each waited for: the round trip's median and 90th percentile (for measuring)
             Doc* d = nullptr;
-            const std::shared_ptr<SerialTab> s = serial_here(&d, false);
+            const std::shared_ptr<SerialTab> s = serial_mon().here(&d, false);
             std::vector<double> ms;
             for (int i = 0; s && d && i < std::max(1, std::atoi(arg.c_str())); ++i) {
                 const u64 had = s->came(), t0 = now_ns();
@@ -2619,8 +2620,8 @@ void App::run_script(const char* script) {
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
             std::fprintf(stderr, "%s\n", studio_dump().c_str());
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
-            if (arg == "?") std::fprintf(stderr, "%s\n", serial_dock_dump().c_str());
-            else serial_dock_show(!serial_dock_on());
+            if (arg == "?") std::fprintf(stderr, "%s\n", serial_mon().dock_dump().c_str());
+            else serial_mon().dock_show(!serial_mon().dock_on());
         } else if (verb == "outlinewait") {  // the right strip's Outline has the file in front's symbols as its text is now, asked and answered, the cursor's marked (10 s at most)
             if (!settle_until([&] { return right_outline_ready(); }, 10'000)) std::fprintf(stderr, "outlinewait: still waiting\n");
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr

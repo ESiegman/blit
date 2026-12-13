@@ -44,6 +44,11 @@
 // them (closing a tab, quitting), ssh's questions in the box, the tree's
 // folder at a point, a thread of its own.
 //
+// For the board's serial monitors: their tabs, one opened, what crash
+// dumps are decoded with, bytes sent to a terminal, a tab shown in the
+// terminals' split, and the frame's colours and room for a panel docked
+// along the bottom.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -105,6 +110,12 @@ struct GitBranch;
 struct GitStash;
 struct LspServer;  // (lsp.hpp)
 class UiPaint;    // (uipaint.hpp)
+struct UiChrome;
+struct SerialPortId;  // (serial.hpp)
+struct SerialConfig;
+class SerialTab;  // (serialtab.hpp)
+enum class SerialReturn : u8;
+struct CrashOptions;  // (crashscan.hpp)
 class Renderer;
 struct ThemeColors;
 
@@ -1239,6 +1250,41 @@ public:
     virtual std::string panel_chosen() = 0;
     virtual std::string kept_file(const char* name) = 0;
     virtual void thread_apart(std::function<void(std::stop_token)> work) = 0;
+
+    // The serial monitors' tabs (serialtab.hpp), hidden ones too, each with
+    // its document; one opened in the terminals' split with the keyboard on
+    // it (the device on the port, at that speed and framing, Return sending
+    // `ret`, its crash dumps decoded as `crash` says): its tab's number; what
+    // a run configuration's crash dumps are decoded with (null: the newest
+    // ELF the build made, and no patterns); the run configuration whose
+    // board is on a port (null: none).
+    virtual std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() = 0;
+    virtual u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) = 0;
+    virtual CrashOptions crash_options(const BuildTask* config) = 0;
+    virtual const BuildTask* board_config_on(const SerialPortId& id) = 0;
+    // Bytes to a terminal tab's program, as typing goes (a serial tab's
+    // device); what the terminals have to say taken in, their tabs drawn
+    // again.
+    virtual void term_send(const Doc& d, std::string_view bytes) = 0;
+    virtual void term_sync() = 0;
+    // A tab brought to the front of its split, the terminals' split shown
+    // first if it is hidden (keys: its split given the keyboard too).
+    virtual void tab_show_docked(u64 id, bool keys) = 0;
+    // An ESP-IDF or PlatformIO project's Monitor run (appfirmware.cpp): its
+    // board's port in a serial tab.
+    virtual void firmware_monitor(const BuildTask& task) = 0;
+    // The frame's tool windows (appstudio.cpp), for a panel a feature docks
+    // along the bottom (the serial picker): whether the frame is drawn in the
+    // window drawn now (not distraction-free, not a second window); its
+    // colours; a header's height; points in pixels at the interface's scale;
+    // the room along the bottom of a window w by h pixels (0 by 0: blit's
+    // window), above the command line and the status bar: its left (x0), its
+    // right (x1) and its bottom (y1).
+    virtual bool frame_drawn() = 0;
+    virtual UiChrome chrome() = 0;
+    virtual int head_px() = 0;
+    virtual int pt(float points) = 0;
+    virtual SplitBox bottom_room(int w, int h) = 0;
 };
 
 }  // namespace blit

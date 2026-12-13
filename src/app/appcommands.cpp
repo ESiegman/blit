@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -1080,15 +1081,15 @@ void App::commands_create() {
     own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
-    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
-    own("Open the board's serial monitor", {}, [this] { serial_board(); });
-    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_speed_pick(); });
-    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_return_pick(); });
-    own("Show or hide the serial port's times", {}, [this] { serial_stamps(); });
-    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
-    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
-    own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
-    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });
+    own("Open the board's serial monitor", {}, [this] { serial_mon().board(); });
+    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_mon().speed_pick(); });
+    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_mon().return_pick(); });
+    own("Show or hide the serial port's times", {}, [this] { serial_mon().stamps(); });
+    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_mon().hex(); });
+    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(); });
+    own("Stop logging the serial port", {}, [this] { serial_mon().log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { serial_mon().plot(); });
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2().stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); });
@@ -1122,14 +1123,14 @@ void App::commands_create() {
     own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
     own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
-    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
-    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
-    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
-    own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
-    own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });
-    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_reset(true); });
-    own("Reset the board through DTR (Arduino)", {}, [this] { serial_reset(false); });
-    own("Send a break to the serial port", {}, [this] { serial_break(); });
+    own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); });
+    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); });
+    own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); });
+    own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); });
+    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); });
+    own("Reset the board through DTR (Arduino)", {}, [this] { serial_mon().reset(false); });
+    own("Send a break to the serial port", {}, [this] { serial_mon().send_break(); });
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });
@@ -1802,8 +1803,8 @@ u32 App::front_have() const {
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
-    if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
-    else if (self.stream_here(nullptr, false)) have |= kNeedStream;
+    if (self.serial_mon().here(nullptr, false)) have |= kNeedSerial | kNeedStream;
+    else if (self.serial_mon().stream_here(nullptr, false)) have |= kNeedStream;
     if (front.has_own_text()) have |= kNeedText;
     return have;
 }

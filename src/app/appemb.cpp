@@ -29,6 +29,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "apppio.hpp"
 #include "applua.hpp"
 #include "builds.hpp"
@@ -181,7 +182,7 @@ void App::EmbUi::read_conf(const std::string& root) {
 
 void App::serial_frames_pick() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    const std::shared_ptr<SerialTab> s = serial_mon().here(&d);
     if (!s || !d) return;
     EmbUi& ui = emb();
     ui.read_conf(build_root());
@@ -371,7 +372,7 @@ int App::emb_wait_ms() {
 
 void App::serial_frames_show() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    const std::shared_ptr<SerialTab> s = serial_mon().here(&d);
     if (!s) return;
     const std::shared_ptr<StreamFrames> f = s->frames();
     if (!f) return notify("This port's frames are not decoded: \"Decode the port's frames\xE2\x80\xA6\" (\\hj) chooses a decoder", 1);
@@ -423,7 +424,7 @@ void App::serial_frames_show() {
 
 void App::serial_macro_pick() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    const std::shared_ptr<SerialTab> s = serial_mon().here(&d);
     if (!s || !d) return;
     EmbUi& ui = emb();
     ui.read_conf(build_root());
@@ -1363,7 +1364,7 @@ std::string App::emb_dump(const std::string& what) {
     if (what == "clock") return tab(embui_ ? embui_->clock_doc : 0);
     if (what == "perms") return tab(embui_ ? embui_->perms_doc : 0);
     if (what == "frames") {
-        const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
+        const std::shared_ptr<SerialTab> s = serial_mon().here(nullptr, false);
         const std::shared_ptr<StreamFrames> f = s ? s->frames() : nullptr;
         if (!f) return "no frames";
         std::lock_guard l(f->mu);

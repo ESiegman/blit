@@ -863,27 +863,6 @@ void App::rtt_sync() {
     term_sync();
 }
 
-// The stream tab in front (a serial port's or a board stream's), else the
-// one on show, else the only one open.
-std::shared_ptr<StreamTab> App::stream_here(Doc** doc, bool say) {
-    std::shared_ptr<StreamTab> s;
-    Doc* at = nullptr;
-    if (pane_->doc && (s = term_stream(*pane_->doc))) at = pane_->doc;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (!s && p->doc && (s = term_stream(*p->doc))) at = p->doc;
-    if (!s) {
-        const auto serials = term_serials();
-        const auto links = term_links();
-        if (serials.size() + links.size() == 1) {
-            if (!serials.empty()) at = serials.front().first, s = serials.front().second;
-            else at = links.front().first, s = links.front().second;
-        }
-    }
-    if (!s && say) notify("No serial or RTT tab is open");
-    if (doc) *doc = at;
-    return s;
-}
-
 // The run configuration of that name, as the folder has it now.
 std::optional<BuildTask> App::rtt_config(const std::string& name) {
     for (const BuildTask& t : builds().build_tasks())

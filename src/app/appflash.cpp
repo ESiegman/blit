@@ -27,6 +27,7 @@
 #include <unordered_set>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appprobe.hpp"
 #include "boardactions.hpp"
 #include "builds.hpp"
@@ -592,10 +593,10 @@ void App::flash_sync() {
     // the one prepared, which the Run button may no longer name.)
     auto go = [this](const Prepared& q) {
         FlashUi& fu = *flashui_;
-        serial_release(q.task.board);
+        serial_mon().release(q.task.board);
         const u64 doc = builds().build_run_on(q.row, build_root(), q.task);
         if (!doc) {
-            serial_reclaim();
+            serial_mon().reclaim();
             if (std::function<void(bool)> then = std::exchange(fu.then, nullptr)) then(false);
             return notify("Cannot run " + q.task.name, 1);
         }
@@ -647,7 +648,7 @@ void App::flash_ended(u64 doc, bool well, const std::string& kind) {
     // be there any more.)
     if (flashui_ && doc && flashui_->run.doc != doc && (kind == "flash" || kind == "program")) return flash_forget();
     if (!flashui_ || flashui_->run.doc != doc || !doc) return;
-    serial_reclaim();  // (the serial tabs let go of for it: appserial.cpp)
+    serial_mon().reclaim();  // (the serial tabs let go of for it: appserial.cpp)
     FlashUi& u = *flashui_;
     if (u.run.keep) {
         if (well) u.flashed[u.run.device] = {u.run.key, u.run.target, u.run.contents};

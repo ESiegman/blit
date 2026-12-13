@@ -170,6 +170,7 @@ class TableFeature;
 class InstanceFeature;
 class ShareFeature;
 class RemoteFeature;
+class SerialFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -311,6 +312,7 @@ enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
+struct UiChrome;  // its colours (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
@@ -461,7 +463,6 @@ private:
     bool build_busy() const;
     bool build_live() const;
     bool firmware_busy() const;
-    bool serial_ports_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
     void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
@@ -1868,53 +1869,6 @@ private:
     std::shared_ptr<LinkTab> term_link(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
     std::shared_ptr<StreamTab> term_stream(const Doc& d);
-    // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
-    // devices' ports (listed on a worker), the board's monitor in one step,
-    // and the commands on the tab in front (else one on show): speed and
-    // framing, what Return sends, times, hex, a log, a file sent, DTR and
-    // RTS, resets, a break. Flashing lets go of the board's port and gives
-    // it back (serial_release, serial_reclaim: appflash.cpp).
-    struct SerialUi;
-    std::shared_ptr<SerialUi> serialui_;  // (made the first time)
-    void serial_pick();
-    void serial_sync();
-    // The docked picker, along the bottom: the Serial button with no board's port (appserial.cpp).
-    void serial_dock_show(bool on);
-    bool serial_dock_on() const;
-    void serial_dock_rescan();
-    int serial_dock_px() const;
-    void serial_dock_open();
-    void serial_dock_layout(int w, int h, FrameDesc& fd);
-    bool serial_dock_in(int px, int py);
-    bool serial_dock_hover(int px, int py);
-    bool serial_dock_mouse_down(int px, int py, int clicks);
-    void serial_dock_act(int kind, int arg, int clicks);
-    std::string serial_dock_dump();
-    void serial_settle();  // (the tests: the listing waited for)
-    void serial_board();
-    SerialPortId serial_port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine
-    // A serial tab opened, its crash dumps decoded with the ELF and patterns
-    // of `board` (the run configuration whose board's monitor it is), else
-    // of the one whose board's port it is, else with the newest ELF.
-    void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board);
-    std::shared_ptr<SerialTab> serial_here(Doc** doc = nullptr, bool say = true);  // (say: none is said)
-    void serial_speed_pick();
-    void serial_return_pick();
-    void serial_stamps();
-    void serial_hex();
-    void serial_log_pick();
-    void serial_log_stop();
-    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
-    void stream_plot_stop();
-    void stream_plot_save();  // as CSV
-    void stream_plot_news(const Doc& d);
-    void serial_send_pick();
-    void serial_line(bool dtr);
-    void serial_reset(bool esp);
-    void serial_break();
-    void serial_release(const Board& b);
-    void serial_reclaim();
-    std::string serial_dump();  // (the tests: the tab in front, and the picker's last rows)
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
@@ -1970,7 +1924,6 @@ private:
     void rtt_sync();
     void rtt_show(u64 doc);
     std::optional<BuildTask> rtt_config(const std::string& name);
-    std::shared_ptr<StreamTab> stream_here(Doc** doc = nullptr, bool say = true);
     std::string rtt_dump();
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
@@ -2298,6 +2251,7 @@ private:
     InstanceFeature& instances();
     ShareFeature& sharing();
     RemoteFeature& remote();
+    SerialFeature& serial_mon();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2719,14 +2673,7 @@ private:
     // tool window strip down the left, the tool windows' headers, the run
     // configuration and target chooser; drawn by UiPaint in the UI face.
     struct Studio;
-    struct Chrome {  // the frame's colours, from the theme (rgba)
-        float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
-            green[4], red[4], amber[4], shadow[4];
-        float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
-        float wash[4];     // the accent, faint, over chrome: behind what is lit
-        float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
-        bool dark = true;
-    };
+    using Chrome = UiChrome;  // the frame's colours, from the theme (uipaint.hpp)
     std::shared_ptr<Studio> studio_;
     UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
     bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)

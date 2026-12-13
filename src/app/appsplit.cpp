@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appserial.hpp"
 #include "appremote.hpp"
 #include "appnotebook.hpp"
 #include "fsio.hpp"
@@ -131,7 +132,7 @@ void App::for_each_pane(function_ref<void()> fn) {
 // divided the way the tree says.
 void App::place_panes(int w, int h) {
     if (!tree_on() || !font_) return;
-    place_node(*tree_on(), std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
+    place_node(*tree_on(), std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_mon().dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
     for_each_pane([this] {  // (never past the pane's own edges, however little room it has)
         pane_->text_y = std::min(pane_->y0 + tabs_px() + crumbs_px(*pane_), pane_->y1);
         pane_->text_x = std::min(pane_->x0 + gutter_px(), pane_->x1);

@@ -124,6 +124,9 @@
 #include "appinstance.hpp"
 #include "appshare.hpp"
 #include "appremote.hpp"
+#include "appserial.hpp"
+#include "crashscan.hpp"
+#include "uipaint.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -1300,6 +1303,38 @@ struct App::Lent final : AppCore {
     std::string panel_chosen() override { return app.panel_has_keyboard() ? app.panel_selected() : std::string(); }
     std::string kept_file(const char* name) override { return app.kept_file(name); }
     void thread_apart(std::function<void(std::stop_token)> work) override { app.copy_thread(std::move(work)); }
+    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() override { return app.term_serials(); }
+    u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) override {
+        return app.term_open_serial(id, cfg, ret, crash);
+    }
+    CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
+    const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
+    void term_send(const Doc& d, std::string_view bytes) override { app.term_send(d, bytes); }
+    void term_sync() override { app.term_sync(); }
+    void tab_show_docked(u64 id, bool keys) override {
+        Pane* p = nullptr;
+        size_t i = 0;
+        if (!app.find_doc(id, &p, &i) && app.dock_show(app.pane_)) app.find_doc(id, &p, &i);
+        if (!p) return;
+        Pane* const was = app.pane_;
+        app.pane_ = p;
+        app.tab_show(i);
+        app.pane_ = was;
+        if (keys) app.focus_pane(p);
+    }
+    void firmware_monitor(const BuildTask& task) override { app.firmware_monitor(task); }
+    bool frame_drawn() override { return app.studio_on() && app.chrome_here(); }
+    UiChrome chrome() override { return app.chrome(); }
+    int head_px() override { return app.head_px(); }
+    int pt(float points) override { return app.pt(points); }
+    SplitBox bottom_room(int w, int h) override {
+        if (w <= 0 || h <= 0) w = app.px_w_, h = app.px_h_;
+        SplitBox b;
+        b.x0 = std::min(app.chrome_left(), w);
+        b.x1 = w - app.right_px();
+        b.y1 = h - app.vim_px() - app.status_px();
+        return b;
+    }
 };
 
 struct App::Features {
@@ -1420,6 +1455,7 @@ struct App::Features {
     TableFeature tables{core};
     InstanceFeature instances{core};
     RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
+    SerialFeature serial_mon{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1546,6 +1582,7 @@ TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
 RemoteFeature& App::remote() { return features().remote; }
+SerialFeature& App::serial_mon() { return features().serial_mon; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1582,6 +1619,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "tables") return features_->tables.busy();
     if (which == "remote") return features_->remote.busy();
     if (which == "remote listing") return features_->remote.listing_busy();
+    if (which == "serial ports") return features_->serial_mon.busy();
     return false;
 }
 
