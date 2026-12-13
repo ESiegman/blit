@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "appgit.hpp"
 #include "appclang.hpp"
 #include "apptest.hpp"
 #include "appshare.hpp"
@@ -3251,7 +3252,7 @@ struct ScriptApi {
     // or nil (not in a repository, or git off). What the Git tab knows: the GitStatus event
     // says when it changes.
     static int git_status(lua_State* L) {
-        const GitStatus* st = app(L).git_status_known();
+        const GitStatus* st = app(L).git().status_known();
         if (!st || !st->repo) return lua_pushnil(L), 1;
         lua_createtable(L, 0, 12);
         auto text = [&](const char* k, const std::string& v) {
@@ -3292,7 +3293,7 @@ struct ScriptApi {
     }
     // blit.git.branches() -> {{name =, current =, remote =}, ...} (nil: no repository)
     static int git_branches(lua_State* L) {
-        const std::vector<GitBranch>* bs = app(L).git_branches_known();
+        const std::vector<GitBranch>* bs = app(L).git().branches_known();
         if (!bs) return lua_pushnil(L), 1;
         lua_createtable(L, static_cast<int>(std::min<size_t>(bs->size(), 1u << 16)), 0);
         lua_Integer k = 0;

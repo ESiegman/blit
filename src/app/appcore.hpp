@@ -48,6 +48,9 @@
 // workspace edit's tabs and their saving, a tab shown in its split as it
 // is, the documentation sets', the library's and a notebook kernel's help,
 // a tab of text, the background jobs and the language servers to read.
+// For git in the editor: git itself, splits' columns and scrolling, the
+// view in front's rows, the side panel's size and mouse, Visual mode left,
+// the hex diffs' and the pictures' compared versions.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
@@ -113,6 +116,8 @@ class Lsp;
 class UiPaint;    // (uipaint.hpp)
 class Renderer;
 struct ThemeColors;
+class Git;       // (git.hpp)
+struct Popup;    // (frame.hpp)
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -129,6 +134,7 @@ struct ResultHit {
 // of its text (below its tabs) and its bottom.
 struct SplitBox {
     int x0 = 0, text_y = 0, x1 = 0, y1 = 0;
+    int text_x = 0;  // (where its text starts, right of the line numbers)
 };
 
 // What the status bar says of the repository (appgit.cpp).
@@ -1292,6 +1298,76 @@ public:
     virtual bool nb_help_value(Doc& d, const std::string& expr) = 0;
     virtual void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
     virtual void find_close(bool chosen) = 0;
+
+    // Git in the editor (appgit.hpp): git itself (git.hpp), run on its own
+    // thread, which the tabs' changed lines, blame and diffs are asked of; a
+    // split's text drawn again from the start (null: none); the tab a split
+    // shows; the columns of text it shows, left of its minimap, less one (the
+    // scroll bar's strip is over the last): what a diff in two columns or a
+    // merge in three has room for; how far its text is scrolled down, in
+    // pixels; the cell of the keyboard's split's text (its own size, zoomed
+    // or not).
+    virtual Git& git_engine() = 0;
+    virtual void split_stale(Pane* split) = 0;
+    virtual Doc* split_doc(Pane* split) = 0;
+    virtual u32 split_cols(Pane* split) = 0;
+    virtual double split_scroll(Pane* split) = 0;
+    virtual void text_cell(int* cw, int* ch) = 0;
+    // The tab in front's view: the row a line is drawn on, folded and wrapped
+    // lines counted (a line past the last: the rows there are); the line a
+    // row shows (a row past the last: the lines there are); the cursor's line
+    // as it was last laid out, and whether a selection was drawn.
+    virtual u64 front_row(u64 line) = 0;
+    virtual u64 front_line_at(u64 row) = 0;
+    virtual void front_laid_out(u64* line, bool* selected) = 0;
+    // The side panel: how wide it is in pixels (0: shut), the colours the
+    // theme has for indent lines (History's lanes take them), where the mouse
+    // is over it in pixels from its corner (false: not over the window),
+    // whether it has the keyboard; the top folder of the session's (the
+    // first, or another) a path is in (""); the folder worked in changed.
+    virtual int panel_px() = 0;
+    virtual u32 guide_inks() = 0;
+    virtual bool panel_mouse(int* px, int* py) = 0;
+    virtual bool panel_keys() = 0;
+    virtual std::string folder_top(const std::string& path) = 0;
+    virtual void set_workdir(const std::string& dir) = 0;
+    // The keys a command has now, as written ("Cmd+Option+B"; "": none);
+    // the window's size in pixels; a box floated over the text drawn as a
+    // menu is (its corners, its shadow, how it comes); whether the Inspector
+    // is shown (it says who last changed the cursor's line).
+    virtual std::string command_chord(std::string_view title) = 0;
+    virtual void window_px(int* w, int* h) = 0;
+    virtual void float_menu(Popup& p) = 0;
+    virtual bool inspector_shown() = 0;
+    // Modal editing: Visual mode, where it is on in the tab in front, left as
+    // Esc leaves it; whether a command line, a search or a command is half
+    // typed (a character awaited, keys begun) or, or_inserting, text is being
+    // inserted or replaced.
+    virtual void vim_visual_end() = 0;
+    virtual bool vim_half_typed(bool or_inserting) = 0;
+    // A worktree opened as the folder worked in (`from`: the one it was made
+    // from, whose tabs it takes); what git said of the repository read again
+    // (the working set of a branch checked out brought back; the scripts'
+    // GitStatus handlers told); a commit its pre-commit hook stopped (what it
+    // said, the files it was of, to stage its fixes again).
+    virtual void worktree_open(const std::string& tree, const std::string& from) = 0;
+    virtual void workset_status() = 0;
+    virtual void script_git_status(const std::string& root, const std::string& branch) = 0;
+    virtual void hook_failed(const std::string& said, const std::vector<std::string>& files, const std::string& root) = 0;
+    // A binary file's version come from git show, for the hex diff that waits
+    // for it (false: none waits for this tab); a diff of a binary file opened
+    // as a hex diff (false: not one); two pictures compared in a tab's view
+    // (empty: their files come later).
+    virtual bool hexdiff_git_text(u64 doc, bool ok, std::string* text) = 0;
+    virtual bool hexdiff_git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& path, const std::string& root) = 0;
+    virtual std::shared_ptr<ImageView> picture_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) = 0;
+    // The keyboard given to the first split of files (neither the terminals'
+    // nor floating), where it is in one of those; a tab closed without
+    // asking where it is in the keyboard's split (false: it is not); a
+    // command with the Build tab's ${...} filled in.
+    virtual void keys_to_files() = 0;
+    virtual bool tab_close_here(u64 id) = 0;
+    virtual std::string with_build_vars(const std::string& cmd) = 0;
 };
 
 }  // namespace blit

@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appdocs.hpp"
 #include "applibrary.hpp"
@@ -665,7 +666,7 @@ void App::vim_after(u32 result) {
                     break;
                 }
                 if (pane_->doc->rebase) {  // (:w in the rebase tab: the rebase, as Cmd+S starts it)
-                    git_rebase_start();
+                    git().rebase_start();
                     break;
                 }
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
@@ -829,7 +830,7 @@ void App::vim_after(u32 result) {
                 else fold_all(q.n == 3);
                 break;
             case VimRequest::kFormat: lsp_format_lines(q.line0, q.line1); break;
-            case VimRequest::kChange: git_change_go(q.n); break;
+            case VimRequest::kChange: git().change_go(q.n); break;
             case VimRequest::kBack: jump_walk(q.n ? q.n : -1); break;  // (<C-o> and <C-i>: the jumps across files, app.cpp)
             default: break;
         }
@@ -1186,7 +1187,7 @@ bool App::vim_list(const VimRequest& q) {
     if (is({"G", "Git"})) {
         // git with what follows, in a terminal of the terminals' split, in
         // the repository's folder (its editor, for :G commit, is blit).
-        const std::string dir = git_folder();
+        const std::string dir = git().folder();
         if (dir.empty()) return notify("Not in a git repository", 1), true;
         if (Pane* dock = dock_show(pane_)) focus_pane(dock);
         term_open(dir, "git " + (q.arg.empty() ? std::string("status") : q.arg), "git " + (q.arg.empty() ? std::string("status") : q.arg));

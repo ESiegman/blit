@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -528,7 +529,7 @@ void App::Commands::show_tab(App& a, int tab, bool toggle) {
 // bottom line says why.
 bool App::Commands::git_ready(App& a) {
     if (!a.cfg_.git) a.notify("Git is off (git.enabled in Settings)");
-    else if (const GitSummary s = a.git_summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
+    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
     else return true;
     return false;
 }
@@ -589,11 +590,11 @@ void App::commands_create() {
         own(std::move(title), std::move(keys), [this, which] { Commands::show_tab(*this, which, true); });
     };
     // A git action, as the Git tab has it: the Git tab shows how it goes.
-    auto git = [&](std::string title, std::string_view action) {
+    auto git_action = [&](std::string title, std::string_view action) {
         own(std::move(title), {}, [this, action] {
             if (!Commands::git_ready(*this)) return;
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command(action, {});
+            git().command(action, {});
         });
     };
     // One that asks for a name first, in the box that finds things.
@@ -603,7 +604,7 @@ void App::commands_create() {
             find_choose(kFindInput, prompt, {}, [this, action](const std::string& name) {
                 if (name.empty()) return;
                 Commands::show_tab(*this, Commands::kGit, false);
-                git_command(action, name);
+                git().command(action, name);
             });
         });
     };
@@ -1523,35 +1524,35 @@ void App::commands_create() {
     for (int i = 0; const WaveTabs::Command& w : WaveTabs::commands())
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
-    git("Git: Commit", "commit");
-    git("Git: Amend the last commit", "amend");
-    git("Git: Pull", "pull");
-    git("Git: Push", "push");
-    git("Git: Fetch", "fetch");
-    git("Git: Stage all", "stageall");
+    git_action("Git: Commit", "commit");
+    git_action("Git: Amend the last commit", "amend");
+    git_action("Git: Pull", "pull");
+    git_action("Git: Push", "push");
+    git_action("Git: Fetch", "fetch");
+    git_action("Git: Stage all", "stageall");
     git_named("Git: New branch\xE2\x80\xA6", "New branch", "branch");
     own("Git: Switch branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Switch to branch", "switch");
+        if (Commands::git_ready(*this)) git().branch_pick("Switch to branch", "switch");
     });
-    git("Git: Stash", "stash");
-    git("Git: Pop the latest stash", "pop");
+    git_action("Git: Stash", "stash");
+    git_action("Git: Pop the latest stash", "pop");
     own("Git: Rebase onto branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Rebase onto branch", "rebase");
+        if (Commands::git_ready(*this)) git().branch_pick("Rebase onto branch", "rebase");
     });
     own("Git: Merge another branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Merge branch", "merge");
+        if (Commands::git_ready(*this)) git().branch_pick("Merge branch", "merge");
     });
     git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
-    git("Git: Continue the rebase or cherry-pick", "continue");
+    git_action("Git: Continue the rebase or cherry-pick", "continue");
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) prs().list();
     });
-    git("Git: Update the submodules", "submodules");
+    git_action("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command
     // or a task, ended; in History, g, b and s mark the commit picked.)
-    git("Git: Bisect: start", "bisect");
+    git_action("Git: Bisect: start", "bisect");
     // (Of the commit checked out, as they say: not of the one picked in
     // History, which g, b and s there are for.)
     for (const auto& [title, verb] : {std::pair{"Git: Bisect: the commit checked out is good", "good"}, std::pair{"Git: Bisect: the commit checked out is bad", "bad"},
@@ -1559,57 +1560,57 @@ void App::commands_create() {
         own(title, {}, [this, v = std::string(verb)] {
             if (!Commands::git_ready(*this)) return;
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command(v, "HEAD");
+            git().command(v, "HEAD");
         });
-    git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
-    git("Git: Bisect: end", "bisectreset");
+    git_action("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
+    git_action("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
     // unstages them; in a file, these take the change the cursor is on.)
     own("Git: Stage the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_stage_here(true);
+        if (Commands::git_ready(*this)) git().stage_here(true);
     });
     own("Git: Unstage the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_stage_here(false);
+        if (Commands::git_ready(*this)) git().stage_here(false);
     });
     // (A file's changes since the last commit: gone through, each's old text shown, put back.)
-    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git_change_go(1); });
-    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git_change_go(-1); });
+    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git().change_go(1); });
+    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git().change_go(-1); });
     own("Git: Show the old text of the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_before_show();
+        if (Commands::git_ready(*this)) git().before_show();
     });
     own("Git: Revert the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_revert_here();
+        if (Commands::git_ready(*this)) git().revert_here();
     });
     own("Git: Show all the changes", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_diff("HEAD", false);
+        if (Commands::git_ready(*this)) git().project_diff("HEAD", false);
     });
     own("Git: Compare the project with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_pick(false);
+        if (Commands::git_ready(*this)) git().project_pick(false);
     });
     own("Git: Compare the branch with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_pick(true);
+        if (Commands::git_ready(*this)) git().project_pick(true);
     });
     own("Git: Show the commit of the line", {}, [this] {
-        if (Commands::git_ready(*this)) git_blame_commit();
+        if (Commands::git_ready(*this)) git().blame_commit();
     });
     own("Git: Blame the line's commit's parent", {}, [this] {
-        if (Commands::git_ready(*this)) git_blame_back();
+        if (Commands::git_ready(*this)) git().blame_back();
     });
-    own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
+    own("Git: Diffs in two columns or one", {}, [this] { git().view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {
         if (!Commands::git_ready(*this)) return;
-        find_choose(kFindInput, "Search the history", git_searched(), [this](const std::string& text) {
+        find_choose(kFindInput, "Search the history", git().searched(), [this](const std::string& text) {
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command("find", text);
+            git().command("find", text);
         });
     });
     own("Git: Compare the file with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_compare_pick();
+        if (Commands::git_ready(*this)) git().compare_pick();
     });
     own("Git: History of all branches", {}, [this] {
         if (!Commands::git_ready(*this)) return;
         Commands::show_tab(*this, Commands::kGit, false);
-        git_command("allbranches", {});
+        git().command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
@@ -1617,19 +1618,19 @@ void App::commands_create() {
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
         if (pane_->doc->ed.path.empty()) return notify("Not a file in the repository");
-        git_merge_open(full_path(pane_->doc->ed.path));
+        git().merge_open(full_path(pane_->doc->ed.path));
     });
     own("Git: Resolve the simple conflicts", {}, [this] {
-        if (Commands::git_ready(*this)) git_merge_take(0, true);
+        if (Commands::git_ready(*this)) git().merge_take(0, true);
     });
     own("Git: The file's history", {}, [this] {
-        if (Commands::git_ready(*this)) git_history(false);
+        if (Commands::git_ready(*this)) git().history(false);
     });
     own("Git: The history of the lines chosen", {}, [this] {
-        if (Commands::git_ready(*this)) git_history(true);
+        if (Commands::git_ready(*this)) git().history(true);
     });
     own("Git: Copy a link to the lines on the server", {}, [this] {
-        if (Commands::git_ready(*this)) git_permalink();
+        if (Commands::git_ready(*this)) git().permalink();
     });
     own("Git: Where HEAD has been (reflog)\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().reflog();
@@ -1650,7 +1651,7 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) git_more().patches_in();
     });
     own("Git: Stop applying the mailbox (am --abort)", {}, [this] {
-        if (Commands::git_ready(*this)) git_act({"am", "--abort"}, "Abort applying patches");
+        if (Commands::git_ready(*this)) git().act({"am", "--abort"}, "Abort applying patches");
     });
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
         if (Commands::git_ready(*this)) git_more().ci_failed_logs();
@@ -1666,10 +1667,10 @@ void App::commands_create() {
     own("Git: Discard the file's changes", {}, [this] {
         if (Commands::git_ready(*this)) git_more().discard_front();
     });
-    git("Git: Unstage all", "unstageall");
-    git("Git: Stash including new files", "stashall");
-    git("Git: Stash, keeping what is staged", "stashkeep");
-    git("Git: Force push (with lease)", "forcepush");
+    git_action("Git: Unstage all", "unstageall");
+    git_action("Git: Stash including new files", "stashall");
+    git_action("Git: Stash, keeping what is staged", "stashkeep");
+    git_action("Git: Force push (with lease)", "forcepush");
     for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
                                       std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
         own(title, {}, [this, v = std::string(verb)] {
@@ -1894,7 +1895,18 @@ void App::find_in_file(bool replace) {
 // The commands' keys this file handles (the others are their owners').
 bool App::command_key(const SDL_KeyboardEvent& k) {
     if (!commands_) return false;
-    if (git_view_key(k)) return true;  // a diff tab's own keys, and those of what a change's mark offers (appgit.cpp)
+    // The box a change's mark offers and its old text's (appgit.cpp); the
+    // settings screen's keys, a folder's listing's, and a merge's, a
+    // rebase's, a blame's or a diff tab's own (appgit.cpp).
+    if (git().boxes_key(k)) return true;
+    const bool text_keys = !find_open_ && !panel_has_keyboard();
+    if (text_keys && pane_->doc->settings) {
+        if (settings_key(k)) return true;
+    } else if (text_keys && pane_->doc->dired) {
+        if (dired().key(k)) return true;
+    } else if (git().view_key(k)) {
+        return true;
+    }
     const u8 m = mods_of(k.mod);
     const SDL_Keycode key = key_of(k);
     // init.lua's keys (blit.keys) first, whoever had them before; and a key

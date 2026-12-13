@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appprofile.hpp"
 #include "apppdf.hpp"
@@ -986,7 +987,7 @@ void App::watch_take() {
     }
     if (heard.dirs.empty() && heard.trees.empty()) return;
     const std::string cache = root + "/.cache";
-    const GitStatus* st = cfg_.git ? git_status_known() : nullptr;
+    const GitStatus* st = cfg_.git ? git().status_known() : nullptr;
     bool files = false, shown = false;
     // What a build writes, which git's status and the files open do not
     // care about: a folder .gitignore leaves out, or one builds write to
@@ -1082,7 +1083,7 @@ void App::watch_tick() {
         picture_recheck();
         pdfs().recheck();
         wave_recheck();
-        if (cfg_.git && on(git_folder())) git_command("look", {});  // (a repository made there too)
+        if (cfg_.git && on(git().folder())) git().command("look", {});  // (a repository made there too)
         dirty_ = true;
     }
     if (!front_ && behind_due_ns_ && now_ns() >= behind_due_ns_) {
@@ -1106,7 +1107,7 @@ void App::reload_behind() {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (d->ed.path.empty() || d->read_only || d->gone || is_remote(d->ed.path) || d->ed.modified()) continue;
-            SDL_PathInfo info;  // (as reload_changed stamps them: appgit.cpp)
+            SDL_PathInfo info;  // (as reload_changed stamps them: appdesktop.cpp)
             const i64 stamp = SDL_GetPathInfo(d->ed.path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
             if (!stamp || stamp == d->disk_stamp) continue;
             d->disk_stamp = stamp;
@@ -1171,7 +1172,7 @@ void App::project_files_check(const std::string& saved) {
         project_sig_ = std::move(sig);
         build_changed();  // (its tasks and run configurations read again)
         testing().find();      // (its tests found again)
-        if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
+        if (cfg_.git && git_was != git_now) git().command("look", {});  // (a repository made there: git init in a terminal)
     }
     if (db != project_db_) {
         const bool appeared = project_db_.empty() && !db.empty();
@@ -1261,8 +1262,8 @@ void App::panel_marks() {
     Side& s = *side_;
     const std::string& root = s.tree.root();
     const u64 diag = lsp_->problems_generation(), bprob = build_counts_.prob_gen;
-    if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
-    s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
+    if (s.marks_git == git().gen() && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
+    s.marks_git = git().gen(), s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
     s.marks.clear();
     s.ignored.clear();
     s.touch();
@@ -1283,7 +1284,7 @@ void App::panel_marks() {
             if (rank > m.rank) m.rank = rank, m.dot_ink = ink;
         }
     };
-    if (const GitStatus* st = git_status_known()) {
+    if (const GitStatus* st = git().status_known()) {
         for (const GitEntry& e : st->entries) {
             const std::string p = in_tree(st->root + "/" + e.path);
             if (p.empty()) continue;
@@ -1676,7 +1677,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
-    if (s.tab == kTabGit && git_panel_key(k)) return true;  // (first: Esc there may mean "not this message", and letters are the message's)
+    if (s.tab == kTabGit && git().panel_key(k)) return true;  // (first: Esc there may mean "not this message", and letters are the message's)
     if (k.key == SDLK_ESCAPE) {
         panel_focus(false);
         return true;
@@ -1902,7 +1903,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
 bool App::panel_text(std::string_view text) {
     Side& s = *side_;
     if (!s.open || !s.focus) return false;
-    if (s.tab == kTabGit) return git_panel_text(text);
+    if (s.tab == kTabGit) return git().panel_text(text);
     if (s.tab == kTabScript) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
         script_panel_text(panel_script_id_, text);
@@ -2002,7 +2003,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabGit) {
-        git_panel_click(row, col, b);
+        git().panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabProfile) {
@@ -2200,7 +2201,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         const float d = std::fabs(w.x) > std::fabs(w.y) ? w.x : -w.y;
         s.tab_scroll = std::clamp(s.tab_scroll + static_cast<int>(std::lround(d * 3)), 0, std::max(0, s.tabs_width - static_cast<int>(s.box.cols)));
     } else if (s.tab == kTabGit) {
-        git_panel_wheel(w.y);
+        git().panel_wheel(w.y);
     } else if (s.tab == kTabDebug) {
         dbg().debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
@@ -2247,7 +2248,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     const std::string made = s.tab == kTabDebug || s.tab == kTabProfile ? build_program() : std::string();
     const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
-                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
+                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git().gen()) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
                        (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
                        (s.drawn_script != script_panels_gen());
@@ -2260,7 +2261,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_file = open_file;
         s.drawn_diag = lsp_->problems_generation();
         s.drawn_bprob = build_counts_.prob_gen;
-        s.drawn_git = git_gen_;
+        s.drawn_git = git().gen();
         s.drawn_prof = prof_gen_;
         s.drawn_debug = debug_gen_;
         s.drawn_made = made;
@@ -2499,7 +2500,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             if (tree_rows.empty() && s.input == Side::kNoInput && rows > kHeadRows)  // (or not read yet: another machine's may take a while)
                 put(box, font, kHeadRows, 0, fit_text(tree_word(s.tree), cols), ink::kMuted);
         } else if (s.tab == kTabGit) {
-            git_panel_draw(box, s.focus);
+            git().panel_draw(box, s.focus);
         } else if (s.tab == kTabProfile) {
             profiling().prof_panel_draw(box, s.focus);
         } else if (s.tab == kTabDebug) {

@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appgit.hpp"
 #include "json.hpp"
 #include "applua.hpp"
 #include "appremote.hpp"
@@ -2244,7 +2245,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
-    git_note(fd);
+    git().note(fd);
     vim_marks(fd);
     caret_marks(fd);  // the other carets, and what each has selected
     sharing().marks(fd);  // the others in a shared session: their cursors, selections and names
@@ -2354,7 +2355,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.highlights = p.doc->marks.get();
         g.style_bits = p.doc->style_bits;
     }
-    if (frames_ > 1) git_want(*p.doc);  // (not before the first frame is out)
+    if (frames_ > 1) git().want(*p.doc);  // (not before the first frame is out)
     if (cfg_.indent_guides && guide_inks_ && !p.doc->marks) {  // (not in a diff: its first column is +, - or a space)
         g.guide_step = indent_step();
         g.guide_inks = guide_inks_;
@@ -2596,7 +2597,7 @@ Renderer::Result App::frame(FrameStats* st) {
         want_grammars();
     }
     undo_later_take();  // (and the undo histories a session's tabs came back without)
-    git_follow();  // and git, about the file in front
+    git().follow();  // and git, about the file in front
     builds().build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
@@ -2928,7 +2929,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGit)) {  // git has finished something
-                sync_git();
+                git().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWidest)) {  // a file's widest line has been found
@@ -3268,7 +3269,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (lsp_key(k)) return;    // a popup, or a language-server command, took it
     if (snippet_key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
-    if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
+    if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
         if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
@@ -3618,7 +3619,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3628,7 +3629,7 @@ bool App::loop_once(int block_ms) {
         }
         device_tick();  // (no device: tried again; no image of the window had: a frame tried again)
         lsp_tick();
-        git_tick();
+        git().tick();
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
         if (term_guess_due_ns_ && now_ns() >= term_guess_due_ns_) term_guess_due_ns_ = 0, dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
@@ -3742,7 +3743,7 @@ std::vector<std::string> App::busy_now() const {
     add(panel_busy(), "tree");
     add(find_busy(), "find");
     add(remote_busy() || feature_busy("remote listing"), "remote");
-    add(!git_->idle() || git_due_ns_ != 0, "git");
+    add(!git_->idle() || feature_busy("git due"), "git");
     add(feature_busy("python"), "python");
     add(project_busy(), "project");
     add(feature_busy("profile"), "profile");

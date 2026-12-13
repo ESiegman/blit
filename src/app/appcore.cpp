@@ -17,6 +17,7 @@
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
+#include "appgit.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -210,10 +211,10 @@ struct App::Lent final : AppCore {
     }
     std::string build_root() override { return app.build_root(); }
     const std::string* open_folder() override { return app.panel_root(); }
-    std::string git_root() override { return app.git_root(); }
-    GitSummary git_summary() override { return app.git_summary(); }
+    std::string git_root() override { return app.git().root(); }
+    GitSummary git_summary() override { return app.git().summary(); }
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool, std::string)> then) override {
-        app.git_ask(std::move(args), label, std::move(then));
+        app.git().ask(std::move(args), label, std::move(then));
     }
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
@@ -541,11 +542,11 @@ struct App::Lent final : AppCore {
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
-    std::string git_forge() override { return app.git_forge(); }
+    std::string git_forge() override { return app.git().forge(); }
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
-    std::string git_origin() override { return app.git_origin(); }
+    std::string git_origin() override { return app.git().origin(); }
     void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
     void build_tab_changed() override { ++app.build_counts_.gen; }
     void gpu_dump_open(const std::string& path) override { app.gpu_dumps().dump_open(path); }
@@ -833,12 +834,9 @@ struct App::Lent final : AppCore {
     void python_when(const std::string& dir, std::function<void()> then) override { app.python().when(dir, std::move(then)); }
     void python_again(bool full) override { app.python().again(full); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
-    void git_commit() override { app.git_command("commit", {}); }
-    void git_busy(bool more) override {
-        if (more) ++app.git_jobs_;
-        else --app.git_jobs_;
-    }
-    u64 git_gen() override { return app.git_gen_; }
+    void git_commit() override { app.git().command("commit", {}); }
+    void git_busy(bool more) override { app.git().busy(more); }
+    u64 git_gen() override { return app.git().gen(); }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
     void hdl_blocks_show(const std::string& module) override { app.hdl().hdl_blocks_show(module); }
     void pictures_recheck() override { app.picture_recheck(); }
@@ -910,19 +908,19 @@ struct App::Lent final : AppCore {
     u32 nb_view_room(const Doc& src) override { return app.nb_view_room(src); }
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
     bool build_run_named(const std::string& name) override { return app.builds().build_run_named(name); }
-    const GitStatus* git_status_known() override { return app.git_status_known(); }
-    const std::vector<GitCommit>* git_log_known() override { return app.git_log_known(); }
-    const std::vector<GitBranch>* git_branches_known() override { return app.git_branches_known(); }
-    const std::vector<GitStash>* git_stashes_known() override { return app.git_stashes_known(); }
-    void git_act(std::vector<std::string> args, const std::string& label, std::string input) override { app.git_act(std::move(args), label, std::move(input)); }
+    const GitStatus* git_status_known() override { return app.git().status_known(); }
+    const std::vector<GitCommit>* git_log_known() override { return app.git().log_known(); }
+    const std::vector<GitBranch>* git_branches_known() override { return app.git().branches_known(); }
+    const std::vector<GitStash>* git_stashes_known() override { return app.git().stashes_known(); }
+    void git_act(std::vector<std::string> args, const std::string& label, std::string input) override { app.git().act(std::move(args), label, std::move(input)); }
     void git_run(std::vector<std::string> args, std::string label) override { app.git_->run(std::move(args), std::move(label)); }
     void git_text(u64 doc, std::vector<std::string> args, std::string label) override { app.git_->text(doc, std::move(args), std::move(label)); }
-    void git_command(std::string_view name, const std::string& arg) override { app.git_command(name, arg); }
+    void git_command(std::string_view name, const std::string& arg) override { app.git().command(name, arg); }
     void panel_show_git() override { app.panel_show_git(); }
-    void git_switch_mark() override { app.git_switch_mark(); }
-    void git_open_text(std::vector<std::string> args, const std::string& title) override { app.git_open_text(std::move(args), title); }
-    void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path) override { app.git_open_view(std::move(args), title, kind, path); }
-    void git_rebase_open(const std::string& base) override { app.git_rebase_open(base); }
+    void git_switch_mark() override { app.git().switch_mark(); }
+    void git_open_text(std::vector<std::string> args, const std::string& title) override { app.git().open_text(std::move(args), title); }
+    void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path) override { app.git().open_view(std::move(args), title, kind, path); }
+    void git_rebase_open(const std::string& base) override { app.git().rebase_open(base); }
     std::string pr_branch_state(const std::string& root, const std::string& branch) override { return app.prs().branch_state(root, branch); }
     void ci_show_run(i64 run, const std::string& title) override { app.ci().show_run(run, title); }
     void ci_log(i64 run, i64 job, const std::string& title) override { app.ci().log(run, job, title); }
@@ -931,7 +929,7 @@ struct App::Lent final : AppCore {
     void remember_place() override { app.remember_place(); }
     void panel_narrow(const std::vector<std::string>& files, bool on) override { app.panel_narrow(files, on); }
     bool panel_narrowed() override { return app.panel_narrowed(); }
-    bool git_switched_here() override { return app.git_switched_here(); }
+    bool git_switched_here() override { return app.git().switched_here(); }
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool asking() override { return app.find_ask_id() != 0; }
@@ -1009,7 +1007,7 @@ struct App::Lent final : AppCore {
     std::string script_gpu_insn(const std::string& mnemonic) override { return app.script_gpu_insn(mnemonic); }
     void cmake_server_args(LspServer* s) override { app.cmake().server_args(s); }
     void place_shown(u64 line, u64 col) override { app.show_place(line, col); }
-    SplitBox split_box(Pane* split) override { return SplitBox{split->x0, split->text_y, split->x1, split->y1}; }
+    SplitBox split_box(Pane* split) override { return SplitBox{split->x0, split->text_y, split->x1, split->y1, split->text_x}; }
     std::vector<std::pair<Pane*, Doc*>> front_splits() override {
         std::vector<std::pair<Pane*, Doc*>> out;
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -1356,6 +1354,75 @@ struct App::Lent final : AppCore {
         app.pane_ = keys;
     }
     bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
+    Git& git_engine() override { return *app.git_; }
+    void split_stale(Pane* split) override {
+        if (split) split->cache_rev = ~0ull;
+    }
+    Doc* split_doc(Pane* split) override { return split->doc; }
+    u32 split_cols(Pane* split) override { return static_cast<u32>(std::max(1, (split->x1 - split->text_x - app.minimap_px(*split)) / std::max(1, app.pane_font(*split).cell_w()) - 1)); }
+    double split_scroll(Pane* split) override { return split->scroll_y; }
+    void text_cell(int* cw, int* ch) override { *cw = app.text_cw(), *ch = app.text_ch(); }
+    u64 front_row(u64 line) override { return line < app.pane_->doc->ed.buf.line_count() ? app.row_of_line(line) : app.view_line_count(); }
+    u64 front_line_at(u64 row) override { return row < app.view_line_count() ? app.line_of_row(row) : app.pane_->doc->ed.buf.line_count(); }
+    void front_laid_out(u64* line, bool* selected) override { *line = app.pane_->cur_line, *selected = app.pane_->has_sel; }
+    int panel_px() override { return app.panel_px(); }
+    u32 guide_inks() override { return app.guide_inks_; }
+    bool panel_mouse(int* px, int* py) override {
+        if (!app.win_ || SDL_GetMouseFocus() != app.win_ || app.mouse_x_ < 0) return false;
+        *px = static_cast<int>(app.mouse_x_ * app.density_) - app.panel_x0(), *py = static_cast<int>(app.mouse_y_ * app.density_) - app.panel_y0();
+        return *px >= 0;
+    }
+    bool panel_keys() override { return app.panel_has_keyboard(); }
+    std::string folder_top(const std::string& path) override { return app.panel_extras_top(path); }
+    void set_workdir(const std::string& dir) override { app.panel_set_workdir(dir); }
+    std::string command_chord(std::string_view title) override {  // (as init.lua's blit.keys may have changed it)
+        SDL_KeyboardEvent e{};
+        return app.command_key_now(title, &e) ? App::chord_text(e.key, e.mod) : std::string();
+    }
+    void window_px(int* w, int* h) override { *w = app.px_w_, *h = app.px_h_; }
+    void float_menu(Popup& p) override { app.fx_float(p, App::kFxMenu); }
+    bool inspector_shown() override { return app.lab_inspector_on(); }
+    void vim_visual_end() override {
+        app.vim_attach();
+        if (app.vim_->visual()) {
+            app.vim_->keys(app.pane_->doc->ed, "<Esc>");
+            app.vim_after(Vim::kHandled);
+        }
+    }
+    bool vim_half_typed(bool or_inserting) override {
+        app.vim_attach();
+        const Vim::Mode m = app.vim_->mode();
+        return m == Vim::kCommand || (or_inserting && (m == Vim::kInsert || m == Vim::kReplace)) || app.vim_->awaiting_char() || !app.vim_->showcmd().empty();
+    }
+    void worktree_open(const std::string& tree, const std::string& from) override { app.worktree_open(tree, from); }
+    void workset_status() override { app.workset().status(); }
+    void script_git_status(const std::string& root, const std::string& branch) override { app.script_git_status(root, branch); }
+    void hook_failed(const std::string& said, const std::vector<std::string>& files, const std::string& root) override { app.py_tools().git_hook_failed(said, files, root); }
+    bool hexdiff_git_text(u64 doc, bool ok, std::string* text) override {
+        if (!app.hexdiffs().git_waiting(doc)) return false;
+        app.hexdiffs().git_text(doc, ok, std::move(*text));
+        return true;
+    }
+    bool hexdiff_git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& path, const std::string& root) override {
+        return app.hexdiffs().git_view(args, title, kind, path, root);
+    }
+    std::shared_ptr<ImageView> picture_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) override {
+        return app.picture_compare_view(a, b, name_a, name_b);
+    }
+    void keys_to_files() override {
+        if (app.pane_ != app.dock_pane() && !app.pane_->floating) return;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != app.dock_pane() && !p->floating) {
+                app.focus_pane(p.get());
+                return;
+            }
+    }
+    bool tab_close_here(u64 id) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        return app.find_doc(id, &where, &at) && where == app.pane_ && app.tab_close(at, true);
+    }
+    std::string with_build_vars(const std::string& cmd) override { return with_vars(cmd, app.build_vars()); }
 };
 
 struct App::Features {
@@ -1467,6 +1534,7 @@ struct App::Features {
     MatlabFeature matlab{core};
     NotebookFeature notebooks{core};
     PrFeature prs{core};
+    GitFeature git{core};
     GitMoreFeature git_more{core};
     WorksetFeature workset{core};
     UpdateFeature updates{core};
@@ -1596,6 +1664,7 @@ PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
 NotebookFeature& App::notebooks() { return features().notebooks; }
 PrFeature& App::prs() { return features().prs; }
+GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
@@ -1648,6 +1717,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "dired") return features_->dired.busy();
     if (which == "man page") return features_->docs_tab.busy();
+    if (which == "git due") return features_->git.due();
     return false;
 }
 

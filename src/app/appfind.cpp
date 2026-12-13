@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appworkset.hpp"
 #include "scripthooks.hpp"
@@ -795,7 +796,7 @@ FindScope App::Find::scope_of(App& a) {
     if (f.scope == kScopeFolder && !f.scope_folder.empty()) sc.folder = f.scope_folder;
     if (f.scope == kScopeChanged) {
         std::vector<std::string> rels;
-        if (const GitStatus* st = a.git_status_known()) {
+        if (const GitStatus* st = a.git().status_known()) {
             for (const GitEntry& e : st->entries) {
                 const std::string full = st->root + "/" + e.path;
                 if (full.starts_with(base)) rels.push_back(full.substr(base.size()));
