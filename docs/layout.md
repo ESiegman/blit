@@ -486,7 +486,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
 - `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
-- `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
+- `apppdf.cpp, apppdf.hpp`: PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and are asked), and LaTeX and Typst built into them, with SyncTeX's places both ways (a...
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)

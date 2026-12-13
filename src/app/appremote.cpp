@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apptable.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appforward.hpp"
@@ -597,7 +598,7 @@ void App::remote_sync() {
         }
         if (x.status == 0 && !d->as_text && TableTabs::is_table_path(x.path)) {  // a CSV or TSV that is not a capture: its table in this one's place (apptable.cpp)
             session_dropped(x.doc, {});
-            table_open(x.path, where, at, &x.bytes);
+            tables().open(x.path, where, at, &x.bytes);
             continue;
         }
         if (x.status != 0 && session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {

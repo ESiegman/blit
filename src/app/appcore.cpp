@@ -7,6 +7,8 @@
 
 #include "app.hpp"
 #include "appcore.hpp"
+#include "apptable.hpp"
+#include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
@@ -409,7 +411,7 @@ struct App::Lent final : AppCore {
     }
     bool go_to(const std::string& path, u32 line, u32 col) override { return app.go_to_place(path, line, col); }
     void open_table(const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override {
-        app.table_open_source(name, std::move(make), std::move(enter));
+        app.tables().open_source(name, std::move(make), std::move(enter));
     }
     void retitle_front(const std::string& title) override {
         if (!app.pane_ || !app.pane_->doc) return;
@@ -444,7 +446,7 @@ struct App::Lent final : AppCore {
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
     bool term_lines(const Doc& d, TermLines* out) override { return app.term_lines(d, out); }
-    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.table_cell_inks(doc, inks); }
+    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.term_links(); }
     const std::vector<BuildProblem>& build_problems() override { return app.builds().build_problems(); }
@@ -506,7 +508,7 @@ struct App::Lent final : AppCore {
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.builds().build_crashes(doc, title, std::move(found)); }
     bool build_live() override { return app.build_live(); }
     bool debug_running() override { return app.dbg().debug_running(); }
-    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
+    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.tables().show_source(title, std::move(src)); }
     Doc* asm_tab_of(Doc* d) override { return app.assembly().asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
     void matlab_console() override { app.matlab().console(); }
@@ -602,7 +604,7 @@ struct App::Lent final : AppCore {
             }
         }
         if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
-        app.pdf_show(page, find);
+        app.pdfs().show(page, find);
     }
     u32 front_view() override { return app.focus_view_; }
     void frame_now() override { app.frame(); }
@@ -671,7 +673,7 @@ struct App::Lent final : AppCore {
     bool build_first_busy() override { return app.build_first_busy(); }
     bool build_wait() override { return app.build_wait(); }
     void build_read(const std::string& path) override { app.build_read(path); }
-    void open_table_file(const std::string& path) override { app.table_open(path); }
+    void open_table_file(const std::string& path) override { app.tables().open(path); }
     void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
@@ -875,7 +877,7 @@ struct App::Lent final : AppCore {
     }
     bool vim_selected(u64* lo, u64* hi) override { return app.vim_selection(lo, hi); }
     bool build_has_matlab() override { return app.buildui_ && app.builds().build_has_matlab(); }
-    void open_table_in(u64 doc, const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override { app.table_open_source(name, std::move(make), std::move(enter), doc); }
+    void open_table_in(u64 doc, const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override { app.tables().open_source(name, std::move(make), std::move(enter), doc); }
     bool plots_current(std::string* name, long* pid, std::string* path, std::string* title) override { return app.plots().current(name, pid, path, title); }
     void matlab_release_set(const std::string& release) override { app.cfg_.matlab_release = release; }
     void matlab_workspace() override { app.matlab().workspace(); }
@@ -1005,7 +1007,6 @@ struct App::Lent final : AppCore {
         return out;
     }
     UiPaint* painter() override { return app.ui_; }
-    void mouse_at(float* x, float* y) override { *x = app.mouse_x_, *y = app.mouse_y_; }
     void profile_changed() override { ++app.prof_gen_; }
     void views_stale() override {
         for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
@@ -1034,6 +1035,139 @@ struct App::Lent final : AppCore {
     std::string gpu_choice_root() override { return app.assembly().gpu_choice_root(); }
     std::string gpu_devices_chosen() override { return app.assembly().gpu_devices_chosen(); }
     void gpu_devices_set(const std::string& root, std::string ids) override { app.assembly().gpu_devices_set(root, std::move(ids)); }
+    Renderer& renderer() override { return *app.gpu_; }
+    Doc* view_tab_open(const std::string& full, const std::function<void(Doc&)>& fill, Pane* in, size_t in_at) override {
+        auto fresh = std::make_shared<Doc>();
+        fresh->ed.path = full;
+        fresh->read_only = true;
+        fresh->id = app.next_doc_id_++;
+        if (!is_remote(full)) app.recent_add(full, false);
+        fill(*fresh);
+        Doc* const made = fresh.get();
+        if (in && in_at < in->docs.size()) return app.doc_in_place(in, in_at, std::move(fresh)) ? made : nullptr;
+        Pane* const pane = app.pane_;
+        const bool reuse = pane->doc && pane->doc->ed.path.empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
+        size_t at = pane->docs.empty() ? 0 : pane->tab + 1;  // (a new split, empty: its first)
+        if (reuse) {
+            app.stop_lsp();
+            app.forget_doc(pane->doc);  // (the empty file it takes the place of: nothing may still point at it)
+            at = pane->tab;
+            pane->docs[pane->tab] = std::move(fresh);
+            pane->doc = pane->docs[at].get();
+            pane->tab = at;
+            pane->scroll_x = pane->scroll_y = pane->target_x = pane->target_y = 0;
+            pane->cache_rev = ~0ull;
+        } else {
+            pane->docs.insert(pane->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
+        }
+        app.tab_show(at);
+        app.pick_theme();
+        app.dirty_ = true;
+        return made;
+    }
+    void each_split(const std::function<void(Pane* split, Doc& front, int x, int y, int w, int h)>& each) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc) each(p.get(), *p->doc, p->x0, p->text_y, p->x1 - p->x0, p->y1 - p->text_y);
+    }
+    void mouse_at(float* x, float* y) override { *x = app.mouse_x_ * app.density_, *y = app.mouse_y_ * app.density_; }
+    void open_link(const std::string& url, bool beside) override { app.open_link(url, beside); }
+    u64 open_id(const std::string& full) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        return app.find_open(full, &where, &at) ? where->docs[at]->id : 0;
+    }
+    void in_other_split(const std::function<void()>& work) override {
+        Pane* const editing = app.pane_;
+        Pane* into = nullptr;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != editing && p.get() != app.dock_pane() && !p->floating && !into) into = p.get();
+        if (!into) into = app.split_pane(editing, kEdgeRight);
+        if (!into) into = editing;
+        app.pane_ = into;
+        work();
+        app.focus_pane(editing);
+    }
+    void focus_split_where(const std::function<bool(const Doc& front)>& fits) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc && fits(*p->doc) && p.get() != app.dock_pane() && !p->floating) {
+                app.focus_pane(p.get());
+                return;
+            }
+    }
+    void front_go(u64 line, u64 col) override { app.show_place(line, col); }
+    Doc* view_tab_add(const std::function<void(Doc&)>& fill) override {
+        auto fresh = std::make_shared<Doc>();
+        fresh->read_only = true;
+        fresh->id = app.next_doc_id_++;
+        fill(*fresh);
+        Doc* const made = fresh.get();
+        const size_t at = std::min(app.pane_->tab + 1, app.pane_->docs.size());
+        app.pane_->docs.insert(app.pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
+        app.tab_show(at);
+        app.pick_theme();
+        app.dirty_ = true;
+        return made;
+    }
+    Doc* view_tab_below(const std::function<void(Doc&)>& fill) override {
+        Pane* const editing = app.pane_;
+        Pane* into = app.split_pane(editing, kEdgeBottom);
+        if (!into) into = editing;
+        app.pane_ = into;
+        Doc* const tab = app.add_doc(app.pane_->tab + 1);
+        fill(*tab);
+        size_t at = 0;
+        for (size_t i = 0; i < app.pane_->docs.size(); ++i)
+            if (app.pane_->docs[i].get() == tab) at = i;
+        app.pick_theme();
+        app.tab_show(at);
+        app.pane_ = editing;
+        app.focus_pane(editing);
+        return tab;
+    }
+    bool tab_where(const std::function<bool(const Doc&)>& fits, Pane** in, size_t* at) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (size_t i = 0; i < p->docs.size(); ++i)
+                if (fits(*p->docs[i])) {
+                    *in = p.get(), *at = i;
+                    return true;
+                }
+        return false;
+    }
+    void tab_focus_at(Pane* in, size_t at) override {
+        app.focus_pane(in);
+        app.tab_show(at);
+    }
+    void open_as_text(const std::string& path) override {
+        app.text_open_ = true;  // (open_path: this once, the file's text, though its table is open)
+        app.open_path(path.c_str());
+        app.text_open_ = false;
+    }
+    void keys_to_split_beside() override {
+        Pane* const from = app.pane_;
+        Pane* into = nullptr;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != from && p.get() != app.dock_pane() && !p->floating) into = p.get();
+        if (!into && (into = app.split_pane(from, kEdgeRight))) {  // (a new split: an empty file in it, which what is opened takes the place of)
+            app.pane_ = into;
+            app.add_doc(0);
+            app.tab_show(0);
+            app.pane_ = from;
+        }
+        if (into) app.focus_pane(into);
+    }
+    bool report_cell_source(u64 doc, const std::string& cell) override { return app.fpga_reports().cell_source(doc, cell); }
+    std::function<std::string()> python_for_reader(const std::string& dir) override {
+        // (Waited for on the reader's thread: a first open before the
+        // folder's Python is found asks the project's, not python3.)
+        if (const std::optional<PyFound> py = app.python().known(dir))
+            return [exe = !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3")] { return exe; };
+        return [py = app.python().ui(), dir, top = app.python().top_of(dir)] {
+            PyFound f;
+            PythonFeature::wait_for(py, dir, top, &f);
+            return !f.exe.empty() && f.from != "uv" ? f.exe : std::string("python3");
+        };
+    }
+    void open_data_picture(const std::string& path) override { app.image_open(path, true); }
 };
 
 struct App::Features {
@@ -1149,6 +1283,8 @@ struct App::Features {
     UpdateFeature updates{core};
     InstallFeature installs{core};
     MachineFeature machine{core};
+    PdfFeature pdfs{core};
+    TableFeature tables{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1270,6 +1406,13 @@ WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
+PdfFeature& App::pdfs() { return features().pdfs; }
+TableFeature& App::tables() { return features().tables; }
+
+App::ViewsGone::~ViewsGone() {
+    if (app->features_) app->features_->pdfs.gone();
+    if (app->features_) app->features_->tables.gone();
+}
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
@@ -1293,6 +1436,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();
     if (which == "profile") return features_->profiling.prof_busy();
+    if (which == "pdfs") return features_->pdfs.busy();
+    if (which == "tables") return features_->tables.busy();
     return false;
 }
 

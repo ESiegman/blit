@@ -2561,9 +2561,8 @@ bool ProfileFeature::prof_wheel(const SDL_MouseWheelEvent& w) {
     Doc* doc = nullptr;
     u32 row = 0, col = 0;
     float mx = 0, my = 0;
-    core_.mouse_at(&mx, &my);
-    const float density = core_.density();
-    if (!prof_hit(static_cast<int>(mx * density), static_cast<int>(my * density), &pane, &doc, &row, &col)) return false;
+    core_.mouse_at(&mx, &my);  // (in pixels)
+    if (!prof_hit(static_cast<int>(mx), static_cast<int>(my), &pane, &doc, &row, &col)) return false;
     ProfView& v = *doc->prof;
     const int by = static_cast<int>(std::lround(w.y * 3));
     if (row < v.list_row) {  // over the graph: a deep one scrolls

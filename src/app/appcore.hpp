@@ -13,7 +13,8 @@
 // tabs (left behind the one in front, or found by title), how tabs are
 // drawn, the box at the top's live lists, git show's text, a PDF beside
 // the text, the HDL design's waves and schematic, work on a worker and
-// the main thread's queue. It does
+// the main thread's queue; the tabs a feature draws a view of its own in
+// (a PDF's, a table's), and the splits they are in. It does
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
@@ -95,6 +96,8 @@ struct GitBranch;
 struct GitStash;
 struct LspServer;  // (lsp.hpp)
 class UiPaint;    // (uipaint.hpp)
+class Renderer;
+struct ThemeColors;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -134,6 +137,9 @@ struct ScriptField {
 
 // Markdown made easy to read as text (appdocs.cpp).
 std::string docs_markdown(std::string_view md);
+
+// The Markdown preview's inks for a theme (appmarkdown.cpp).
+void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
 class AppCore {
 public:
@@ -1035,8 +1041,6 @@ public:
     // What draws in pixels over the cells (null: nothing yet, before the font).
     // Before drawing, ok() says whether it can.
     virtual UiPaint* painter() = 0;
-    // Where the mouse is now, in window coordinates.
-    virtual void mouse_at(float* x, float* y) = 0;
     // What the panel's Profile tab shows may have changed (it is drawn again).
     virtual void profile_changed() = 0;
     // Every split's text drawn again from the start (what is drawn in it changed).
@@ -1080,6 +1084,47 @@ public:
     virtual std::string gpu_devices_chosen() = 0;
 
     virtual void gpu_devices_set(const std::string& root, std::string ids) = 0;
+
+    // The views a feature draws in tabs of their own (a PDF's pages, a
+    // picture, a table): the renderer they draw with; a tab for a file, its
+    // view given by `fill` before it is shown, in place of an empty untitled
+    // file in front, else after it; each split's tab in front, with the room
+    // its view has (x, y, w, h: pixels); where the mouse is (pixels).
+    virtual Renderer& renderer() = 0;
+    virtual Doc* view_tab_open(const std::string& path, const std::function<void(Doc&)>& fill, Pane* in = nullptr, size_t in_at = 0) = 0;
+    virtual void each_split(const std::function<void(Pane* split, Doc& front, int x, int y, int w, int h)>& each) = 0;
+    virtual void mouse_at(float* x, float* y) = 0;
+    // A link opened as a click on it opens it (beside: in the split beside).
+    virtual void open_link(const std::string& url, bool beside) = 0;
+    // The tab open on a file (its full path; the keyboard's split's first),
+    // 0 for none; `work` done in another split (the first that is neither
+    // the dock nor floating, else a new one to the right), the keyboard
+    // given back after; the keyboard given to the first split whose tab in
+    // front fits; a place in the tab in front gone to (from 0).
+    virtual u64 open_id(const std::string& full) = 0;
+    virtual void in_other_split(const std::function<void()>& work) = 0;
+    virtual void focus_split_where(const std::function<bool(const Doc& front)>& fits) = 0;
+    virtual void front_go(u64 line, u64 col) = 0;
+
+    // (A view's tab given `in` a split, in the place of its tab `in_at`.)
+    // A view's tab of no file, after the one in front; one in a new split
+    // below (the keyboard staying where it is); the split and place of the
+    // first tab that fits (false: none), and that tab shown with the keyboard;
+    // a file opened as its text (a CSV's, though its table is open); the
+    // keyboard given to the split beside (the last that is neither the dock
+    // nor floating, else a new one to the right, with an empty file).
+    virtual Doc* view_tab_add(const std::function<void(Doc&)>& fill) = 0;
+    virtual Doc* view_tab_below(const std::function<void(Doc&)>& fill) = 0;
+    virtual bool tab_where(const std::function<bool(const Doc&)>& fits, Pane** in, size_t* at) = 0;
+    virtual void tab_focus_at(Pane* in, size_t at) = 0;
+    virtual void open_as_text(const std::string& path) = 0;
+    virtual void keys_to_split_beside() = 0;
+    // A report table's cell's source gone to (gd: false, none); the program a
+    // table's reader runs Python with, asked on the reader's thread (the
+    // folder's, once it is known); a data file (an array) as a picture.
+    virtual bool report_cell_source(u64 doc, const std::string& cell) = 0;
+    virtual std::function<std::string()> python_for_reader(const std::string& dir) = 0;
+    virtual void open_data_picture(const std::string& path) = 0;
 };
 
 }  // namespace blit

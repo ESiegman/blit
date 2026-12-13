@@ -20,6 +20,8 @@
 #include "app.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
+#include "apptable.hpp"
+#include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -890,9 +892,9 @@ void App::commands_create() {
     own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); });
-    own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
+    own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); });
     own("CI: Show the runs", {}, [this] { ci().runs(); });
-    own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
+    own("Query this database in a buffer", {}, [this] { tables().sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_trees().tree_open(); });
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
@@ -987,7 +989,7 @@ void App::commands_create() {
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
     own("Highlight this large file anyway", {}, [this] { syntax_force(); });
-    own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
+    own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
@@ -1160,7 +1162,7 @@ void App::commands_create() {
     own("Plot the array at the cursor", {}, [this] { value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
     own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
-    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
+    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
@@ -1395,7 +1397,7 @@ void App::commands_create() {
     own("Show the Git LFS files and locks", {}, [this] { lfs().show(); });
     own("Show the TODOs", {}, [this] { todos().show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
-    own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
+    own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab().mrs(); });
     own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); });
@@ -1428,7 +1430,7 @@ void App::commands_create() {
     own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
-    own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
+    own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { dbg().debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { dbg().debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });

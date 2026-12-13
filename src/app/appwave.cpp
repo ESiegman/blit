@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "apptable.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
@@ -101,7 +102,7 @@ struct App::Waves final : WaveTabs::Host {
     }
     void open_rows(const std::string& name, std::string tsv) override {
         auto bytes = std::make_shared<std::string>(std::move(tsv));
-        app.table_open_source(name, [bytes](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
+        app.tables().open_source(name, [bytes](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(*bytes, "rows.tsv", stop, [](u64, u64) {}, no);
         });
         if (app.pane_ && app.pane_->doc && app.pane_->doc->table) TableTabs::plot_when_read(*app.pane_->doc->table, 0, {1});

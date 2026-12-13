@@ -20,6 +20,8 @@
 #include "app.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
+#include "apptable.hpp"
+#include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -1649,7 +1651,7 @@ void App::run_script(const char* script) {
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
             if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
-            if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
+            if (!settle_until([&] { return tables().compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
         } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
             hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
@@ -2112,7 +2114,7 @@ void App::run_script(const char* script) {
         } else if (verb == "imageframes") {  // imageframes:MS, MS milliseconds of the main loop: how many frames it drew (an animation's)
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
-            pdf_wait();
+            pdfs().wait();
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
             if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
@@ -2182,19 +2184,19 @@ void App::run_script(const char* script) {
             plots().dump(&d);
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "pdfdump") {  // the PDF tab in front: what it shows, and how
-            std::fprintf(stderr, "%s\n", pdf_dump().c_str());
+            std::fprintf(stderr, "%s\n", pdfs().dump().c_str());
         } else if (verb == "pdfpage") {  // pdfpage:N, where its page N is drawn
-            std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdf_page_rect(std::atoi(arg.c_str())).c_str());
+            std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdfs().page_rect(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
-            std::fprintf(stderr, "%s\n", pdf_dump_more(verb.substr(3)).c_str());
+            std::fprintf(stderr, "%s\n", pdfs().dump_more(verb.substr(3)).c_str());
         } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
             settle_until([&] { return !profiling().trace_loading(); }, 20'000);
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
             std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
-            table_wait();
+            tables().wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
-            std::fprintf(stderr, "%s\n", table_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
         } else if (verb == "swodump") {  // what the SWO tab's DWT packets have said (itm.hpp's report, addresses unnamed)
@@ -2231,7 +2233,7 @@ void App::run_script(const char* script) {
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
             settle_until([&] { return !sim_runs().busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels
-            std::fprintf(stderr, "%s at %s\n", arg.c_str(), pdf_dump_more(arg).c_str());
+            std::fprintf(stderr, "%s at %s\n", arg.c_str(), pdfs().dump_more(arg).c_str());
         } else if (verb == "pixel") {  // pixel:X,Y, the colour of the last frame there (pixels, not points)
             int x = 0, y = 0, w = 0, h = 0;
             std::sscanf(arg.c_str(), "%d,%d", &x, &y);
