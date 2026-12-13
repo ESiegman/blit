@@ -1125,6 +1125,20 @@ public:
     virtual bool report_cell_source(u64 doc, const std::string& cell) = 0;
     virtual std::function<std::string()> python_for_reader(const std::string& dir) = 0;
     virtual void open_data_picture(const std::string& path) = 0;
+
+    // "Edit the folder as text" (appdired.hpp): `work` run on a thread of its
+    // own, of the copies' kind (stopped and joined as blit goes); files
+    // renamed on disk (each from, to) whose tabs go by their new names,
+    // watched by them; the tab a file a workspace edit changes is open in
+    // (null: none); tabs saved by their numbers (`clean`) and what is said
+    // of those not saved for changes of their own (`dirty`: "" for none);
+    // whether modal editing is in Normal mode with nothing half typed (no
+    // character awaited, no command begun).
+    virtual void copy_thread(std::function<void(std::stop_token)> work) = 0;
+    virtual void files_renamed(const std::vector<std::pair<std::string, std::string>>& moved) = 0;
+    virtual Doc* edit_doc(const std::string& path) = 0;
+    virtual std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) = 0;
+    virtual bool vim_normal_bare() = 0;
 };
 
 }  // namespace blit

@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdired.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -1255,7 +1256,7 @@ void App::open_setting(const std::string& key) {
 
 bool App::save() {
     if (share_save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
-    if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file

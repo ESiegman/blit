@@ -409,7 +409,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp`: What blit says about itself
-- `appdired.cpp`: "Edit the folder as text"
+- `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp`: The Docs tab: documentation read in blit, as Markdown in a tab of its own to the right (one for the window)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab

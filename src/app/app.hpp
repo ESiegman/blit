@@ -167,6 +167,7 @@ class InstallFeature;
 class MachineFeature;
 class PdfFeature;
 class TableFeature;
+class DiredFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1614,16 +1615,6 @@ private:
     struct SessionUi;
     struct Session;
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
-    // "Edit the folder as text" (appdired.cpp): a folder's entries a line
-    // each, saving the tab doing what the edit asks (renames, moves, the
-    // Trash, new files and folders), once asked.
-    void dired_here();
-    void dired_open(const std::string& dir);
-    void dired_read(Doc& d);
-    bool dired_apply(Doc& d);
-    bool dired_key(const SDL_KeyboardEvent& k);
-    void dired_forget(const Doc& d);  // (the tab going)
-    std::atomic<int> dired_busy_{0};  // folders being read or changed
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes
@@ -2076,8 +2067,6 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
-    void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
@@ -2392,6 +2381,7 @@ private:
     MachineFeature& machine();
     PdfFeature& pdfs();
     TableFeature& tables();
+    DiredFeature& dired();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

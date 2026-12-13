@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcore.hpp"
 #include "apptable.hpp"
+#include "appdired.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
@@ -1168,6 +1169,14 @@ struct App::Lent final : AppCore {
         };
     }
     void open_data_picture(const std::string& path) override { app.image_open(path, true); }
+    void copy_thread(std::function<void(std::stop_token)> work) override { app.copy_thread(std::move(work)); }
+    void files_renamed(const std::vector<std::pair<std::string, std::string>>& moved) override {
+        for (const auto& [from, to] : moved) app.renamed_on_disk(from, to);
+        app.watch_files();  // (watched by their new names)
+    }
+    Doc* edit_doc(const std::string& path) override { return app.lsp_edit_doc(path); }
+    std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
+    bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
 };
 
 struct App::Features {
@@ -1285,6 +1294,7 @@ struct App::Features {
     MachineFeature machine{core};
     PdfFeature pdfs{core};
     TableFeature tables{core};
+    DiredFeature dired{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1408,6 +1418,7 @@ InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
 PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
+DiredFeature& App::dired() { return features().dired; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();
@@ -1438,6 +1449,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "profile") return features_->profiling.prof_busy();
     if (which == "pdfs") return features_->pdfs.busy();
     if (which == "tables") return features_->tables.busy();
+    if (which == "dired") return features_->dired.busy();
     return false;
 }
 

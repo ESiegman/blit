@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdired.hpp"
 #include "apppdf.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
@@ -1669,7 +1670,7 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && pane_->doc->settings) return settings_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->merge) return git_merge_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->rebase) return git_rebase_key(k);
-    if (!find_open_ && !panel_has_keyboard() && pane_->doc->dired && dired_key(k)) return true;
+    if (!find_open_ && !panel_has_keyboard() && pane_->doc->dired && dired().key(k)) return true;
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && !pane_->doc->blame_at.empty() && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) &&
         !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {  // a blame tab: the line's commit
         if (cfg_.modal) {

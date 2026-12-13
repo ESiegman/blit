@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdired.hpp"
 #include "appnotebook.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -208,7 +209,7 @@ void App::forget_doc(const Doc* d) {
     if (d->nb) notebooks().forget(*d);  // (a notebook's kernel ends)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
     vim_doc_closed(*d);   // (its marks kept by its file)
-    dired_forget(*d);     // (a folder's tab: its lines no longer kept)
+    dired().forget(*d);     // (a folder's tab: its lines no longer kept)
 }
 
 Pane* App::split_pane(Pane* target, Edge edge) {
