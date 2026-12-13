@@ -29,6 +29,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "apppio.hpp"
 #include "applua.hpp"
 #include "elf.hpp"
 #include "embcheck.hpp"
@@ -1356,7 +1357,7 @@ std::string App::emb_dump(const std::string& what) {
         return out;
     };
     if (what == "gpio") return tab(embui_ ? embui_->gpio_doc : 0);
-    if (what == "pio") return pio_dump();
+    if (what == "pio") return pio().dump();
     if (what == "clock") return tab(embui_ ? embui_->clock_doc : 0);
     if (what == "perms") return tab(embui_ ? embui_->perms_doc : 0);
     if (what == "frames") {

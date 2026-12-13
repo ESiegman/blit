@@ -3,16 +3,30 @@
 // is its own class (appulp.hpp, appspice.hpp, appwokwi.hpp,
 // appmutation.hpp, appkicad.hpp...) owns its state and its methods and
 // reaches the rest of blit only through this: what the user is told, the
-// folders worked in, the file in front, running a command, opening a page,
-// a tab or a choice, the build's problems and the main thread's queue. It
-// does not include app.hpp, so a change to App rebuilds none of them, and
+// settings, the folders worked in, the file in front and the documents
+// open (doc.hpp, which a feature includes, not app.hpp), running a command or
+// a program, opening a page, a file, a table or the waves, a view of its
+// own in a tab, a choice or a question, the build's problems, the board
+// being debugged (its probe, its flash, a process attached to, QEMU's
+// recordings), MATLAB's console, the outline, the forge (GitLab's
+// pipelines, gh), a terminal tab, a JSON tree, pictures it makes and their
+// tabs (left behind the one in front, or found by title), how tabs are
+// drawn, the box at the top's live lists, git show's text, a PDF beside
+// the text, the HDL design's waves and schematic, work on a worker and
+// the main thread's queue. It does
+// not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
+#include <array>
 #include <functional>
+#include <memory>
+#include <stop_token>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -20,52 +34,501 @@
 namespace blit {
 
 class MainQueue;
+class TableSource;
+struct Config;
+struct FileCoverage;
+struct SyntaxStructure;
+struct Svd;
 struct BuildTask;
 struct BuildProblem;
+struct Doc;
+struct TermLines;
+class LinkTab;
+struct TclEvent;
+struct HdlIndex;
+struct FileList;
+struct RunEnvironment;
+struct WaveView;
+struct LspSymbol;
+struct TestOutcome;
+struct ImageView;
+struct PictureInfo;
+struct TabLooks;
+
+// A hit a results tab shows (appresults.cpp), and what a search's hits are
+// replaced with.
+struct ResultHit {
+    std::string path;                // in full (here or on another machine)
+    u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
+    std::string text;                // the line as it was found ("": read from the file)
+    std::string label;               // said under it (a problem's message, a caller's name)
+    u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
+};
+
+// What the status bar says of the repository (appgit.cpp).
+struct GitSummary {
+    bool repo = false, merging = false;
+    std::string root, branch, head;
+    std::string missing;  // (no repository, as git is not installed where the folder is: said)
+    int ahead = 0, behind = 0;
+    size_t changed = 0;    // files that differ from the last commit, or are new
+    size_t untracked = 0;  // (of them, git's untracked: new)
+};
+
+// Markdown made easy to read as text (appdocs.cpp).
+std::string docs_markdown(std::string_view md);
 
 class AppCore {
 public:
     virtual ~AppCore() = default;
 
-    // The user told: 0 information, 1 a warning, 2 an error; a note of what
-    // is under way taken down once it is done.
-    virtual void notify(const std::string& text, int level = 0) = 0;
+    // The user told: 0 information, 1 a warning, 2 an error (`detail`: more
+    // of it, in the messages' log); a note of what is under way taken down
+    // once it is done.
+    virtual void notify(const std::string& text, int level = 0, const std::string& detail = {}) = 0;
     virtual void unnotify(const std::string& text) = 0;
+    // A message with a button, `act` called when it is pressed.
+    virtual void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) = 0;
+    // The user offered to install a tool blit knows (install.hpp's key) on
+    // a machine (host "": this one).
+    virtual void install_offer(const std::string& key, const std::string& host) = 0;
 
-    // The folder worked in (the file tree's), "" for none; the build's.
+    // The settings (settings.toml and the folder's own), to be read; this
+    // blit's version.
+    virtual const Config& config() = 0;
+    virtual std::string version() = 0;
+
+    // The folder worked in (the build's, else the file tree's), "" for none;
+    // the build's (else the file in front's); the file tree's (null: none
+    // is open); the git repository's ("" for none); where a terminal starts
+    // with no folder open (the file in front's, else home).
     virtual std::string work_root() = 0;
     virtual std::string build_root() = 0;
+    virtual const std::string* open_folder() = 0;
+    virtual std::string git_root() = 0;
+    // What git last said of the repository worked in; a git command's
+    // output (`label`: what the user is told it is doing), for code.
+    virtual GitSummary git_summary() = 0;
+    virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
+    virtual std::string default_workdir() = 0;
+    // The folders added beside the file tree's in the session, and those set
+    // (the file tree shown with them).
+    virtual std::vector<std::string> extra_folders() = 0;
+    virtual void set_extra_folders(const std::vector<std::string>& paths, bool show) = 0;
+    // Whether blit has a window (false: a test run's, which starts nothing
+    // apart).
+    virtual bool windowed() = 0;
     // `then` once the build's targets and configurations are known; the run
     // configuration chosen (null: none).
     virtual void when_built(std::function<void()> then) = 0;
+    // Whether the build's targets and configurations of a folder are known.
+    virtual bool built_for(const std::string& root) = 0;
     virtual const BuildTask* run_config() = 0;
+    // The Run button's run configuration if it has a board, else the first
+    // that has one (null: none).
+    virtual const BuildTask* board_config() = 0;
+    // The folder's build tasks and run configurations, as the Run button
+    // lists them.
+    virtual std::vector<BuildTask> build_tasks() = 0;
+    // The run configuration F5 debugs as a board (through its preset; null:
+    // none).
+    virtual const BuildTask* debug_board_config() = 0;
+    // What Debug and Profile would run (the run configuration's program,
+    // its arguments and folder); the program the folder's build made.
+    virtual void debug_target(std::string* program, std::string* args, std::string* cwd) = 0;
+    virtual std::string build_program() = 0;
+    // A program started in the debugger, once, the run configuration left
+    // as it is.
+    virtual void debug_once(const std::string& program, const std::string& args, const std::string& cwd) = 0;
+    // The board being debugged: whether it is stopped, what stopped it (a
+    // fault's name, "" for none), its memory read (`then` given the bytes
+    // and where they were read from), a line given to its debugger (`then`
+    // given whether it took it and what it said), its SVD (null: none).
+    virtual bool board_stopped() = 0;
+    virtual std::string fault_title() = 0;
+    virtual void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) = 0;
+    virtual void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) = 0;
+    virtual const Svd* svd() = 0;
+    // The lines the last run with coverage ran in a file (null: none).
+    virtual const FileCoverage* coverage_of(const std::string& path) = 0;
+
+    // The documents (doc.hpp), a tab's each, to read or change: the one in
+    // front (null: none), one by its tab's number (null: it is closed),
+    // every one open; a document's language, as the status bar says it.
+    virtual Doc* front_doc() = 0;
+    virtual Doc* find_doc(u64 id) = 0;
+    virtual std::vector<Doc*> open_docs() = 0;
+    virtual std::string doc_language(const Doc& d) = 0;
+    // A new tab beside the one in front, its document filled in before it
+    // is shown; a tab brought to the front (its split focused); the view in
+    // front scrolled to its cursor.
+    virtual Doc* new_doc() = 0;
+    virtual void show_doc(u64 id) = 0;
+    virtual void cursor_shown() = 0;
+    // A new empty tab in front (as New Tab opens one), its document.
+    virtual Doc* new_tab() = 0;
+    // The language of the file in front ("" for none known); whether keys
+    // typed there are text (Vim inserting, or no modal editing); a
+    // snippet's body (as a language server writes one) put in place of
+    // bytes `from` to `to` there, its tab stops stepped through.
+    virtual std::string front_language() = 0;
+    virtual bool inserting() = 0;
+    virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) = 0;
 
     // The file in front: its full path ("" for none, or a tab that is no
     // file); saved if it has changes (false: it was not, and the user was
     // told).
     virtual std::string front_path() = 0;
+    // Its path only if the tab shows the file itself ("" for a page or a
+    // version of it, which have titles of their own).
+    virtual std::string front_file() = 0;
+    // Its tab's number (0 for none); a tab closed by its number, without
+    // asking (its file is to be opened again).
+    virtual u64 front_id() = 0;
+    virtual void close_tab(u64 id) = 0;
     virtual bool front_save() = 0;
+    // Its text, and the line the cursor is on ("" for none).
+    virtual std::string front_text() = 0;
+    virtual std::string front_line() = 0;
+    // The cursor's line in it, from 0.
+    virtual u64 front_cursor_line() = 0;
+    // Whether it has changes not saved; a change made to its text (bytes
+    // from `at` to `to` replaced), as typing makes one.
+    virtual bool front_modified() = 0;
+    // The selection in it (Vim's, in modal editing), else the line the
+    // cursor is on, the cursor then moved down a line if `step` (code sent
+    // to a console or an instrument a line at a time).
+    virtual std::string front_selection(bool step) = 0;
+    // The selection's text (*selected true), else the whole text, at most
+    // `most` bytes of it; *first_line: the line it starts on (from 0).
+    virtual std::string front_chosen(u64 most, u64* first_line, bool* selected) = 0;
+    virtual void front_edit(u64 at, u64 to, const std::string& with) = 0;
+    // Whether a file is open in a tab; an open file's text, its language
+    // and its definitions as its syntax tree has them (false: not open, or
+    // no grammar for it).
+    virtual bool is_open(const std::string& path) = 0;
+    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
+    // A file opened in a tab (must_exist: not made if it is not there;
+    // false: it was not, and the user was told); a
+    // report blit has just written there (`written`: its text, else every
+    // file changed on disk read again), opened to be read, not edited, its
+    // Markdown shown rendered.
+    virtual bool open_file(const std::string& path, bool must_exist = false) = 0;
+    virtual bool open_report(const std::string& path, const std::string* written) = 0;
+    // A report on the project's shape (Markdown) written to its state's
+    // arch folder as `name`.md and opened so.
+    virtual void arch_report(const std::string& name, const std::string& text) = 0;
 
     // A command run in a terminal tab of the build panel, in `dir`, titled
     // `title`; `ended` given its exit status on the main thread.
     virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
+    // A run configuration's command run there as the build runs it (its
+    // problems read as its tool's).
+    virtual void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) = 0;
+    // Code run in the folder's Python console, a line in MATLAB's (shown:
+    // echoed there; `ended` given its status), each made the first time.
+    virtual void python_send(std::string code) = 0;
+    // The Python a folder runs (its environment's, as found before; "": not
+    // known, or missing).
+    virtual std::string python_for(const std::string& dir) = 0;
+    virtual void matlab_command(const std::string& line, bool shown, std::function<void(int status)> ended) = 0;
+    // A question of blit's MATLAB helper (matlab.hpp), its JSON answer or
+    // why there is none given to `done`.
+    virtual void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done) = 0;
+    // A folder opened to work in (true: its session came back); a port
+    // forwarded from a machine (as typed in "Forward a port").
+    virtual bool open_project(const std::string& dir) = 0;
+    virtual void forward_port(const std::string& host, const std::string& typed) = 0;
+    // Every language server stopped and started again for the open files
+    // (a configuration they read has changed).
+    virtual void restart_servers() = 0;
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread.
     virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
 
-    // A page of Markdown in a tab; a dump's waves; a picture; one of
-    // `items` chosen by the user (-1: none).
-    virtual void open_page(const std::string& title, std::string markdown) = 0;
+    // A page of Markdown in a tab (url: where it is from, for its links);
+    // a dump's waves; a picture; one of `items` chosen by the user (-1:
+    // none).
+    virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
     virtual void open_waves(const std::string& path) = 0;
+    virtual void open_trace(const std::string& path) = 0;
+    // A dump that is being written shown in the Waves tab (front: brought
+    // to the front; again: read anew if it is open), and read again as it
+    // grows.
+    virtual void show_waves(const std::string& path, bool front, bool again) = 0;
+    virtual void waves_changed(const std::string& path) = 0;
     virtual void open_picture(const std::string& path) = 0;
-    virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) = 0;
+    // A view of a feature's own in a tab: read-only text coloured in runs,
+    // opened under `title` (or brought to the front), its number kept in
+    // *id, its document given back; given its text (from off[i] on,
+    // style[i]: 3 the accent, 4 quieter), the cursor on `line` (-1: where it
+    // was) at byte `col` of it (false: the tab is closed).
+    virtual Doc* view_open(u64* id, const char* title) = 0;
+    virtual bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) = 0;
+    // Whether a tab is open, whether it is the one in front; its text.
+    virtual bool tab_open(u64 id) = 0;
+    virtual bool tab_in_front(u64 id) = 0;
+    // The line its cursor is on (-1: it is not open), and that line's text.
+    virtual i64 tab_cursor_line(u64 id) = 0;
+    virtual std::string tab_cursor_text(u64 id) = 0;
+    // Style 5 in a view's text drawn as a fault is (the problems' red).
+    virtual void view_faults(u64 id) = 0;
+    virtual std::string tab_text(u64 id) = 0;
+    // Whether a key pressed in a view is the view's to take (not while Vim
+    // inserts or selects); the text the key would type dropped, as the view
+    // took it.
+    virtual bool view_keys() = 0;
+    virtual void key_taken() = 0;
+    // A file opened with the cursor at a line and a byte in it (from 0),
+    // there once it has loaded; a file at a line and column (from 1; 0:
+    // none) in a split with text, a path printed elsewhere mapped to one
+    // here (false: none).
+    virtual void open_at(const std::string& path, u64 line, u64 col) = 0;
+    virtual bool go_to(const std::string& path, u32 line, u32 col) = 0;
+    // A table tab named `name` of rows from elsewhere (made by `make` on a
+    // worker); `enter` given a row's first cell when Enter is pressed on it.
+    using TableMaker = std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)>;
+    virtual void open_table(const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) = 0;
+    // The tab in front named `title` (a file opened for what it shows).
+    virtual void retitle_front(const std::string& title) = 0;
+    virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed = {}) = 0;
+    // The list just opened by choose(): Enter where no item matches what
+    // is typed gives the typed text to `typed`.
+    virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
+    // A line typed by the user, a file or a folder picked, in the box at
+    // the top, starting from `typed` (nothing called if it is closed).
+    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) = 0;
+    virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
+    virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
 
     // A set of problems in the Problems list under `title`, in place of the
     // set's last ones (*set 0: a set made, its number kept there).
     virtual void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // A set of problems taken out of the Problems list.
+    virtual void forget_problems(u64 set) = 0;
+    // Problems blit found itself, a group of their own named `name`, of a
+    // kind (`kind`: the tool's, for where they came from).
+    virtual void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
+    // Hits listed in the quickfix list under `title`, and its tab shown.
+    virtual void quickfix(std::string title, std::vector<ResultHit> hits) = 0;
     // Expressions added to the debugger's live watch.
     virtual void watch_live(const std::vector<std::string>& exprs) = 0;
 
+    // A terminal tab's lines, its history and screen (false: it is no
+    // terminal).
+    virtual bool term_lines(const Doc& d, TermLines* out) = 0;
+    // A table tab's cells in inks of their own: {source row, column, ink
+    // of the palette} each.
+    virtual void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) = 0;
+    // A file opened at a line and a column (from 1; 0: none given), as
+    // `blit file:line` opens one (false: it was not).
+    virtual bool open_place(const std::string& path, u64 line, u64 col) = 0;
+    // The board's streams open in tabs (its RTT channels, semihosting), each
+    // with its tab's document.
+    virtual std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() = 0;
+    // The build's problems, as the Problems list has them; the row picked in
+    // its tab (the build's problems first, then the language servers').
+    virtual const std::vector<BuildProblem>& build_problems() = 0;
+    virtual size_t panel_problem() = 0;
+    // Every open file that changed on disk read again.
+    virtual void reload_changed() = 0;
+    // Whether Vivado's Tcl session runs here; a command sent to it, its
+    // events given to `quiet` (none: shown in the Tcl console); its number.
+    virtual bool tcl_vivado_running() = 0;
+    virtual u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) = 0;
+    // (The tests: the main loop turned until `done` says so, false at the
+    // limit.)
+    virtual bool settle_until(const std::function<bool()>& done, u64 limit_ms) = 0;
+    // A yes or no asked of the user, and waited for (Return: `yes`, or `no`
+    // where enter_yes is false).
+    virtual bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true) = 0;
+    // The folder's build looked at again (what it builds has changed);
+    // whether a run configuration of another tool's may run in a folder (only
+    // a trusted one); the build environment chosen (null: none); the process
+    // the Run button's configuration runs in (0: none here).
+    virtual void build_changed() = 0;
+    virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
+    virtual const RunEnvironment* run_environment() = 0;
+    virtual i64 run_config_pid() = 0;
+    // The HDL project's index (its modules, ports and signals) as it is now;
+    // its list of files (*path: the list's own file in blit's cache).
+    virtual std::shared_ptr<const HdlIndex> hdl_index_now() = 0;
+    virtual std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr) = 0;
+    // A list to choose from, at item `at`, `moved` called as each is passed
+    // over (to show it), `chose` with the one chosen, `cancelled` if none.
+    virtual void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) = 0;
+    // A document's language set ("-": plain text), as the status bar sets it.
+    virtual void set_language(Doc& d, const std::string& lang) = 0;
+    // The Problems tab's row for a problem gone to, picked.
+    virtual void panel_problem_seen(size_t i) = 0;
+    // The document library's folders as the settings have them now (again:
+    // looked through again).
+    virtual void library_sync(bool again = false) = 0;
+    // An open document's text put in place as if its file were read again
+    // (false: it is not open).
+    virtual bool reread_text(u64 id, const std::string& text) = 0;
+    // The document in front changed or its cursor moved by a feature: modal
+    // editing told so; text put in at its cursor as a paste puts it (after it
+    // in Vim's Normal mode).
+    virtual void vim_attach() = 0;
+    virtual void paste(const std::string& text) = 0;
+    // `work` run on the worker that reads and writes files on other machines
+    // (after what it was asked before), what it gives back then run on the
+    // main thread (false: there is none, a build without other machines,
+    // and it was not taken).
+    virtual bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) = 0;
+    // The side panel given the keyboard (false: the text in front has it
+    // again); the file tree read again.
+    virtual void panel_focus(bool on) = 0;
+    virtual void panel_refresh() = 0;
+    // GitHub's gh run in the repository with `args`, `done` given its status,
+    // output and errors on the main thread.
+    virtual void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) = 0;
+    // An HDL file's testbenches: each one's line and name.
+    virtual const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) = 0;
+    // A documentation page opened in the Docs tab from its URL (known_host:
+    // fetched whatever its host, one blit chose and not docs.hosts').
+    virtual void docs_url(const std::string& url, bool known_host = false) = 0;
+    // Whether a tab is in front of a split, to be seen.
+    virtual bool on_show(u64 id) = 0;
+    // Lines run, from coverage another run measured (lcov's, a simulator's),
+    // taken as the Tests tab's for the files under `root`: how many files.
+    virtual size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) = 0;
+    // The waves' tabs open, in their order (front: only those in front of
+    // their splits).
+    virtual std::vector<WaveView*> wave_views(bool front) = 0;
+    // A tab's own problems (`doc`: its number, their set's) in the Problems
+    // list under `title`, in place of its last ones.
+    virtual void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // Whether a run of any of the build's tasks is still going; whether the
+    // debugger is running a program.
+    virtual bool build_live() = 0;
+    virtual bool debug_running() = 0;
+    // Rows made here (a JSON array's) in a table tab of their own.
+    virtual void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) = 0;
+    // The assembly tab beside a file's (the file's own if it is one; null:
+    // none).
+    virtual Doc* asm_tab_of(Doc* d) = 0;
+    // Tabs saved by their numbers, as Save All saves them.
+    virtual void save_docs(const std::vector<u64>& ids) = 0;
+    // MATLAB's console opened (MATLAB started if it is not running); the
+    // process MATLAB runs in (0 or less: not known).
+    virtual void matlab_console() = 0;
+    virtual long matlab_pid() = 0;
+    // Whether the native debugger is attached to a process; it attached to one
+    // (`name`: what the user is told it is), the signals named let through
+    // without stopping.
+    virtual bool debug_attached_to(i64 pid) = 0;
+    virtual void debug_attach_quiet(i64 pid, const std::string& name, const std::vector<std::string>& quiet) = 0;
+    // A recording QEMU made (its folder) replayed in the debugger.
+    virtual void debug_qemu_replay(const std::string& dir) = 0;
+    // `go` once the build has made `what` (built first if it is not current).
+    virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+    // Every program the build makes that is there.
+    virtual std::vector<std::string> build_programs() = 0;
+    // The run configuration of that name chosen (false: none); a command
+    // run as the command search runs it, by its title.
+    virtual bool run_config_choose(const std::string& name) = 0;
+    virtual bool command_by_title(std::string_view title) = 0;
+    // What a design's hierarchical name (a cell, a net, a register) names in
+    // its sources, gone to (file, line: where a dump says it is declared, for a
+    // design with no index).
+    virtual void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0) = 0;
+    // A file's outline (gO) shown: its symbols, `pick` the one picked (~0:
+    // none); whether the docked Outline is what asks for it.
+    virtual void outline_show(std::vector<LspSymbol> list, u64 pick) = 0;
+    virtual bool outline_docked() = 0;
+    // A line said under the list just opened by choose() or ask() (warning:
+    // what went wrong, not a question).
+    virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;
+    // Whether a board session's gdb server holds the probe (true: the user
+    // asked to end it first, `go` called once it has; `what`: what is then
+    // done, as asked); what blit flashed last forgotten (something else wrote
+    // the chip).
+    virtual bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) = 0;
+    virtual void flash_forget() = 0;
+    // Two files compared byte by byte in a tab (named as given), its number.
+    virtual u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {}) = 0;
+    // Whether the repository's origin is on GitLab; its pipelines listed in a
+    // tab (through glab); the forge the origin is on ("github", "gitlab",
+    // "gitea"...; "": not known).
+    virtual bool gitlab_origin() = 0;
+    virtual void gitlab_pipelines(i64 mr = 0) = 0;
+    virtual std::string git_forge() = 0;
+    // Tests' outcomes from elsewhere (a CI run's JUnit reports) taken as the
+    // Tests tab's: how many were its tests.
+    virtual u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) = 0;
+    // Vivado's Tcl session, started if it is not running (false: it could not
+    // be).
+    virtual bool tcl_vivado() = 0;
+    // A web address opened with the system's opener (a test run says it
+    // instead); the URL of the repository's origin ("": none); the Git tab's
+    // state read again (where git is on).
+    virtual void open_url(const std::string& url) = 0;
+    virtual std::string git_origin() = 0;
+    virtual void git_refresh() = 0;
+    // The Build tab drawn again (what it lists has changed).
+    virtual void build_tab_changed() = 0;
+    // A GPU dump rocr-debug-agent wrote opened in a tab of its waves.
+    virtual void gpu_dump_open(const std::string& path) = 0;
+    // A terminal tab running `command` in `dir` (none: a shell), titled
+    // `title`: its tab's number.
+    virtual u64 term_open(const std::string& dir, const std::string& command, const std::string& title) = 0;
+    // A JSON tree (appjson.cpp) of text `read` gives on a worker (false: why
+    // not), in a tab named `name`, `key` its own.
+    virtual void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) = 0;
+    // Whether the window is on show (not hidden, minimised or covered; true
+    // with no window).
+    virtual bool window_shown() = 0;
+    // A picture made by a feature (RGBA, `opaque`: no alpha to blend) kept
+    // under `name`, and a tab's view of the one of that name (imagetabs.hpp).
+    virtual const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false) = 0;
+    virtual std::shared_ptr<ImageView> picture_view(const std::string& name) = 0;
+    // A new tab after the one in front, filled in by `fill`, left behind it
+    // (the tab in front stays in front).
+    virtual Doc* new_doc_behind(const std::function<void(Doc&)>& fill) = 0;
+    // What the tabs drawn by classes of their own are drawn with (look.hpp).
+    virtual TabLooks tab_looks() = 0;
+    // The Run button's task's name; a build's results said beside its
+    // terminal tab's title (`doc`: the tab).
+    virtual std::string build_chosen() = 0;
+    virtual void build_results(u64 doc, const std::string& words) = 0;
+    // A page of Markdown open in a tab made again (unfocused; not opened if it
+    // is not open).
+    virtual void docs_replace(const std::string& title, std::string markdown) = 0;
+    // A tab of a picture (a file, or one made) titled `title`, brought to
+    // the front if one so titled is open.
+    virtual void picture_tab(const std::string& title, const std::string& picture) = 0;
+    // Whether the HDL design is another machine's, still to come (`then`
+    // run once it has); a signal of a module added to the waves; the schematic
+    // opened (fsm: its state machines; cone: the gates back from that cell or
+    // net).
+    virtual bool hdl_wait_far(std::function<void()> then) = 0;
+    virtual void hdl_wave_add(const std::string& module, const std::string& name) = 0;
+    virtual void schematic_open(bool fsm, std::string cone) = 0;
+    // A list to choose from whose rows change as the user types: `typed` told
+    // each new text, find_set_items() bringing its rows; whether the box at the
+    // top is open.
+    virtual void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
+    virtual void find_set_items(std::vector<std::string> items) = 0;
+    virtual bool find_open() = 0;
+    // The open tab of that title and kind brought to the front, the text given
+    // the keyboard (null: none is open).
+    virtual Doc* tab_titled(const std::string& title, const std::function<bool(const Doc&)>& kind) = 0;
+    // A git command's text for a tab (`doc`), as the Git tab asks for one: its
+    // answer given to that tab's feature (git show's, for a hex diff).
+    virtual void git_show(u64 doc, std::vector<std::string> args) = 0;
+    // A PDF at a page (from 0), what is looked for found there: in its tab if
+    // it has one, else in a split to the right of a file being edited (where
+    // the Docs tab is, if there is one), as K's pages go.
+    virtual void pdf_open_beside(const std::string& path, int page, const std::string& find) = 0;
+
+    // `work` run on a worker thread (stop: blit is closing), what it gives
+    // back then run on the main thread.
+    virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
+    // The window drawn again: what a feature shows has changed.
+    virtual void redraw() = 0;
     virtual MainQueue& main_queue() = 0;
 };
 

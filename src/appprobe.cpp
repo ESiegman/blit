@@ -14,13 +14,17 @@
 
 #include <algorithm>
 #include <cctype>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
 
-#include "app.hpp"
+#include "appprobe.hpp"
 #include "boards.hpp"
+#include "build.hpp"
+#include "fsio.hpp"
 #include "probes.hpp"
+#include "project.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -45,7 +49,7 @@ struct Wrote {
 
 }  // namespace
 
-struct App::ProbeUi {
+struct ProbesFeature::ProbeUi {
     std::mutex mu;
     std::optional<Found> found;  // (mu)
     std::optional<Wrote> wrote;  // (mu)
@@ -175,9 +179,9 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
 
 }  // namespace
 
-void App::probe_choose(std::function<void()> after) {
-    const std::string root = build_root();
-    if (root.empty()) return notify("Open a folder first");
+void ProbesFeature::choose(std::function<void()> after) {
+    const std::string root = core_.build_root();
+    if (root.empty()) return core_.notify("Open a folder first");
     if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
     ProbeUi& u = *probeui_;
     if (u.busy) return;
@@ -187,8 +191,8 @@ void App::probe_choose(std::function<void()> after) {
     // (openFPGALoader asked what is on each FTDI cable only where the board
     // may be an FPGA: never for a microcontroller's, whose choosing would
     // talk JTAG to a cable another tool (Vivado's hw_server) may hold.)
-    const BuildTask* c = debug_board_config();
-    if (!c) c = run_config();
+    const BuildTask* c = core_.debug_board_config();
+    if (!c) c = core_.run_config();
     const Board* b = c && c->board.set ? &c->board : nullptr;
     const bool mcu = b && b->flash != "openfpgaloader" && b->flash != "vivado" && b->flash != "pgrcmd" &&
                      (!b->chip.empty() || (!b->probe_kind.empty() && b->probe_kind != "ftdi") || !b->flash.empty());
@@ -203,7 +207,7 @@ void App::probe_choose(std::function<void()> after) {
     });
 }
 
-void App::probe_sync() {
+void ProbesFeature::sync() {
     if (!probeui_) return;
     ProbeUi& u = *probeui_;
     std::optional<Found> f;
@@ -215,38 +219,38 @@ void App::probe_sync() {
     }
     if (w) {
         u.busy = false;
-        if (w->ok) build_changed();  // (the run configurations read again: the board is theirs)
-        notify(w->said, w->ok ? 0 : 1);
-        if (std::function<void()> after = std::exchange(u.after, {}); w->ok && after) build_when_ready(std::move(after));
+        if (w->ok) core_.build_changed();  // (the run configurations read again: the board is theirs)
+        core_.notify(w->said, w->ok ? 0 : 1);
+        if (std::function<void()> after = std::exchange(u.after, {}); w->ok && after) core_.when_built(std::move(after));
     }
     if (!f) return;
     u.busy = false;
     u.rows = f->rows;
-    if (!f->why.empty()) return notify(f->why, 1);
-    if (f->rows.empty()) return notify("No USB devices are plugged in");
-    if (!f->missing.empty()) notify(f->missing, 1);
+    if (!f->why.empty()) return core_.notify(f->why, 1);
+    if (f->rows.empty()) return core_.notify("No USB devices are plugged in");
+    if (!f->missing.empty()) core_.notify(f->missing, 1);
     if (!f->fpga)  // (a microcontroller's board: its probes and boot ROMs first, not an FPGA's cable)
         std::ranges::stable_partition(f->rows, [](const ProbeRow& r) { return r.role != ProbeRole::kFpga; });
     std::vector<std::string> items;
     for (const ProbeRow& r : f->rows) items.push_back(r.text);
-    find_choose_item("Probe", std::move(items), [this, rows = std::move(f->rows), root = f->root](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < rows.size()) probe_take(root, rows[static_cast<size_t>(i)]);
+    core_.choose("Probe", std::move(items), [this, rows = std::move(f->rows), root = f->root](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(root, rows[static_cast<size_t>(i)]);
         else probeui_->after = {};
     });
 }
 
-void App::probe_take(const std::string& root, const ProbeRow& row) {
+void ProbesFeature::take(const std::string& root, const ProbeRow& row) {
     ProbeUi& u = *probeui_;
     if (u.busy) return;
     // (The Run button's, when it is a run configuration of run.json's in
     // this folder. A new one runs the program the build made: a CMake Run
     // task's, else the newest the build folder has.)
     std::string config, program;
-    if (const BuildTask* c = run_config(); c && build_root() == root) {
+    if (const BuildTask* c = core_.run_config(); c && core_.build_root() == root) {
         if (c->system == "Run") config = c->name;
         else program = c->program;
     }
-    if (program.empty() && build_root() == root) program = build_program();
+    if (program.empty() && core_.build_root() == root) program = core_.build_program();
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
     u.worker = std::jthread([&u, root, config, row, program] {
@@ -259,12 +263,12 @@ void App::probe_take(const std::string& root, const ProbeRow& row) {
     });
 }
 
-void App::probe_settle() {
-    if (probeui_) settle_until([&] { return !probeui_->busy; }, 60'000);
+void ProbesFeature::settle() {
+    if (probeui_) core_.settle_until([&] { return !probeui_->busy; }, 60'000);
 }
 
-std::string App::probe_dump() {
-    probe_settle();
+std::string ProbesFeature::dump() {
+    settle();
     if (!probeui_) return "none";
     static const char* const kRole[] = {"probe", "fpga", "boot", "serial", "other"};
     std::string out;
@@ -273,6 +277,6 @@ std::string App::probe_dump() {
     return out.empty() ? "none" : out;
 }
 
-bool App::probes_busy() const { return probeui_ && probeui_->busy; }
+bool ProbesFeature::busy() const { return probeui_ && probeui_->busy; }
 
 }  // namespace blit

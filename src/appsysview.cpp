@@ -3,8 +3,10 @@
 // (sysview.hpp) and shown in the Trace tab: each task's runs inside the
 // times it was ready, the interrupts, idle time, marks and the CPU's load.
 #include <ctime>
+#include <memory>
 
-#include "app.hpp"
+#include "appsysview.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "linktab.hpp"
 
@@ -12,8 +14,7 @@ namespace blit {
 
 namespace {
 
-std::shared_ptr<LinkTab> sysview_tab(App& app, std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> links) {
-    (void)app;
+std::shared_ptr<LinkTab> sysview_tab(std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> links) {
     for (auto& [d, l] : links)
         if (l->sysview()) return l;
     return nullptr;
@@ -24,17 +25,17 @@ std::shared_ptr<LinkTab> sysview_tab(App& app, std::vector<std::pair<Doc*, std::
 // "Show the RTOS timeline (SystemView)": what the SysView channel has sent
 // so far, written to blit's cache as a .SVDat (to keep, or open again in
 // SystemView) and opened; with no such channel, a recording to open.
-void App::sysview_show() {
-    const std::shared_ptr<LinkTab> tab = sysview_tab(*this, term_links());
+void SysviewFeature::show() {
+    const std::shared_ptr<LinkTab> tab = sysview_tab(core_.term_links());
     if (!tab) {
-        const std::string start = build_root();
-        return find_choose(kFindOpen, "Open a SystemView recording (.SVDat)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
-            if (!path.empty()) trace_open(full_path(path));
+        const std::string start = core_.build_root();
+        return core_.ask_file("Open a SystemView recording (.SVDat)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+            if (!path.empty()) core_.open_trace(full_path(path));
         });
     }
     const std::string bytes = tab->sysview_bytes();
     if (bytes.empty())
-        return notify("The SysView channel has sent nothing yet: SystemView must be started on the target (blit asks it to, as SystemView's own host does; "
+        return core_.notify("The SysView channel has sent nothing yet: SystemView must be started on the target (blit asks it to, as SystemView's own host does; "
                       "with probe-rs, call SEGGER_SYSVIEW_Start() in the program)", 1);
     const std::string dir = cache_dir() + "/sysview";
     std::string err;
@@ -46,18 +47,18 @@ void App::sysview_show() {
     for (char& c : board)
         if (c == '/' || c == ' ') c = '-';
     const std::string path = dir + "/" + board + "-" + when + ".SVDat";
-    if (!fs_write(path, bytes, &err)) return notify("Cannot write the recording: " + err, 1);
-    trace_open(path);
-    notify(tab->sysview_summary() + ": kept as " + path);
+    if (!fs_write(path, bytes, &err)) return core_.notify("Cannot write the recording: " + err, 1);
+    core_.open_trace(path);
+    core_.notify(tab->sysview_summary() + ": kept as " + path);
 }
 
 // "Restart the SystemView recording": the target told to stop and start
 // again, what was kept dropped (a timeline from now).
-void App::sysview_restart() {
-    const std::shared_ptr<LinkTab> tab = sysview_tab(*this, term_links());
-    if (!tab) return notify("No SysView RTT channel is open (Open the board's RTT, with SystemView in the program)", 1);
+void SysviewFeature::restart() {
+    const std::shared_ptr<LinkTab> tab = sysview_tab(core_.term_links());
+    if (!tab) return core_.notify("No SysView RTT channel is open (Open the board's RTT, with SystemView in the program)", 1);
     tab->sysview_restart();
-    notify("SystemView started again on the target");
+    core_.notify("SystemView started again on the target");
 }
 
 }  // namespace blit

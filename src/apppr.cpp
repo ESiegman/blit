@@ -10,6 +10,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appgitlab.hpp"
+#include "appci.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -104,7 +106,7 @@ bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
 void App::pr_list() {
-    if (gitlab_origin()) return gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
+    if (gitlab().origin()) return gitlab().mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
     if (const std::string f = git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
         return notify("Pull requests in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
     if (!pr_) pr_ = std::make_shared<PrUi>();
@@ -577,7 +579,7 @@ bool App::pr_tab_key(const SDL_KeyboardEvent& k) {
     if (line >= t.rows.size()) return true;
     const PrTab::Row& r = t.rows[line];
     switch (r.kind) {
-        case PrTab::Row::kCheck: ci_run(r.run, "run " + std::to_string(r.run)); break;
+        case PrTab::Row::kCheck: ci().show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
             git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);

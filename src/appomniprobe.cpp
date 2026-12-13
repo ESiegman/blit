@@ -6,12 +6,13 @@
 #include <string>
 #include <vector>
 
-#include "app.hpp"
+#include "appomniprobe.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
 #include "omniprobe.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -27,24 +28,24 @@ OmniLast& omni_last() {
 
 }  // namespace
 
-void App::omniprobe_check() {
+void OmniprobeFeature::check() {
     if (Lsp::find_program("omniprobe").empty())
-        return notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, on a data-center AMD GPU: an MI200 or MI300), which is not on the PATH", 1);
+        return core_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, on a data-center AMD GPU: an MI200 or MI300), which is not on the PATH", 1);
     std::string program, args, cwd;
-    debug_target(&program, &args, &cwd);
-    if (program.empty() || program.starts_with("-m ")) program = build_program(), args.clear(), cwd.clear();
+    core_.debug_target(&program, &args, &cwd);
+    if (program.empty() || program.starts_with("-m ")) program = core_.build_program(), args.clear(), cwd.clear();
     std::string start = program.empty() ? std::string() : sh_word(program);
     if (!args.empty()) start += " " + args;
-    find_choose(kFindInput, "Check its GPU kernels' memory accesses (the program and its arguments; built with Omniprobe's pass plugin)", start, [this, cwd](const std::string& typed) {
+    core_.ask("Check its GPU kernels' memory accesses (the program and its arguments; built with Omniprobe's pass plugin)", start, [this, cwd](const std::string& typed) {
         if (typed.find_first_not_of(" \t") == std::string::npos) return;
-        omniprobe_run(typed, cwd);
+        run(typed, cwd);
     });
 }
 
-void App::omniprobe_run(const std::string& command, const std::string& cwd) {
-    const std::string* rootp = panel_root();
-    const std::string root = rootp ? *rootp : default_workdir();
-    if (is_remote(root)) return notify("Omniprobe runs on this machine: the project is on another", 1);
+void OmniprobeFeature::run(const std::string& command, const std::string& cwd) {
+    const std::string* rootp = core_.open_folder();
+    const std::string root = rootp ? *rootp : core_.default_workdir();
+    if (is_remote(root)) return core_.notify("Omniprobe runs on this machine: the project is on another", 1);
     std::string dir = cwd;
     if (dir.empty()) {
         std::string first = command.substr(0, command.find(' '));
@@ -60,31 +61,31 @@ void App::omniprobe_run(const std::string& command, const std::string& cwd) {
     t.name = "Omniprobe: " + command.substr(0, 60);
     t.cmd = cmd;
     omni_last() = {dir, t.name, out};
-    notify("Checking the GPU kernels' memory accesses with Omniprobe");
-    build_command(dir, cmd, t.name, {}, &t);
+    core_.notify("Checking the GPU kernels' memory accesses with Omniprobe");
+    core_.run_task(dir, cmd, t);
 }
 
-void App::omniprobe_ended(const std::string& dir, const std::string& name, int status) {
+void OmniprobeFeature::ended(const std::string& dir, const std::string& name, int status) {
     const OmniLast& o = omni_last();
     if (o.out.empty() || dir != o.dir || name != o.name) return;
-    if (fs_kind(o.out) != 1) return notify("Omniprobe wrote no report" + std::string(status ? " (the run failed: see its output)" : ""), 1);
-    omniprobe_open(o.out);
+    if (fs_kind(o.out) != 1) return core_.notify("Omniprobe wrote no report" + std::string(status ? " (the run failed: see its output)" : ""), 1);
+    open(o.out);
 }
 
-void App::omniprobe_open_pick() {
-    const std::string* rootp = panel_root();
+void OmniprobeFeature::open_pick() {
+    const std::string* rootp = core_.open_folder();
     const std::string start = rootp ? project_state(*rootp, "gpu") + "/" : std::string();
-    find_choose(kFindOpen, "Open an Omniprobe report (its JSON)", start, [this](const std::string& path) {
-        if (!path.empty()) omniprobe_open(path);
+    core_.ask_file("Open an Omniprobe report (its JSON)", start, [this](const std::string& path) {
+        if (!path.empty()) open(path);
     });
 }
 
-void App::omniprobe_open(const std::string& path) {
+void OmniprobeFeature::open(const std::string& path) {
     std::string text, err;
-    if (!fs_read(path, &text)) return notify("Could not read " + path, 1);
+    if (!fs_read(path, &text)) return core_.notify("Could not read " + path, 1);
     const OpReport r = omniprobe_read(text);
-    if (!r.error.empty()) return notify("Omniprobe: " + r.error, 1);
-    const std::string* rootp = panel_root();
+    if (!r.error.empty()) return core_.notify("Omniprobe: " + r.error, 1);
+    const std::string* rootp = core_.open_folder();
     const std::string root = rootp ? *rootp : parent_of(path);
     // The findings, as problems at their lines (warnings: it runs, slower).
     std::vector<BuildProblem> found;
@@ -94,21 +95,18 @@ void App::omniprobe_open(const std::string& path) {
         p.code = f.a.space == "lds" ? "bank-conflict" : "uncoalesced";
         found.push_back(std::move(p));
     }
-    build_given("Omniprobe: memory accesses", "omniprobe", std::move(found));
+    core_.own_problems("Omniprobe: memory accesses", "omniprobe", std::move(found));
     const std::string dir = project_state(root, "gpu");
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     const std::string md_path = dir + "/memory-accesses.md";
     const std::string md = omniprobe_report(r, root);
-    if (!fs_write(md_path, md, &err)) return notify("Could not write " + md_path + ": " + err, 1);
-    reread_written(md_path, md);
-    if (!open_path(md_path.c_str())) return;
-    if (pane_->doc) pane_->doc->read_only = true;
-    md_open();
-    if (r.dispatches.empty()) return notify("Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g", 1);
+    if (!fs_write(md_path, md, &err)) return core_.notify("Could not write " + md_path + ": " + err, 1);
+    if (!core_.open_report(md_path, &md)) return;
+    if (r.dispatches.empty()) return core_.notify("Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g", 1);
     size_t lds = 0;
     for (const OpFinding& f : r.findings) lds += f.a.space == "lds";
     const size_t global = r.findings.size() - lds;
-    notify("Omniprobe: " + std::to_string(r.dispatches.size()) + (r.dispatches.size() == 1 ? " dispatch" : " dispatches") + " checked; " +
+    core_.notify("Omniprobe: " + std::to_string(r.dispatches.size()) + (r.dispatches.size() == 1 ? " dispatch" : " dispatches") + " checked; " +
            (r.findings.empty() ? std::string("every access coalesced, no bank conflicts")
                                : std::to_string(global) + (global == 1 ? " access" : " accesses") + " not coalesced, " + std::to_string(lds) + (lds == 1 ? " LDS access" : " LDS accesses") +
                                      " with bank conflicts"));

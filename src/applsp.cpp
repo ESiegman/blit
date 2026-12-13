@@ -25,6 +25,10 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applibrary.hpp"
+#include "appreport.hpp"
+#include "appfwlibs.hpp"
+#include "appnumber.hpp"
 #include "strutil.hpp"
 #include "render.hpp"
 #include "remotewatch.hpp"
@@ -1947,7 +1951,7 @@ void App::lsp_outline() {
     Assist& a = *assist_;
     if (!lsp_->ready() || lsp_doc_ != pane_->doc || !lsp_->can_outline()) {
         // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
-        if (report_outline() || markdown_outline() || ldscript_outline()) return;
+        if (fpga_reports().outline() || markdown_outline() || ldscript_outline()) return;
         Doc& d = *pane_->doc;
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
@@ -2563,7 +2567,7 @@ std::vector<std::string> App::lsp_headers_missing() {
         if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
             if (std::string h = header_not_found(x.code, x.message); !h.empty() && std::ranges::find(out, h) == out.end()) out.push_back(std::move(h));
     BuildTask sys;
-    if (!out.empty() && !fw_lib_system(&sys, nullptr)) out.clear();
+    if (!out.empty() && !fw_libs().system_task(&sys, nullptr)) out.clear();
     return out;
 }
 
@@ -3018,7 +3022,7 @@ bool App::periph_hover(u64 off, bool ask) {
 
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    const std::vector<std::string> number = number_hover(off);  // (a number literal: its value in every base)
+    const std::vector<std::string> number = number_tools().hover(off);  // (a number literal: its value in every base)
     if (at_cursor && number.empty() && !lsp_->ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true) && ldscript_hover(off).empty() && !xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, *lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
@@ -3764,7 +3768,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
                           std::all_of(word.begin(), word.begin() + static_cast<std::ptrdiff_t>(scheme), [](char c) { return std::isalnum(static_cast<u8>(c)) || c == '+' || c == '-' || c == '.'; })) ||
                          word.starts_with("mailto:") || word.starts_with("www.");
     if (!address) {
-        if (library_link(word)) return;  // (RM0090#page=12: the document library's)
+        if (doc_library().link(word)) return;  // (RM0090#page=12: the document library's)
         open_named(word);
         return;
     }
@@ -4929,7 +4933,7 @@ bool App::client_command(const std::string& command, u32 server) {
     const std::string name(v["command"].str());
     const json::Value args = v["arguments"];
     if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
-        fw_lib_add(std::string(args.at(0).str()));
+        fw_libs().add(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)

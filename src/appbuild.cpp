@@ -9,6 +9,16 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appfpgaresults.hpp"
+#include "appslurm.hpp"
+#include "appsim.hpp"
+#include "appfuzz.hpp"
+#include "appfpgamsg.hpp"
+#include "appvariant.hpp"
+#include "appcrash.hpp"
+#include "apppio.hpp"
+#include "appcoz.hpp"
+#include "appomniprobe.hpp"
 #include "pathmap.hpp"
 #include "termtabs.hpp"
 #include "trust.hpp"
@@ -101,25 +111,25 @@ struct App::BuildUi final : Builds::Host {
         app.find_choose(kFindInput, prompt, typed, std::move(answer));
     }
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) override { app.run_crashed(cmd, dir, how, started_at); }
-    void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_runs().ended(doc, dir, cmd, started_at); }
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
-        app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
+        app.fpga_runs().ended(doc, key, name, dir, started_at, errors, warnings);
     }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
-    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
+    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.variants().bench_task_ended(doc, dir, cmd, name, started_at); }
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
-        app.prov_ended(dir, cmd, name, status, started_at);
-        app.fuzz_ended(dir, name, status);
-        app.coz_ended(dir, name, status);
-        app.omniprobe_ended(dir, name, status);
+        app.variants().prov_ended(dir, cmd, name, status, started_at);
+        app.fuzz().ended(dir, name, status);
+        app.coz().ended(dir, name, status);
+        app.omniprobe().ended(dir, name, status);
     }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void git_look() override { app.git_command("look", {}); }
-    std::vector<Job> jobs() override { return app.jobs_rows(); }
-    void job_follow(size_t i) override { app.job_follow(i); }
-    void job_cancel(size_t i) override { app.job_cancel(i); }
+    std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
+    void job_follow(size_t i) override { app.slurm().job_follow(i); }
+    void job_cancel(size_t i) override { app.slurm().job_cancel(i); }
 };
 
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }
@@ -141,7 +151,7 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     if (!near || !find_doc(near, &into)) into = dock_show(editing);
     if (!into) into = editing;  // (no room for another split)
     pane_ = into;
-    const CrashOptions crash = crash_options(task, cmd);
+    const CrashOptions crash = crash_decode().options(task, cmd);
     // (A flash's tool's command first, dim: what writes the chip, seen.)
     const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
     const u64 doc = term_open(dir, matlab_warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
@@ -393,7 +403,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     test_junit_again();  // (a run that wrote a JUnit report: its results)
     test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
-    pio_programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
+    pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);
@@ -411,7 +421,7 @@ void App::build_first_take() { buildui_->builds.build_first_take(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) {
-    const u32 hidden = fpga_hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
+    const u32 hidden = fpga_msgs().hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
     buildui_->builds.build_found(doc, std::move(found));
     buildui_->builds.build_hidden(doc, hidden);
 }

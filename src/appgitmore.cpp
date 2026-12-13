@@ -14,6 +14,7 @@
 #include <cstdlib>
 
 #include "app.hpp"
+#include "appci.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "json.hpp"
@@ -467,7 +468,7 @@ void App::ci_failed_logs() {
                    if (jobs.parse(out2))
                        for (const json::Value j : jobs.root()["jobs"])
                            if (j["conclusion"].str() == "failure" || j["conclusion"].str() == "timed_out") {
-                               ci_log(run, j["databaseId"].integer(), title + " " + std::string(j["name"].str()));
+                               ci().log(run, j["databaseId"].integer(), title + " " + std::string(j["name"].str()));
                                ++n;
                            }
                    if (!n) notify("No failed jobs in " + title);

@@ -1,22 +1,23 @@
 // "Show the TODOs": the project's TODO, FIXME, XXX, HACK and BUG comments
 // (todos.hpp), found where the project is (git grep in a repository, else
 // grep -r), in the quickfix list: Enter goes to one, ]q and [q step.
-#include "app.hpp"
+#include "apptodos.hpp"
 #include "todos.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
-void App::todos_show() {
-    const std::string* root = panel_root();
-    if (!root) return notify("Open a folder first", 1);
+void TodosFeature::show() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("Open a folder first", 1);
     std::string host, there;
     const bool far = split_remote(*root, &host, &there);
     const std::string dir = far ? there : *root;
-    const bool git = !git_root().empty();
-    notify("Finding the TODOs\xE2\x80\xA6");
-    host_run(host, {"sh", "-c", todo_command(git)}, dir, [this, root = *root](int, const std::string& out, const std::string&) {
+    const bool git = !core_.git_root().empty();
+    core_.notify("Finding the TODOs\xE2\x80\xA6");
+    core_.host_run(host, {"sh", "-c", todo_command(git)}, dir, [this, root = *root](int, const std::string& out, const std::string&) {
         const std::vector<TodoItem> items = todo_read(out);
-        if (items.empty()) return notify("No TODO, FIXME, XXX, HACK or BUG comments in " + root);
+        if (items.empty()) return core_.notify("No TODO, FIXME, XXX, HACK or BUG comments in " + root);
         std::vector<ResultHit> hits;
         size_t counts[5] = {};
         for (const TodoItem& t : items) {
@@ -36,8 +37,7 @@ void App::todos_show() {
         std::string by;
         for (size_t k = 0; k < 5; ++k)
             if (counts[k]) by += (by.empty() ? "" : ", ") + std::to_string(counts[k]) + " " + kKinds[k];
-        qf_set(title + " (" + by + ")", std::move(hits));
-        qf_open();
+        core_.quickfix(title + " (" + by + ")", std::move(hits));
     });
 }
 

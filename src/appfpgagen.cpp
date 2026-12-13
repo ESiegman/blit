@@ -25,6 +25,7 @@
 #include <map>
 
 #include "app.hpp"
+#include "apphdlvhdl.hpp"
 #include "build.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
@@ -520,7 +521,7 @@ bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 // its dump opens in a wave tab as it ends.
 void App::hdl_run_testbench(const std::string& which) {
     Doc* d = pane_->doc;
-    if (d && vhdl_source_name(d->ed.path)) return hdl_run_vhdl_testbench(which);  // (apphdlvhdl.cpp)
+    if (d && vhdl_source_name(d->ed.path)) return vhdl_benches().run_vhdl_testbench(which);  // (apphdlvhdl.cpp)
     // (No testbench in front: the project's, opened, as "Run this testbench"
     // did only with the testbench focused. One open in a tab first, else
     // those in tb/, test/, sim/ (or tb_*, *_tb anywhere at the top).)

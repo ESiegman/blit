@@ -27,6 +27,7 @@
 #include <unordered_set>
 
 #include "app.hpp"
+#include "appprobe.hpp"
 #include "boardactions.hpp"
 #include "engine.hpp"
 #include "espparts.hpp"
@@ -525,11 +526,11 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
     const BuildTask* found = config ? config : board_config();
     if (!found && (mode == FlashMode::kSram || mode == FlashMode::kFpgaFlash)) {  // (an FPGA's: its cable chosen here, the board then written)
         notify("No run configuration has a board: choose its cable, then program it again");
-        return probe_choose();
+        return probe_picker().choose();
     }
     if (!found) {
         notify("No run configuration has a board: choose its probe, then it is flashed");
-        return probe_choose([this, mode, force] { flash_board(mode, force); });
+        return probe_picker().choose([this, mode, force] { flash_board(mode, force); });
     }
     flashui_->then = std::move(then);
     BuildTask c = config ? firmware_board(*config) : *found;

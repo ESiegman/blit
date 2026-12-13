@@ -19,6 +19,9 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "applibrary.hpp"
+#include "appdocsets.hpp"
+#include "appdevdocs.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -627,7 +630,7 @@ std::string web_cache(const std::string& url) {
 // link, gx): a documentation page, or one fetched before, in the Docs tab;
 // anything else, or with Shift, the system's (the browser).
 void App::open_link(const std::string& url, bool shift) {
-    if (!shift && library_link(url)) return;  // (DOCID#page=N: the document library's)
+    if (!shift && doc_library().link(url)) return;  // (DOCID#page=N: the document library's)
     if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
         const size_t host_at = url.find("://") + 3;
         std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
@@ -645,7 +648,7 @@ void App::docs_url(const std::string& url_in, bool known_host) {
     std::string url = url_in;
     if (url.starts_with("devdocs://")) {  // (a DevDocs set's page: devdocs://SLUG/PATH)
         const size_t slash = url.find('/', 10);
-        if (slash == std::string::npos || !devdocs_open(url.substr(10, slash - 10), url.substr(slash + 1))) notify("Not a DevDocs set downloaded: " + url, 1);
+        if (slash == std::string::npos || !dev_docs().open(url.substr(10, slash - 10), url.substr(slash + 1))) notify("Not a DevDocs set downloaded: " + url, 1);
         return;
     }
     std::string path;
@@ -791,8 +794,8 @@ void App::docs_search() {
     find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
         if (i < 0) return;
         const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
-        if (k < sets) devdocs_open(choice->sets[k].first, choice->sets[k].second);
-        else if (k - sets < docsets) docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
+        if (k < sets) dev_docs().open(choice->sets[k].first, choice->sets[k].second);
+        else if (k - sets < docsets) docset_pages().open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
         else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
     });
     find_wait("Reading the man pages\xE2\x80\xA6");
@@ -919,7 +922,7 @@ bool App::docs_lookup(u64 off) {
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();
-        if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
+        if (dev_docs().lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_pages().lookup(word)) return true;
         const size_t scope = word.rfind("::");
         // (A keyword or a built-in type has no man page: said so, not looked for.)
         static constexpr std::string_view kWords[] = {"int", "double", "float", "char", "bool", "void", "long", "short", "unsigned", "signed", "auto", "const", "constexpr", "static", "struct",
@@ -930,7 +933,7 @@ bool App::docs_lookup(u64 off) {
     }
     if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
-    } else if (py && docset_lookup(word)) {
+    } else if (py && docset_pages().lookup(word)) {
     } else if (py) pydoc_open(word);
     else man_open(word, c ? "3 2" : "1 8");
     return true;
@@ -1014,9 +1017,9 @@ void App::man_done() {
             // docsets': each set installed by choice, for this work.)
             std::vector<std::string> items;
             std::vector<std::pair<std::string, std::string>> sets;
-            devdocs_entries(&items, &sets);
+            dev_docs().entries(&items, &sets);
             std::vector<std::pair<size_t, std::string>> docsets;
-            docset_entries(&items, &docsets);
+            docset_pages().entries(&items, &docsets);
             items.insert(items.end(), names.begin(), names.end());
             const bool listing = find_waiting("Documentation");
             if (items.empty()) {

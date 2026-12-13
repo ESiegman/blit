@@ -5,10 +5,15 @@
 // those call sites in the quickfix list.
 
 #include <cstdio>
+#include <map>
+#include <memory>
 
-#include "app.hpp"
+#include "appfwimage.hpp"
+#include "buffer.hpp"
 #include "crashscan.hpp"
+#include "doc.hpp"
 #include "heaptrace.hpp"
+#include "lsp.hpp"
 
 namespace blit {
 
@@ -31,16 +36,16 @@ bool heap_own(std::string_view f) {
 
 }  // namespace
 
-void App::heap_trace_show() {
-    if (!pane_->doc) return;
-    const Buffer& b = pane_->doc->ed.buf;
+void FwImageFeature::heap_trace_show() {
+    if (!core_.front_doc()) return;
+    const Buffer& b = core_.front_doc()->ed.buf;
     const HeapTrace t = heap_trace_read(b.text(0, b.size()));
     if (!t.found)
-        return notify("No heap trace in this tab: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
+        return core_.notify("No heap trace in this tab: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
                       "serial monitor",
                       1);
     std::string why;
-    const std::string elf = fwimage_board_image();
+    const std::string elf = board_image();
     std::shared_ptr<const AddrSource> src = elf.empty() ? nullptr : elf_source(elf, &why);
     if (elf.empty()) why = "no run configuration has a board";
     struct Place {
@@ -95,10 +100,10 @@ void App::heap_trace_show() {
             md += "- `" + hexs(a) + "` " + (p.words.empty() ? std::string("?") : p.words) + "\n";
         }
     }
-    docs_open("Heap trace", md);
+    core_.open_page("Heap trace", md);
     if (!hits.empty()) {
         const size_t n = hits.size();
-        qf_set("Heap trace: " + std::to_string(n) + (n == 1 ? " call site" : " call sites") + " not freed", std::move(hits));
+        core_.quickfix("Heap trace: " + std::to_string(n) + (n == 1 ? " call site" : " call sites") + " not freed", std::move(hits));
     }
 }
 

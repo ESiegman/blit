@@ -39,6 +39,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appscratch.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
 #include "termtabs.hpp"
@@ -689,7 +690,7 @@ bool App::layout_apply_text(const std::string& text) {
 void App::session_save(SaveWhy why) {
     SessionUi& u = *session_;
     if (why == kSaveQuit) {
-        scratch_keep();  // (the scratch tabs, kept whatever the session does)
+        scratch().keep();  // (the scratch tabs, kept whatever the session does)
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
     }
     if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
@@ -715,7 +716,7 @@ void App::session_save(SaveWhy why) {
     if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
         for (Doc* d : open_docs()) {
             if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || !d->title.empty()) continue;
-            if (scratch_kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
+            if (scratch().kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
             if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
             SessionUi::Kept k;
             if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;

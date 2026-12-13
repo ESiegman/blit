@@ -8,13 +8,16 @@
 // or from the project's machine through the connection (the agent reading
 // it there is to come); and kept, with its tables as they are read, while
 // it does not change.
+#include <algorithm>
+#include <memory>
 #include <sys/stat.h>
 
 #include <filesystem>
 #include <mutex>
 #include <stop_token>
 
-#include "app.hpp"
+#include "appcrash.hpp"
+#include "build.hpp"
 #include "crashscan.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -112,18 +115,18 @@ std::shared_ptr<const AddrSource> elf_source(const std::string& path, std::strin
     return src;
 }
 
-CrashOptions App::crash_options(const BuildTask* task, const std::string& cmd) {
+CrashOptions CrashFeature::options(const BuildTask* task, const std::string& cmd) {
     // The run configuration whose board and patterns these are.
-    const BuildTask* c = task && task->config ? task : board_config();
-    if (!c) c = run_config();
-    CrashOptions o = crash_options_of(c);
+    const BuildTask* c = task && task->config ? task : core_.board_config();
+    if (!c) c = core_.run_config();
+    CrashOptions o = options_of(c);
     o.quiet = CrashScan::decodes_itself(cmd);
     return o;
 }
 
-CrashOptions App::crash_options_of(const BuildTask* c) {
+CrashOptions CrashFeature::options_of(const BuildTask* c) {
     CrashOptions o;
-    o.root = build_root();
+    o.root = core_.build_root();
     std::string elf;
     if (c) {
         o.patterns = c->crash;

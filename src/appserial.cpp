@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appcrash.hpp"
 #include "strutil.hpp"
 #include "termtabs.hpp"
 #include "uipaint.hpp"
@@ -274,7 +275,7 @@ void App::serial_board() {
 // no patterns of a configuration's.
 void App::serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) {
     if (!board) board = board_config_on(id);
-    term_open_serial(id, cfg, ret, crash_options_of(board));
+    term_open_serial(id, cfg, ret, crash_decode().options_of(board));
 }
 
 // ---------------------------------------------------------------- the tab's commands

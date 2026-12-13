@@ -6,15 +6,18 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
-#include "app.hpp"
+#include "appfuzz.hpp"
 #include "build.hpp"
+#include "doc.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "lsp.hpp"
+#include "remote.hpp"
 #include "rtlfuzz.hpp"
 #include "tabletabs.hpp"
 
@@ -33,13 +36,13 @@ FuzzLast& fuzz_last() {
 
 }  // namespace
 
-void App::hdl_fuzz() {
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
-    if (Lsp::find_program("verilator").empty()) return notify("Fuzzing builds the design with Verilator, which is not on the PATH", 1);
+void FuzzFeature::hdl_fuzz() {
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
+    if (!ix || ix->modules.empty()) return core_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (Lsp::find_program("verilator").empty()) return core_.notify("Fuzzing builds the design with Verilator, which is not on the PATH", 1);
     // The modules with inputs: the one the cursor is in first, then the tops, then the rest.
     std::string here;
-    if (const Doc* d = pane_->doc; d && !d->ed.path.empty()) {
+    if (const Doc* d = core_.front_doc(); d && !d->ed.path.empty()) {
         const std::string f = full_path(d->ed.path);
         const u32 line = static_cast<u32>(d->ed.buf.line_of(d->ed.cursor()) + 1);
         u32 best = 0;
@@ -56,29 +59,29 @@ void App::hdl_fuzz() {
     if (!here.empty()) add(here);
     for (const std::string& t : ix->tops) add(t);
     for (const auto& [name, m] : ix->modules) add(name);
-    if (names.empty()) return notify("No module with inputs to fuzz", 1);
-    find_choose_item("Fuzz which module", names, [this, names](int i) {
+    if (names.empty()) return core_.notify("No module with inputs to fuzz", 1);
+    core_.choose("Fuzz which module", names, [this, names](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         const std::string top = names[static_cast<size_t>(i)];
-        find_choose(kFindInput, "Fuzz " + top + " for how many seconds", "60", [this, top](const std::string& typed) {
+        core_.ask("Fuzz " + top + " for how many seconds", "60", [this, top](const std::string& typed) {
             const double secs = std::atof(typed.c_str());
             if (secs > 0) hdl_fuzz_run(top, secs);
         });
     });
 }
 
-void App::hdl_fuzz_run(const std::string& top, double seconds) {
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+void FuzzFeature::hdl_fuzz_run(const std::string& top, double seconds) {
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
     if (!ix) return;
     const auto it = ix->modules.find(top);
-    if (it == ix->modules.end()) return notify("No module " + top, 1);
+    if (it == ix->modules.end()) return core_.notify("No module " + top, 1);
     const HdlModule& m = it->second;
-    const std::string* rootp = panel_root();
+    const std::string* rootp = core_.open_folder();
     const std::string root = rootp ? *rootp : parent_of(m.at.file);
-    if (is_remote(root)) return notify("Fuzzing runs on this machine: the project is on another", 1);
+    if (is_remote(root)) return core_.notify("Fuzzing runs on this machine: the project is on another", 1);
     // Its sources: the project's file list, else the Verilog beside it (and in rtl, src, hdl).
     std::vector<std::string> files, incdirs;
-    if (const std::shared_ptr<const FileList> fl = hdl_project_list(); fl && !fl->files.empty()) {
+    if (const std::shared_ptr<const FileList> fl = core_.hdl_project_list(); fl && !fl->files.empty()) {
         files = fl->files, incdirs = fl->incdirs;
     } else {
         std::vector<std::string> dirs = {parent_of(m.at.file)};
@@ -108,7 +111,7 @@ void App::hdl_fuzz_run(const std::string& top, double seconds) {
     std::string err;
     const std::string dir = project_state(root, "hdl") + "/fuzz-" + top;
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
-    if (!fs_write(dir + "/fuzz.cpp", fuzz_harness(plan, constants), &err)) return notify("Could not write " + dir + "/fuzz.cpp: " + err, 1);
+    if (!fs_write(dir + "/fuzz.cpp", fuzz_harness(plan, constants), &err)) return core_.notify("Could not write " + dir + "/fuzz.cpp: " + err, 1);
     std::string srcs, incs;
     for (const std::string& f : files) srcs += " " + sh_word(f);
     for (const std::string& i : incdirs) incs += " -I" + sh_word(i);
@@ -125,12 +128,12 @@ void App::hdl_fuzz_run(const std::string& top, double seconds) {
     if (!plan.clocks.empty()) said += ", clocked by " + plan.clocks[0];
     if (!plan.reset.empty()) said += ", reset by " + plan.reset;
     if (!plan.skipped.empty()) said += " (" + std::to_string(plan.skipped.size()) + " of a type it cannot size left 0)";
-    notify(said);
-    build_command(dir, cmd, t.name, {}, &t);
+    core_.notify(said);
+    core_.run_task(dir, cmd, t);
 }
 
 // A run ended: a fuzzing run's coverage over time opened, plotted.
-void App::fuzz_ended(const std::string& dir, const std::string& name, int status) {
+void FuzzFeature::ended(const std::string& dir, const std::string& name, int status) {
     const FuzzLast& f = fuzz_last();
     if (f.dir.empty() || dir != f.dir || name != "Fuzz " + f.top) return;
     std::string csv;
@@ -142,9 +145,9 @@ void App::fuzz_ended(const std::string& dir, const std::string& name, int status
     unsigned long long runs = 0, cov = 0, pts = 0;
     double secs = 0;
     std::sscanf(last.c_str(), "%lf,%llu,%llu,%llu", &secs, &runs, &cov, &pts);
-    if (!open_path((dir + "/coverage.csv").c_str())) return;
-    if (pane_->doc && pane_->doc->table) TableTabs::plot_when_read(*pane_->doc->table, 0, {2});
-    notify(f.top + ": " + std::to_string(cov) + " of " + std::to_string(pts) + " branches reached in " + std::to_string(runs) + " runs" + (status == 1 ? "; an assertion failed (the shortest input that fails it, in the waves)" : ""));
+    if (!core_.open_file((dir + "/coverage.csv").c_str())) return;
+    if (core_.front_doc() && core_.front_doc()->table) TableTabs::plot_when_read(*core_.front_doc()->table, 0, {2});
+    core_.notify(f.top + ": " + std::to_string(cov) + " of " + std::to_string(pts) + " branches reached in " + std::to_string(runs) + " runs" + (status == 1 ? "; an assertion failed (the shortest input that fails it, in the waves)" : ""));
 }
 
 }  // namespace blit

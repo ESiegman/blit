@@ -7,18 +7,20 @@
 
 #include <unistd.h>
 
-#include "app.hpp"
+#include "appvulns.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "remote.hpp"
+#include "shell.hpp"
 #include "vulnscan.hpp"
 
 namespace blit {
 
-void App::vuln_scan() {
-    std::string root = git_root();
-    if (root.empty() && panel_root()) root = *panel_root();
-    if (root.empty() || is_remote(root)) return notify("Checking the packages: a project folder on this machine", 1);
+void VulnsFeature::scan() {
+    std::string root = core_.git_root();
+    if (root.empty() && core_.open_folder()) root = *core_.open_folder();
+    if (root.empty() || is_remote(root)) return core_.notify("Checking the packages: a project folder on this machine", 1);
     const std::string dir = cache_dir() + "/vulns";
     std::string why;
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
@@ -35,12 +37,12 @@ void App::vuln_scan() {
         + pa + " --no-deps --disable-pip -r \"$f\" > " + d + "/pip-$i.json 2>> " + d + "/pip.err || [ -s " + d + "/pip-$i.json ] || " + pa + " -r \"$f\" > " + d + "/pip-$i.json 2>> " + d + "/pip.err; done; "
         "if [ $i = 0 ] && [ -f pyproject.toml ]; then echo pyproject.toml >> " + d + "/pip.list; " + pa + " . > " + d + "/pip-1.json 2>> " + d + "/pip.err; fi; "
         "else echo none; fi";
-    notify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
-    host_run({}, {"sh", "-c", cmd}, root, [this, root, dir](int, const std::string& out, const std::string&) {
-        unnotify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
+    core_.notify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
+    core_.host_run({}, {"sh", "-c", cmd}, root, [this, root, dir](int, const std::string& out, const std::string&) {
+        core_.unnotify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
         std::string tool = out.substr(0, out.find('\n'));
         if (tool == "none" || tool.empty())
-            return notify("Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)", 1);
+            return core_.notify("Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)", 1);
         std::vector<VulnHit> hits;
         std::vector<std::string> sources;
         std::string text, err;
@@ -54,7 +56,7 @@ void App::vuln_scan() {
                 std::string last = err;
                 while (!last.empty() && last.back() == '\n') last.pop_back();
                 last = last.substr(last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
-                return notify(none ? std::string("osv-scanner found no lockfile it reads in the project") : "osv-scanner failed" + (last.empty() ? std::string() : ": " + last), 1);
+                return core_.notify(none ? std::string("osv-scanner found no lockfile it reads in the project") : "osv-scanner failed" + (last.empty() ? std::string() : ": " + last), 1);
             }
             hits = vuln_osv(text);
             for (const json::Value r : probe.root()["results"]) {
@@ -77,11 +79,11 @@ void App::vuln_scan() {
                 sources.push_back(src);
                 for (VulnHit& h : vuln_pip_audit(text, src)) hits.push_back(std::move(h));
             }
-            if (list.empty()) return notify("pip-audit: no requirements file or pyproject.toml in the project", 1);
+            if (list.empty()) return core_.notify("pip-audit: no requirements file or pyproject.toml in the project", 1);
             if (sources.empty()) {
                 fs_read(dir + "/pip.err", &err, 1u << 20);
                 while (!err.empty() && err.back() == '\n') err.pop_back();
-                return notify("pip-audit failed" + (err.empty() ? std::string() : ": " + err.substr(err.rfind('\n') == std::string::npos ? 0 : err.rfind('\n') + 1)), 1);
+                return core_.notify("pip-audit failed" + (err.empty() ? std::string() : ": " + err.substr(err.rfind('\n') == std::string::npos ? 0 : err.rfind('\n') + 1)), 1);
             }
         }
         // Each advisory at the line of the file that names its package.
@@ -107,13 +109,12 @@ void App::vuln_scan() {
             b.code = h.id;
             problems.push_back(std::move(b));
         }
-        if (!vuln_problems_) vuln_problems_ = next_doc_id_++;
-        build_crashes(vuln_problems_, "Vulnerable packages", std::move(problems));
-        docs_open("Vulnerable packages", vuln_markdown(hits, tool, sources));
+        core_.problems(&problems_, "Vulnerable packages", std::move(problems));
+        core_.open_page("Vulnerable packages", vuln_markdown(hits, tool, sources));
         size_t packages = 0;
         for (size_t i = 0; i < hits.size(); ++i)
             if (std::none_of(hits.begin(), hits.begin() + static_cast<std::ptrdiff_t>(i), [&](const VulnHit& o) { return o.name == hits[i].name && o.version == hits[i].version; })) ++packages;
-        notify(hits.empty() ? "No known vulnerability in the packages (" + tool + ")"
+        core_.notify(hits.empty() ? "No known vulnerability in the packages (" + tool + ")"
                             : std::to_string(hits.size()) + (hits.size() == 1 ? " advisory" : " advisories") + " in " + std::to_string(packages) + (packages == 1 ? " package" : " packages") + " (" + tool + "): see Problems",
                hits.empty() ? 0 : 1);
     });

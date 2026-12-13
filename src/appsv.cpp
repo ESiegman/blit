@@ -39,6 +39,8 @@
 #include <set>
 
 #include "app.hpp"
+#include "apphexdiff.hpp"
+#include "appsim.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -530,7 +532,7 @@ void App::sv_run_ended(u64 doc, int status) {
     // (Questa's and xsim's waves, which blit's run line had them write: the
     // wave tab opens them, as a Verilator or Icarus task's are, if this run
     // wrote them.)
-    if (!u.run_waves.empty()) sim_ended(doc, u.run_dir, u.run_waves, u.run_started);
+    if (!u.run_waves.empty()) sim_runs().ended(doc, u.run_dir, u.run_waves, u.run_started);
     sv_waves_flag();
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;
@@ -994,8 +996,8 @@ void App::sv_log_diff(const std::string& a, const std::string& b) {
     if (!fs_read(a, &ta, 64u << 20) || !fs_read(b, &tb, 64u << 20)) return notify("Could not read the logs", 1);
     sa.path = a, sa.name = leaf(a), sa.bytes = log_masked(ta), sa.have = true;
     sb.path = b, sb.name = leaf(b) == sa.name ? leaf(folder(b)) + "/" + leaf(b) : leaf(b), sb.bytes = log_masked(tb), sb.have = true;
-    Doc& tab = hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + " (masked)");
-    hexdiff_run(tab, std::move(sa), std::move(sb), kDiffText);
+    Doc& tab = hexdiffs().tab_for(sa.name + " \xE2\x87\x84 " + sb.name + " (masked)");
+    hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
 }
 
 // ---------------------------------------------------------------- assertions

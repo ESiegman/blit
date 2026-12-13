@@ -16,8 +16,9 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "app.hpp"
+#include "appprojects.hpp"
 #include "git.hpp"
+#include "remote.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "process.hpp"
@@ -54,54 +55,52 @@ std::string own_program() {
 
 // "Add a folder beside the project…": another folder beside the first, a top
 // folder of its own in the Files tab.
-void App::session_folder_add() {
-    const std::string* root = panel_root();
-    if (!root) return notify("Open a folder first: the folders added go beside it", 1);
-    find_choose(kFindFolder, "Folder to add beside " + base_name(*root), tilde(parent_of(*root)) + "/", [this](const std::string& chosen) {
+void FoldersFeature::add() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("Open a folder first: the folders added go beside it", 1);
+    core_.ask_folder("Folder to add beside " + base_name(*root), tilde(parent_of(*root)) + "/", [this](const std::string& chosen) {
         if (chosen.empty()) return;
         std::string path = full_path(chosen);
         while (path.size() > 1 && path.back() == '/') path.pop_back();
-        const std::string* first = panel_root();
+        const std::string* first = core_.open_folder();
         if (!first) return;
-        if (path == *first || path.starts_with(*first + "/")) return notify(tilde(path) + " is in the session's folder already", 1);
-        if (fs_kind(path) != 2 && !is_remote(path)) return notify(tilde(path) + " is not a folder", 1);
-        std::vector<std::string> extras = panel_extras();
-        if (std::ranges::find(extras, path) != extras.end()) return notify(tilde(path) + " is in the session already");
+        if (path == *first || path.starts_with(*first + "/")) return core_.notify(tilde(path) + " is in the session's folder already", 1);
+        if (fs_kind(path) != 2 && !is_remote(path)) return core_.notify(tilde(path) + " is not a folder", 1);
+        std::vector<std::string> extras = core_.extra_folders();
+        if (std::ranges::find(extras, path) != extras.end()) return core_.notify(tilde(path) + " is in the session already");
         extras.push_back(path);
-        panel_extras_set(extras);
-        if (!panel_is_open()) panel_toggle();
-        panel_show_tab(0);
-        notify("Added " + tilde(path) + " to the session: Go to file, Search in files and the Git tab take it in");
+        core_.set_extra_folders(extras, true);
+        core_.notify("Added " + tilde(path) + " to the session: Go to file, Search in files and the Git tab take it in");
     });
 }
 
 // "Remove a folder added beside the project…": one of those added (its tabs stay).
-void App::session_folder_remove() {
-    std::vector<std::string> extras = panel_extras();
-    if (extras.empty()) return notify("The session has one folder: Add a folder beside the project… puts another beside it", 1);
+void FoldersFeature::remove() {
+    std::vector<std::string> extras = core_.extra_folders();
+    if (extras.empty()) return core_.notify("The session has one folder: Add a folder beside the project… puts another beside it", 1);
     std::vector<std::string> items;
     for (const std::string& e : extras) items.push_back(base_name(e) + " \xC2\xB7 " + tilde(e));
-    find_choose_item("Folder to take out of the session", std::move(items), [this, extras](int i) {
+    core_.choose("Folder to take out of the session", std::move(items), [this, extras](int i) {
         if (i < 0 || static_cast<size_t>(i) >= extras.size()) return;
         std::vector<std::string> left = extras;
         left.erase(left.begin() + i);
-        panel_extras_set(left);
-        notify("Took " + tilde(extras[static_cast<size_t>(i)]) + " out of the session");
+        core_.set_extra_folders(left, false);
+        core_.notify("Took " + tilde(extras[static_cast<size_t>(i)]) + " out of the session");
     });
 }
 
 // "Open a folder in a new window…": another blit on it, with its own
 // session, beside this one (this window keeps its folder).
-void App::session_folder_window() {
-    const std::string* root = panel_root();
-    const std::string here = root ? *root : default_workdir();
-    find_choose(kFindFolder, "Folder to open in a new window", here.empty() ? std::string() : tilde(parent_of(here)) + "/", [this](const std::string& chosen) {
+void FoldersFeature::window() {
+    const std::string* root = core_.open_folder();
+    const std::string here = root ? *root : core_.default_workdir();
+    core_.ask_folder("Folder to open in a new window", here.empty() ? std::string() : tilde(parent_of(here)) + "/", [this](const std::string& chosen) {
         if (chosen.empty()) return;
         const std::string path = full_path(chosen);
-        if (!win_) return (void)std::fprintf(stderr, "blit: opens %s in a new window\n", path.c_str());  // (a test run's: said, not started)
+        if (!core_.windowed()) return (void)std::fprintf(stderr, "blit: opens %s in a new window\n", path.c_str());  // (a test run's: said, not started)
         const std::string self = own_program();
-        if (self.empty() || !process_start_apart({self, path})) return notify("Could not start another blit for " + tilde(path), 1);
-        notify("Opening " + tilde(path) + " in a new window");
+        if (self.empty() || !process_start_apart({self, path})) return core_.notify("Could not start another blit for " + tilde(path), 1);
+        core_.notify("Opening " + tilde(path) + " in a new window");
     });
 }
 

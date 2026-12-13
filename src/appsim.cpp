@@ -10,6 +10,7 @@
 // verilator_coverage --write-info, or an lcov .info written as it ran) is
 // shown in the sources' gutters as a test run's with coverage is.
 #include <SDL3/SDL.h>
+#include <memory>
 #include <sys/stat.h>
 
 #include <chrono>
@@ -18,7 +19,9 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appsim.hpp"
+#include "build.hpp"
+#include "doc.hpp"
 #include "shell.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -129,7 +132,7 @@ std::string look_for(const Seek& l) {
 
 }  // namespace
 
-struct App::SimUi {
+struct SimFeature::SimUi {
     std::mutex mu;
     std::condition_variable_any cv;
     std::deque<Seek> seeks;    // (mu)
@@ -183,7 +186,7 @@ struct App::SimUi {
 // A run of a task has ended (build_ended): a simulation's dump looked for,
 // once what its terminal says can be read (sim_sync: its terminal is
 // being looked at now).
-void App::sim_ended(u64 term, const std::string& dir, const std::string& cmd, i64 started) {
+void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd, i64 started) {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     Seek l;
     l.dir = dir;
@@ -196,11 +199,11 @@ void App::sim_ended(u64 term, const std::string& dir, const std::string& cmd, i6
 
 // What the worker found: a run's dump opened, or read again; the chord's
 // (with no run yet) opened, or said to be none.
-void App::sim_sync() {
+void SimFeature::sync() {
     if (!simui_) return;
     for (auto& [term, l] : std::exchange(simui_->ended, {})) {
         TermLines lines;
-        if (const Doc* d = find_doc(term); d && d->term) term_lines(*d, &lines);
+        if (const Doc* d = core_.find_doc(term); d && d->term) core_.term_lines(*d, &lines);
         l.said = sim_dumps_said(lines.text);
         simui_->ask(std::move(l));
     }
@@ -211,29 +214,29 @@ void App::sim_sync() {
     }
     for (Found& f : found) {
         if (!f.coverage.empty()) {  // (the run's coverage: in the sources' gutters)
-            const std::string root = build_root();
-            const size_t n = test_take_coverage(std::move(f.coverage), root.empty() ? f.dir : root);
-            notify("Coverage of " + std::to_string(n) + (n == 1 ? " file" : " files") + " from " + f.cov_from, 0);
+            const std::string root = core_.build_root();
+            const size_t n = core_.test_take_coverage(std::move(f.coverage), root.empty() ? f.dir : root);
+            core_.notify("Coverage of " + std::to_string(n) + (n == 1 ? " file" : " files") + " from " + f.cov_from, 0);
         }
         if (f.path.empty()) {
-            if (f.chord) notify("No waves (.vcd or .fst) in " + f.dir);
+            if (f.chord) core_.notify("No waves (.vcd or .fst) in " + f.dir);
             continue;
         }
         if (!f.chord) simui_->last = f.path;
-        wave_show(f.path, f.chord, !f.chord);
+        core_.show_waves(f.path, f.chord, !f.chord);
     }
 }
 
 // "Open the last run's waves": the dump the last simulation run wrote, or
 // the newest in the project.
-void App::sim_last_waves() {
+void SimFeature::last_waves() {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     if (!simui_->last.empty()) {
-        wave_show(simui_->last, true, false);
+        core_.show_waves(simui_->last, true, false);
         return;
     }
-    const std::string root = build_root();
-    if (root.empty()) return notify("Open a folder first");
+    const std::string root = core_.build_root();
+    if (root.empty()) return core_.notify("Open a folder first");
     Seek l;
     l.dir = root;
     l.chord = true;
@@ -241,35 +244,35 @@ void App::sim_last_waves() {
 }
 
 // "Rerun the simulation on each save (on or off)".
-void App::sim_on_save_toggle() {
+void SimFeature::on_save_toggle() {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     SimUi& u = *simui_;
     if (u.on_save) {
         u.on_save = false;
-        return notify("No longer rerunning the simulation on each save");
+        return core_.notify("No longer rerunning the simulation on each save");
     }
-    if (u.last_cmd.empty()) return notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
+    if (u.last_cmd.empty()) return core_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
     u.on_save = true;
-    notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
+    core_.notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
 }
 
 // A file saved: a Verilog source, with rerunning on: the last run's waves
 // kept to compare with (their tab's "keep this run"), and the run again.
-void App::sim_saved(const std::string& path) {
+void SimFeature::saved(const std::string& path) {
     if (!simui_ || !simui_->on_save || simui_->last_cmd.empty()) return;
     if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"))) return;
     SimUi& u = *simui_;
-    for (WaveView* v : wave_views(false))
+    for (WaveView* v : core_.wave_views(false))
         if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
     ++u.reruns;
     BuildTask t;
     t.name = "Simulation (rerun on save)";
     t.cmd = u.last_cmd;
     t.kind = "simulation";
-    build_command(u.last_dir, u.last_cmd, t.name, {}, &t);
+    core_.run_task(u.last_dir, u.last_cmd, t);
 }
 
-bool App::sim_busy() const {
+bool SimFeature::busy() const {
     if (!simui_) return false;
     if (!simui_->ended.empty()) return true;
     std::lock_guard lock(simui_->mu);

@@ -8,7 +8,7 @@
 // SIGBUS, which MATLAB handles, pass without a stop.
 #include <algorithm>
 
-#include "app.hpp"
+#include "appmex.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "matlab.hpp"
@@ -39,27 +39,26 @@ std::string mex_first(const std::string& root) {
 
 }  // namespace
 
-void App::mex_debug() {
+void MexFeature::debug() {
     std::string src;
-    if (pane_->doc && c_like(pane_->doc->ed.path) && mex_source(pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 64 * 1024)))) src = full_path(pane_->doc->ed.path);
-    if (src.empty()) src = mex_first(build_root());
-    if (src.empty()) return notify("No MEX function's source here (a C or C++ file with a mexFunction, or mex.hpp's MexFunction)", 1);
-    if (is_remote(src)) return notify("A MEX file is debugged in a MATLAB on this machine", 1);
-    if (matlab_program().empty()) return notify("No MATLAB on this machine", 1);
-    if (pane_->doc && pane_->doc->ed.modified() && full_path(pane_->doc->ed.path) == src) save_docs({pane_->doc->id});
+    if (core_.front_doc() && c_like(core_.front_doc()->ed.path) && mex_source(core_.front_doc()->ed.buf.text(0, std::min<u64>(core_.front_doc()->ed.buf.size(), 64 * 1024)))) src = full_path(core_.front_doc()->ed.path);
+    if (src.empty()) src = mex_first(core_.build_root());
+    if (src.empty()) return core_.notify("No MEX function's source here (a C or C++ file with a mexFunction, or mex.hpp's MexFunction)", 1);
+    if (is_remote(src)) return core_.notify("A MEX file is debugged in a MATLAB on this machine", 1);
+    if (matlab_program().empty()) return core_.notify("No MATLAB on this machine", 1);
+    if (core_.front_doc() && core_.front_doc()->ed.modified() && full_path(core_.front_doc()->ed.path) == src) core_.save_docs({core_.front_doc()->id});
     const std::string dir = parent_of(src);
     std::string name = src.substr(dir.size() + 1);
     name = name.substr(0, name.rfind('.'));
-    matlab_console();
-    notify("Building " + name + " with mex -g in MATLAB\xE2\x80\xA6");
-    matlab_command("clear mex; " + mex_statement(src, dir) + "; addpath(" + matlab_quote(dir) + ")", true, [this, name](int status) {
-        if (status != 0) return notify("mex did not build " + name + ": its errors are in the MATLAB command window", 1);
-        const long pid = matlab_ui().pid;
-        if (pid <= 0) return notify("MATLAB has not said which process it is", 1);
-        if (dbg().debug_attached_to(pid)) return notify(name + " built again: the native debugger is attached to MATLAB still; call it in the command window");
-        dbg().debug_attach(pid, {}, "MATLAB (MEX)");
-        dbg().debug_quiet_signals({"SIGSEGV", "SIGBUS"});
-        notify("The native debugger is attached to MATLAB (process " + std::to_string(pid) + "): call " + name + " in the command window, and its breakpoints stop there");
+    core_.matlab_console();
+    core_.notify("Building " + name + " with mex -g in MATLAB\xE2\x80\xA6");
+    core_.matlab_command("clear mex; " + mex_statement(src, dir) + "; addpath(" + matlab_quote(dir) + ")", true, [this, name](int status) {
+        if (status != 0) return core_.notify("mex did not build " + name + ": its errors are in the MATLAB command window", 1);
+        const long pid = core_.matlab_pid();
+        if (pid <= 0) return core_.notify("MATLAB has not said which process it is", 1);
+        if (core_.debug_attached_to(pid)) return core_.notify(name + " built again: the native debugger is attached to MATLAB still; call it in the command window");
+        core_.debug_attach_quiet(pid, "MATLAB (MEX)", {"SIGSEGV", "SIGBUS"});
+        core_.notify("The native debugger is attached to MATLAB (process " + std::to_string(pid) + "): call " + name + " in the command window, and its breakpoints stop there");
     });
 }
 

@@ -6,23 +6,24 @@
 
 #include <memory>
 
-#include "app.hpp"
+#include "apppyimports.hpp"
 #include "archmodel.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "pyimportgraph.hpp"
 #include "pyimports.hpp"
 #include "regextest.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
-void App::py_imports_show() {
-    const std::string* rootp = panel_root();
-    if (!rootp || is_remote(*rootp)) return notify("The Python import graph: a project folder on this machine", 1);
+void PyImportsFeature::show() {
+    const std::string* rootp = core_.open_folder();
+    if (!rootp || is_remote(*rootp)) return core_.notify("The Python import graph: a project folder on this machine", 1);
     const std::string root = *rootp;
     std::vector<ArchFile> files = arch_files(root);
     std::erase_if(files, [](const ArchFile& f) { return !f.path.ends_with(".py"); });
-    if (files.empty()) return notify("No Python file in the project", 1);
+    if (files.empty()) return core_.notify("No Python file in the project", 1);
     std::vector<PyImport> imports;
     for (const ArchDep& d : arch_deps(files)) {
         PyImport i;
@@ -51,43 +52,42 @@ void App::py_imports_show() {
         b.code = "import-linter";
         problems.push_back(std::move(b));
     }
-    if (!py_imports_problems_) py_imports_problems_ = next_doc_id_++;
-    build_crashes(py_imports_problems_, "Import contracts", std::move(problems));
-    arch_report("python-imports", py_graph_markdown(g, contracts, depth, root));
+    core_.problems(&problems_, "Import contracts", std::move(problems));
+    core_.arch_report("python-imports", py_graph_markdown(g, contracts, depth, root));
     std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
     if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
-    notify(say);
+    core_.notify(say);
 }
 
-void App::regex_test() {
-    if (!pane_ || !pane_->doc) return notify("A regular expression: a file in front to try it on", 1);
-    find_choose(kFindInput, "Regular expression (Python's re)", regex_last_, [this](const std::string& pattern) {
-        if (pattern.empty() || !pane_ || !pane_->doc) return;
+void PyImportsFeature::regex_test() {
+    if (!core_.front_id()) return core_.notify("A regular expression: a file in front to try it on", 1);
+    core_.ask("Regular expression (Python's re)", regex_last_, [this](const std::string& pattern) {
+        if (pattern.empty() || !core_.front_id()) return;
         regex_last_ = pattern;
-        const Editor& ed = pane_->doc->ed;
-        const bool sel = ed.has_selection();
-        const u64 from = sel ? ed.sel_min() : 0, n = std::min<u64>(sel ? ed.sel_max() - ed.sel_min() : ed.buf.size(), 8u << 20);
-        auto text = std::make_shared<std::string>(ed.buf.text(from, n));
-        const u32 first = static_cast<u32>(ed.buf.line_of(from)) + 1;
-        const std::string path = ed.path.empty() || is_remote(full_path(ed.path)) ? std::string() : full_path(ed.path);
+        bool sel = false;
+        u64 from_line = 0;
+        auto text = std::make_shared<std::string>(core_.front_chosen(8u << 20, &from_line, &sel));
+        const u32 first = static_cast<u32>(from_line) + 1;
+        const std::string front = core_.front_path();
+        const std::string path = is_remote(front) ? std::string() : front;
         const std::string dir = cache_dir() + "/regex";
         std::string err;
         if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/pattern", pattern, &err) || !fs_write(dir + "/text", *text, &err) || !fs_write(dir + "/run.py", regex_script(), &err))
-            return notify("Could not write " + dir + ": " + err, 1);
-        const std::string here = panel_root() && !is_remote(*panel_root()) ? *panel_root() : dir;
+            return core_.notify("Could not write " + dir + ": " + err, 1);
+        const std::string here = core_.open_folder() && !is_remote(*core_.open_folder()) ? *core_.open_folder() : dir;
         std::string py = "python3";
-        if (const auto f = py_known(here); f && !f->command.empty() && f->missing.empty()) py = f->command;
-        host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel](int code, const std::string& out, const std::string& errs) {
+        if (const std::string known = core_.python_for(here); !known.empty()) py = known;
+        core_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel](int code, const std::string& out, const std::string& errs) {
             if (code != 0) {
-                if (code == 127) return notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
+                if (code == 127) return core_.notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
                 std::string why = errs;
                 while (!why.empty() && why.back() == '\n') why.pop_back();
-                return notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);
+                return core_.notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);
             }
             const PyReRun r = regex_parse(out);
-            docs_open("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first));
-            if (!r.error.empty()) return notify("The regular expression does not compile: " + r.error, 1);
-            notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : ""));
+            core_.open_page("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first));
+            if (!r.error.empty()) return core_.notify("The regular expression does not compile: " + r.error, 1);
+            core_.notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : ""));
         });
     });
 }

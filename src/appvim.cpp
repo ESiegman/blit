@@ -10,6 +10,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applibrary.hpp"
+#include "appnumber.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -800,7 +802,7 @@ void App::vim_after(u32 result) {
                 else goto_definition();  // (which says why there is nobody to ask)
                 break;
             case VimRequest::kHover:  // (K: in the Docs tab, the man page named; a second K on the same place, the hover there)
-                if (!docs_k() && !hover_to_docs() && !library_k()) show_hover(pane_->doc->ed.cursor(), true);
+                if (!docs_k() && !hover_to_docs() && !doc_library().k()) show_hover(pane_->doc->ed.cursor(), true);
                 break;
             case VimRequest::kLink: lsp_link(pane_->doc->ed.cursor(), q.arg, false); break;
             case VimRequest::kReferences: lsp_references(); break;
@@ -1152,7 +1154,7 @@ bool App::vim_list(const VimRequest& q) {
         return false;
     };
     // blit's own, for Vim's command line: :Calc EXPR, :Undotree, :Hex, :Scratch, :Clipboard.
-    if (is({"Calc"})) return calc_open(q.arg), true;
+    if (is({"Calc"})) return number_tools().calc_open(q.arg), true;
     if (is({"Undotree"})) return undo_tree_show(), true;
     if (is({"Hex"})) return hex_open(q.arg), true;
     if (is({"Scratch"})) return tab_new(), true;

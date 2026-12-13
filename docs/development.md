@@ -143,18 +143,44 @@ bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
 
-The app*.cpp files are App's methods, one file per feature, all declared
-in app.hpp. A feature can instead be a class of its own: it owns its
-state and its methods, and reaches the rest of blit only through AppCore
-(src/appcore.hpp: what the user is told, the folders worked in, the file
-in front, running a command, opening a page, a tab or a choice, the
-build's problems, the main thread's queue), which App lends it
-(App::Lent, src/appcore.cpp). Its header (src/appulp.hpp,
-src/appspice.hpp, src/appwokwi.hpp, src/appmutation.hpp,
-src/appkicad.hpp) does not include app.hpp, so a change to App rebuilds
-none of them. A feature moved out of App adds itself to App::Features and
-an accessor beside the others. Work a worker hands to the main thread goes
-through App::main_ (src/mainqueue.hpp), or a feature's own inbox.
+The app*.cpp files are App's features, one file per feature. Many of
+them are classes of their own: each owns its state and its methods, and
+reaches the rest of blit only through AppCore (src/appcore.hpp), which
+App lends them (App::Lent, src/appcore.cpp): what the user is told, the
+settings, the folders worked in and git's repository, the file in front
+(its path, text, cursor, selection, an edit to it), the documents
+themselves (src/doc.hpp's Doc, which App keeps in its splits' tabs and a
+feature includes without app.hpp: the one in front, one by its tab's
+number, every one open, a new tab to fill in and show), running a command, a
+run configuration's or a program on a machine, opening a page, a file, a
+report, a table, the waves or a picture, a feature's own view in a tab
+(read-only coloured text it fills, and the keys pressed in it), asking
+for a choice, a line, a file or a folder, the build's problems and the
+quickfix list, the board being debugged (stopped, its memory, its
+debugger's console, its SVD), work on a worker thread and the main
+thread's queue. Its header (src/appulp.hpp, src/appesp.hpp,
+src/appstack.hpp...) does not include app.hpp, so a change to App
+rebuilds none of them, and none of them can read or write another
+feature's state. App holds them together (App::Features, made when one
+is first asked for), each behind an accessor named for it (ulp(), esp(),
+stack_depth()...), which the command table, the key handlers and the
+wake-ups call.
+
+What is still App's own is its core (the windows, splits and tabs, the
+documents and their editing, Vim, the find box, the command table, the
+frame) and the features that work in it closely (the language servers,
+git, the debugger, the build, the terminals, the file tree, Markdown,
+notebooks, the profiler, the HDL tools and others): they move out the
+same way, a few at a time, as AppCore learns what they need.
+
+A feature is moved out of App the same way each time: its methods become
+the class's (named without the feature's prefix: todos_show is
+TodosFeature::show), the fields only it uses become its own, what it
+asked of App it asks of AppCore, and App::Features and an accessor are
+added beside the others. AppCore grows only by a narrow call that a
+feature truly needs, said in a comment of what it does, not how App does
+it. Work a worker hands to the main thread goes through App::main_
+(src/mainqueue.hpp), AppCore::job, or a feature's own inbox.
 
 ## Shaders and GPU backends
 

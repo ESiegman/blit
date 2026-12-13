@@ -11,14 +11,18 @@
 // rounded figures change (gpusample.cpp).
 #include <SDL3/SDL.h>
 
+#include <memory>
 #include <mutex>
 
-#include "app.hpp"
+#include "appgpu.hpp"
+#include "build.hpp"
 #include "buildscan.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
+#include "mainqueue.hpp"
 #include "hipify.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -46,42 +50,42 @@ constexpr Uint32 kGpuEveryMs = 2000;
 
 }  // namespace
 
-bool App::gpu_live() { return build_live() || debug_running(); }
+bool GpuDumpFeature::live() { return core_.build_live() || core_.debug_running(); }
 
-std::string App::gpu_word() {
-    if (!cfg_.gpu_status) return {};
-    if (!gpustat_) gpustat_ = std::make_shared<GpuUi>();
-    if (!gpustat_->ticking && gpu_live()) gpu_tick();
-    return gpustat_->word;
+std::string GpuDumpFeature::word() {
+    if (!core_.config().gpu_status) return {};
+    if (!stat_) stat_ = std::make_shared<GpuUi>();
+    if (!stat_->ticking && live()) tick();
+    return stat_->word;
 }
 
-void App::gpu_tick() {
-    GpuUi& g = *gpustat_;
-    if (!cfg_.gpu_status || !gpu_live()) {
+void GpuDumpFeature::tick() {
+    GpuUi& g = *stat_;
+    if (!core_.config().gpu_status || !live()) {
         g.ticking = false;
-        if (!g.word.empty()) g.word.clear(), dirty_ = true;
+        if (!g.word.empty()) g.word.clear(), core_.redraw();
         return;
     }
     g.ticking = true;
     if (!g.asking) {
         g.asking = true;
         std::string host, there;
-        if (const std::string* root = panel_root()) split_remote(*root, &host, &there);
+        if (const std::string* root = core_.open_folder()) split_remote(*root, &host, &there);
         std::string script = gpu_sysfs_script();
         if (const char* drm = SDL_getenv("BLIT_GPU_SYSFS"); drm && *drm)  // (the tests': a folder in /sys/class/drm's place)
             for (size_t at; (at = script.find("/sys/class/drm")) != std::string::npos;) script.replace(at, 14, drm);
-        host_run(host, {"sh", "-c", script}, "/", [this](int, const std::string& out, const std::string&) {
-            gpustat_->asking = false;
+        core_.host_run(host, {"sh", "-c", script}, "/", [this](int, const std::string& out, const std::string&) {
+            stat_->asking = false;
             std::string word = gpu_status_word(read_gpu_sysfs(out));
-            if (!cfg_.gpu_status || !gpu_live()) word.clear();
-            if (word != gpustat_->word) gpustat_->word = std::move(word), dirty_ = true;
+            if (!core_.config().gpu_status || !live()) word.clear();
+            if (word != stat_->word) stat_->word = std::move(word), core_.redraw();
         });
     }
     SDL_AddTimer(
         kGpuEveryMs,
-        [](void* app, SDL_TimerID, Uint32) -> Uint32 {
-            App* a = static_cast<App*>(app);
-            a->main_.post([a] { a->gpu_tick(); });
+        [](void* self, SDL_TimerID, Uint32) -> Uint32 {
+            GpuDumpFeature* f = static_cast<GpuDumpFeature*>(self);
+            f->core_.main_queue().post([f] { f->tick(); });
             return 0;
         },
         this);
@@ -89,32 +93,31 @@ void App::gpu_tick() {
 
 static std::string dump_leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
 
-void App::gpu_dump_pick() {
-    const std::string start = build_root();
-    find_choose(kFindOpen, "Open a GPU dump (rocr-debug-agent's)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
-        if (!path.empty()) gpu_dump_open(full_path(path));
+void GpuDumpFeature::dump_pick() {
+    const std::string start = core_.build_root();
+    core_.ask_file("Open a GPU dump (rocr-debug-agent's)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+        if (!path.empty()) dump_open(full_path(path));
     });
 }
 
-void App::gpu_dump_open(const std::string& path, bool quiet) {
+void GpuDumpFeature::dump_open(const std::string& path, bool quiet) {
     std::string text;
     if (!fs_read(path, &text, 64u << 20)) {
-        if (!quiet) notify("Could not read " + path, 1);
+        if (!quiet) core_.notify("Could not read " + path, 1);
         return;
     }
     const std::vector<GpuDumpWave> waves = read_debug_agent_dump(text);
     if (waves.empty()) {
-        if (!quiet) notify(dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)", 1);
+        if (!quiet) core_.notify(dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)", 1);
         return;
     }
-    if (!gpustat_) gpustat_ = std::make_shared<GpuUi>();
-    GpuUi& g = *gpustat_;
-    std::erase_if(g.dumps, [&](const GpuUi::Dump& d) { return !find_doc(d.doc); });
-    Doc* d = add_doc(pane_->tab + 1);
+    if (!stat_) stat_ = std::make_shared<GpuUi>();
+    GpuUi& g = *stat_;
+    std::erase_if(g.dumps, [&](const GpuUi::Dump& d) { return !core_.find_doc(d.doc); });
+    Doc* d = core_.new_doc();
     d->title = "GPU dump: " + dump_leaf(path);
     d->read_only = true;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == d) tab_show(i);
+    core_.show_doc(d->id);
     GpuUi::Dump dump;
     dump.doc = d->id;
     // Groups: kernel, reason, place.
@@ -170,7 +173,7 @@ void App::gpu_dump_open(const std::string& path, bool quiet) {
             at = nl + 1;
         }
     }
-    debug_tab_fill(*d, std::move(out), std::move(off), std::move(style), 0, 0);
+    core_.view_fill(d->id, std::move(out), std::move(off), std::move(style), 0, 0);
     g.dumps.push_back(std::move(dump));
     // Each group a problem at its place.
     std::vector<BuildProblem> problems;
@@ -183,18 +186,18 @@ void App::gpu_dump_open(const std::string& path, bool quiet) {
         p.code = "rocr-debug-agent";
         problems.push_back(std::move(p));
     }
-    build_crashes(d->id, d->title, std::move(problems));
+    core_.build_crashes(d->id, d->title, std::move(problems));
 }
 
 // A run with rocr-debug-agent has failed: its dump, if it wrote one (a GPU
 // fault's), opened, its places problems. `file` as the run's command
 // names it: a whole path on the run's machine, or from its folder `dir`.
-void App::gpu_dump_after(const std::string& dir, const std::string& file, bool quiet) {
+void GpuDumpFeature::dump_after(const std::string& dir, const std::string& file, bool quiet) {
     std::string host, there;
     const bool far = split_remote(dir, &host, &there);
     std::string path = file.starts_with('/') ? file : (far ? there : dir) + "/" + file;
     if (far) path = remote_prefix(host) + path;
-    gpu_dump_open(path, quiet);
+    dump_open(path, quiet);
 }
 
 // "Dump the GPU's waves", for a kernel that hangs: the program the Run
@@ -202,11 +205,11 @@ void App::gpu_dump_after(const std::string& dir, const std::string& file, bool q
 // rocr-debug-agent writes every wave to its dump, opened once it has. (Its
 // pid from the file beside the dump, sent only to a process that has the
 // agent loaded: a pid since taken by another is left alone.)
-void App::gpu_dump_waves() {
-    const BuildTask* c = run_config();
+void GpuDumpFeature::dump_waves() {
+    const BuildTask* c = core_.run_config();
     const std::string file = c ? gpu_dump_of(c->cmd) : std::string();
-    if (file.empty() || !file.starts_with('/')) return notify("Run the program with ROCm's debug agent first: the Build tab's environment \"capture\": \"rocm\"");
-    const std::string root = build_root();
+    if (file.empty() || !file.starts_with('/')) return core_.notify("Run the program with ROCm's debug agent first: the Build tab's environment \"capture\": \"rocm\"");
+    const std::string root = core_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);
     const std::string pid = file.substr(0, file.rfind('.')) + ".pid";
@@ -214,37 +217,36 @@ void App::gpu_dump_waves() {
                            "if [ -z \"$p\" ] || ! kill -0 \"$p\" 2>/dev/null; then echo blit-not-running; exit 1; fi; "
                            "grep -q librocm-debug-agent /proc/\"$p\"/maps 2>/dev/null || { echo blit-no-agent; exit 1; }; "
                            "kill -QUIT \"$p\" && sleep 1";
-    notify("Asking the debug agent for the waves\xE2\x80\xA6");
-    host_run(host, {"sh", "-c", sh}, there.empty() ? std::string("/") : there, [this, root, file](int status, const std::string& out, const std::string&) {
-        if (out.find("blit-not-running") != std::string::npos) return notify("The program is not running: Run it first, in ROCm's environment", 1);
-        if (out.find("blit-no-agent") != std::string::npos) return notify("The program running does not have rocr-debug-agent loaded (no librocm-debug-agent.so.2 under ROCm's folders?)", 1);
-        if (status != 0) return notify("Could not send the program SIGQUIT" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
-        gpu_dump_after(root, file, false);
+    core_.notify("Asking the debug agent for the waves\xE2\x80\xA6");
+    core_.host_run(host, {"sh", "-c", sh}, there.empty() ? std::string("/") : there, [this, root, file](int status, const std::string& out, const std::string&) {
+        if (out.find("blit-not-running") != std::string::npos) return core_.notify("The program is not running: Run it first, in ROCm's environment", 1);
+        if (out.find("blit-no-agent") != std::string::npos) return core_.notify("The program running does not have rocr-debug-agent loaded (no librocm-debug-agent.so.2 under ROCm's folders?)", 1);
+        if (status != 0) return core_.notify("Could not send the program SIGQUIT" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
+        dump_after(root, file, false);
     });
 }
 
 // A run that printed hipify-clang's statistics (--print-stats): them in a
 // tab, converted against unconverted references by API, kind and name
 // (the one tab, filled again by the next such run).
-void App::hipify_output(u64 term) {
-    const Doc* d = find_doc(term);
+void GpuDumpFeature::hipify_output(u64 term) {
+    const Doc* d = core_.find_doc(term);
     if (!d || !d->term) return;
     TermLines lines;
-    if (!term_lines(*d, &lines) || lines.text.find("[HIPIFY] info: ") == std::string::npos) return;
+    if (!core_.term_lines(*d, &lines) || lines.text.find("[HIPIFY] info: ") == std::string::npos) return;
     const HipifyStats s = read_hipify_stats(lines.text);
     if (s.files.empty()) return;
     std::string text = hipify_stats_text(s);
-    if (!gpustat_) gpustat_ = std::make_shared<GpuUi>();
-    GpuUi& g = *gpustat_;
-    Doc* t = find_doc(g.hipify_doc);
+    if (!stat_) stat_ = std::make_shared<GpuUi>();
+    GpuUi& g = *stat_;
+    Doc* t = core_.find_doc(g.hipify_doc);
     if (!t) {
-        t = add_doc(pane_->tab + 1);
+        t = core_.new_doc();
         t->title = "HIPIFY statistics";
         t->read_only = true;
         g.hipify_doc = t->id;
     }
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == t) tab_show(i);
+    core_.show_doc(t->id);
     std::vector<u32> off;
     std::vector<u8> style;
     for (size_t at = 0; at < text.size();) {
@@ -253,7 +255,7 @@ void App::hipify_output(u64 term) {
         const size_t nl = text.find('\n', at);
         at = nl == std::string::npos ? text.size() : nl + 1;
     }
-    debug_tab_fill(*t, std::move(text), std::move(off), std::move(style), 0, 0);
+    core_.view_fill(t->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 // "Show the GPU machine's report": the project's machine (this one or a
@@ -261,17 +263,17 @@ void App::hipify_output(u64 term) {
 // ROCm's version, the GPU agents rocminfo names, amd-smi's version, its
 // static report (devices, partitions, driver and firmware), bad pages and
 // RAS errors, and the driver's last lines in the kernel's log, in a tab.
-void App::gpu_report() {
+void GpuDumpFeature::report() {
     std::string host, there;
-    if (const std::string* root = panel_root()) split_remote(*root, &host, &there);
+    if (const std::string* root = core_.open_folder()) split_remote(*root, &host, &there);
     static constexpr const char* kScript =
         "r=${ROCM_PATH:-/opt/rocm}; echo '== rocm'; if [ -r \"$r/.info/version\" ]; then cat \"$r/.info/version\"; else ls -d /opt/rocm-* 2>/dev/null | tail -n 1; fi; "
         "echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
         "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
         "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
         "echo '== kernel'; { dmesg 2>/dev/null || journalctl -k -n 400 --no-pager 2>/dev/null; } | grep -i -E 'amdgpu|drm|kfd' | tail -n 20; true";
-    notify("Looking at the GPU machine\xE2\x80\xA6");
-    host_run(host, {"sh", "-c", kScript}, "/", [this, host](int, const std::string& out, const std::string&) {
+    core_.notify("Looking at the GPU machine\xE2\x80\xA6");
+    core_.host_run(host, {"sh", "-c", kScript}, "/", [this, host](int, const std::string& out, const std::string&) {
         // Its parts, by their "== name" lines.
         std::vector<std::pair<std::string, std::string>> parts;
         for (size_t at = 0; at < out.size();) {
@@ -339,28 +341,27 @@ void App::gpu_report() {
                 at = nl + 1;
             }
         }
-        Doc* d = add_doc(pane_->tab + 1);
+        Doc* d = core_.new_doc();
         d->title = "GPU report: " + machine_name(host);
         d->read_only = true;
-        for (size_t i = 0; i < pane_->docs.size(); ++i)
-            if (pane_->docs[i].get() == d) tab_show(i);
-        debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
+        core_.show_doc(d->id);
+        core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
     });
 }
 
-bool App::gpu_dump_key(const SDL_KeyboardEvent& k) {
-    if (!gpustat_ || !pane_->doc) return false;
+bool GpuDumpFeature::dump_key(const SDL_KeyboardEvent& k) {
+    if (!stat_ || !core_.front_doc()) return false;
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
-    Doc& d = *pane_->doc;
-    for (const GpuUi::Dump& dump : gpustat_->dumps) {
+    Doc& d = *core_.front_doc();
+    for (const GpuUi::Dump& dump : stat_->dumps) {
         if (dump.doc != d.id) continue;
         const u64 line = d.ed.buf.line_of(d.ed.cursor());
         if (line < dump.place.size() && !dump.place[line].first.empty()) {
-            go_to_place(dump.place[line].first, dump.place[line].second, 1);
+            core_.go_to(dump.place[line].first, dump.place[line].second, 1);
         } else if (line < dump.to_line.size() && dump.to_line[line] != ~0ull && dump.to_line[line] < d.ed.buf.line_count()) {
             d.ed.move_to(d.ed.buf.line_start(dump.to_line[line]), false);
-            scroll_to_cursor();
-            dirty_ = true;
+            core_.cursor_shown();
+            core_.redraw();
         }
         return true;
     }

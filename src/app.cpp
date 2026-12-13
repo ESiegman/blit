@@ -2,6 +2,43 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "applibrary.hpp"
+#include "apphexdiff.hpp"
+#include "appforward.hpp"
+#include "appfpgaresults.hpp"
+#include "appioc.hpp"
+#include "appsize.hpp"
+#include "appcontainers.hpp"
+#include "appslurm.hpp"
+#include "appgitlab.hpp"
+#include "appgpu.hpp"
+#include "appjson.hpp"
+#include "appila.hpp"
+#include "appci.hpp"
+#include "appcompare.hpp"
+#include "appactions.hpp"
+#include "appreport.hpp"
+#include "appsim.hpp"
+#include "applog.hpp"
+#include "appprobe.hpp"
+#include "apppacks.hpp"
+#include "appcapture.hpp"
+#include "appvalidusage.hpp"
+#include "appencoding.hpp"
+#include "appfwimage.hpp"
+#include "appscratch.hpp"
+#include "appdoccomment.hpp"
+#include "appeditorconfig.hpp"
+#include "appdevdocs.hpp"
+#include "appblitcrash.hpp"
+#include "apprtos.hpp"
+#include "apppio.hpp"
+#include "appppk2.hpp"
+#include "appscpi.hpp"
+#include "appcan.hpp"
+#include "appble.hpp"
+#include "appkconfig.hpp"
+#include "appstack.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -287,7 +324,7 @@ bool App::init(std::string* err) {
         notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
     if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
     if (script_) t_script_ns_ = now_ns() - t_script;
-    crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
+    own_crashes().start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
 #if !defined(_WIN32)
     adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
 #endif
@@ -483,7 +520,7 @@ bool App::init(std::string* err) {
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
-        encoding_detect(*pane_->doc);  // (not UTF-8: read as what it is)
+        encodings().detect(*pane_->doc);  // (not UTF-8: read as what it is)
         if (pane_->doc->encoding != was) {  // (its colours again, for the text as read)
             stop_syntax();
             start_syntax(0);
@@ -499,12 +536,12 @@ bool App::init(std::string* err) {
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
-    scratch_restore();  // (the scratch tabs kept at the last quit)
+    scratch().restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
-    crash_offer();  // (and a crash of the last run's, said)
+    own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
 }
 
@@ -867,7 +904,7 @@ void App::apply_config(Config next) {
     const bool crash_changed = next.crash_reports != cfg_.crash_reports;
     cfg_ = std::move(next);
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
-    if (crash_changed) crash_start();
+    if (crash_changed) own_crashes().start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
@@ -905,7 +942,7 @@ void App::apply_config(Config next) {
         else std::fprintf(stderr, "blit: %s\n", err.c_str());
     }
     pick_theme();
-    library_sync();
+    doc_library().sync();
     dirty_ = true;
 }
 
@@ -1016,8 +1053,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
-    if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
+    if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
     if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
@@ -1033,7 +1070,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
         if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
-        if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
+        if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
         // (Its undo history, kept when it was last closed with this text:
@@ -1250,7 +1287,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb || nb_script(*pane_->doc)) ec_on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!pane_->doc->nb || nb_script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -1266,7 +1303,7 @@ bool App::save() {
     }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
-                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err, force)  // (in the encoding it was read in)
+                       : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
         if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
@@ -1292,7 +1329,7 @@ bool App::save() {
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
-        sim_saved(path);     // (and the simulation, when that is on)
+        sim_runs().saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -1386,7 +1423,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch().kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1803,7 +1840,7 @@ void App::take_measured() {
 // key: typing along a line seldom changes the answer.)
 u32 App::indent_step() {
     Doc& d = *pane_->doc;
-    if (!d.ec_read) ec_load(d);  // (its .editorconfig's, over the setting and the guess)
+    if (!d.ec_read) editorconfig().load(d);  // (its .editorconfig's, over the setting and the guess)
     if (d.indent_chosen) return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);  // (this file's, from the status bar, over the setting)
     if (cfg_.indent_width) return cfg_.indent_width;
     const u64 lines = d.ed.buf.line_count();
@@ -2631,8 +2668,8 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
-                devdocs_done();
-                pack_done();
+                dev_docs().done();
+                packs().done();
                 man_done();
                 break;
             }
@@ -2642,47 +2679,47 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
                 hdl_lint_done();
-                pio_check_done();
+                pio().check_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
-                fwimage_done();
+                fwimage().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
-                board_table_done();
+                board_tools().table_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
-                stack_done();
+                stack_depth().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
-                ioc_done();
+                cubemx().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
-                kconfig_done();
+                kconfig().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBle)) {  // the BLE helper said something, or ended
-                ble_done();
+                ble().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kScpi)) {  // an instrument answered, logged a reading, or its link ended
-                scpi_done();
+                scpi().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCan)) {  // a CAN bus watched wrote more, or the watch ended
-                can_done();
+                can_bus().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
-                ppk2_done();
+                ppk2().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
-                size_done();
+                size_view().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
@@ -2753,7 +2790,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
-                valid_usage_sync();
+                valid_usage().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kMenu)) {  // an item of the menu bar has been clicked
@@ -2793,7 +2830,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
-                fpga_sync();
+                fpga_runs().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
@@ -2809,7 +2846,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kJobs)) {  // a batch job submitted, or the queue looked at
-                jobs_sync();
+                slurm().jobs_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kUpdate)) {  // an hour has passed: a newer release, if a day has
@@ -2837,7 +2874,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
-                probe_sync();
+                probe_picker().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
@@ -2845,7 +2882,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
-                capture_sync();
+                frame_capture().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
@@ -2857,7 +2894,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kForward)) {  // a port on another machine reached here has something to say (appforward.cpp)
-                forward_sync();
+                forwards().forward_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
@@ -2948,24 +2985,24 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
-        if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
-        if (ble_key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
-        if (scpi_key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
-        if (can_key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
-        if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
-        if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
-        if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
-        if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
-        if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
+        if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
+        if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
+        if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
+        if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
+        if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
+        if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
+        if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
-        if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
-        if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
-        if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
-        if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
-        if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
+        if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
@@ -2998,22 +3035,22 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
-        if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
+        if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
-        if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
-        if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
-        if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
-        if (stack_key(k)) return;          // the stack depth (appstack.cpp)
-        if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (size_view().key(k)) return;    // the sizes' tree (appsize.cpp)
+        if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
+        if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
+        if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
+        if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
-        if (pio_key(k)) return;            // the PIO tab (apppio.cpp)
-        if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
-        if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
+        if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
+        if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
+        if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
-    if (!find_open_ && !panel_has_keyboard() && doc_comment_key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
+    if (!find_open_ && !panel_has_keyboard() && doc_comments().key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
     if (vim_owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
@@ -3410,7 +3447,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3431,7 +3468,7 @@ bool App::loop_once(int block_ms) {
         proj_tick();   // (typing paused in a function with projection boxes: its example run again)
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
-        ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        ila().tick();    // (the wait for an ILA's trigger: its next second on show)
         if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
@@ -3527,8 +3564,8 @@ std::vector<std::string> App::busy_now() const {
     add(pdfs_busy(), "pdfs");
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
-    add(sim_busy(), "simulations");
-    add(fpga_busy(), "fpga results");
+    add(feature_busy("simulations"), "simulations");
+    add(feature_busy("fpga"), "fpga results");
     add(tcl_busy(), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
@@ -3540,21 +3577,21 @@ std::vector<std::string> App::busy_now() const {
     add(prof_busy(), "profile");
     add(hdl_far_busy(), "design there");
     add(man_busy(), "man page");
-    add(probes_busy(), "probes");
+    add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
-    add(capture_busy(), "capture");
+    add(feature_busy("capture"), "capture");
     add(sudo_busy(), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
-    add(size_busy(), "sizes");
-    add(fwimage_busy(), "images");
-    add(ppk2_busy(), "ppk2");
-    add(can_busy(), "can bus");
-    add(scpi_busy(), "instruments");
-    add(ble_busy(), "ble");
+    add(feature_busy("sizes"), "sizes");
+    add(feature_busy("fwimage"), "images");
+    add(feature_busy("ppk2"), "ppk2");
+    add(feature_busy("can"), "can bus");
+    add(feature_busy("scpi"), "instruments");
+    add(feature_busy("ble"), "ble");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");

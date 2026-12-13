@@ -9,7 +9,7 @@
 // namespaces, keys and values; "Show an NVS image…" does the same for a
 // file (nvs_partition_gen.py's, or a dump).
 
-#include "app.hpp"
+#include "appesp.hpp"
 #include "strutil.hpp"
 #include "flash.hpp"
 #include "build.hpp"
@@ -28,10 +28,10 @@ std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 }  // namespace
 
 // The project's partition table: its parts, where it came from, the flash's size.
-bool App::esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors) {
-    const Doc& d = *pane_->doc;
-    const std::string* rootp = panel_root();
-    std::string root = build_root();
+bool EspFeature::parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors) {
+    const std::string front = core_.front_path();
+    const std::string* rootp = core_.open_folder();
+    std::string root = core_.build_root();
     if (root.empty() && rootp) root = *rootp;
     std::string sdk;
     if (!root.empty()) fs_read(root + "/sdkconfig", &sdk, 1 << 20);
@@ -39,12 +39,12 @@ bool App::esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* fl
     u64 table_offset = 0x8000;
     if (const std::string o = sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_OFFSET"); !o.empty()) table_offset = std::strtoull(o.c_str(), nullptr, 0);
     std::string text;
-    if (!d.ed.path.empty() && d.ed.path.ends_with(".csv") && fs_read(full_path(d.ed.path), &text) && (text.find(", app") != std::string::npos || text.find(",app") != std::string::npos ||
+    if (front.ends_with(".csv") && fs_read(front, &text) && (text.find(", app") != std::string::npos || text.find(",app") != std::string::npos ||
                                                                                                         text.find("nvs") != std::string::npos)) {
-        *from = full_path(d.ed.path);
+        *from = front;
     } else if (sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM") == "y") {
         *from = root + "/" + sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME");
-        if (!fs_read(*from, &text)) return notify("sdkconfig names " + *from + ", which is not there", 1), false;
+        if (!fs_read(*from, &text)) return core_.notify("sdkconfig names " + *from + ", which is not there", 1), false;
     } else if (sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_TWO_OTA") == "y") {
         text = esp_parts_builtin("two_ota"), *from = "ESP-IDF's two-OTA table (sdkconfig)";
     } else if (sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE") == "y") {
@@ -54,51 +54,51 @@ bool App::esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* fl
     } else if (!sdk.empty()) {
         text = esp_parts_builtin("single"), *from = "ESP-IDF's single-app table (sdkconfig)";
     } else {
-        return notify("No partition table: open partitions.csv, or a folder with an ESP-IDF project's sdkconfig", 1), false;
+        return core_.notify("No partition table: open partitions.csv, or a folder with an ESP-IDF project's sdkconfig", 1), false;
     }
     *parts = esp_parts_csv(text, *flash, errors, static_cast<u32>(table_offset));
     return true;
 }
 
-void App::esp_parts_show() {
+void EspFeature::parts_show() {
     std::vector<EspPart> parts;
     std::vector<std::string> errors;
     std::string from;
     u32 flash = 0;
-    if (!esp_parts_find(&parts, &from, &flash, &errors)) return;
-    docs_open("Partitions: " + leaf(from), esp_parts_markdown(from, parts, flash, errors));
+    if (!parts_find(&parts, &from, &flash, &errors)) return;
+    core_.open_page("Partitions: " + leaf(from), esp_parts_markdown(from, parts, flash, errors));
 }
 
-void App::esp_nvs_show_file(const std::string& path) {
+void EspFeature::nvs_show_file(const std::string& path) {
     std::string bytes;
-    if (!fs_read(path, &bytes, 64u << 20)) return notify("Cannot read " + path, 1);
-    docs_open("NVS: " + leaf(path), nvs_markdown(path, nvs_read(bytes)));
+    if (!fs_read(path, &bytes, 64u << 20)) return core_.notify("Cannot read " + path, 1);
+    core_.open_page("NVS: " + leaf(path), nvs_markdown(path, nvs_read(bytes)));
 }
 
-void App::esp_nvs_pick() {
-    const std::string* root = panel_root();
-    find_choose(kFindOpen, "NVS image", root ? *root + "/" : std::string(), [this](const std::string& p) {
-        if (!p.empty()) esp_nvs_show_file(full_path(p));
+void EspFeature::nvs_pick() {
+    const std::string* root = core_.open_folder();
+    core_.ask_file("NVS image", root ? *root + "/" : std::string(), [this](const std::string& p) {
+        if (!p.empty()) nvs_show_file(full_path(p));
     });
 }
 
 // The nvs partition read off the board with esptool, then shown.
-void App::esp_nvs_read() {
+void EspFeature::nvs_read_board() {
     std::vector<EspPart> parts;
     std::vector<std::string> errors;
     std::string from;
     u32 flash = 0;
-    if (!esp_parts_find(&parts, &from, &flash, &errors)) return;
+    if (!parts_find(&parts, &from, &flash, &errors)) return;
     const EspPart* nvs = nullptr;
     for (const EspPart& p : parts)
         if (p.type == "data" && p.subtype == "nvs" && (!nvs || p.name == "nvs")) nvs = &p;
-    if (!nvs) return notify("The partition table has no nvs partition", 1);
+    if (!nvs) return core_.notify("The partition table has no nvs partition", 1);
     std::string chip, port;
-    if (const BuildTask* c = board_config()) chip = c->board.chip, port = c->board.port;
+    if (const BuildTask* c = core_.board_config()) chip = c->board.chip, port = c->board.port;
     for (char& ch : chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(chip, '-');
-    std::string root = build_root();
-    if (root.empty() && panel_root()) root = *panel_root();
+    std::string root = core_.build_root();
+    if (root.empty() && core_.open_folder()) root = *core_.open_folder();
     if (!is_remote(root)) port = esp_port_here(chip, port);
     const std::string dir = cache_dir() + "/nvs";
     std::string why;
@@ -110,11 +110,10 @@ void App::esp_nvs_read() {
                             (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
                             range + " " + sh_word(out);
     ::unlink(out.c_str());
-    const u64 term = build_command(root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")");
-    ended_then_[term] = [this, out, name = nvs->name](int status) {
-        if (status != 0) return notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
-        esp_nvs_show_file(out);
-    };
+    core_.run_command(root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")", [this, out, name = nvs->name](int status) {
+        if (status != 0) return core_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
+        nvs_show_file(out);
+    });
 }
 
 }  // namespace blit

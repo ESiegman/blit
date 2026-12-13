@@ -8,6 +8,7 @@
 // instrument's link is on a thread of its own: a slow one never holds up
 // the window.
 
+#include <memory>
 #include <unistd.h>
 
 #include <chrono>
@@ -17,14 +18,14 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appscpi.hpp"
 #include "fsio.hpp"
 #include "scpi.hpp"
 #include "wake.hpp"
 
 namespace blit {
 
-struct App::ScpiUi {
+struct ScpiFeature::ScpiUi {
     std::string name;  // (the address as typed)
     ScpiAddress addr;
     u64 tab = 0;
@@ -64,9 +65,9 @@ std::string vcd_name(const std::string& q) {
 
 }  // namespace
 
-void App::scpi_run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
+void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
     auto say = [&w](std::string text, u8 style) {
-        const std::shared_ptr<App::ScpiUi> u = w.lock();
+        const std::shared_ptr<ScpiFeature::ScpiUi> u = w.lock();
         if (!u) return;
         bool post;
         {
@@ -102,7 +103,7 @@ void App::scpi_run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
         double every = 0;
         bool log_due = false;
         {
-            const std::shared_ptr<App::ScpiUi> u = w.lock();
+            const std::shared_ptr<ScpiFeature::ScpiUi> u = w.lock();
             if (!u) return;
             std::unique_lock l(u->mu);
             if (u->log_query != logged) logged = u->log_query, began = next = clock::now();
@@ -135,7 +136,7 @@ void App::scpi_run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
             say(query + " answered " + answer + ": no number in it", 4);
             continue;
         }
-        const std::shared_ptr<App::ScpiUi> u = w.lock();
+        const std::shared_ptr<ScpiFeature::ScpiUi> u = w.lock();
         if (!u) return;
         bool post;
         {
@@ -149,35 +150,33 @@ void App::scpi_run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
     }
 }
 
-App::ScpiUi* App::scpi_front() {
-    if (pane_->doc)
-        for (const auto& [id, u] : scpi_)
-            if (u->tab == pane_->doc->id) return u.get();
+ScpiFeature::ScpiUi* ScpiFeature::front() {
+    for (const auto& [id, u] : tabs_)
+        if (core_.tab_in_front(u->tab)) return u.get();
     return nullptr;
 }
 
-void App::scpi_connect() {
-    find_choose(kFindInput, "Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", scpi_last_, [this](const std::string& typed) {
+void ScpiFeature::connect() {
+    core_.ask("Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", last_, [this](const std::string& typed) {
         if (typed.empty()) return;
         std::string why;
         const ScpiAddress a = scpi_address(typed, &why);
-        if (a.kind == ScpiAddress::kNone) return notify("Not an instrument's address: " + why, 1);
-        scpi_last_ = typed;
+        if (a.kind == ScpiAddress::kNone) return core_.notify("Not an instrument's address: " + why, 1);
+        last_ = typed;
         auto u = std::make_shared<ScpiUi>();
         u->name = typed, u->addr = a;
         u->lines.emplace_back("Connecting\xE2\x80\xA6", 4);
         u->queue.emplace_back("*IDN?");
         u->lines.emplace_back("> *IDN?", 3);
-        Doc* d = debug_tab(u->tab, ("Instrument: " + typed).c_str());
-        scpi_[d->id] = u;
-        u->th = std::thread(&App::scpi_run, std::weak_ptr<ScpiUi>(u), a);
-        scpi_fill(*u);
+        core_.view_open(&u->tab, ("Instrument: " + typed).c_str());
+        tabs_[u->tab] = u;
+        u->th = std::thread(&ScpiFeature::run, std::weak_ptr<ScpiUi>(u), a);
+        fill(*u);
     });
 }
 
-void App::scpi_fill(ScpiUi& u) {
-    Doc* d = find_doc(u.tab);
-    if (!d) return;
+void ScpiFeature::fill(ScpiUi& u) {
+    if (!core_.tab_open(u.tab)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -193,11 +192,11 @@ void App::scpi_fill(ScpiUi& u) {
     put("", 0);
     for (const auto& [l, st] : u.lines) put(l, st);
     const i64 last = static_cast<i64>(off.size()) - 1;
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), last, 0);
+    core_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), last, 0);
 }
 
-void App::scpi_done() {
-    for (auto it = scpi_.begin(); it != scpi_.end();) {
+void ScpiFeature::done() {
+    for (auto it = tabs_.begin(); it != tabs_.end();) {
         ScpiUi& u = *it->second;
         std::vector<std::pair<std::string, u8>> said;
         std::vector<std::pair<double, double>> values;
@@ -212,61 +211,61 @@ void App::scpi_done() {
             u.lines.front().first = connected ? "Connected" : "Not connected";
             ended = true;  // (the tab filled again)
         }
-        if (!find_doc(u.tab)) {  // (its tab closed: the link too)
-            it = scpi_.erase(it);
+        if (!core_.tab_open(u.tab)) {  // (its tab closed: the link too)
+            it = tabs_.erase(it);
             continue;
         }
         for (auto& s : said) u.lines.push_back(std::move(s));
-        scpi_log_values(u, values);
-        if (!said.empty() || !values.empty() || ended) scpi_fill(u);
+        log_values(u, values);
+        if (!said.empty() || !values.empty() || ended) fill(u);
         ++it;
     }
 }
 
-bool App::scpi_busy() const {
-    for (const auto& [id, u] : scpi_) {
+bool ScpiFeature::busy() const {
+    for (const auto& [id, u] : tabs_) {
         std::lock_guard l(u->mu);
         if (u->posted || (!u->queue.empty() && !u->ended)) return true;
     }
     return false;
 }
 
-void App::scpi_send(ScpiUi& u, std::vector<std::string> cmds) {
+void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
     {
         std::lock_guard l(u.mu);
-        if (u.ended) return notify("The instrument's link has ended: connect to it again", 1);
+        if (u.ended) return core_.notify("The instrument's link has ended: connect to it again", 1);
         for (std::string& c : cmds) {
             u.lines.emplace_back("> " + c, 3);
             u.queue.push_back(std::move(c));
         }
     }
     u.cv.notify_all();
-    scpi_fill(u);
+    fill(u);
 }
 
-void App::scpi_ask(ScpiUi& u) {
-    find_choose(kFindInput, "Send to " + u.name + " (a query ends with ?)", {}, [this, tab = u.tab](const std::string& cmd) {
+void ScpiFeature::ask(ScpiUi& u) {
+    core_.ask("Send to " + u.name + " (a query ends with ?)", {}, [this, tab = u.tab](const std::string& cmd) {
         if (cmd.empty()) return;
-        for (auto& [id, x] : scpi_)
-            if (x->tab == tab) return scpi_send(*x, {cmd});
+        for (auto& [id, x] : tabs_)
+            if (x->tab == tab) return send(*x, {cmd});
     });
 }
 
-void App::scpi_log(ScpiUi& from) {
-    find_choose(kFindInput, "Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) {
+void ScpiFeature::log(ScpiUi& from) {
+    core_.ask("Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) {
         const size_t e = typed.rfind(" every ");
         const std::string q = e == std::string::npos ? typed : typed.substr(0, e);
         const double every = e == std::string::npos ? 1.0 : std::atof(typed.c_str() + e + 7);
-        if (q.empty() || !scpi_is_query(q) || every < 0.01) return notify("Log what: a query and how often, as MEAS:VOLT? every 0.5", 1);
-        for (auto& [id, x] : scpi_) {
+        if (q.empty() || !scpi_is_query(q) || every < 0.01) return core_.notify("Log what: a query and how often, as MEAS:VOLT? every 0.5", 1);
+        for (auto& [id, x] : tabs_) {
             if (x->tab != tab) continue;
             ScpiUi& u = *x;
             const std::string dir = cache_dir() + "/numbers";
             std::string why;
-            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return notify("Nowhere to keep the readings", 1);
+            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return core_.notify("Nowhere to keep the readings", 1);
             static u32 made = 0;
             u.vcd_path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return notify("Cannot write " + u.vcd_path + ": " + why, 1);
+            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return core_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;
@@ -276,17 +275,16 @@ void App::scpi_log(ScpiUi& from) {
             }
             u.cv.notify_all();
             u.lines.emplace_back("Logging " + q + " every " + std::to_string(every).substr(0, std::to_string(every).find_last_not_of('0') + 1) + " s", 4);
-            wave_show(u.vcd_path, false, false);
-            Doc* d = debug_tab(u.tab, ("Instrument: " + u.name).c_str());
-            (void)d;
-            scpi_fill(u);
+            core_.show_waves(u.vcd_path, false, false);
+            core_.view_open(&u.tab, ("Instrument: " + u.name).c_str());
+            fill(u);
             return;
         }
     });
 }
 
 // Writes readings the link took into the log's wave file and counts them.
-void App::scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values) {
+void ScpiFeature::log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values) {
     if (values.empty() || u.vcd_path.empty()) return;
     std::string vcd;
     char b[64];
@@ -299,10 +297,10 @@ void App::scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>
         std::fclose(f);
     }
     u.last_value = values.back().second, u.any_value = true, u.samples += values.size();
-    wave_changed(u.vcd_path);
+    core_.waves_changed(u.vcd_path);
 }
 
-void App::scpi_stop_log(ScpiUi& u) {
+void ScpiFeature::stop_log(ScpiUi& u) {
     std::vector<std::pair<double, double>> values;
     {
         std::lock_guard l(u.mu);
@@ -310,30 +308,19 @@ void App::scpi_stop_log(ScpiUi& u) {
         values.swap(u.values);  // (readings taken before the stop count too)
     }
     u.cv.notify_all();
-    scpi_log_values(u, values);
+    log_values(u, values);
     u.lines.emplace_back("Stopped logging " + u.logging.substr(0, u.logging.find(" every ")) + " (" + std::to_string(u.samples) + " readings)", 4);
     u.logging.clear();
-    scpi_fill(u);
+    fill(u);
 }
 
 // The editor's lines (the selection, or the line the cursor is on, which
 // then moves down one) to the instrument in front last.
-void App::scpi_send_lines() {
-    if (scpi_.empty()) return notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
+void ScpiFeature::send_lines() {
+    if (tabs_.empty()) return core_.notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
     ScpiUi* to = nullptr;
-    for (auto& [id, u] : scpi_) to = u.get();  // (the one connected last: the largest tab id)
-    Editor& ed = pane_->doc->ed;
-    u64 lo = ed.sel_min(), hi = ed.sel_max();
-    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
-    if (!chosen) {
-        const u64 line = ed.buf.line_of(ed.cursor());
-        lo = ed.buf.line_start(line), hi = ed.line_end(line);
-        if (line + 1 < ed.buf.line_count()) {
-            ed.move_to(ed.buf.line_start(line + 1), false);
-            scroll_to_cursor();
-        }
-    }
-    const std::string code = ed.buf.text(lo, hi - lo);
+    for (auto& [id, u] : tabs_) to = u.get();  // (the one connected last: the largest tab id)
+    const std::string code = core_.front_selection(true);
     std::vector<std::string> cmds;
     for (size_t at = 0; at < code.size();) {
         size_t nl = code.find('\n', at);
@@ -346,20 +333,20 @@ void App::scpi_send_lines() {
         if (!l.empty()) cmds.push_back(std::move(l));
     }
     if (cmds.empty()) return;
-    scpi_send(*to, std::move(cmds));
+    send(*to, std::move(cmds));
 }
 
-bool App::scpi_key(const SDL_KeyboardEvent& k) {
-    ScpiUi* u = scpi_front();
+bool ScpiFeature::key(const SDL_KeyboardEvent& k) {
+    ScpiUi* u = front();
     if (!u || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     switch (k.key) {
         case SDLK_I:
         case SDLK_RETURN:
-        case SDLK_KP_ENTER: term_drop_text_ = true, scpi_ask(*u); return true;
-        case SDLK_L: term_drop_text_ = true, scpi_log(*u); return true;
+        case SDLK_KP_ENTER: core_.key_taken(), ask(*u); return true;
+        case SDLK_L: core_.key_taken(), log(*u); return true;
         case SDLK_X:
             if (u->logging.empty()) return false;
-            term_drop_text_ = true, scpi_stop_log(*u);
+            core_.key_taken(), stop_log(*u);
             return true;
         default: return false;
     }

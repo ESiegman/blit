@@ -19,6 +19,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apparchive.hpp"
+#include "appvalidusage.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
@@ -1450,7 +1452,7 @@ void App::panel_activate(const std::string& path) {
         dirty_ = true;
         return;
     }
-    if (node->archive) return archive_open_file(path);  // (in an archive: taken out to the cache, and opened there)
+    if (node->archive) return archives().open_file(path);  // (in an archive: taken out to the cache, and opened there)
     open_path(path.c_str());  // its tab, or a new one
     panel_focus(false);
 }
@@ -1579,7 +1581,7 @@ void App::panel_menu_do(u32 item) {
                 recent_add(node->dir && !node->archive ? target : parent_of(target), true);
             }
             break;
-        case kMenuExtract: archive_extract_to(target); break;
+        case kMenuExtract: archives().extract_to(target); break;
         case kMenuSearch:  // (Search in files, in it alone; a file's own folder)
             if (node && !node->archive) find_scope(kScopeFolder, node->dir ? target : parent_of(target));
             break;
@@ -1801,7 +1803,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                         if (go_to_place(path, line, col)) panel_focus(false);
                     }
                 } else if (s.problem < nb) {
-                    if (!valid_usage_row(s.problem)) build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
+                    if (!valid_usage().row(s.problem)) build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
                     panel_focus(false);
                 } else if (s.problem < n) {
                     lsp_go_problem(s.problem - nb);
@@ -2048,7 +2050,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
                     go_to_place(path, it.line, it.col);
                 }
             } else if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild) {  // (a file's row: its first)
-                if (!valid_usage_row(r.index)) build_go(r.index);
+                if (!valid_usage().row(r.index)) build_go(r.index);
             } else if (r.kind == ProblemRow::kDiag) {
                 s.problem = static_cast<u32>(bp.size()) + r.index;
                 s.problem_note = -1;

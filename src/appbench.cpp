@@ -18,6 +18,33 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applibrary.hpp"
+#include "apphexdiff.hpp"
+#include "appforward.hpp"
+#include "appfpgaresults.hpp"
+#include "appioc.hpp"
+#include "appsize.hpp"
+#include "appcontainers.hpp"
+#include "appslurm.hpp"
+#include "appgitlab.hpp"
+#include "appjson.hpp"
+#include "appila.hpp"
+#include "appcompare.hpp"
+#include "appactions.hpp"
+#include "appsim.hpp"
+#include "appdocsets.hpp"
+#include "applog.hpp"
+#include "appprobe.hpp"
+#include "apparchive.hpp"
+#include "apppacks.hpp"
+#include "appcapture.hpp"
+#include "appvalidusage.hpp"
+#include "appfwimage.hpp"
+#include "appeditorconfig.hpp"
+#include "appcrash.hpp"
+#include "apprtos.hpp"
+#include "appkconfig.hpp"
+#include "appstack.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -1004,7 +1031,7 @@ void App::run_script(const char* script) {
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
-            std::fprintf(stderr, "%s\n", ec_dump().c_str());
+            std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
             std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
@@ -1468,11 +1495,11 @@ void App::run_script(const char* script) {
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
         } else if (verb == "archivewait") {  // what was asked of an archive (a file taken out, all of it extracted) is done (20 s at most)
-            if (!settle_until([&] { return archive_errands_ == 0; }, 20'000)) std::fprintf(stderr, "archivewait: still under way\n");
+            if (!settle_until([&] { return !archives().busy(); }, 20'000)) std::fprintf(stderr, "archivewait: still under way\n");
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
         } else if (verb == "extract") {  // extract:PATH (from the folder), "Extract to…" on its row: the box it opens
-            if (const std::string* root = panel_root()) archive_extract_to(*root + "/" + arg);
+            if (const std::string* root = panel_root()) archives().extract_to(*root + "/" + arg);
         } else if (verb == "extractto") {  // extractto:PATH|FOLDER, and that folder chosen (FOLDER as given: a path, or ssh://)
             const size_t bar = arg.find('|');
             const std::string* root = panel_root();
@@ -1480,7 +1507,7 @@ void App::run_script(const char* script) {
                 std::string file, inner;
                 const std::string p = *root + "/" + arg.substr(0, bar);
                 if (!archive_split(p, &file, &inner)) file = p;
-                archive_extract_run(file, inner, arg.substr(bar + 1));
+                archives().extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "worksetdump") {  // the branch's working set: its files, the latest first, and the places in each
             std::fprintf(stderr, "%s\n", workset_dump().c_str());
@@ -1955,7 +1982,7 @@ void App::run_script(const char* script) {
             }
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
-            log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+            system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
             sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
@@ -1967,31 +1994,31 @@ void App::run_script(const char* script) {
             settle_until([&] { return !sv_busy(); }, 60'000);
             if (svui_) sv_regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
-            std::fprintf(stderr, "%s\n", log_dump().c_str());
+            std::fprintf(stderr, "%s\n", system_log().dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
             const bool gone = arg.starts_with('!');
             const std::string want = gone ? arg.substr(1) : arg;
-            if (!settle_until([&] { return (containers_dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
+            if (!settle_until([&] { return (container_tabs().dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
-            std::fprintf(stderr, "%s\n", containers_dump().c_str());
+            std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
             machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
             std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
-            if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
+            if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
-            std::fprintf(stderr, "%s\n", gitlab_dump().c_str());
+            std::fprintf(stderr, "%s\n", gitlab().dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
-            if (!settle_until([&] { return folder_compare_dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
+            if (!settle_until([&] { return folder_cmp().dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
         } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
-            std::fprintf(stderr, "%s\n", folder_compare_dump().c_str());
+            std::fprintf(stderr, "%s\n", folder_cmp().dump().c_str());
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
-            std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
+            std::fprintf(stderr, "%s\n", hexdiffs().dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
-            std::fprintf(stderr, "markup: %s\n", markup_engine_.c_str());
+            std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
-            std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
+            std::fprintf(stderr, "copied: %s | at: %s\n", json_trees().clip().c_str(), pane_->doc && pane_->doc->jtree ? json_trees().at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
             const Editor& ed = pane_->doc->ed;
             const u64 at = ed.buf.line_of(ed.cursor());
@@ -2064,11 +2091,11 @@ void App::run_script(const char* script) {
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdf_wait();
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !library_busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", library_dump("status").c_str());
+            if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
-            if (!settle_until([&] { return !pack_busy() && !library_busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
+            if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
-            std::fprintf(stderr, "library %s\n", library_dump(arg).c_str());
+            std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
@@ -2088,15 +2115,15 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
-            std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+            std::fprintf(stderr, "%s\n", fwimage().dump().c_str());
         } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
-            std::fprintf(stderr, "%s\n", board_table_dump().c_str());
+            std::fprintf(stderr, "%s\n", board_tools().table_dump().c_str());
         } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
-            if (!settle_until([&] { return !board_table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
+            if (!settle_until([&] { return !board_tools().table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
         } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
-            std::fprintf(stderr, "%s\n", stack_dump().c_str());
+            std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
-            if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+            if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
         } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
@@ -2104,21 +2131,21 @@ void App::run_script(const char* script) {
             const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
             if (!settle_until([&] { return emb_dump(what).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
-            std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
+            std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
-            if (!settle_until([&] { return !rtos_busy() && rtos_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos_dump().c_str());
+            if (!settle_until([&] { return !rtos().busy() && rtos().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos().dump().c_str());
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
-            std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", cubemx().dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
-            if (!settle_until([&] { return !ioc_busy() && ioc_dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", ioc_dump({}).c_str());
+            if (!settle_until([&] { return !cubemx().busy() && cubemx().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", cubemx().dump({}).c_str());
         } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
-            std::fprintf(stderr, "%s\n", kconfig_dump().c_str());
+            std::fprintf(stderr, "%s\n", kconfig().dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
-            if (!settle_until([&] { return kconfig_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig_dump().c_str());
+            if (!settle_until([&] { return kconfig().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig().dump().c_str());
         } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
-            std::fprintf(stderr, "%s\n", size_dump().c_str());
+            std::fprintf(stderr, "%s\n", size_view().dump().c_str());
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
-            std::fprintf(stderr, "%s\n", size_treemap_dump().c_str());
+            std::fprintf(stderr, "%s\n", size_view().treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
@@ -2171,15 +2198,15 @@ void App::run_script(const char* script) {
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
             settle_until([&] { return !pins_busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
-            std::fprintf(stderr, "%s\n", ila_dump().c_str());
+            std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
-            settle_until([&] { return !ila_busy(); }, 180'000);
+            settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
-            std::fprintf(stderr, "%s\n", timing_dump().c_str());
+            std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
-            settle_until([&] { return !fpga_busy(); }, 20'000);
+            settle_until([&] { return !fpga_runs().busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
-            settle_until([&] { return !sim_busy(); }, 20'000);
+            settle_until([&] { return !sim_runs().busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels
             std::fprintf(stderr, "%s at %s\n", arg.c_str(), pdf_dump_more(arg).c_str());
         } else if (verb == "pixel") {  // pixel:X,Y, the colour of the last frame there (pixels, not points)
@@ -2272,7 +2299,7 @@ void App::run_script(const char* script) {
             }
             spec.plan.name = spec.plan.kind == "rtt" ? "RTT " + std::to_string(std::max(0, spec.plan.channel)) : "Board output";
             spec.dir = build_root().empty() ? default_workdir() : build_root();
-            term_open_link(std::move(spec), crash_options_of(nullptr), true);
+            term_open_link(std::move(spec), crash_decode().options_of(nullptr), true);
         } else if (verb == "rttdump") {  // the board streams' tabs (each "TITLE: state kind port kept gaps ..."), and OpenOCD's drivers' steps
             rtt_sync();
             std::fprintf(stderr, "%s\n", rtt_dump().c_str());
@@ -2317,13 +2344,13 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "serialrtt median %.2f ms, p90 %.2f ms, of %zu\n", ms[ms.size() / 2], ms[ms.size() * 9 / 10], ms.size());
         } else if (verb == "forward") {  // forward:TYPED, a port on the project's machine reached here (as "Reach a port on the project's machine…" with TYPED)
             std::string host, there;
-            if (split_remote(build_root(), &host, &there)) forward_open(host, arg);
+            if (split_remote(build_root(), &host, &there)) forwards().forward_open(host, arg);
             else std::fprintf(stderr, "forward: the project is on this machine\n");
         } else if (verb == "jobswait") {  // jobswait[:TEXT], the batch jobs' asks answered (and their rows with TEXT in them)
-            settle_until([&] { return !jobs_busy() && (arg.empty() || jobs_dump().find(arg) != std::string::npos); }, 30'000);
-            jobs_sync();
+            settle_until([&] { return !slurm().jobs_busy() && (arg.empty() || slurm().jobs_dump().find(arg) != std::string::npos); }, 30'000);
+            slurm().jobs_sync();
         } else if (verb == "jobsdump") {  // the Jobs section's rows, and the status bar's word
-            std::fprintf(stderr, "%s\n", jobs_dump().c_str());
+            std::fprintf(stderr, "%s\n", slurm().jobs_dump().c_str());
         } else if (verb == "editwait") {  // files asked for by an EDITOR (blit -w, or blit-agent --edit there) opened, and waited on
             settle_until(
                 [&] {
@@ -2332,8 +2359,8 @@ void App::run_script(const char* script) {
                 },
                 30'000);
         } else if (verb == "forwardwait") {  // each -R port listening there, or failed (and said)
-            settle_until([&] { return forward_settled(); }, 30'000);
-            forward_sync();
+            settle_until([&] { return forwards().forward_settled(); }, 30'000);
+            forwards().forward_sync();
         } else if (verb == "listening") {  // listening:FILE, the ports `ss -ltnpH` or `lsof` printed in FILE, as the port picker reads them
             std::string text;
             fs_read(arg, &text);
@@ -2379,12 +2406,12 @@ void App::run_script(const char* script) {
             for (const PrintedPort& p : blit::ports_printed(arg)) said += (said.empty() ? "" : " | ") + std::to_string(p.port) + (p.url.empty() ? "" : " " + p.url);
             std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
-            forward_sync();
-            std::fprintf(stderr, "%s\n", forward_dump().c_str());
+            forwards().forward_sync();
+            std::fprintf(stderr, "%s\n", forwards().forward_dump().c_str());
         } else if (verb == "probedump") {  // the probe picker's last listing (waited for): each row's role, kind, ids and text
-            std::fprintf(stderr, "%s\n", probe_dump().c_str());
+            std::fprintf(stderr, "%s\n", probe_picker().dump().c_str());
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen
-            probe_settle();
+            probe_picker().settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
             if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
@@ -2405,7 +2432,7 @@ void App::run_script(const char* script) {
         } else if (verb == "flashdump") {  // the flash object of the board flashed, as read back from run.json
             std::fprintf(stderr, "%s\n", flash_dump().c_str());
         } else if (verb == "capturewait") {  // "Capture a frame": the capture waited for (60 s at most)
-            capture_settle();
+            frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts
             build_settle();
             std::fprintf(stderr, "%s\n", debug_board_dump(arg == "attach").c_str());
@@ -2502,7 +2529,7 @@ void App::run_script(const char* script) {
             const std::string a = Engine::which(host, program), b = Engine::which(host, program);
             std::fprintf(stderr, "which %s: %s%s (asked %llu)\n", program.c_str(), a.empty() ? "not there" : a.c_str(), a == b ? "" : (" then " + b).c_str(), static_cast<unsigned long long>(Engine::which_asked() - before));
         } else if (verb == "vuwait") {  // the statement of a VUID asked for has been read from validusage.json, and is shown
-            valid_usage_wait();
+            valid_usage().wait();
         } else if (verb == "problemsdump") {  // the Run button's words and the Problems tab's rows (> the one picked)
             std::fprintf(stderr, "%s\n", problems_dump().c_str());
         } else if (verb == "problemswait") {  // problemswait:TEXT, what problemsdump prints has TEXT in it (10 s at most)

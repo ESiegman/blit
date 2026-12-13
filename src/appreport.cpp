@@ -10,8 +10,10 @@
 
 #include <cctype>
 #include <map>
+#include <memory>
 
-#include "app.hpp"
+#include "appreport.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
 #include "report.hpp"
@@ -37,8 +39,8 @@ std::string design_name(std::string word) {
 }  // namespace
 
 // The report in front, read (again, when its text has changed); null if the file is no report.
-const Report* App::report_here() {
-    Doc* d = pane_->doc;
+const Report* ReportFeature::here() {
+    Doc* d = core_.front_doc();
     if (!d || d->drawn_over() || !report_path(d->ed.path)) return nullptr;
     auto& [rev, rep] = reports_[d->id];
     if (rev != d->ed.revision() + 1) {
@@ -49,7 +51,7 @@ const Report* App::report_here() {
 }
 
 // A table of the report in the table view (a CSV of it in blit's cache), named by the report and its section.
-void App::report_table(const ReportTable& t) {
+void ReportFeature::table(const ReportTable& t) {
     std::string csv;
     for (size_t k = 0; k < t.header.size(); ++k) csv += (k ? "," : "") + csv_field(t.header[k].empty() ? "column " + std::to_string(k + 1) : t.header[k]);
     csv += "\n";
@@ -59,59 +61,59 @@ void App::report_table(const ReportTable& t) {
     }
     const std::string dir = cache_dir() + "/reports";
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return notify(err, 1);
-    const std::string file = pane_->doc->ed.path.substr(pane_->doc->ed.path.find_last_of('/') + 1);
-    const std::string out = dir + "/table-" + std::to_string(++report_tables_) + ".csv";
-    if (!fs_write(out, csv, &err)) return notify(err, 1);
-    if (!open_path(out.c_str())) return;
-    pane_->doc->title = "Report: " + file + (t.name.empty() ? std::string() : " \xC2\xB7 " + t.name);
-    dirty_ = true;
+    if (!fs_mkdirs(dir, &err)) return core_.notify(err, 1);
+    const std::string file = core_.front_doc()->ed.path.substr(core_.front_doc()->ed.path.find_last_of('/') + 1);
+    const std::string out = dir + "/table-" + std::to_string(++tables_made_) + ".csv";
+    if (!fs_write(out, csv, &err)) return core_.notify(err, 1);
+    if (!core_.open_file(out.c_str())) return;
+    core_.front_doc()->title = "Report: " + file + (t.name.empty() ? std::string() : " \xC2\xB7 " + t.name);
+    core_.redraw();
 }
 
 // "Show the report's tables": each (its section, how many rows), one chosen opened.
-void App::report_tables() {
-    const Report* r = report_here();
-    if (!r) return notify("Not a report (.rpt, .twr, .mrp, .summary)", 1);
-    if (r->tables.empty()) return notify("No tables in this report", 1);
+void ReportFeature::tables() {
+    const Report* r = here();
+    if (!r) return core_.notify("Not a report (.rpt, .twr, .mrp, .summary)", 1);
+    if (r->tables.empty()) return core_.notify("No tables in this report", 1);
     std::vector<std::string> items;
     for (const ReportTable& t : r->tables)
         items.push_back((t.name.empty() ? "Table" : t.name) + "  \xC2\xB7 " + std::to_string(t.rows.size()) + (t.rows.size() == 1 ? " row" : " rows") + ", line " + std::to_string(t.first + 1));
     const std::vector<ReportTable> tables = r->tables;
-    find_choose_item("Tables of the report", std::move(items), [this, tables](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < tables.size()) report_table(tables[static_cast<size_t>(i)]);
+    core_.choose("Tables of the report", std::move(items), [this, tables](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < tables.size()) table(tables[static_cast<size_t>(i)]);
     });
 }
 
 // gO in a report: its sections.
-bool App::report_outline() {
-    const Report* r = report_here();
+bool ReportFeature::outline() {
+    const Report* r = here();
     if (!r) return false;
-    if (r->sections.empty()) return (outline_dock_ask_ ? outline_show({}, ~0ull) : notify("No sections in this report")), true;
+    if (r->sections.empty()) return (core_.outline_docked() ? core_.outline_show({}, ~0ull) : core_.notify("No sections in this report")), true;
     std::vector<LspSymbol> list;
     for (const ReportSection& s : r->sections) {
         LspSymbol y;
         y.name = s.title;
         y.depth = s.depth;
         y.line = s.line;
-        y.offset = pane_->doc->ed.buf.line_start(std::min<u64>(s.line, pane_->doc->ed.buf.line_count() - 1));
+        y.offset = core_.front_doc()->ed.buf.line_start(std::min<u64>(s.line, core_.front_doc()->ed.buf.line_count() - 1));
         list.push_back(std::move(y));
     }
-    outline_show(std::move(list), ~0ull);
+    core_.outline_show(std::move(list), ~0ull);
     return true;
 }
 
 // Enter in a report: a table's line, its table; else the word's place in the design.
-bool App::report_key(const SDL_KeyboardEvent& k) {
+bool ReportFeature::key(const SDL_KeyboardEvent& k) {
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
-    const Report* r = report_here();
+    if (!core_.view_keys()) return false;
+    const Report* r = here();
     if (!r) return false;
-    Doc& d = *pane_->doc;
+    Doc& d = *core_.front_doc();
     const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
     for (const ReportTable& t : r->tables)
         if (line >= t.first && line <= t.last) {
-            report_table(t);
-            term_drop_text_ = true;
+            table(t);
+            core_.key_taken();
             return true;
         }
     // (the word: a cell's or a net's name, as the report writes it: u_cnt/q_reg[3], led_OBUF_inst)
@@ -122,20 +124,20 @@ bool App::report_key(const SDL_KeyboardEvent& k) {
     while (a > 0 && part(text[a - 1])) --a;
     while (b < text.size() && part(text[b])) ++b;
     if (b == a) return false;
-    hdl_go_path(design_name(text.substr(a, b - a)));
-    term_drop_text_ = true;
+    core_.hdl_go_path(design_name(text.substr(a, b - a)));
+    core_.key_taken();
     return true;
 }
 
 // gd on a cell of a report's table (one report_table wrote): what it names in the design's sources.
-bool App::report_cell_source(u64 doc, const std::string& cell) {
-    const Doc* d = find_doc(doc);
+bool ReportFeature::cell_source(u64 doc, const std::string& cell) {
+    const Doc* d = core_.find_doc(doc);
     if (!d || !d->ed.path.starts_with(cache_dir() + "/reports/table-")) return false;
     const size_t a = cell.find_first_not_of(" \t"), b = cell.find_last_not_of(" \t");
     if (a == std::string::npos) return false;
     std::string word = cell.substr(a, b - a + 1);
     if (word.find_first_of(" \t") != std::string::npos) return false;  // (words, not a name)
-    hdl_go_path(design_name(std::move(word)));
+    core_.hdl_go_path(design_name(std::move(word)));
     return true;
 }
 

@@ -28,6 +28,10 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appslurm.hpp"
+#include "appgpu.hpp"
+#include "appjson.hpp"
+#include "appencoding.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -265,11 +269,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
     mix(py_gen_);  // (the project's Python, named for a Python file)
-    const std::string job = jobs_word();  // (the latest batch job still in the queue)
+    const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
     const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));
-    const std::string gpu = gpu_word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
+    const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
     const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
     mix(std::hash<std::string>{}(focus));
@@ -287,7 +291,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
     auto at_text = [&] {
-        if (d.jtree) return json_at(d);  // (a JSON tree's line: its path)
+        if (d.jtree) return json_trees().at(d);  // (a JSON tree's line: its path)
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
         if (ed.multi()) {  // (more carets than one: how many, for what one has selected says little)
@@ -807,7 +811,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGoLine) find_open(kFindNames, ":");  // (Go to file's ":120")
                 else if (s.action == kIndent) status_pick(0);
                 else if (s.action == kLineEnds) status_pick(1);
-                else if (s.action == kEncoding) encoding_pick();
+                else if (s.action == kEncoding) encodings().pick();
                 else if (s.action == kLanguage) status_pick(2);
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) py_choose();

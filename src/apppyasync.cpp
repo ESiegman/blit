@@ -2,17 +2,18 @@
 // processes running here, the one picked read by its own Python's
 // `-m asyncio pstree` (3.14 and later), the tree on a page.
 
+
 #include <memory>
 
-#include "app.hpp"
+#include "apppyasync.hpp"
 #include "build.hpp"
 #include "pyasync.hpp"
 
 namespace blit {
 
-void App::pyasync_show() {
-    const std::string root = panel_root() ? *panel_root() : std::string();
-    host_run({}, {"sh", "-c", "ps -eo pid=,args= | grep -i '[p]ython'"}, root, [this, root](int, const std::string& out, const std::string&) {
+void PyAsyncFeature::show() {
+    const std::string root = core_.open_folder() ? *core_.open_folder() : std::string();
+    core_.host_run({}, {"sh", "-c", "ps -eo pid=,args= | grep -i '[p]ython'"}, root, [this, root](int, const std::string& out, const std::string&) {
         auto pids = std::make_shared<std::vector<long>>();
         std::vector<std::string> items;
         size_t at = 0;
@@ -29,15 +30,15 @@ void App::pyasync_show() {
             pids->push_back(pid);
             items.push_back(l.size() > 160 ? l.substr(0, 160) + "\xE2\x80\xA6" : l);
         }
-        if (items.empty()) return notify("No Python program is running here", 1);
-        find_choose_item("Show the asyncio tasks of", std::move(items), [this, pids, root](int i) {
+        if (items.empty()) return core_.notify("No Python program is running here", 1);
+        core_.choose("Show the asyncio tasks of", std::move(items), [this, pids, root](int i) {
             if (i < 0 || static_cast<size_t>(i) >= pids->size()) return;
             const long pid = (*pids)[static_cast<size_t>(i)];
             const std::string p = std::to_string(pid);
             const std::string cmd = "exe=$(readlink /proc/" + p + "/exe 2>/dev/null || ps -o comm= -p " + p + "); [ -n \"$exe\" ] || exe=python3; "
                                     "\"$exe\" -c 'import sys; sys.exit(sys.version_info < (3, 14))' 2>/dev/null || { echo \"its Python is older than 3.14, which first has python -m asyncio pstree\" >&2; exit 3; }; "
                                     "\"$exe\" -m asyncio pstree " + p;
-            host_run({}, {"sh", "-c", cmd}, root, [this, pid, root](int code, const std::string& said, const std::string& err) {
+            core_.host_run({}, {"sh", "-c", cmd}, root, [this, pid, root](int code, const std::string& said, const std::string& err) {
                 std::vector<PyAsyncNode> nodes;
                 std::string error;
                 pyasync_tree(said + err, &nodes, &error);
@@ -45,10 +46,10 @@ void App::pyasync_show() {
                     std::string why = err.empty() ? said : err;
                     while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
                     if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-                    if (code == 0) return notify("Process " + std::to_string(pid) + " has no asyncio tasks", 0);
-                    return notify("Its asyncio tasks could not be read" + (why.empty() ? std::string() : ": " + why), 1);
+                    if (code == 0) return core_.notify("Process " + std::to_string(pid) + " has no asyncio tasks", 0);
+                    return core_.notify("Its asyncio tasks could not be read" + (why.empty() ? std::string() : ": " + why), 1);
                 }
-                docs_open("asyncio tasks", pyasync_markdown(nodes, error, pid, root));
+                core_.open_page("asyncio tasks", pyasync_markdown(nodes, error, pid, root));
             });
         });
     });

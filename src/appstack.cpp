@@ -5,11 +5,12 @@
 // bounded said beside it. Enter goes to a function, Tab opens or shuts it,
 // / filters by name.
 #include <algorithm>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
 
-#include "app.hpp"
+#include "appstack.hpp"
 #include "build.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
@@ -20,7 +21,7 @@
 
 namespace blit {
 
-struct App::StackUi {
+struct StackFeature::StackUi {
     std::mutex mu;
     bool done = false;  // (mu: the worker's result is in)
     std::shared_ptr<StackGraph> got;
@@ -93,22 +94,22 @@ void gather(const std::string& dir, int depth, std::vector<std::string>* ci, std
 
 }  // namespace
 
-void App::stack_show() {
-    if (stackui_ && !stackui_->done && stackui_->th.joinable()) return notify("The stack depth is being read already");
-    const BuildTask* c = debug_board_config();
-    if (!c) c = run_config();
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("The stack depth is read from a build on this machine: open its folder", 1);
+void StackFeature::show() {
+    if (ui_ && !ui_->done && ui_->th.joinable()) return core_.notify("The stack depth is being read already");
+    const BuildTask* c = core_.debug_board_config();
+    if (!c) c = core_.run_config();
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("The stack depth is read from a build on this machine: open its folder", 1);
     std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
     if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
     // (The ELF's folder, where the build put it; the folder's build/, else the folder.)
     std::string dir = !elf.empty() && fs_kind(elf) == 1 ? parent_of(elf) : std::string();
     if (dir.empty() || dir == root) dir = fs_kind(root + "/build") == 2 ? root + "/build" : root;
     auto ui = std::make_shared<StackUi>();
-    if (stackui_) ui->doc = stackui_->doc;
-    stackui_ = ui;
+    if (ui_) ui->doc = ui_->doc;
+    ui_ = ui;
     ui->dir = dir;
-    notify("Reading the stack usage under " + dir + "\xE2\x80\xA6");
+    core_.notify("Reading the stack usage under " + dir + "\xE2\x80\xA6");
     ui->th = std::jthread([ui, dir, root, elf] {
         u64 stack_size = 0;
         bool fpu = false;
@@ -144,9 +145,9 @@ void App::stack_show() {
     });
 }
 
-void App::stack_done() {
-    if (!stackui_) return;
-    StackUi& ui = *stackui_;
+void StackFeature::done() {
+    if (!ui_) return;
+    StackUi& ui = *ui_;
     {
         std::lock_guard l(ui.mu);
         if (!ui.done || !ui.got) return;
@@ -155,8 +156,8 @@ void App::stack_done() {
     }
     if (ui.th.joinable()) ui.th.join();
     ui.finished = true;
-    unnotify("Reading the stack usage under " + ui.dir + "\xE2\x80\xA6");
-    if (!ui.why.empty()) return notify(ui.why, 1);
+    core_.unnotify("Reading the stack usage under " + ui.dir + "\xE2\x80\xA6");
+    if (!ui.why.empty()) return core_.notify(ui.why, 1);
     // (The worst entry opened along its worst path.)
     ui.open.clear();
     const std::vector<u32> entries = ui.graph->entries();
@@ -167,16 +168,15 @@ void App::stack_done() {
             ui.open.insert(path);
         }
     }
-    debug_tab(ui.doc, "Stack depth");
-    stack_fill(0);
+    core_.view_open(&ui.doc, "Stack depth");
+    fill(0);
 }
 
-bool App::stack_busy() const { return stackui_ && !stackui_->finished; }
+bool StackFeature::busy() const { return ui_ && !ui_->finished; }
 
-void App::stack_fill(i64 at) {
-    StackUi& ui = *stackui_;
-    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
-    if (!d || !ui.graph) return;
+void StackFeature::fill(i64 at) {
+    StackUi& ui = *ui_;
+    if (!core_.tab_open(ui.doc) || !ui.graph) return;
     const StackGraph& g = *ui.graph;
     std::string text;
     std::vector<u32> off;
@@ -289,23 +289,23 @@ void App::stack_fill(i64 at) {
         for (const u32 i : all) row(i, 0, g.fns()[i].title, false, false, false);
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), at, 0);
+    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
-bool App::stack_key(const SDL_KeyboardEvent& k) {
-    if (!stackui_ || !stackui_->doc || pane_->doc->id != stackui_->doc || !stackui_->graph) return false;
+bool StackFeature::key(const SDL_KeyboardEvent& k) {
+    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc) || !ui_->graph) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
-    StackUi& ui = *stackui_;
+    if (!core_.view_keys()) return false;
+    StackUi& ui = *ui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    const u64 at = core_.front_cursor_line();
     if (at >= ui.lines.size()) return false;
     const StackUi::Line ln = ui.lines[at];
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        term_drop_text_ = true;
+        core_.key_taken();
         if (ln.fn == kNoFn) return true;
         const StackFn& f = ui.graph->fns()[ln.fn];
-        if (f.file.empty() || !f.line || f.file.starts_with('<')) return notify(f.name + ": no source is known for it"), true;
+        if (f.file.empty() || !f.line || f.file.starts_with('<')) return core_.notify(f.name + ": no source is known for it"), true;
         // (Its path as the compiler had it, "build/x/../src/a.c", made plain.)
         auto plain = [](const std::string& p) {
             std::vector<std::string> parts;
@@ -331,52 +331,41 @@ bool App::stack_key(const SDL_KeyboardEvent& k) {
         } else {
             for (std::string d = f.dir; !d.empty() && path.empty(); d = d == "/" ? std::string() : parent_of(d)) {
                 if (fs_kind(plain(d + "/" + f.file)) == 1) path = plain(d + "/" + f.file);
-                if (d.size() <= build_root().size()) break;
+                if (d.size() <= core_.build_root().size()) break;
             }
-            if (path.empty()) path = plain(build_root() + "/" + f.file);
+            if (path.empty()) path = plain(core_.build_root() + "/" + f.file);
         }
-        if (open_path(path.c_str())) {
-            Doc& d = *pane_->doc;
-            const u64 l = f.line - 1, c = f.col ? f.col - 1 : 0;
-            if (d.loading) {
-                d.goto_line = l, d.goto_col = c, d.goto_utf16 = false;
-            } else {
-                const u64 to = std::min<u64>(l, d.ed.buf.line_count() - 1);
-                d.ed.move_to(std::min<u64>(d.ed.buf.line_start(to) + c, d.ed.line_end(to)), false);
-                scroll_to_cursor();
-            }
-        }
+        core_.open_at(path, f.line - 1, f.col ? f.col - 1 : 0);
         return true;
     }
     if (k.key == SDLK_TAB && !shift) {
-        term_drop_text_ = true;
+        core_.key_taken();
         if (ln.fn == kNoFn || ui.graph->fns()[ln.fn].calls.empty()) return true;
         if (!ui.open.erase(ln.path)) ui.open.insert(ln.path);
-        stack_fill(static_cast<i64>(at));
+        fill(static_cast<i64>(at));
         return true;
     }
     if (k.key == SDLK_SLASH && !shift) {
-        term_drop_text_ = true;
-        find_choose(kFindInput, "Filter the functions by name (nothing: all)", ui.filter, [this](const std::string& typed) {
-            if (!stackui_) return;
-            stackui_->filter = typed;
-            stack_fill(0);
+        core_.key_taken();
+        core_.ask("Filter the functions by name (nothing: all)", ui.filter, [this](const std::string& typed) {
+            if (!ui_) return;
+            ui_->filter = typed;
+            fill(0);
         });
         return true;
     }
     return false;
 }
 
-std::string App::stack_dump() {
-    if (!stackui_ || !stackui_->doc) return "no stack depth";
-    Doc* d = find_doc(stackui_->doc);
-    if (!d) return "no stack depth";
-    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+std::string StackFeature::dump() {
+    if (!ui_ || !ui_->doc) return "no stack depth";
+    if (!core_.tab_open(ui_->doc)) return "no stack depth";
+    std::string out = core_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;
 }
 
-std::shared_ptr<const StackGraph> App::stack_graph() const { return stackui_ ? stackui_->graph : nullptr; }
+std::shared_ptr<const StackGraph> StackFeature::graph() const { return ui_ ? ui_->graph : nullptr; }
 
 }  // namespace blit
