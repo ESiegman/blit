@@ -507,7 +507,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
-- `appremote.cpp`: Files on other machines, in the editor (remote.hpp has the connections).
+- `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
 - `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...

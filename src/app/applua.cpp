@@ -24,6 +24,7 @@
 //
 // The functions scripts call are in src/editor/luaapi.cpp.
 #include "applibrary.hpp"
+#include "appremote.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
 #include "apptest.hpp"
@@ -751,7 +752,7 @@ void App::script_start() {
     script_plugins();
     s.starting = false;
     if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
-    remote_settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
+    remote().settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
     doc_library().sync();
 }
 

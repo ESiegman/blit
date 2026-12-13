@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appshare.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -64,6 +65,7 @@
 #include "appstack.hpp"
 #include "debugger.hpp"
 #include "process.hpp"
+#include "engine.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
 #include "loginpath.hpp"
@@ -103,6 +105,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
 #include "wake.hpp"
@@ -363,7 +366,7 @@ bool App::init(std::string* err) {
     std::string file_err;
     bool file_ok = true;
     std::jthread loader;
-    remote_start();  // (a file on another machine is opened once the window is up)
+    remote().start();  // (a file on another machine is opened once the window is up)
     profiling().prof_start();
     debug_create();
     build_create();
@@ -931,7 +934,7 @@ void App::apply_config(Config next) {
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) own_crashes().start();
     if (python_changed) python().pin();  // (every folder's Python looked for again)
-    remote_settings();  // (the next connection's hello says the times)
+    remote().settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
     vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
     for (size_t at = 0; at <= cfg_.clipboard.size();) {
@@ -1052,6 +1055,43 @@ bool App::open_place(const OpenAsk& f) {
     return true;
 }
 
+// A file from another machine is in its tab: what opening a file starts.
+void App::remote_opened(Pane& p, Doc& d, bool fresh) {
+    d.loading = d.read_only = false;
+    Pane* const focused = pane_;
+    Doc* const front = p.doc;
+    pane_ = &p;
+    p.doc = &d;
+    if (d.goto_line != ~0ull) {  // a line it was opened to go to (a search's)
+        Editor& ed = d.ed;
+        const u64 line = std::min<u64>(d.goto_line, ed.buf.line_count() - 1), start = ed.buf.line_start(line);
+        // (A language server's column may count UTF-16 units: a byte for each would fall short past
+        // letters outside ASCII, even inside one.)
+        ed.move_to(d.goto_utf16 ? Lsp::offset_at(ed.buf, static_cast<u32>(line), d.goto_col, true) : std::min(start + d.goto_col, ed.line_end(line)), false);
+        d.goto_line = ~0ull;
+        d.goto_utf16 = false;
+        if (&d == front) {
+            if (pane_ == focused) vim_mouse();
+            const double ch = text_ch();
+            p.target_y = std::clamp(static_cast<double>(line) * ch - (view_h() - ch) / 2, 0.0, std::max(max_scroll_y(), 0.0));
+        } else {
+            d.scroll_y = std::max(0.0, static_cast<double>(line) * text_ch() - view_h() / 2);
+        }
+    }
+    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(text_ch()));
+    p.doc = front;
+    pane_ = focused;
+    p.cache_rev = ~0ull;
+    if (&d == pane_->doc) {
+        lsp_pending_ = true;
+        grammars_pending_ = true;
+    }
+    if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
+    if (script_) script_opened(d.id, fresh);
+    if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
+    snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
+}
+
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
 // a PDF or the like is gone to where it is instead); else in a new tab next
@@ -1061,7 +1101,7 @@ bool App::open_place(const OpenAsk& f) {
 // said so (another machine's, when its answer comes), and no tab is left.
 bool App::open_path(const char* p, bool must_exist) {
     const std::string full = full_path(p);
-    remote_unreached_drop(full);
+    remote().unreached_drop(full);
     Pane* where = nullptr;
     size_t have = 0;
     if (!text_open_ && find_open(full, &where, &have)) {
@@ -1166,7 +1206,7 @@ bool App::open_path(const char* p, bool must_exist) {
     pick_theme();
     dirty_ = true;
     if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
-    if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
+    if (remote) this->remote().load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
     hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
@@ -1332,7 +1372,7 @@ bool App::save() {
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
-        remote_save(*pane_->doc, over);
+        remote().save(*pane_->doc, over);
         return true;
     }
     history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
@@ -1456,6 +1496,89 @@ void App::save_docs(const std::vector<u64>& wanted) {
     }
 }
 
+// Quitting: programs the agents there keep working (a build, a profiling
+// run, a cell, a program in front of a terminal's shell) are kept running
+// or ended, as asked. (Those not working end anyway, and an agent with
+// nothing working ends with blit.)
+bool App::remote_quit_jobs() {
+    std::vector<std::pair<std::string, int>> jobs;
+    int total = 0;
+    for (const std::shared_ptr<Remote>& r : Remote::all())
+        if (const int n = r->working(); n > 0) jobs.emplace_back(r->host(), n), total += n;
+    remote().keep_working(false);
+    if (!total) return true;
+    std::string what;
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        const auto& [host, n] = jobs[i];
+        what += i == 0 ? "" : i + 1 == jobs.size() ? " and " : ", ";
+        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + host : std::to_string(n) + " on " + host;
+    }
+    what += total == 1 ? ": keep it running, or end it?" : ": keep them running, or end them?";
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Keep Running"},
+        {0, 2, total == 1 ? "End It" : "End Them"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+    };
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_WARNING;
+    box.window = win_;
+    box.title = "blit";
+    box.message = what.c_str();
+    box.numbuttons = 3;
+    box.buttons = buttons;
+    int hit = 0;
+#if BLIT_DEV
+    if (!win_) hit = answer_keep_ ? 1 : 2, asked_ = what;  // scripted runs have nobody to ask (the tests read what was asked)
+    else
+#endif
+    SDL_ShowMessageBox(&box, &hit);
+    if (hit == 0) return false;
+    remote().keep_working(hit == 1);
+    return true;
+}
+
+bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || dired_busy_.load() > 0; }
+
+void App::copy_thread(std::function<void(std::stop_token)> work) {
+    std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
+    auto ended = std::make_shared<std::atomic<bool>>(false);
+    copy_threads_.push_back({ended, std::jthread([ended, work = std::move(work)](std::stop_token stop) {
+                                 work(stop);
+                                 ended->store(true);
+                             })});
+}
+
+void App::copy_threads_end() {
+    for (CopyThread& c : copy_threads_) c.thread.request_stop();
+    copy_threads_.clear();  // (each joined: a copy stops between its parts, a folder's listing as it ends)
+}
+
+void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
+    if (host.empty()) return script_run(std::move(argv), std::move(cwd), std::move(done));
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {  // (in a folder not trusted: git.hpp)
+        const std::vector<std::string> guard = git_guard("git", remote_prefix(host) + cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = std::move(argv);
+    spec.cwd = std::move(cwd);
+    auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+    auto self = std::make_shared<std::shared_ptr<Engine>>();
+    *self = Engine::run(
+        std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+        [this, out, err, done = std::move(done), self](const EngineExit& x) {
+            const int code = x.started ? x.code : -1;
+            if (code < 0 && !x.error.empty()) err->append(x.error);
+            main_.post([this, code, out, err, done, self] {
+                std::erase(host_runs_, *self);
+                self->reset();  // (it held itself, through this)
+                done(code, *out, *err);
+            });
+        });
+    host_runs_.push_back(*self);
+}
+
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
@@ -1464,7 +1587,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1474,7 +1597,7 @@ void App::request_quit() {
                                           : std::to_string(busy) + " programs are still running in terminals.";
     if (!unsaved) {
         if (busy && !confirm(running + (busy == 1 ? " Quit and end it?" : " Quit and end them?"), "Quit")) return;
-        if (remote_hold_quit(true)) return;
+        if (remote().hold_quit(true)) return;
         running_ = false;
         return;
     }
@@ -1517,7 +1640,7 @@ void App::request_quit() {
 #endif
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 2) {
-        if (remote_hold_quit(false)) return;  // (saves already under way are still waited for)
+        if (remote().hold_quit(false)) return;  // (saves already under way are still waited for)
         quit_discard_ = true;  // (no snapshot of what was not saved)
         running_ = false;
     } else if (hit == 1) {
@@ -1540,7 +1663,7 @@ void App::request_quit() {
                     quit_after_ask_ = true;
                     continue;
                 }
-                if (pane_->doc->ed.modified() && !remote_saving(pane_->doc->id)) {  // it would not save: stay
+                if (pane_->doc->ed.modified() && !remote().saving(pane_->doc->id)) {  // it would not save: stay
                     quit_after_ask_ = false;
                     return;
                 }
@@ -1548,14 +1671,14 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;
                 save();
                 return;
             }
-        if (remote_hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
+        if (remote().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
         running_ = false;
     }
 }
@@ -2661,7 +2784,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
-            if (e.drop.data && remote_drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
+            if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -2810,7 +2933,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRemote)) {  // a connection to another machine, or a file from one, has news
-                remote_sync();
+                remote().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProfile)) {  // a recording of a program has news (or has run a while longer)
@@ -3611,7 +3734,7 @@ std::vector<std::string> App::busy_now() const {
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");
-    add(remote_busy() || remote_listing_busy(), "remote");
+    add(remote_busy() || feature_busy("remote listing"), "remote");
     add(!git_->idle() || git_due_ns_ != 0, "git");
     add(feature_busy("python"), "python");
     add(project_busy(), "project");

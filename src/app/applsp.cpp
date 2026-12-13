@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appasm.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1881,7 +1882,7 @@ void App::other_half_open(const std::string& path) {
     };
     if (!is_remote(path)) return open_it(other_half(path));
     const std::string* root = panel_root();
-    remote_errand([this, path, project = root ? *root : std::string(), doc = pane_->doc->id, open_it](std::stop_token) -> std::function<void()> {
+    remote().errand([this, path, project = root ? *root : std::string(), doc = pane_->doc->id, open_it](std::stop_token) -> std::function<void()> {
         std::string other = other_half_there(path, project);
         return [this, path, doc, open_it, other = std::move(other)] {
             if (pane_->doc && pane_->doc->id == doc && pane_->doc->ed.path == path) open_it(other);

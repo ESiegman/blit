@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appprofile.hpp"
@@ -1269,9 +1270,9 @@ void App::run_script(const char* script) {
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
             std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
         } else if (verb == "remotequeuedump") {  // the files whose saves wait for their machine to be back
-            std::fprintf(stderr, "%s\n", remote_queue_dump().c_str());
+            std::fprintf(stderr, "%s\n", remote().queue_dump().c_str());
         } else if (verb == "hostcolorsdump") {  // each machine the tabs are on, with its colour (remote.host_colors)
-            std::fprintf(stderr, "%s\n", host_colors_dump().c_str());
+            std::fprintf(stderr, "%s\n", remote().host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
             std::fprintf(stderr, "%s\n", git_rebase_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open
@@ -1453,12 +1454,12 @@ void App::run_script(const char* script) {
                     return !loading && !connecting && !remote_busy();
                 },
                 60'000);
-            remote_sync();
+            remote().sync();
         } else if (verb == "askwait") {  // askwait[:MS], a program's (or ssh's) question in the box (20 s at most), else "askwait: none"
-            remote_sync();
+            remote().sync();
             if (!settle_until(
                     [&] {
-                        if (!Remote::asks().empty()) remote_sync();
+                        if (!Remote::asks().empty()) remote().sync();
                         return find_ask_id() != 0;
                     },
                     arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str()))))
@@ -1477,7 +1478,7 @@ void App::run_script(const char* script) {
                 return true;
             };
             if (!settle_until(all, arg.empty() ? 30'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "remoteback: not back\n");
-            remote_sync();
+            remote().sync();
         } else if (verb == "remoteworking") {  // a program an agent there keeps is working (a job in front of a terminal's shell), as quitting would count it (10 s at most)
             auto working = [] {
                 for (const std::shared_ptr<Remote>& r : Remote::all())
@@ -1491,7 +1492,7 @@ void App::run_script(const char* script) {
             const u64 until = now_ns() + 10'000'000'000ull;
             for (bool lost = false; !lost && now_ns() < until; SDL_Delay(2))
                 for (const std::shared_ptr<Remote>& r : Remote::all()) lost |= r->state() == Remote::kFailed;
-            remote_sync();
+            remote().sync();
         } else if (verb == "clock") {
             clock_ns = now_ns();
             notebooks().spent_ns = 0;
@@ -1550,7 +1551,7 @@ void App::run_script(const char* script) {
                 (void)process_run(sh, nullptr, 0);  // (a test's: what it did is looked at after)
             });
         } else if (verb == "remotelog") {  // each host's connection log, its times taken out
-            std::string t = remote_log_text();
+            std::string t = remote().log_text();
             for (size_t at = 0; (at = t.find("  ", at)) != std::string::npos;) {
                 if (at + 16 <= t.size() && t[at + 4] == ':' && t[at + 7] == ':' && t[at + 10] == '.') t.erase(at + 2, 14);
                 at += 2;
@@ -2696,7 +2697,7 @@ void App::run_script(const char* script) {
                 return false;
             };
             if (!settle_until(there, 10'000)) std::fprintf(stderr, "fetchwait: not %s bytes\n", arg.c_str());
-            remote_sync();
+            remote().sync();
         } else if (verb == "fetchdump") {
             std::string out;
             for (const RemoteFetch& f : Remote::fetches())

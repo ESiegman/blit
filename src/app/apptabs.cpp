@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appshare.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
@@ -322,7 +323,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         return true;
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
-    if (!force && remote_hold_close(i)) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
@@ -355,7 +356,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
                 return false;
             }
             save();
-            if (remote_hold_close(i)) return false;  // (to another machine: it closes once that is written)
+            if (i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // (to another machine: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
                 if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
                 return false;
@@ -644,9 +645,9 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         mix(ui_ && studio_on() ? 7 : 3);
         mix(cfg_.host_colors);
         for (const std::shared_ptr<Doc>& d : pane_->docs) {
-            if (const std::string host = doc_host(*d); !host.empty()) {  // (its machine's colour, which the settings may change)
+            if (const std::string host = RemoteFeature::doc_host(*d); !host.empty()) {  // (its machine's colour, which the settings may change)
                 float rgb[3] = {};
-                host_rgb(host, rgb);
+                remote().host_rgb(host, rgb);
                 for (const float f : rgb) mix(static_cast<u64>(f * 255));
             }
             mix(d->id);
@@ -710,9 +711,9 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         // in one split have one each; more share the last).
         std::vector<std::string> hosts;
         auto tone_of = [&](const Doc& d) -> u32 {
-            const std::string host = doc_host(d);
+            const std::string host = RemoteFeature::doc_host(d);
             float rgb[3];
-            if (host.empty() || !host_rgb(host, rgb)) return 0;
+            if (host.empty() || !remote().host_rgb(host, rgb)) return 0;
             auto it = std::ranges::find(hosts, host);
             if (it == hosts.end()) {
                 if (hosts.size() < 7) hosts.push_back(host);

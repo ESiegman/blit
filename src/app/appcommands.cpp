@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appprofile.hpp"
@@ -618,15 +619,15 @@ void App::commands_create() {
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archives().extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
-    own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
-    own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
-    own("Show the remote log", {}, [this] { remote_log(); });
+    own("Reconnect to the servers that dropped", {}, [this] { remote().reconnect(); });
+    own("Stop the agent on the server", {}, [this] { remote().stop_agent(); });
+    own("Show the remote log", {}, [this] { remote().log(); });
     own("Open in the dev container", {}, [this] { dev_container().open(false); });
     own("Rebuild the dev container", {}, [this] { dev_container().open(true); });
     sent("Save", {key(SDLK_S, kP)});
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
-    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
-    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
+    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(true); });
+    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(false); });
     own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
     own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
@@ -1149,8 +1150,8 @@ void App::commands_create() {
     own("Follow someone in the session\xE2\x80\xA6", {}, [this] { sharing().follow_pick(); });
     own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
     own("Copy the join string", {}, [this] { sharing().copy_join(); });
-    own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
-    own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
+    own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
+    own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });

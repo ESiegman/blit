@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appprofile.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
@@ -1077,7 +1078,7 @@ void App::watch_tick() {
         if (on(side_->tree.root())) panel_refresh();
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)
-                if (!d->read_only && on(d->ed.path)) remote_load(*d, true);  // (looked at on a thread, read again if it changed)
+                if (!d->read_only && on(d->ed.path)) remote().load(*d, true);  // (looked at on a thread, read again if it changed)
         picture_recheck();
         pdfs().recheck();
         wave_recheck();

@@ -169,6 +169,7 @@ class PdfFeature;
 class TableFeature;
 class InstanceFeature;
 class ShareFeature;
+class RemoteFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1008,11 +1009,6 @@ private:
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
-    static std::string ask_key(bool program, const std::string& host, const std::string& prompt);  // (what its answer is kept by in the keychain)
-    const std::set<std::string>& asks_kept();          // (appremote.cpp: programs' questions kept in the keychain from the box)
-    void ask_kept(const std::string& key, bool kept);  // (and one kept there, or taken out)
-    std::set<std::string> asks_kept_;
-    bool asks_kept_read_ = false;
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
@@ -1024,7 +1020,6 @@ private:
     // shows what each is. At most 16 colours apart; the rest none.
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
-    void remote_asks();
     void save_named(const std::string& path, u64 doc);
     void remember_place();  // where the cursor is now is somewhere to come back to
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
@@ -1671,52 +1666,18 @@ private:
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed
 
-    // Files on other machines (appremote.cpp): read on a thread of their
-    // own, while their tab is already there.
-    struct RemoteUi;  // (remotefiles.hpp: the threads that read, write and list files there; RemoteUi, what is done with that)
-    void remote_start();
-    void remote_load(const Doc& d, bool reload);
-    void remote_sync();
-    bool remote_busy() const;  // (scripted runs: something is still on its way)
-    void find_remote_ready();
+    // Files on other machines (appremote.cpp, a class of its own: RemoteFeature).
+    bool remote_busy() const;  // (scripted runs: something is still on its way, or a folder tab read or changed)
+    void find_remote_ready();  // (appfind.cpp) a folder there listed: the box that opens files asks again
+    // (app.cpp) A file from another machine is in its tab: what opening a
+    // file starts (its line gone to, its colours, its server, the session's
+    // place in it, the recent files, the scripts told).
     void remote_opened(Pane& p, Doc& d, bool fresh);
-    void remote_reconnect();
-    void remote_log();
-    void remote_settings();  // the agent's times and the host table, from the settings, for the connections
-    // A machine's own colour (remote.host_colors), as red, green and blue
-    // from 0 to 1: its settings' (remote.hosts.NAME.color), else one made
-    // from its name. false: none (this machine, or colours off).
-    bool host_rgb(const std::string& host, float rgb[3]) const;
-    static std::string doc_host(const Doc& d);  // the machine a tab is on: its file's, its terminal's ("": this one)
-    std::string host_colors_dump() const;  // (tests) each machine of the tabs, with its colour as #RRGGBB
-    // (appremote.cpp) Saves made while a machine could not be reached: kept,
-    // and made once it is back (asked first if the file changed there meanwhile).
-    bool remote_save_queued(u64 doc) const;
-    std::string remote_queue_dump() const;  // (tests) the files whose saves wait for their machine
-    // (appremotemore.cpp) More for other machines: the room left on its
-    // disk (df, quota) looked at as it connects; Slurm's interactive
-    // allocation, in a terminal; files carried between this machine and
-    // another (dropped on the tree, or "Download…").
-    void remote_room_check(const std::string& host);
-    void slurm_salloc();
-    bool remote_drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
-    void remote_upload(const std::string& from, const std::string& dir);
-    void remote_download();
     std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
-    std::vector<std::string> room_said_;  // (tests) what the room check said
     // (appforward.cpp) The Ports tab: every port reached, and those listening
     // on the project's machine; new ones found there offered as they come.
     // (appdebug.cpp) A bundle of the debug session's state for sharing.
     void debug_bundle();
-    // A copy of a file saved on another machine, or on this one from another
-    // ("Save a copy on…"): read and written on a thread of its own, and said.
-    // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
-    void copy_pick(bool here);
-    void copy_file(const std::string& from, const std::string& to);
-    void copy_sync();
-    std::mutex copy_mu_;
-    std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
-    std::atomic<int> copies_{0};                          // copies on their way
     // A thread of the copies' kind (a copy, a folder tab read or changed, a
     // machine's room looked at), kept until it ends: those that have are
     // let go as the next starts, and all are stopped and joined as blit
@@ -1736,34 +1697,10 @@ private:
         std::shared_ptr<std::atomic<bool>> ended;
         std::jthread thread;
     };
-    std::vector<CopyThread> copy_threads_;  // (after main_ and copy_said_, which they write to: joined before those go)
-    std::string remote_log_text() const;
+    std::vector<CopyThread> copy_threads_;  // (after main_, which they post to: joined before it goes)
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
     bool remote_quit_jobs();
-    void remote_stop_agent();  // the agent on the front tab's machine stopped, with all it runs (asked first)
-    // Saving one: the text as it is, written there on a thread of its own
-    // while typing goes on; closing its tab, or quitting, waits for that in a
-    // box that says so (true: it waits; Esc calls the close or quit off).
-    void remote_save(Doc& d, bool over = false);  // (over: written even if it has changed there since it was read)
-    void remote_compare(const Doc& d);           // read there for "Compare with disk"
-    bool remote_saving(u64 doc) const;       // a save of it is under way
-    bool remote_saving_all(const Doc& d) const;  // and nothing but that has changed it
-    void remote_saved();
-    void remote_forget(u64 doc);  // its text is about to go: a save of it takes its own copy first
-    bool remote_hold_close(size_t i);
-    bool remote_hold_quit(bool asked);
-    void remote_hold_box(u8 what, u64 doc);
-    // A folder there, for the box that opens files: true with its entries,
-    // false while they are on their way (find_remote_ready() is called when they come).
-    bool remote_listing(const std::string& dir, std::vector<RemoteEntry>* out);
-    bool remote_listing_busy() const;
-    // An errand to another machine for the main thread (a file looked for
-    // there, a report read back), run on a thread of its own in the order
-    // asked: `work` returns what the main thread then does (remote_sync).
-    void remote_errand(RemoteErrand work);
-    std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
-    void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     bool panel_busy() const;  // (apppanel.cpp) the file tree is reading folders, or changing another machine's files
     // Archives as folders (apparchive.cpp): a file of one opened (taken out
     // to the cache first), and all of one taken out to a folder asked for,
@@ -2360,6 +2297,7 @@ private:
     TableFeature& tables();
     InstanceFeature& instances();
     ShareFeature& sharing();
+    RemoteFeature& remote();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3354,7 +3292,10 @@ private:
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
-    std::shared_ptr<RemoteUi> remote_;
+    struct RemoteGone {  // (the files on other machines let go here, with their connections: before the documents, whose text a save there reads, and before profiling's recordings there)
+        App* app;
+        ~RemoteGone();
+    } remote_gone_{this};
     // Saving as root (appdesktop.cpp): the file in front written by pkexec,
     // sudo or a Mac's administrator prompt, on a thread; and the system's
     // own dialogs for opening and saving (files.native_dialogs).

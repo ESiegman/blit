@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "applibrary.hpp"
 #include "appnumber.hpp"
 #include "builds.hpp"
@@ -668,7 +669,7 @@ void App::vim_after(u32 result) {
                 }
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
                 else save_key();           // (:w: formatted first without waiting, with format.on_save)
-                if (q.then_close && (!pane_->doc->ed.modified() || remote_saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
+                if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
                 else if (q.then_close && (pane_->doc->disk_moved || (!is_remote(pane_->doc->ed.path) && file_read_only(full_path(pane_->doc->ed.path)) && read_only_writable(full_path(pane_->doc->ed.path))))) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk, or the read-only file written)
                 break;
             }

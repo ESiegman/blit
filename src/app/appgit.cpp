@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "apppdf.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
@@ -755,7 +756,7 @@ void App::reload_changed() {
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (d->ed.path.empty() || d->read_only) continue;
             if (is_remote(d->ed.path)) {  // (another machine's: looked at on a thread, read again there if it changed)
-                remote_load(*d, true);
+                remote().load(*d, true);
                 continue;
             }
             const i64 stamp = stamp_of(d->ed.path);
@@ -903,7 +904,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     }
     stop_syntax();
     git_->forget(d.id);
-    remote_forget(d.id);
+    remote().forget(d.id);
     d.measurer = {};
     d.disk_moved = false;  // (what is on disk is what it has now)
     std::string err;

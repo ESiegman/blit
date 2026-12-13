@@ -123,6 +123,7 @@
 #include "appprofile.hpp"
 #include "appinstance.hpp"
 #include "appshare.hpp"
+#include "appremote.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -138,6 +139,9 @@
 #include "timingpaths.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
+#include "mlx.hpp"
+#include "notebook.hpp"
+#include "serialtab.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
@@ -371,7 +375,7 @@ struct App::Lent final : AppCore {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs_open(title, std::move(markdown), url); }
-    void open_waves(const std::string& path) override { app.wave_open(path); }
+    void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
@@ -493,11 +497,7 @@ struct App::Lent final : AppCore {
             app.scroll_to_cursor();
         }
     }
-    bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override {
-        if (!app.remote_) return false;
-        app.remote_errand(std::move(work));
-        return true;
-    }
+    bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override { return app.remote().errand(std::move(work)); }
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
@@ -678,7 +678,7 @@ struct App::Lent final : AppCore {
     bool build_first_busy() override { return app.build_first_busy(); }
     bool build_wait() override { return app.build_wait(); }
     void build_read(const std::string& path) override { app.build_read(path); }
-    void open_table_file(const std::string& path) override { app.tables().open(path); }
+    void open_table_file(const std::string& path, Pane* in, size_t in_at, std::string* bytes) override { app.tables().open(path, in, in_at, bytes); }
     void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
@@ -1207,6 +1207,99 @@ struct App::Lent final : AppCore {
         return true;
     }
     Doc* new_doc_end() override { return app.add_doc(app.pane_->docs.size()); }
+    void remote_news() override { ++app.remote_gen_; }
+    void file_came(Pane* split, Doc& d, bool fresh) override { app.remote_opened(*split, d, fresh); }
+    void cells_load(Doc& d, const std::string& path) override {
+        if (is_notebook_path(path)) app.notebooks().load(d);
+        if (is_mlx_path(path) || is_mlapp_path(path)) app.matlab().mlx_load(d);
+    }
+    void notebook_beside(Pane* split, Doc& d) override {
+        if (!d.nb || split->doc != &d || app.restoring_) return;
+        Pane* const focused = app.pane_;
+        app.pane_ = split;
+        app.md_open();
+        app.focus_pane(focused);
+    }
+    void folder_shown(const std::string& path) override {
+        if (!app.project_open(path) && !app.panel_px()) app.panel_toggle();
+    }
+    bool session_dropped(u64 doc, const std::string& why) override { return app.session_dropped(doc, why); }
+    void disk_compare_show(u64 doc, std::string_view disk) override { app.disk_compare_show(doc, disk); }
+    void disk_changed_under(Doc& d) override { app.disk_changed_under(d); }
+    std::string nb_json(Doc& d) override { return app.notebooks().json_of(d); }
+    void tab_close_in(Pane* in, size_t at) override {
+        Pane* const focused = app.pane_;
+        app.pane_ = in;
+        app.tab_close(at, true);
+        app.pane_ = focused;
+    }
+    bool tab_close_at(Pane* in, size_t at, bool force) override {
+        app.focus_pane(in);
+        return app.tab_close(at, force);
+    }
+    void save_conflict(u64 doc, bool then_close, bool then_quit) override {
+        if (then_close) {
+            app.find_drop_script();
+            app.close_after_ask_ = doc;
+        } else if (then_quit) {
+            app.quit_after_ask_ = true;
+        }
+        app.save_ask(doc, true);
+    }
+    void saves_done(bool quit, bool asked, u64 doc) override {
+        app.find_drop_script();
+        if (app.quit_after_ask_) {
+            app.save_ask_next();  // (a save found its file changed there: asked about first, and quitting goes on after)
+        } else if (quit && !asked) {
+            app.running_ = false;
+        } else if (quit) {
+            app.request_quit();
+        } else {
+            Pane* where = nullptr;
+            size_t at = 0;
+            if (!app.find_doc(doc, &where, &at)) return;
+            app.focus_pane(where);
+            app.tab_close(at);  // (asking about what was typed since, if anything was)
+        }
+    }
+    void quit_now() override { app.running_ = false; }
+    void quit_called_off() override { app.quit_after_ask_ = false; }
+    void doc_named_back(Doc& d, const std::string& path) override {
+        if (app.lsp_doc_ == &d) app.stop_lsp();
+        d.ed.path = path;
+        app.lsp_pending_ = true;
+    }
+    void doc_written(Doc& d, const std::string& path) override {
+        if (app.lsp_doc_ == &d && app.lsp_->attached()) app.lsp_->did_save();
+        else if (&d == app.pane_->doc) app.lsp_pending_ = true;  // (a new file has a name now: a server can have it)
+        if (app.cfg_.git) app.git_->refresh();  // git has something new to say about it
+        if (app.script_) app.script_write(true, d.id);
+        // (As a save here does: the run configurations read again, a build
+        // file's tabs following, once it is written there.)
+        if (path.ends_with(kRunConfigs)) app.build_changed();
+        app.project_files_check(path);
+    }
+    u64 question_shown() override { return app.find_ask_id(); }
+    void question_drop() override { app.find_drop_ask(); }
+    void question_ask(const RemoteAsk& a) override { app.find_ask(a); }
+    void find_listed() override { app.find_remote_ready(); }
+    void ask_copy_to(const std::string& typed, const std::string& from, bool here) override {
+        app.find_open(App::kFindSave, typed);
+        app.find_copy_for(from, here);
+    }
+    std::vector<std::string> serial_hosts() override {
+        std::vector<std::string> out;
+        for (const auto& [d, s] : app.term_serials()) out.push_back(s->id().host);
+        return out;
+    }
+    void servers_forget_failed(const std::string& suffix) override { app.lsp_forget_failed(suffix); }
+    void servers_due() override { app.lsp_pending_ = true; }
+    void kernels_check() override { app.notebooks().connections(); }
+    void ports_watch() override { app.forwards().ports_watch(); }
+    std::string panel_folder_at(float x, float y) override { return app.panel_folder_at(x, y); }
+    std::string panel_chosen() override { return app.panel_has_keyboard() ? app.panel_selected() : std::string(); }
+    std::string kept_file(const char* name) override { return app.kept_file(name); }
+    void thread_apart(std::function<void(std::stop_token)> work) override { app.copy_thread(std::move(work)); }
 };
 
 struct App::Features {
@@ -1326,6 +1419,7 @@ struct App::Features {
     PdfFeature pdfs{core};
     TableFeature tables{core};
     InstanceFeature instances{core};
+    RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1451,6 +1545,11 @@ PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
+RemoteFeature& App::remote() { return features().remote; }
+
+App::RemoteGone::~RemoteGone() {
+    if (app->features_) app->features_->remote.gone();
+}
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();
@@ -1481,6 +1580,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "profile") return features_->profiling.prof_busy();
     if (which == "pdfs") return features_->pdfs.busy();
     if (which == "tables") return features_->tables.busy();
+    if (which == "remote") return features_->remote.busy();
+    if (which == "remote listing") return features_->remote.listing_busy();
     return false;
 }
 

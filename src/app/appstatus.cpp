@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appshare.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
@@ -390,7 +391,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             {
                 const std::string& own = d.term ? TermTabs::folder(*d.term) : ed.path;
                 std::string host, there;
-                if (split_remote(own, &host, &there) || (own.empty() && ((root && split_remote(*root, &host, &there)) || !(host = remote_unreached()).empty()))) {
+                if (split_remote(own, &host, &there) || (own.empty() && ((root && split_remote(*root, &host, &there)) || !(host = remote().unreached()).empty()))) {
                     std::shared_ptr<Remote> r;
                     for (const std::shared_ptr<Remote>& c : Remote::all())
                         if (c->host() == host) r = c;
@@ -400,7 +401,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     s.action = kNone;
                     s.icon = static_cast<u32>(std::strlen(icon));
                     if (s.icon) s.ui_icon = static_cast<int>(UiIcon::kServer), s.skip = s.icon;
-                    if (float rgb[3]; host_rgb(host, rgb)) {  // (its own colour behind its name, as behind its tabs' icons)
+                    if (float rgb[3]; remote().host_rgb(host, rgb)) {  // (its own colour behind its name, as behind its tabs' icons)
                         s.tone = kToneHost;
                         u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
                     }
@@ -521,9 +522,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const std::string how = coming ? count_text(coming->done >> 20) + " of " + count_text((coming->total + (1u << 20) - 1) >> 20) + " MB\xE2\x80\xA6" : std::string();
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
-                else if (remote_saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
+                else if (remote().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
-                else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
+                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
@@ -814,7 +815,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                     if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) prs().tab(n);
                 }
                 else if (s.action == kProblemsTab) panel_show_problems();
-                else if (s.action == kReconnect) remote_reconnect();
+                else if (s.action == kReconnect) remote().reconnect();
                 else if (s.action == kSettings) settings_open();
                 else if (s.action == kGoLine) find_open(kFindNames, ":");  // (Go to file's ":120")
                 else if (s.action == kIndent) status_pick(0);

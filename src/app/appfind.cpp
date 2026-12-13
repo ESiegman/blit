@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appworkset.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
@@ -2458,7 +2459,7 @@ void App::find_close(bool chosen) {
             const int mode = std::exchange(f.back_mode, -1);
             find_open(mode, std::exchange(f.back_typed, {}));
         }
-        remote_asks();  // (another question, if there is one)
+        remote().asks();  // (another question, if there is one)
         return;
     }
     // (what Reopen the last finder opens again: the finders that look for
@@ -2496,7 +2497,7 @@ void App::find_close(bool chosen) {
     f.on_side = nullptr;
     f.into_pane = 0;
     if (auto back = std::exchange(f.cancelled, nullptr); back && !chosen) back();  // (Esc: what was tried out is put back)
-    remote_asks();  // (a question ssh asked while this box was open)
+    remote().asks();  // (a question ssh asked while this box was open)
 }
 
 // What is typed has changed: ask the worker again, or list the folder again.
@@ -2726,7 +2727,7 @@ void App::find_query() {
             }
             for (std::string& h : rest) f.listing.push_back({std::move(h), true, Find::Entry::kPlain, 0});
         } else if (is_remote(f.dir)) {  // a folder on another machine: listed on a thread, and here when it has been (see find_remote_ready)
-            if (remote_listing(f.dir, &list))
+            if (remote().listing(f.dir, &list))
                 for (RemoteEntry& e : list) f.listing.push_back({std::move(e.name), e.dir, Find::Entry::kPlain, 0});
             else f.listed.clear();
         } else if (DIR* d = ::opendir(f.dir.c_str())) {
@@ -2860,7 +2861,7 @@ void App::save_named(const std::string& path, u64 doc) {
         lsp_pending_ = true;
         return;
     }
-    if (!d->ed.modified() || remote_saving(doc)) {  // (to another machine: closing and quitting wait for it)
+    if (!d->ed.modified() || remote().saving(doc)) {  // (to another machine: closing and quitting wait for it)
         if (closing) tab_close(at);
         if (quitting) request_quit();  // on to the next unsaved file, or out
     }
@@ -2916,9 +2917,9 @@ void App::find_accept() {
         if (keep && !f.typed.empty()) {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
-                if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = ask_key(a.program, a.host, a.prompt);
+                if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = RemoteFeature::ask_key(a.program, a.host, a.prompt);
             if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
-            else if (!key.empty() && f.ask_program) ask_kept(key, true);
+            else if (!key.empty() && f.ask_program) remote().ask_kept(key, true);
         }
         Remote::answer(id, &f.typed);
         find_close(true);
@@ -3063,7 +3064,7 @@ void App::find_accept() {
         const u64 doc = f.save_doc;
         const std::string from = f.copy_from;
         find_close(true);
-        if (!from.empty()) return copy_file(from, path);
+        if (!from.empty()) return remote().copy_file(from, path);
         save_named(path, doc);
     }
 }
@@ -3639,7 +3640,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         } else if (f.mode == kFindAll && !f.query.empty()) {  // (what was found, its headings left out)
             const size_t hits = static_cast<size_t>(std::ranges::count_if(f.near, [](const Find::Near& e) { return e.heading.empty(); }));
             count = hits ? std::to_string(hits) + " found" : std::string();
-        } else if (path && f.listed != f.dir && remote_listing_busy()) {
+        } else if (path && f.listed != f.dir && remote().listing_busy()) {
             count = "Listing\xE2\x80\xA6";  // (a folder on another machine, on its way)
         }
         if (going && !count.empty()) count += "\xE2\x80\xA6";
@@ -3730,7 +3731,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                         : !f.shown->note.empty()                                                  ? f.shown->note
                                                                                                   : "No line has " + quoted;
             } else if (path) {
-                empty = f.listed != f.dir && remote_listing_busy() ? "Listing\xE2\x80\xA6"
+                empty = f.listed != f.dir && remote().listing_busy() ? "Listing\xE2\x80\xA6"
                         : f.dir == "ssh://"                        ? "Type user@host, or a Host ~/.ssh/config names"
                                                                    : "Nothing here by that name";
             } else if (f.mode == kFindCommand) {
@@ -4342,8 +4343,8 @@ void App::find_remote_ready() {
 void App::find_settle(bool listing, u64 limit_ms) {
     // (A folder on another machine is listed on the connection's thread:
     // its listing too, when asked.)
-    settle_until([&] { return !find_busy() && !(listing && remote_listing_busy()); }, limit_ms);
-    if (listing) remote_sync();
+    settle_until([&] { return !find_busy() && !(listing && remote().listing_busy()); }, limit_ms);
+    if (listing) remote().sync();
     find_sync();
 }
 

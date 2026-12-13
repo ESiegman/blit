@@ -37,6 +37,13 @@
 // filled again, init.lua's words for an instruction, CMake's clangd
 // command, a place in the file in front shown.
 //
+// For the files a later `blit` hands over, a shared session and other
+// machines' files: a script's ask answered, the window raised, the
+// clipboard, a tab found by its split and place and closed there, a file
+// come from another machine put in its tab, saves there and what waits for
+// them (closing a tab, quitting), ssh's questions in the box, the tree's
+// folder at a point, a thread of its own.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -90,6 +97,7 @@ struct PyFound;
 struct MatlabSaid;      // (matlabsession.hpp)
 struct InspectRemote;   // (inspect.hpp)
 struct InstanceAsk;     // (instance.hpp)
+struct RemoteAsk;       // (remote.hpp)
 struct CompletionItem;  // (lsp.hpp)
 struct GitStatus;       // (git.hpp)
 struct GitCommit;
@@ -314,7 +322,7 @@ public:
     // a dump's waves; a picture; one of `items` chosen by the user (-1:
     // none).
     virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
-    virtual void open_waves(const std::string& path) = 0;
+    virtual void open_waves(const std::string& path, Pane* in = nullptr, size_t in_at = 0) = 0;
     virtual void open_trace(const std::string& path) = 0;
     // A dump that is being written shown in the Waves tab (front: brought
     // to the front; again: read anew if it is open), and read again as it
@@ -651,7 +659,7 @@ public:
     // tab; a profile shown in the Profile tab; a core dump debugged with its
     // program; the optimisation remarks read, kept for the Inspector.
     virtual void build_read(const std::string& path) = 0;
-    virtual void open_table_file(const std::string& path) = 0;
+    virtual void open_table_file(const std::string& path, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr) = 0;
     virtual void take_profile(std::shared_ptr<Profile> p) = 0;
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
     virtual void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) = 0;
@@ -1156,6 +1164,81 @@ public:
     virtual bool tab_at_line(u64 id, u64 top) = 0;
     virtual bool reread_only(u64 id, const std::string& text) = 0;
     virtual Doc* new_doc_end() = 0;
+
+    // For files on other machines (appremote.cpp): the status bar's word on
+    // the connections and the files on their way drawn anew; a file come
+    // from there put in its tab in `split` as an opened file is (its line
+    // gone to, its colours, its server, the session's place in it, the
+    // recent files, the scripts told; fresh: a new file, not there yet); a
+    // notebook's or a live script's file read: its script made (path: its
+    // file); a notebook just come drawn beside its tab in `split` (the
+    // keyboard staying where it is), if it is in front there and no session
+    // is being restored; a folder there opened to work in, the file tree
+    // shown; what was asked of a file there and has no answer yet told that
+    // it cannot be had (a session's tab: false, it goes quietly; why: ""
+    // not there); a file's text as it is on disk there compared with the
+    // tab's; a file changed on disk under its own changes (a notice, the
+    // next save asks).
+    virtual void remote_news() = 0;
+    virtual void file_came(Pane* split, Doc& d, bool fresh) = 0;
+    virtual void cells_load(Doc& d, const std::string& path) = 0;
+    virtual void notebook_beside(Pane* split, Doc& d) = 0;
+    virtual void folder_shown(const std::string& path) = 0;
+    virtual bool session_dropped(u64 doc, const std::string& why) = 0;
+    virtual void disk_compare_show(u64 doc, std::string_view disk) = 0;
+    virtual void disk_changed_under(Doc& d) = 0;
+    // A notebook's text as its file (.ipynb) has it.
+    virtual std::string nb_json(Doc& d) = 0;
+    // A tab closed by its split and place: without asking, the keyboard left
+    // where it is; or with the keyboard given to its split first, asking
+    // about its changes unless `force` (false: it stays).
+    virtual void tab_close_in(Pane* in, size_t at) = 0;
+    virtual bool tab_close_at(Pane* in, size_t at, bool force) = 0;
+    // Saves there and what waits for them: a save that found its file
+    // changed there asked about (save over it, or compare), the tab then
+    // closed (then_close) or quitting going on (then_quit) once it is
+    // answered; what waited for saves going on once they are written, the
+    // box that said so closed (quitting, `asked`: what is still not saved
+    // asked about first; else the tab `doc` closed, its changes since asked
+    // about); blit quitting at once; quitting that waited on the box called
+    // off; a Save as that failed (the tab named `path` again, its language
+    // server following); what a save here sets going, for a file written
+    // there (`path`; its server told, git, the scripts' BufWritePost, the
+    // run configurations and the project's files read again).
+    virtual void save_conflict(u64 doc, bool then_close, bool then_quit) = 0;
+    virtual void saves_done(bool quit, bool asked, u64 doc) = 0;
+    virtual void quit_now() = 0;
+    virtual void quit_called_off() = 0;
+    virtual void doc_named_back(Doc& d, const std::string& path) = 0;
+    virtual void doc_written(Doc& d, const std::string& path) = 0;
+    // ssh's question in the box: the one shown (0: none), the box's taken
+    // down, one asked (hidden as it is typed if it is secret).
+    virtual u64 question_shown() = 0;
+    virtual void question_drop() = 0;
+    virtual void question_ask(const RemoteAsk& a) = 0;
+    // The box that opens files told that a folder there has been listed; the
+    // box that saves opened at `typed` for a copy of `from` (here: on this
+    // machine); the machines the serial tabs' ports are on ("": this one).
+    virtual void find_listed() = 0;
+    virtual void ask_copy_to(const std::string& typed, const std::string& from, bool here) = 0;
+    virtual std::vector<std::string> serial_hosts() = 0;
+    // A connection come up: the language servers that failed on its machine
+    // (their names end in `suffix`) may be tried again, and are, with the
+    // files, when the next frame has been drawn (servers_due); the notebooks'
+    // kernels looked at (one that went with a connection, said); the
+    // project's machine's listening ports watched.
+    virtual void servers_forget_failed(const std::string& suffix) = 0;
+    virtual void servers_due() = 0;
+    virtual void kernels_check() = 0;
+    virtual void ports_watch() = 0;
+    // The tree's folder at a point of the window ("": not on the Files
+    // tab); the file or folder chosen in the tree while it has the keyboard
+    // ("": none); a file of blit's own beside `recent` ("": this run keeps
+    // none); work on a thread of its own, stopped and joined as blit goes.
+    virtual std::string panel_folder_at(float x, float y) = 0;
+    virtual std::string panel_chosen() = 0;
+    virtual std::string kept_file(const char* name) = 0;
+    virtual void thread_apart(std::function<void(std::stop_token)> work) = 0;
 };
 
 }  // namespace blit
