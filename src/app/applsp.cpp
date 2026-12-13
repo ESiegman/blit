@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdocs.hpp"
 #include "appasm.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1087,7 +1088,7 @@ void App::sync_lsp() {
             a.hover_open = true;
             dirty_ = true;
         } else if (a.hover_at_cursor && !a.hover_open && pane_->doc->ed.cursor() == a.hover_off) {
-            docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
+            docs().lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
         }
     }
     if (news & Lsp::kSignature) {
@@ -1961,7 +1962,7 @@ void App::lsp_outline() {
     Assist& a = *assist_;
     if (!lsp_->ready() || lsp_doc_ != pane_->doc || !lsp_->can_outline()) {
         // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
-        if (fpga_reports().outline() || markdown_outline() || ldscript_outline()) return;
+        if (fpga_reports().outline() || docs().markdown_outline() || ldscript_outline()) return;
         Doc& d = *pane_->doc;
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
@@ -3034,7 +3035,7 @@ void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     const std::vector<std::string> number = number_tools().hover(off);  // (a number literal: its value in every base)
     if (at_cursor && number.empty() && !lsp_->ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true) && ldscript_hover(off).empty() && !pins().xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
-        if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
+        if (docs().lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, *lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
     }
@@ -3167,7 +3168,7 @@ bool App::hover_to_docs() {
     if (!a.hover_open || !a.hover_at_cursor || a.hover_off != pane_->doc->ed.cursor() || lsp_->hover_markdown().empty()) return false;
     const std::string word = a.hover_w1 > a.hover_w0 ? pane_->doc->ed.buf.text(a.hover_w0, a.hover_w1 - a.hover_w0) : std::string();
     lsp_close(kPopHover);
-    docs_from_hover(word);
+    docs().from_hover(word, lsp_->hover_markdown());
     return true;
 }
 
@@ -3735,7 +3736,7 @@ void App::lsp_link(u64 offset, std::string word, bool click) {
 // tab (at its line, if it names one).
 void App::link_follow(const LspLink& l) {
     if (!l.url.empty()) {
-        open_link(l.url);
+        docs().open_link(l.url);
         return;
     }
     if (!l.at.valid()) {
@@ -3790,7 +3791,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
             return;
         }
     }
-    open_link(word.starts_with("www.") ? "https://" + word : word);
+    docs().open_link(word.starts_with("www.") ? "https://" + word : word);
 }
 
 void App::open_url(const std::string& url) {

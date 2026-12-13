@@ -411,7 +411,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdiag.cpp`: What blit says about itself
 - `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
-- `appdocs.cpp`: The Docs tab: documentation read in blit, as Markdown in a tab of its own to the right (one for the window)
+- `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.

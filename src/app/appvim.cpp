@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdocs.hpp"
 #include "applibrary.hpp"
 #include "appnumber.hpp"
 #include "builds.hpp"
@@ -803,7 +804,7 @@ void App::vim_after(u32 result) {
                 else goto_definition();  // (which says why there is nobody to ask)
                 break;
             case VimRequest::kHover:  // (K: in the Docs tab, the man page named; a second K on the same place, the hover there)
-                if (!docs_k() && !hover_to_docs() && !doc_library().k()) show_hover(pane_->doc->ed.cursor(), true);
+                if (!docs().k() && !hover_to_docs() && !doc_library().k()) show_hover(pane_->doc->ed.cursor(), true);
                 break;
             case VimRequest::kLink: lsp_link(pane_->doc->ed.cursor(), q.arg, false); break;
             case VimRequest::kReferences: lsp_references(); break;

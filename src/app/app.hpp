@@ -47,7 +47,6 @@
 
 namespace blit {
 
-std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
@@ -169,6 +168,7 @@ class PdfFeature;
 class TableFeature;
 class DiredFeature;
 class HistoryFeature;
+class DocsFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1051,41 +1051,8 @@ private:
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
-    // The Docs tab (appdocs.cpp): hover and man pages, a history of pages.
-    // (docs_markdown, a free function: Markdown made easy to read as text.)
-    Doc* docs_tab(bool make);
-    void docs_show(Doc& d);
-    void docs_replace(const std::string& title, std::string markdown);  // (an open page made again, unfocused)
-    void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
-    bool docs_key(const SDL_KeyboardEvent& k);
-    void docs_from_hover(const std::string& word);
-    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
-    bool docs_k();
-    bool hover_to_docs();
+    bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
-    void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
-    void pydoc_open(const std::string& name);
-    void docs_search();
-    void docs_url(const std::string& url, bool known_host = false);
-    bool sphinx_lookup(const std::string& name);
-    std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
-    void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
-    bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
-    void man_done();  // (Wake::kDocs)
-    bool man_busy() const;
-    bool markdown_outline();
-    struct ManJob;
-    void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
-    std::vector<std::shared_ptr<ManJob>> man_jobs_;
-    // "Search the documentation": what each row of its list opens (the
-    // DevDocs sets', the docsets' entries, then the man pages), once read.
-    struct DocsChoice {
-        std::vector<std::string> names;
-        std::vector<std::pair<std::string, std::string>> sets;
-        std::vector<std::pair<size_t, std::string>> docsets;
-    };
-    std::shared_ptr<DocsChoice> docs_choice_;
-    std::string man_host_;  // (where the Docs tab's last man page came from)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();
@@ -2369,6 +2336,7 @@ private:
     TableFeature& tables();
     DiredFeature& dired();
     HistoryFeature& history();
+    DocsFeature& docs();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

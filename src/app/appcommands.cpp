@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appdired.hpp"
 #include "appprofile.hpp"
@@ -904,7 +905,7 @@ void App::commands_create() {
     own("Show the machine", {}, [this] { machine().choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
-    own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
+    own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
@@ -958,10 +959,10 @@ void App::commands_create() {
     own("Show the files the language servers could not read", {}, [this] { index_failures_show(); });
     own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->ed.path); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
-        find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
+        find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { docs().man_open(name); });
     });
     own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
-        find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs_url(url); });
+        find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
     });
     own("Show the hover in the Docs tab", {}, [this] {
         if (!hover_to_docs()) notify("No hover open at the cursor", 1);

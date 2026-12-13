@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appdired.hpp"
 #include "appprofile.hpp"
@@ -2695,7 +2696,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
                 packs().done();
-                man_done();
+                docs().man_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
@@ -3007,7 +3008,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
-        if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
+        if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
@@ -3601,7 +3602,7 @@ std::vector<std::string> App::busy_now() const {
     add(project_busy(), "project");
     add(feature_busy("profile"), "profile");
     add(feature_busy("design there"), "design there");
-    add(man_busy(), "man page");
+    add(feature_busy("man page"), "man page");
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");

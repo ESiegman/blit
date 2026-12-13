@@ -1142,6 +1142,27 @@ public:
     // A tab shown in its split, the keyboard staying where it is (its place in
     // the tab bar shown even if it is in front already).
     virtual void tab_revealed(u64 id) = 0;
+    // The Docs tab's (appdocs.hpp): a document given a language as the
+    // status bar gives one, in its own split, its view there back at its top
+    // if it is in front (a new page in it); a link of the document library's
+    // opened (DOCID#page=N; false: it is not one); a DevDocs set's page
+    // opened, a name looked up in the sets named (false: none has it), their
+    // entries listed (each one's set and path in *where); the same of Dash's
+    // and Zeal's docsets; a name's value in a notebook's kernel shown as its
+    // help (false: none there); a list to choose from whose rows come later
+    // (find_set_items()), what is typed filtering them (`typed` told it);
+    // the box at the top closed (chosen: as a choice closes it).
+    virtual void page_language(Doc& d, const std::string& lang) = 0;
+    virtual bool library_link(const std::string& url) = 0;
+    virtual bool devdocs_open(const std::string& slug, const std::string& path) = 0;
+    virtual bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) = 0;
+    virtual void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) = 0;
+    virtual bool docset_open(size_t set, const std::string& path) = 0;
+    virtual bool docset_lookup(const std::string& name) = 0;
+    virtual void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) = 0;
+    virtual bool nb_help_value(Doc& d, const std::string& expr) = 0;
+    virtual void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
+    virtual void find_close(bool chosen) = 0;
 };
 
 }  // namespace blit
