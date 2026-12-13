@@ -318,6 +318,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
 - `archmodel.cpp, archmodel.hpp`: A project's shape, read from its files and its history (apparch.cpp shows it)
+- `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
@@ -432,7 +433,6 @@ not compiled on this system (another platform's), the agent's own, or headers al
 - `arraycmp.cpp, arraycmp.hpp`: Two arrays compared numerically, as numpy.allclose would and more
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
-- `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a page
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
