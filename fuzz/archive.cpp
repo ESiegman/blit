@@ -11,7 +11,7 @@
 // (Taking an archive out into a folder is not fuzzed: what writes files,
 // stood in for here rather than fsio.cpp and all it takes.)
 bool blit::fs_mkdirs(const std::string&, std::string*) { return false; }
-bool blit::fs_write(const std::string&, std::string_view, std::string*) { return false; }
+bool blit::fs_write(const std::string&, std::string_view, std::string*, unsigned) { return false; }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size < 1) return 0;
