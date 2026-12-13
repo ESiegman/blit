@@ -1530,7 +1530,7 @@ def test_the_agents_for_boards(t):
     t.init(INIT)
     ran = 0
     for platform, image, machine, name in boards:
-        if not os.path.exists(os.path.join(t.here, "..", "src", "agent", "bin", "blit-agent-linux-" + name)):
+        if not os.path.exists(os.path.join(t.here, "..", "agents", "bin", "blit-agent-linux-" + name)):
             continue
         if subprocess.run(["docker", "image", "inspect", "--platform", platform, image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
             continue
