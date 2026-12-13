@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apphistory.hpp"
 #include "appdired.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -975,7 +976,7 @@ void App::commands_create() {
     own("Distraction-free mode (on or off)", {}, [this] { focus_toggle(kFocusPlain); });
     own("Presentation mode (on or off)", {}, [this] { focus_toggle(kFocusShow); });
     own("Soft wrap (on or off)", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
-    own("Show the file's local history", {}, [this] { history_show(); });
+    own("Show the file's local history", {}, [this] { history().show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
     own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });

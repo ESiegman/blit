@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apphistory.hpp"
 #include "appdired.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -1313,12 +1314,12 @@ bool App::save() {
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
-        history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
-        history_saved(*pane_->doc);
+        history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
+        history().saved(*pane_->doc);
         remote_save(*pane_->doc, over);
         return true;
     }
-    history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
+    history().before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
     std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
@@ -1354,7 +1355,7 @@ bool App::save() {
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
-        history_saved(*pane_->doc);  // (a version kept in its local history)
+        history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
     }
@@ -2110,7 +2111,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lens_marks(fd);     // how many references each definition on show has
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
-        history_tick();     // (typed in for a while: a version of it kept)
+        history().tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
     }
     spelling().marks(fd);    // words not known, underlined

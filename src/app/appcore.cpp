@@ -9,6 +9,7 @@
 #include "appcore.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
+#include "apphistory.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
@@ -1176,6 +1177,15 @@ struct App::Lent final : AppCore {
     }
     Doc* edit_doc(const std::string& path) override { return app.lsp_edit_doc(path); }
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
+    void tab_revealed(u64 id) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &where, &at)) return;
+        Pane* const keys = app.pane_;
+        app.pane_ = where;
+        app.tab_show(at);
+        app.pane_ = keys;
+    }
     bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
 };
 
@@ -1295,6 +1305,7 @@ struct App::Features {
     PdfFeature pdfs{core};
     TableFeature tables{core};
     DiredFeature dired{core};
+    HistoryFeature local_history{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1419,6 +1430,7 @@ MachineFeature& App::machine() { return features().machine; }
 PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
 DiredFeature& App::dired() { return features().dired; }
+HistoryFeature& App::history() { return features().local_history; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();

@@ -168,6 +168,7 @@ class MachineFeature;
 class PdfFeature;
 class TableFeature;
 class DiredFeature;
+class HistoryFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -762,7 +763,7 @@ private:
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
     void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
-    void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
+    void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
     void request_quit();
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
@@ -1295,15 +1296,6 @@ private:
     u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
-    // Local history (apphistory.cpp).
-    std::string history_folder(const Doc& d) const;
-    bool history_wanted(const Doc& d) const;
-    u64 history_written() const;  // versions written to the local history so far, this session
-    void history_keep_doc(Doc& d, bool saved, std::string text);
-    void history_before_save(Doc& d);
-    void history_saved(Doc& d);
-    void history_tick();
-    void history_show();
     // The clipboard (appclip.cpp): what is copied is kept in its history
     // (a list to paste from), on Linux the PRIMARY selection follows what is
     // selected and the middle button pastes it, and at quit the clipboard is
@@ -1347,12 +1339,6 @@ private:
     void undo_restore(Doc& d);
     void undo_tree_show();
     void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
-    void history_try(int i);
-    void history_close_tab();
-    void history_put_back(int i);
-    std::string history_dump();
-    std::shared_ptr<struct HistoryWork> history_work_;
-    std::shared_ptr<struct HistoryView> history_view_;
     // Peek (apppeek.cpp).
     void peek_open();
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
@@ -2382,6 +2368,7 @@ private:
     PdfFeature& pdfs();
     TableFeature& tables();
     DiredFeature& dired();
+    HistoryFeature& history();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2895,8 +2882,6 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
     void dock_terminal();
     int dock_tool();
-    void history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);  // (apphistory.cpp)
-    void history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
     bool lab_ready(int kind) const;
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
     bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)

@@ -1,6 +1,8 @@
 // Living on a desktop: saving a file blit's user cannot write (as root, with
 // the system's own way of asking: pkexec, sudo, a Mac's administrator
-// prompt); an input method's text being composed, drawn at the cursor.
+// prompt), or one changed on disk under it or made read-only (asked first,
+// "Compare with disk" showing the two); an input method's text being
+// composed, drawn at the cursor.
 #include <dirent.h>
 #if defined(__linux__)
 #include <dlfcn.h>
@@ -25,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apphistory.hpp"
 #include "appnotebook.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -36,6 +39,7 @@
 #endif
 #include "remote.hpp"
 #include "render.hpp"
+#include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
@@ -206,7 +210,7 @@ void App::save_sudo() {
         ::unlink(tmp.c_str());
         return notify("Save with sudo: the copy could not be written to " + dir);
     }
-    history_before_save(d);
+    history().before_save(d);
     DesktopUi::Done job;
     job.doc = d.id;
     job.path = d.ed.path;
@@ -246,7 +250,7 @@ void App::sudo_done() {
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = file_stamp(d->ed.path);
         d->disk_moved = d->gone = false;
-        history_saved(*d);
+        history().saved(*d);
         if (cfg_.git) git_->refresh();
         if (lsp_doc_ == d && lsp_->attached()) lsp_->did_save();
         if (script_) script_write(true, x.doc);
@@ -868,6 +872,158 @@ void App::a11y_sync() {
 
 void App::a11y_say(const std::string& text, bool urgent) {
     if (a11y_) a11y_->announce(text, urgent);
+}
+
+// ---------------------------------------------------------------- a file changed on disk, or read-only, saved
+
+// A file changed on disk (or on its machine) under a tab with changes of
+// its own: the tab keeps them, a notice says so, and the next save asks
+// first whether to write over what is there now.
+void App::disk_changed_under(Doc& d) {
+    d.disk_moved = true;
+    notify(base_name(d.ed.path) + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
+}
+
+// Saving a file that changed on disk under it: asked in the box (its footer
+// says why), with what is on disk compared on the way if wanted. (wait: a
+// box that is open is not taken; the question waits for it to close, as
+// the second file of Save all waits for the first's answer.) Closing its
+// tab, or quitting, that saved it goes on once it is saved over it, and is
+// called off by anything else (Compare with disk, Esc, or another box).
+void App::save_ask(u64 doc, bool wait) {
+    const Doc* d = find_doc(doc);
+    if (!d) return;
+    if (wait && find_is_open()) {
+        if (std::ranges::find(save_waiting_, doc) == save_waiting_.end()) save_waiting_.push_back(doc);
+        return;
+    }
+    const std::string name = base_name(d->ed.path);
+    auto off = [this, doc] {
+        if (close_after_ask_ == doc) close_after_ask_ = 0;
+        quit_after_ask_ = false;
+    };
+    find_preview_item("Save " + name, {"Save over it", "Compare with disk"}, 0, nullptr, [this, doc, off](int i) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* const now = find_doc(doc, &where, &at);
+        if (!now || i != 0) off();
+        if (!now || i < 0) return;
+        focus_pane(where);
+        tab_show(at);
+        if (i == 1) return disk_compare();
+        now->save_over = true;
+        const bool saved = save();
+        const bool closing = close_after_ask_ == doc;
+        if (closing) close_after_ask_ = 0;
+        if (saved && closing && find_doc(doc, &where, &at)) {  // (a script's handler may have closed it meanwhile)
+            focus_pane(where);
+            tab_close(at);  // (another machine's: once it has been written there)
+        }
+        if (!saved) quit_after_ask_ = false;
+        else if (quit_after_ask_ && !save_asks_waiting()) {  // (the last one asked about: on to what is left, or out)
+            quit_after_ask_ = false;
+            request_quit();
+        }
+    }, off);
+    find_ask_footer(name + " changed on disk since it was read here");
+}
+
+// Saving a file made read-only (no write permission for its owner, or for
+// anyone): asked in the box first. "Save anyway" writes it, keeping its
+// mode; anything else leaves it unsaved (and calls off the close or quit
+// that saved it). Saving all files, or with another box open, it is left
+// unsaved and said.
+void App::save_ask_read_only(u64 doc) {
+    const Doc* d = find_doc(doc);
+    if (!d) return;
+    const std::string name = base_name(d->ed.path);
+    if (saving_all_ || find_is_open()) return notify(name + " is read-only: not saved (:w!, or saving it by itself and choosing Save anyway, writes it)", 1);
+    auto off = [this, doc] {
+        if (close_after_ask_ == doc) close_after_ask_ = 0;
+        quit_after_ask_ = false;
+    };
+    find_preview_item("Save " + name, {"Save anyway", "Leave it unsaved"}, 0, nullptr, [this, doc, off](int i) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* const now = find_doc(doc, &where, &at);
+        if (!now || i != 0) return off();
+        focus_pane(where);
+        tab_show(at);
+        now->save_read_only = true;
+        const bool saved = save();
+        const bool closing = close_after_ask_ == doc;
+        if (closing) close_after_ask_ = 0;
+        if (saved && closing && find_doc(doc, &where, &at)) {
+            focus_pane(where);
+            tab_close(at);
+        }
+        if (!saved) quit_after_ask_ = false;
+    }, off);
+    find_ask_footer(name + " is read-only");
+}
+
+// Whether a file is still waiting to be asked about.
+bool App::save_asks_waiting() {
+    return std::ranges::any_of(save_waiting_, [this](u64 doc) {
+        const Doc* d = find_doc(doc);
+        return d && d->disk_moved && d->ed.modified();
+    });
+}
+
+// The box is free: the next file waiting to be asked about (one closed,
+// saved or no longer changed since is passed over; a quit waiting for the
+// answers goes on when there is none left to ask about).
+void App::save_ask_next() {
+    while (!save_waiting_.empty() && !find_is_open()) {
+        const u64 doc = save_waiting_.front();
+        save_waiting_.erase(save_waiting_.begin());
+        if (const Doc* d = find_doc(doc); d && d->disk_moved && d->ed.modified()) save_ask(doc);
+    }
+    if (quit_after_ask_ && save_waiting_.empty() && !find_is_open()) {
+        quit_after_ask_ = false;
+        request_quit();
+    }
+}
+
+// "Compare with disk": what the file in front has here against what its
+// file has on disk now (another machine's is read there first, on a thread).
+void App::disk_compare() {
+    const Doc& d = *pane_->doc;
+    if (d.ed.path.empty() || d.read_only || d.loading || d.drawn_over()) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
+    if (is_remote(d.ed.path)) return remote_compare(d);  // (shown when it has been read: disk_compare_show)
+    std::string disk;
+    if (!fs_read(d.ed.path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(d.ed.path));
+    disk_compare_show(d.id, disk);
+}
+
+// The comparison, in a tab beside the file (the same one again, if it is still there).
+void App::disk_compare_show(u64 doc, std::string_view disk) {
+    Pane* where = nullptr;
+    size_t at = 0;
+    Doc* src = find_doc(doc, &where, &at);
+    if (!src) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 first = 0;
+    diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
+    std::string host, there;
+    const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
+    Pane* const keep = pane_;
+    pane_ = where;
+    Doc* tab = nullptr;
+    for (size_t i = 0; i < where->docs.size() && !tab; ++i)
+        if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), at = i;
+    if (!tab) {
+        tab = add_doc(++at);
+        tab->title = title;
+        tab->read_only = true;
+    }
+    debug_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    tab_show(at);
+    pane_ = keep;
+    pick_theme();
+    dirty_ = true;
 }
 
 std::string App::a11y_dump() const { return a11y_ ? "on: " + a11y_key_ : "off"; }

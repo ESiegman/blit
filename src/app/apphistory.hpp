@@ -1,0 +1,44 @@
+#pragma once
+// Local history (apphistory.cpp, over history.hpp): a file's text kept at
+// each save and while it is typed in, listed, tried out as a diff against
+// the text now and put back: a feature of its own, through AppCore.
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+struct HistoryEntry;
+struct HistoryWork;
+struct HistoryView;
+
+class HistoryFeature {
+public:
+    explicit HistoryFeature(AppCore& core) : core_(core) {}
+    std::string folder(const Doc& d) const;  // where a file's versions are kept
+    u64 written() const;                     // versions written to the local history so far, this session
+    void before_save(Doc& d);                // (the first save this session: the text on disk kept first)
+    void saved(Doc& d);                      // (a version kept)
+    void tick();                             // (each frame: typed in for a while, a version kept)
+    void show();                             // "Show the file's local history"
+    // From the docked History (appright.cpp): a version's diff in the tab
+    // beside the file, or the version put back.
+    void compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);
+    void restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
+    std::string dump();  // (tests) the versions kept of the file in front
+
+private:
+    bool wanted(const Doc& d) const;
+    void keep_doc(Doc& d, bool saved, std::string text);
+    void try_version(int i);
+    void close_tab();
+    void put_back(int i);
+
+    AppCore& core_;
+    std::shared_ptr<HistoryWork> work_;
+    std::shared_ptr<HistoryView> view_;
+};
+
+}  // namespace blit

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "apphistory.hpp"
 #include "appreport.hpp"
 #include "scripthooks.hpp"
 #include "git.hpp"
@@ -80,7 +81,7 @@ struct App::RightUi {
         return best;
     }
     // History.
-    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history_written() as it was then)
+    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history().written() as it was then)
     std::vector<HistoryEntry> hist;
     int pv_for = -1;
     std::string pv_text;
@@ -239,13 +240,13 @@ void App::right_tick() {
     }
     // (Read again when the file in front changes and when blit has written a
     // version, which is what changes the folder: not on a timer.)
-    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history_written() != r.hist_written)) {
+    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history().written() != r.hist_written)) {
         const size_t had = r.hist.size();
-        r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history_folder(d));
+        r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history().folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
         if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
-        r.hist_written = history_written();
+        r.hist_written = history().written();
     }
     if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
         r.seen = script_->messages.size();
@@ -639,12 +640,12 @@ void App::right_act(int kind, int arg, int clicks) {
             }
             if (r.tool == kRightOutline) right_go(arg);
             else r.sel = arg, r.follow = r.tool == kRightMessages && arg + 1 == static_cast<int>(script_ ? script_->messages.size() : 0);
-            if (r.tool == kRightHistory && clicks >= 2) history_compare(pane_->doc->id, r.hist, arg);
+            if (r.tool == kRightHistory && clicks >= 2) history().compare(pane_->doc->id, r.hist, arg);
             break;
         case 1: right_close(); break;
         case 2: r.level = arg, r.sel = -1, r.follow = true; break;
-        case 3: history_compare(pane_->doc->id, r.hist, arg); break;
-        case 4: history_restore(pane_->doc->id, r.hist, arg); break;
+        case 3: history().compare(pane_->doc->id, r.hist, arg); break;
+        case 4: history().restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
         case 10: script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
         case 11: script_panel_act(right_script_id_, arg); break;
@@ -765,7 +766,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (r.tool == kRightOutline) right_go(at), r.focus = false;
-            else if (r.tool == kRightHistory) history_compare(pane_->doc->id, r.hist, at);
+            else if (r.tool == kRightHistory) history().compare(pane_->doc->id, r.hist, at);
             else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)

@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apphistory.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -1967,7 +1968,7 @@ void App::run_script(const char* script) {
             settle_until([&] { return ghost_dump() != "none"; }, 1'000);
             std::fprintf(stderr, "%s\n", ghost_dump().c_str());
         } else if (verb == "historydump") {  // the versions kept of the file in front, newest first: s saved, t while typing
-            std::fprintf(stderr, "%s\n", history_dump().c_str());
+            std::fprintf(stderr, "%s\n", history().dump().c_str());
         } else if (verb == "minimapdump") {  // each split's minimap: where the file's lines on it start, and its tiles; or none
             frame();
             std::fprintf(stderr, "%s\n", minimap_dump().c_str());

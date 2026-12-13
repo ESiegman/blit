@@ -1139,6 +1139,9 @@ public:
     virtual Doc* edit_doc(const std::string& path) = 0;
     virtual std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) = 0;
     virtual bool vim_normal_bare() = 0;
+    // A tab shown in its split, the keyboard staying where it is (its place in
+    // the tab bar shown even if it is in front already).
+    virtual void tab_revealed(u64 id) = 0;
 };
 
 }  // namespace blit

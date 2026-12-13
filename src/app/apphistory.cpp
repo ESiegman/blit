@@ -14,8 +14,8 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
-#include "appnotebook.hpp"
+#include "apphistory.hpp"
+#include "doc.hpp"
 #include "secretscan.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -104,24 +104,24 @@ const char* own_dir() {
 }
 }  // namespace
 
-std::string App::history_folder(const Doc& d) const {
+std::string HistoryFeature::folder(const Doc& d) const {
     const char* own = own_dir();
     return own && *own ? history_dir(own, full_path(d.ed.path)) : history_dir(grammar_dir(), full_path(d.ed.path));
 }
 
-bool App::history_wanted(const Doc& d) const {
+bool HistoryFeature::wanted(const Doc& d) const {
     const char* own = own_dir();
-    if (!win_ && !(own && *own)) return false;
+    if (!core_.windowed() && !(own && *own)) return false;
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
-    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || NotebookFeature::script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
+    return core_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || core_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
 
-u64 App::history_written() const { return history_work_ ? history_work_->written.load(std::memory_order_acquire) : 0; }
+u64 HistoryFeature::written() const { return work_ ? work_->written.load(std::memory_order_acquire) : 0; }
 
 // A version of a document's text kept (on the history's thread).
-void App::history_keep_doc(Doc& d, bool saved, std::string text) {
-    if (!history_work_) history_work_ = std::make_shared<HistoryWork>();
-    history_work_->add({history_folder(d), full_path(d.ed.path), std::move(text), saved, wall_ms()});
+void HistoryFeature::keep_doc(Doc& d, bool saved, std::string text) {
+    if (!work_) work_ = std::make_shared<HistoryWork>();
+    work_->add({folder(d), full_path(d.ed.path), std::move(text), saved, wall_ms()});
     d.hist_rev = d.ed.revision();
     d.hist_ns = now_ns();
 }
@@ -131,34 +131,35 @@ void App::history_keep_doc(Doc& d, bool saved, std::string text) {
 // Another machine's: the text it had there when it was last read, which
 // its buffer still holds (none for a file not there yet, or one being
 // saved there under a new name).
-void App::history_before_save(Doc& d) {
-    if (!history_wanted(d) || d.hist_disk) return;
+void HistoryFeature::before_save(Doc& d) {
+    if (!wanted(d) || d.hist_disk) return;
     d.hist_disk = true;  // (not by hist_ns: typing, or a version kept while typing, comes before the first save)
     if (is_remote(d.ed.path)) {
-        if (d.disk_stamp && !d.renamed_from) history_keep_doc(d, true, std::string(d.ed.buf.loaded()));
+        if (d.disk_stamp && !d.renamed_from) keep_doc(d, true, std::string(d.ed.buf.loaded()));
         return;
     }
     std::string was;
-    if (fs_read(d.ed.path, &was, kLargest)) history_keep_doc(d, true, std::move(was));
+    if (fs_read(d.ed.path, &was, kLargest)) keep_doc(d, true, std::move(was));
 }
 
-void App::history_saved(Doc& d) {
-    if (history_wanted(d)) history_keep_doc(d, true, d.ed.buf.text(0, d.ed.buf.size()));
+void HistoryFeature::saved(Doc& d) {
+    if (wanted(d)) keep_doc(d, true, d.ed.buf.text(0, d.ed.buf.size()));
 }
 
 // After each frame: the file in front, typed in for a while since its last
 // version, kept as it is.
-void App::history_tick() {
-    if (!pane_ || !pane_->doc) return;
-    Doc& d = *pane_->doc;
-    if (!d.ed.modified() || d.hist_rev == d.ed.revision() || !history_wanted(d)) return;
+void HistoryFeature::tick() {
+    Doc* const front = core_.front_doc();
+    if (!front) return;
+    Doc& d = *front;
+    if (!d.ed.modified() || d.hist_rev == d.ed.revision() || !wanted(d)) return;
     const u64 now = now_ns();
     if (!d.hist_ns) {  // (the clock starts at the first change)
         d.hist_ns = now;
         d.hist_rev = ~0ull - 1;
         return;
     }
-    if (now - d.hist_ns >= kTypedEvery) history_keep_doc(d, false, d.ed.buf.text(0, d.ed.buf.size()));
+    if (now - d.hist_ns >= kTypedEvery) keep_doc(d, false, d.ed.buf.text(0, d.ed.buf.size()));
 }
 
 // A version against the text now, as a unified diff: its hunks, three
@@ -218,29 +219,27 @@ std::string when_text(const HistoryEntry& e) {
 }  // namespace
 
 // "Show the file's local history".
-void App::history_show() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || d.read_only) return notify("The tab in front is not a saved file: its local history is of a file's saves");
-    std::vector<HistoryEntry> entries = history_list(history_folder(d));
-    if (entries.empty()) return notify("No local history of " + std::string(base_name(d.ed.path)));
+void HistoryFeature::show() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || d.read_only) return core_.notify("The tab in front is not a saved file: its local history is of a file's saves");
+    std::vector<HistoryEntry> entries = history_list(folder(d));
+    if (entries.empty()) return core_.notify("No local history of " + std::string(base_name(d.ed.path)));
     auto v = std::make_shared<HistoryView>();
     v->source = d.id;
     v->entries = std::move(entries);
-    history_view_ = v;
+    view_ = v;
     std::vector<std::string> rows;
     for (const HistoryEntry& e : v->entries) rows.push_back(when_text(e));
-    find_preview_item("Local history of " + std::string(base_name(d.ed.path)), std::move(rows), 0, [this](int i) { history_try(i); },
-                      [this](int i) { history_put_back(i); }, [this] { history_close_tab(); });
-    history_try(0);
+    core_.find_preview_item("Local history of " + std::string(base_name(d.ed.path)), std::move(rows), 0, [this](int i) { try_version(i); },
+                            [this](int i) { put_back(i); }, [this] { close_tab(); });
+    try_version(0);
 }
 
 // A version tried out: its diff against now, in the tab beside the file.
-void App::history_try(int i) {
-    if (!history_view_ || i < 0 || static_cast<size_t>(i) >= history_view_->entries.size()) return;
-    HistoryView& v = *history_view_;
-    Pane* where = nullptr;
-    size_t at = 0;
-    Doc* src = find_doc(v.source, &where, &at);
+void HistoryFeature::try_version(int i) {
+    if (!view_ || i < 0 || static_cast<size_t>(i) >= view_->entries.size()) return;
+    HistoryView& v = *view_;
+    Doc* src = core_.find_doc(v.source);
     if (!src) return;
     std::string was;
     if (!history_read(v.entries[static_cast<size_t>(i)].file, &was)) was.clear();
@@ -249,249 +248,75 @@ void App::history_try(int i) {
     std::vector<u8> style;
     i64 first = 0;
     diff_text(was, src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);
-    Doc* tab = v.tab ? find_doc(v.tab) : nullptr;
+    Doc* tab = v.tab ? core_.find_doc(v.tab) : nullptr;
     if (!tab) {
-        Pane* const keep = pane_;
-        pane_ = where;
-        tab = add_doc(at + 1);
+        tab = core_.new_doc_after(v.source);
         tab->title = "History: " + std::string(base_name(src->ed.path));
         tab->read_only = true;
         v.tab = tab->id;
-        pane_ = keep;
     }
-    debug_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
-    Pane* tp = nullptr;
-    size_t ti = 0;
-    if (find_doc(v.tab, &tp, &ti)) {
-        Pane* const keep = pane_;
-        pane_ = tp;
-        tab_show(ti);
-        pane_ = keep;
-    }
-    pick_theme();
-    dirty_ = true;
+    core_.view_fill(tab->id, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    core_.tab_revealed(v.tab);
+    core_.theme_pick();
+    core_.redraw();
 }
 
 // From the docked History (appright.cpp): a version's diff in the tab beside
 // the file, or the version put back.
-void App::history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+void HistoryFeature::compare(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
     if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
-    if (!history_view_ || history_view_->source != doc) {
-        history_view_ = std::make_shared<HistoryView>();
-        history_view_->source = doc;
+    if (!view_ || view_->source != doc) {
+        view_ = std::make_shared<HistoryView>();
+        view_->source = doc;
     }
-    history_view_->entries = entries;
-    history_try(i);
+    view_->entries = entries;
+    try_version(i);
 }
 
-void App::history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+void HistoryFeature::restore(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
     if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
-    if (!history_view_ || history_view_->source != doc) {
-        history_view_ = std::make_shared<HistoryView>();
-        history_view_->source = doc;
+    if (!view_ || view_->source != doc) {
+        view_ = std::make_shared<HistoryView>();
+        view_->source = doc;
     }
-    history_view_->entries = entries;
-    history_put_back(i);
+    view_->entries = entries;
+    put_back(i);
 }
 
 // The tab of diffs goes, and the file is in front again.
-void App::history_close_tab() {
-    if (!history_view_) return;
-    const HistoryView v = *history_view_;
-    history_view_.reset();
-    Pane* p = nullptr;
-    size_t at = 0;
-    if (v.tab && find_doc(v.tab, &p, &at)) {
-        Pane* const keep = pane_;
-        pane_ = p;
-        tab_close(at, true);
-        pane_ = keep;
-    }
-    if (find_doc(v.source, &p, &at)) {
-        Pane* const keep = pane_;
-        pane_ = p;
-        tab_show(at);
-        pane_ = keep == p ? p : keep;
-    }
-    dirty_ = true;
+void HistoryFeature::close_tab() {
+    if (!view_) return;
+    const HistoryView v = *view_;
+    view_.reset();
+    if (v.tab) core_.close_tab(v.tab);
+    core_.tab_revealed(v.source);
+    core_.redraw();
 }
 
 // Enter: the version put back in the file, as one edit.
-void App::history_put_back(int i) {
-    if (!history_view_ || i < 0 || static_cast<size_t>(i) >= history_view_->entries.size()) return history_close_tab();
-    const u64 source = history_view_->source;
+void HistoryFeature::put_back(int i) {
+    if (!view_ || i < 0 || static_cast<size_t>(i) >= view_->entries.size()) return close_tab();
+    const u64 source = view_->source;
     std::string was;
-    const bool read = history_read(history_view_->entries[static_cast<size_t>(i)].file, &was);
-    history_close_tab();
-    Pane* p = nullptr;
-    size_t at = 0;
-    Doc* d = find_doc(source, &p, &at);
+    const bool read = history_read(view_->entries[static_cast<size_t>(i)].file, &was);
+    close_tab();
+    Doc* d = core_.find_doc(source);
     if (!d || !read) return;
-    if (p != pane_) focus_pane(p);
-    if (cfg_.modal) vim_attach();
+    if (Pane* p = core_.tab_split(source); p != core_.keys_split()) core_.keys_back(p);
+    if (core_.config().modal) core_.vim_attach();
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     d->ed.replace(0, d->ed.buf.size(), was);
     d->ed.move_to(d->ed.buf.line_start(std::min<u64>(line, d->ed.buf.line_count() - 1)), false);
-    scroll_to_cursor();
-    dirty_ = true;
-}
-
-// A file changed on disk (or on its machine) under a tab with changes of
-// its own: the tab keeps them, a notice says so, and the next save asks
-// first whether to write over what is there now.
-void App::disk_changed_under(Doc& d) {
-    d.disk_moved = true;
-    notify(base_name(d.ed.path) + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
-}
-
-// Saving a file that changed on disk under it: asked in the box (its footer
-// says why), with what is on disk compared on the way if wanted. (wait: a
-// box that is open is not taken; the question waits for it to close, as
-// the second file of Save all waits for the first's answer.) Closing its
-// tab, or quitting, that saved it goes on once it is saved over it, and is
-// called off by anything else (Compare with disk, Esc, or another box).
-void App::save_ask(u64 doc, bool wait) {
-    const Doc* d = find_doc(doc);
-    if (!d) return;
-    if (wait && find_is_open()) {
-        if (std::ranges::find(save_waiting_, doc) == save_waiting_.end()) save_waiting_.push_back(doc);
-        return;
-    }
-    const std::string name = base_name(d->ed.path);
-    auto off = [this, doc] {
-        if (close_after_ask_ == doc) close_after_ask_ = 0;
-        quit_after_ask_ = false;
-    };
-    find_preview_item("Save " + name, {"Save over it", "Compare with disk"}, 0, nullptr, [this, doc, off](int i) {
-        Pane* where = nullptr;
-        size_t at = 0;
-        Doc* const now = find_doc(doc, &where, &at);
-        if (!now || i != 0) off();
-        if (!now || i < 0) return;
-        focus_pane(where);
-        tab_show(at);
-        if (i == 1) return disk_compare();
-        now->save_over = true;
-        const bool saved = save();
-        const bool closing = close_after_ask_ == doc;
-        if (closing) close_after_ask_ = 0;
-        if (saved && closing && find_doc(doc, &where, &at)) {  // (a script's handler may have closed it meanwhile)
-            focus_pane(where);
-            tab_close(at);  // (another machine's: once it has been written there)
-        }
-        if (!saved) quit_after_ask_ = false;
-        else if (quit_after_ask_ && !save_asks_waiting()) {  // (the last one asked about: on to what is left, or out)
-            quit_after_ask_ = false;
-            request_quit();
-        }
-    }, off);
-    find_ask_footer(name + " changed on disk since it was read here");
-}
-
-// Saving a file made read-only (no write permission for its owner, or for
-// anyone): asked in the box first. "Save anyway" writes it, keeping its
-// mode; anything else leaves it unsaved (and calls off the close or quit
-// that saved it). Saving all files, or with another box open, it is left
-// unsaved and said.
-void App::save_ask_read_only(u64 doc) {
-    const Doc* d = find_doc(doc);
-    if (!d) return;
-    const std::string name = base_name(d->ed.path);
-    if (saving_all_ || find_is_open()) return notify(name + " is read-only: not saved (:w!, or saving it by itself and choosing Save anyway, writes it)", 1);
-    auto off = [this, doc] {
-        if (close_after_ask_ == doc) close_after_ask_ = 0;
-        quit_after_ask_ = false;
-    };
-    find_preview_item("Save " + name, {"Save anyway", "Leave it unsaved"}, 0, nullptr, [this, doc, off](int i) {
-        Pane* where = nullptr;
-        size_t at = 0;
-        Doc* const now = find_doc(doc, &where, &at);
-        if (!now || i != 0) return off();
-        focus_pane(where);
-        tab_show(at);
-        now->save_read_only = true;
-        const bool saved = save();
-        const bool closing = close_after_ask_ == doc;
-        if (closing) close_after_ask_ = 0;
-        if (saved && closing && find_doc(doc, &where, &at)) {
-            focus_pane(where);
-            tab_close(at);
-        }
-        if (!saved) quit_after_ask_ = false;
-    }, off);
-    find_ask_footer(name + " is read-only");
-}
-
-// Whether a file is still waiting to be asked about.
-bool App::save_asks_waiting() {
-    return std::ranges::any_of(save_waiting_, [this](u64 doc) {
-        const Doc* d = find_doc(doc);
-        return d && d->disk_moved && d->ed.modified();
-    });
-}
-
-// The box is free: the next file waiting to be asked about (one closed,
-// saved or no longer changed since is passed over; a quit waiting for the
-// answers goes on when there is none left to ask about).
-void App::save_ask_next() {
-    while (!save_waiting_.empty() && !find_is_open()) {
-        const u64 doc = save_waiting_.front();
-        save_waiting_.erase(save_waiting_.begin());
-        if (const Doc* d = find_doc(doc); d && d->disk_moved && d->ed.modified()) save_ask(doc);
-    }
-    if (quit_after_ask_ && save_waiting_.empty() && !find_is_open()) {
-        quit_after_ask_ = false;
-        request_quit();
-    }
-}
-
-// "Compare with disk": what the file in front has here against what its
-// file has on disk now (another machine's is read there first, on a thread).
-void App::disk_compare() {
-    const Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || d.read_only || d.loading || d.drawn_over()) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
-    if (is_remote(d.ed.path)) return remote_compare(d);  // (shown when it has been read: disk_compare_show)
-    std::string disk;
-    if (!fs_read(d.ed.path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(d.ed.path));
-    disk_compare_show(d.id, disk);
-}
-
-// The comparison, in a tab beside the file (the same one again, if it is still there).
-void App::disk_compare_show(u64 doc, std::string_view disk) {
-    Pane* where = nullptr;
-    size_t at = 0;
-    Doc* src = find_doc(doc, &where, &at);
-    if (!src) return;
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    i64 first = 0;
-    diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
-    std::string host, there;
-    const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
-    Pane* const keep = pane_;
-    pane_ = where;
-    Doc* tab = nullptr;
-    for (size_t i = 0; i < where->docs.size() && !tab; ++i)
-        if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), at = i;
-    if (!tab) {
-        tab = add_doc(++at);
-        tab->title = title;
-        tab->read_only = true;
-    }
-    debug_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
-    tab_show(at);
-    pane_ = keep;
-    pick_theme();
-    dirty_ = true;
+    core_.cursor_shown();
+    core_.redraw();
 }
 
 // For the tests: the versions kept of the file in front (saved or typed,
 // newest first), once what is being written has been.
-std::string App::history_dump() {
-    settle_until([&] { return !history_work_ || history_work_->idle(); }, 10'000);
+std::string HistoryFeature::dump() {
+    core_.settle_until([&] { return !work_ || work_->idle(); }, 10'000);
     std::string out;
-    for (const HistoryEntry& e : history_list(history_folder(*pane_->doc))) out += e.saved ? "s" : "t";
+    for (const HistoryEntry& e : history_list(folder(*core_.front_doc()))) out += e.saved ? "s" : "t";
     return out.empty() ? "none" : out;
 }
 
