@@ -3,6 +3,7 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
@@ -418,7 +419,7 @@ struct App::Lent final : AppCore {
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.pr_run(std::move(args), done); }
-    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.hdl_benches(d); }
+    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs_url(url, known_host); }
     bool on_show(u64 id) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -537,6 +538,8 @@ struct App::Lent final : AppCore {
     }
     void redraw() override { app.dirty_ = true; }
     MainQueue& main_queue() override { return app.main_; }
+    void vhdl_testbench_run(const std::string& which) override { app.vhdl_benches().run_vhdl_testbench(which); }
+    const SimConfigs* sim_configs(const std::string& root) override { return app.sv_configs(root, nullptr); }
 };
 
 struct App::Features {
@@ -626,6 +629,7 @@ struct App::Features {
     UsbDescFeature usb_desc{core};
     SecretsFeature secrets{core};
     IrqShareFeature irq_share{core};
+    FpgaGenFeature fpga_gen{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -721,6 +725,7 @@ HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
 IrqShareFeature& App::irq_share() { return features().irq_share; }
+FpgaGenFeature& App::fpga_gen() { return features().fpga_gen; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;

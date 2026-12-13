@@ -139,6 +139,7 @@ class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
 class IrqShareFeature;
+class FpgaGenFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -694,21 +695,8 @@ private:
     void hdl_lint_done();  // (Wake::kHdlLint)
     void hdl_insert_instance();
     void hdl_connect_ports(bool all);
-    // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
-    // written, marked in the gutter and run.
-    void hdl_mark_debug();
-    void hdl_ila_setup();
-    void hdl_testbench();
-    void hdl_run_testbench(const std::string& which = {});
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
-    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
-    bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
-    void fpga_clock_wizard();
-    void fpga_ip_regenerate();
-    void fpga_import_xpr();
-    struct FpgaGenUi;
-    std::shared_ptr<FpgaGenUi> fpgagen_;
     // The path map between the sources and the waves (apphdlwave.cpp): a
     // signal of the source added to a wave tab, its drivers and loads, the
     // values at the wave cursor after the source's lines.
@@ -3079,6 +3067,7 @@ private:
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
+    FpgaGenFeature& fpga_gen();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

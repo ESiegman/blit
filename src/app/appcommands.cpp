@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appfpgagen.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -856,15 +857,15 @@ void App::commands_create() {
     own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
     own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
     own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
-    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_import_xpr(); });
-    own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_clock_wizard(); });
-    own("Regenerate the IP (.xci)", {}, [this] { fpga_ip_regenerate(); });
-    own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
-    own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
-    own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_import_xpr(); });
+    own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_clock_wizard(); });
+    own("Regenerate the IP (.xci)", {}, [this] { fpga_gen().fpga_ip_regenerate(); });
+    own("Mark the signal for debug", {}, [this] { fpga_gen().hdl_mark_debug(); });
+    own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_ila_setup(); });
+    own("Run this testbench", {}, [this] { fpga_gen().hdl_run_testbench(); });
     own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
-    own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
+    own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("CI: Show the runs", {}, [this] { ci().runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });

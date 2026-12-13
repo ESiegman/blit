@@ -54,6 +54,7 @@ struct TestOutcome;
 struct ImageView;
 struct PictureInfo;
 struct TabLooks;
+struct SimConfigs;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -530,6 +531,12 @@ public:
     // The window drawn again: what a feature shows has changed.
     virtual void redraw() = 0;
     virtual MainQueue& main_queue() = 0;
+
+    // A VHDL testbench run (which: its entity, "": the one at the cursor).
+    virtual void vhdl_testbench_run(const std::string& which) = 0;
+
+    // A folder's simulation configurations (.blit/sim.json; null: none).
+    virtual const SimConfigs* sim_configs(const std::string& root) = 0;
 };
 
 }  // namespace blit
