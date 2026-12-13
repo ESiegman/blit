@@ -27,6 +27,7 @@
 #include <unordered_set>
 
 #include "app.hpp"
+#include "appfirmware.hpp"
 #include "appserial.hpp"
 #include "appprobe.hpp"
 #include "boardactions.hpp"
@@ -536,7 +537,7 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
         return probe_picker().choose([this, mode, force] { flash_board(mode, force); });
     }
     flashui_->then = std::move(then);
-    BuildTask c = config ? firmware_board(*config) : *found;
+    BuildTask c = config ? firmware().board(*config) : *found;
     if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;
     std::string tool = flash_tool_for(c.board);

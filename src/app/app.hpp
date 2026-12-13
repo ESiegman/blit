@@ -171,6 +171,7 @@ class InstanceFeature;
 class ShareFeature;
 class RemoteFeature;
 class SerialFeature;
+class FirmwareFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -462,7 +463,6 @@ private:
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
     bool build_live() const;
-    bool firmware_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
     void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
@@ -2252,6 +2252,7 @@ private:
     ShareFeature& sharing();
     RemoteFeature& remote();
     SerialFeature& serial_mon();
+    FirmwareFeature& firmware();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3196,23 +3197,6 @@ private:
     void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
     bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
     std::string flash_dump();              // (the tests: the board's flash object as read)
-    // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:
-    // build.hpp's BuildTask::action): Flash, through flash_board, and
-    // Monitor, the board's serial port in a serial tab (with no port known,
-    // the one plugged in that its chip could be on, or a choice of them).
-    // Their firmware is on the board of the run configuration that has one,
-    // if one does, with what that board does not say from the finder's.
-    struct FirmwareUi;
-    std::shared_ptr<FirmwareUi> firmwareui_;  // (made the first time)
-    BuildTask firmware_board(const BuildTask& task);
-    void firmware_monitor(const BuildTask& task);
-    void firmware_sync();
-    void firmware_settle();  // (the tests: the ports listed, waited for)
-    // A finder's task run on the board by its own tool (PlatformIO's upload):
-    // the serial tabs let go of for it given back once its run has ended
-    // (doc: its run's terminal).
-    void firmware_holding(u64 doc);
-    void firmware_ended(u64 doc);
     // Simulation runs (appsim.cpp, simrun.hpp): as one ends, the dump it
     // wrote found on a worker and opened in the wave tab (or read again);
     // "Open the last run's waves".

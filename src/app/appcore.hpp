@@ -1285,6 +1285,12 @@ public:
     virtual int head_px() = 0;
     virtual int pt(float points) = 0;
     virtual SplitBox bottom_room(int w, int h) = 0;
+    // A serial monitor opened on a port (appserial.cpp), its crash dumps
+    // decoded with the ELF and patterns of `board` (a run configuration's;
+    // null: the one whose port it is, else the newest ELF); the serial tabs
+    // let go of a port for a flash given it back.
+    virtual void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) = 0;
+    virtual void serial_reclaim() = 0;
 };
 
 }  // namespace blit

@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appfirmware.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
@@ -3067,7 +3068,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFirmware)) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
-                firmware_sync();
+                firmware().sync();
                 break;
             }
             break;
@@ -3744,7 +3745,7 @@ std::vector<std::string> App::busy_now() const {
     add(man_busy(), "man page");
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
-    add(firmware_busy(), "firmware");
+    add(feature_busy("firmware"), "firmware");
     add(feature_busy("serial ports"), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(feature_busy("capture"), "capture");

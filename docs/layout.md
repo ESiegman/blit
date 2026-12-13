@@ -420,7 +420,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appfind.cpp`: Finding things, in a box over the window
-- `appfirmware.cpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (buildsdk.cpp's finders give them: BuildTask::action)
+- `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)

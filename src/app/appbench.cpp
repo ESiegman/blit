@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appfirmware.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
@@ -2439,7 +2440,7 @@ void App::run_script(const char* script) {
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
             if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
-            firmware_settle();
+            firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
             const int n = std::max(1, std::atoi(arg.c_str()));
             std::vector<double> ms;

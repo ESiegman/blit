@@ -125,6 +125,7 @@
 #include "appshare.hpp"
 #include "appremote.hpp"
 #include "appserial.hpp"
+#include "appfirmware.hpp"
 #include "crashscan.hpp"
 #include "uipaint.hpp"
 #include "buildscan.hpp"
@@ -1322,7 +1323,7 @@ struct App::Lent final : AppCore {
         app.pane_ = was;
         if (keys) app.focus_pane(p);
     }
-    void firmware_monitor(const BuildTask& task) override { app.firmware_monitor(task); }
+    void firmware_monitor(const BuildTask& task) override { app.firmware().monitor(task); }
     bool frame_drawn() override { return app.studio_on() && app.chrome_here(); }
     UiChrome chrome() override { return app.chrome(); }
     int head_px() override { return app.head_px(); }
@@ -1335,6 +1336,8 @@ struct App::Lent final : AppCore {
         b.y1 = h - app.vim_px() - app.status_px();
         return b;
     }
+    void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
+    void serial_reclaim() override { app.serial_mon().reclaim(); }
 };
 
 struct App::Features {
@@ -1456,6 +1459,7 @@ struct App::Features {
     InstanceFeature instances{core};
     RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     SerialFeature serial_mon{core};
+    FirmwareFeature firmware{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1583,6 +1587,7 @@ InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
 RemoteFeature& App::remote() { return features().remote; }
 SerialFeature& App::serial_mon() { return features().serial_mon; }
+FirmwareFeature& App::firmware() { return features().firmware; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1620,6 +1625,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote") return features_->remote.busy();
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "serial ports") return features_->serial_mon.busy();
+    if (which == "firmware") return features_->firmware.busy();
     return false;
 }
 
