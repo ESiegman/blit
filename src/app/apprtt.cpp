@@ -40,6 +40,7 @@
 #include "boarddebug.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
+#include "debugger.hpp"
 #include "elf.hpp"
 #include "flash.hpp"
 #include "forward.hpp"
@@ -535,7 +536,7 @@ void App::rtt_open() {
     if (preset.empty()) return notify(c.name + "'s board names no debug preset (board.debug), and its probe says none", 1);
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
     RttUi& u = *rttui_;
-    if (debug_running() && debug_board_name() == c.name) {  // (its session serves them)
+    if (dbg().debug_running() && dbg().debug_board_name() == c.name) {  // (its session serves them)
         bool any = false;
         for (const auto& [d, t] : term_links())
             if (t->spec().board == c.name) any = true, rtt_show(d->id);

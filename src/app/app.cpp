@@ -39,6 +39,7 @@
 #include "appble.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
+#include "debugger.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -2020,7 +2021,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
-    debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
+    dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
     ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
@@ -2782,7 +2783,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDebug)) {  // the debugger has said something
-                debug_sync();
+                dbg().debug_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBuild)) {  // what the working folder builds with has been found
@@ -2916,7 +2917,7 @@ void App::handle_event(const SDL_Event& e) {
 void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
-    if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
+    if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
@@ -3026,15 +3027,15 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         // (F5 to F7, F10, F11, with Shift or Cmd) are its, in a terminal too:
         // a build's output tab often has the keyboard when a breakpoint is met.
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
-            debug_running() && command_key(k))
+            dbg().debug_running() && command_key(k))
             return;
         if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
-        if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
+        if (dbg().debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
-        if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
-        if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
+        if (dbg().debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
+        if (dbg().debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)

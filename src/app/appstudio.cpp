@@ -30,6 +30,7 @@
 #include <tuple>
 
 #include "app.hpp"
+#include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "keymap.hpp"
@@ -589,7 +590,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const int cx = x + pt(2) + ww + pt(2), ch = pt(13);
         float idle[4];
         mix(idle, c.toolbar, c.accent, 0.55f);
-        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : idle);
+        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || dbg().debug_running() ? c.accent : idle);
         x = cx + pt(6) + pt(8);
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
         x += pt(4);
@@ -608,7 +609,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     // project and its branch are cut to what is left rather than drawn under
     // them: a narrow window has the search as a button, then the branch's
     // name shorter, then none.
-    const bool running = build_live(), debugging = debug_running();
+    const bool running = build_live(), debugging = dbg().debug_running();
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     const bool flash_button = board && (!lab_scanned() || lab_ready(static_cast<int>(tk)));
@@ -1312,7 +1313,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             break;
         }
         case kHStop:
-            if (debug_running()) command_by_title("Stop debugging");
+            if (dbg().debug_running()) command_by_title("Stop debugging");
             else build_stop();
             break;
         case kHSearch: find_open(kFindAll); break;

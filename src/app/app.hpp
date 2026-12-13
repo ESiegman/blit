@@ -763,8 +763,6 @@ private:
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
     bool debug_board_stopped();
     std::string debug_fault_title();
-    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
-    void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
@@ -849,8 +847,6 @@ private:
     void run_args_pick();
     void run_args_go(const std::string& config, const std::string& args);
     std::map<std::string, std::vector<std::string>> run_args_;
-    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
-    void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);  // (a test's: for its session alone)
     // A build first, where the folder has one (the run configuration's
     // `build`, else the Build tab's Build): `go` runs once it has gone well,
     // at once where there is none; one that fails says so, and `go` never
@@ -861,7 +857,6 @@ private:
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
     void build_first_take();
     void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
-    void debug_forget(const std::string& was, const std::string& now);
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
     std::string prof_target() const;
@@ -3082,178 +3077,35 @@ private:
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
-    Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
+    Debugger& dbg() const;  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
-    bool debug_running() const;
     bool debug_stopped() const;
     u64 debug_stops() const;  // (one stop told from the next)
-    std::string debug_gpu_focus() const;
-    void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
-    void debug_edit_break(int part = 0);  // (0: its condition, hit count and log message in turn; 1: its condition alone; 2: its log message alone)
-    void debug_breaks_every(bool remove);  // every breakpoint removed, or disabled (all disabled: enabled)
-    void debug_send_breaks(const std::string& path);
-    bool debug_chosen_break(i64 at, std::string* path, u32* line);
-    void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
-    bool debug_temp_break(u32 line);  // (debugger.hpp: breakpoints of blit's own, for a measurement)
-    void debug_temp_clear();
-    void debug_temp_drop(const std::string& path, u32 line);
     std::vector<u32> debug_temp_lines(const std::string& path) const;
     bool debug_stop_place(std::string* path, u32* line) const;
-    void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);
-    void debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves);
-    void debug_break_event(const json::Value& body);
     u32 debug_gutter(const Doc& d, u64 line);
     bool debug_gutter_click(const SDL_MouseButtonEvent& b);
-    std::string debug_session_text() const;  // (the breakpoints and watches, in the folder's session)
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(const Doc& d);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
-    // A session's start (appdebug.cpp): the debugger started, then told to
-    // launch, to attach to a process, or to open a core file.
-    bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
-    void debug_pytest(const std::string& root, const std::string& id);  // (a pytest test, under debugpy)
-    void debug_begin(const std::string& request, const std::string& arguments);
-    void debug_send_after();
-    void debug_launch();   // (F5's, once what it builds first has been built)
-    const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
-    void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
-    void debug_board_under_reset();         // (the same, its probe connecting under reset)
-    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
-    std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
-    void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
-    std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
-    // A board's stop at a fault (fault.hpp): read, named, reported.
-    // (DebugVar: a member of a reference, as the debugger gives it; debugger.hpp)
-    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
-    void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
-    void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
-    void debug_fault_look();
-    void debug_fault_cm(u64 gen);
-    void debug_fault_done(u64 gen);
-    void debug_fault_take();
-    void debug_fault_open();  // "Show the fault report"
-    void debug_fault_fill(bool fresh);
-    void debug_fault_relayout();  // (the report's tab, for its split's width now)
-    bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
     void debug_periph_open();  // "Show the peripherals" (a board's SVD)
     bool debug_periph_key(const SDL_KeyboardEvent& k);
-    std::string debug_periph_dump();
-    void debug_live_open();  // "Show the live watch" (livewatch.hpp)
-    void debug_live_add();   // "Watch live..."
-    void debug_live_add_many(const std::vector<std::string>& exprs);
     bool debug_live_key(const SDL_KeyboardEvent& k);
-    std::string debug_live_dump();
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
-    void debug_probes_clear();
-    std::string debug_probe_dump();
     std::vector<DebugProbeNote> debug_probe_notes(u32 vi) const;
-    void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
-    void debug_live_trigger();  // "Set the live watch's trigger..."
-    std::string debug_live_scope_dump();
-    bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
-    bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);
-    bool debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then);
-    void debug_fault_goto(u64 addr);
-    std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
-    bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
-    std::string debug_disasm_dump();  // (the tests: the disassembly tab's line at its cursor)
-    void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
-    std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
     std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
-    void debug_attach_pick();
-    void debug_attach(i64 pid);
-    void debug_ranks();
-    void debug_core_pick();
-    void debug_pyspy_pick();
-    void debug_py_listen_pick();
-    void debug_py_listen_wait(const std::string& host, i64 port, int wait_s);  // (debugpy not listening yet: tried for up to wait_s seconds)
-    void debug_py_attach_pick();
-    void debug_native_too();
-    void debug_core(const std::string& program, const std::string& core);
-    void debug_rr_record();  // "Record the program with rr" (Linux)
-    void debug_rr_pick();    // "Replay an rr recording…"
-    void debug_rr_replay(const std::string& trace);
-    void debug_reverse(const std::string& how);  // a replay stepped back: next, step, finish, continue
-    void debug_send_functions();
-    void debug_break_function();
-    void debug_set_value(u32 var);
-    void debug_watch_writes(u32 var);
-    void debug_send_data();
-    void debug_run_to_cursor();
-    void debug_jump_to_cursor();
-    bool debug_disasm_front() const;
     Doc* debug_tab(u64& id, const char* title);
     void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
-    void debug_disasm_open();
-    void debug_log_open();  // "Show the debugger's log"
-    void debug_waves_open();  // "Show the GPU's waves"
-    void debug_vregs_open();  // "Show the GPU's vector registers"
-    void debug_lanevals_open();  // "Show a value in each GPU lane…"
-    void debug_disp_open();   // "Show the GPU's dispatches"
-    bool debug_waves_key(const SDL_KeyboardEvent& k);
-    void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
-    void debug_disasm_ask(bool from_ip = false);
-    void debug_send_instructions();
-    void debug_memory_pick();
-    void debug_memory_at(const std::string& expr, const std::string& name);
-    void debug_memory_open(u64 addr, const std::string& name);
     void debug_target(std::string* program, std::string* args, std::string* cwd) const;
-    void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
-    void debug_memory_page(int by);
-    void debug_memory_ask(i64 line, i32 byte);
-    void debug_memory_write();
-    void debug_memory_type();
-    void debug_memory_as(bool picture);
-    void debug_memory_units();
-    void debug_memory_save();
-    void debug_disasm_at();
-    void debug_end();
-    void debug_park();
-    void debug_switch(size_t i);
-    void debug_each_other(const std::function<void()>& fn);
-    void debug_start_another();
-    void debug_sync_session(bool* stopped);
-    void debug_command(const std::string& what);
-    void debug_frame(u32 i, bool show);
-    void debug_stack();
-    void debug_thread(u32 i);
-    void debug_name_waves();
-    void debug_watch_eval();
-    void debug_watch_add(const std::string& expr);  // (the Inspector's "Watch it")
-    void debug_expand(u32 i);
-    void debug_sync();
-    void debug_evaluate(const std::string& start = {});
-    void debug_complete(const std::string& typed);
-    void debug_panel_draw(struct TextBox& box, bool focused);
-    void debug_do(u32 i);
-    void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    bool debug_panel_key(const SDL_KeyboardEvent& k);
-    void debug_panel_wheel(float dy);
     void debug_marks(FrameDesc& fd);
-    void debug_set(const std::string& what, const std::string& value);
     void debug_wait(const std::string& state);
-    std::string debug_dump();
-    std::string debug_breaks_dump();
-    std::string debug_inline_dump();  // (the notes after the lines of the first view, as last drawn)
-    std::string debug_rows_dump(const std::string& from, u32 n);  // (the Debug tab's rows from a heading, as last drawn)
-    bool debug_pick(const std::string& section, u32 n, const std::string& name = {});
     void panel_show_debug();
-    // The exceptions the debugger stops at (its filters, chosen in the Debug
-    // tab), what it says of the one it stopped at; and the debug console, a
-    // tab in the terminals' split: what the debugger says, and its command line.
-    void debug_send_exceptions();
-    void debug_exception_info(i64 thread);
+    // The debug console, a tab in the terminals' split: what the debugger
+    // says, and its command line.
     void debug_console(bool toggle);
     bool debug_console_doc(const Doc& d) const;
-    bool debug_console_key(const SDL_KeyboardEvent& k);
-    bool debug_console_text(const char* text);
-    void debug_console_fill(bool to_input);
-    void debug_console_line();
-    void debug_console_send();
-    void debug_console_complete();
-    void debug_console_value(u64 id);
 
     // Building (appbuild.cpp, build.cpp): what the working folder builds
     // with, the Build tab, the Run button at the top right, and the output

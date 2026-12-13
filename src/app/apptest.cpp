@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "debugger.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
@@ -1810,7 +1811,7 @@ void App::test_debug(size_t i) {
     TestUi& u = *testui_;
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
-    if (t.runner == TestCase::kPytest) return debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
+    if (t.runner == TestCase::kPytest) return dbg().debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
     if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return test_debug_cocotb(i);
     if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return notify("Only CTest's, pytest's and a test program's own tests can be debugged");
     // (The program after a launcher CTest puts before it, valgrind's, env's:
@@ -1837,7 +1838,7 @@ void App::test_debug(size_t i) {
         std::erase_if(env, [&](const std::string& o) { return o.starts_with(name + "="); });
         env.push_back(std::move(e));
     }
-    debug_take_once(t.command[at], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
+    dbg().debug_take_once(t.command[at], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
     debug_start();
 }
 
@@ -1888,7 +1889,7 @@ void App::test_debug_cocotb(size_t i) {
     ::unlink(once.c_str());
     u.debug_env = "PYDEVD_DISABLE_FILE_VALIDATION=1 BLIT_DEBUGPY_PORT=" + std::to_string(port) + " BLIT_DEBUGPY_ONCE=" + sh_word(once) + " PYTHONPATH=" + sh_word(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
     test_run({i});
-    debug_py_listen_wait("127.0.0.1", port, 120);
+    dbg().debug_py_listen("127.0.0.1", port, 120);
     notify("Debugging " + u.tests[i].name + ": blit attaches once the simulation's Python starts");
 }
 
@@ -1903,7 +1904,7 @@ void App::test_debug_here() {
     if (which.empty()) return notify("No test here");
     // (A parametrised pytest test at the cursor: all its cases, as running it there runs them.)
     if (const std::string& id = u.tests[which[0]].id; which.size() > 1 && u.tests[which[0]].runner == TestCase::kPytest && id.ends_with(']'))
-        return debug_pytest(u.root, id.substr(0, id.find('[', id.find("::"))));
+        return dbg().debug_pytest(u.root, id.substr(0, id.find('[', id.find("::"))));
     test_debug(which[0]);
 }
 

@@ -3001,8 +3001,8 @@ bool App::periph_hover(u64 off, bool ask) {
         }
         const u64 asked = off;
         if (periph.empty() || reg.empty()) return false;
-        if (!ask) return debug_periph_hover(periph, reg, {});
-        return debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
+        if (!ask) return dbg().debug_periph_hover(periph, reg, {});
+        return dbg().debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
                 Assist& h = *assist_;
                 if (h.hover_off != asked || said.empty()) return;
                 std::vector<Line> lines;
@@ -3114,7 +3114,7 @@ void App::show_hover(u64 off, bool at_cursor) {
         const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
         const u64 asked = off;
         if (!expr.empty() && !std::isdigit(static_cast<unsigned char>(expr[0])))
-            if (debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
+            if (dbg().debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
                     Assist& h = *assist_;
                     if (h.hover_off != asked) return;
                     std::vector<Line> lines;

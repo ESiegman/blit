@@ -23,6 +23,7 @@
 
 #include "app.hpp"
 #include "appcoz.hpp"
+#include "debugger.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -462,7 +463,7 @@ void App::prof_take(const std::string& program, const std::string& args, const s
 }
 
 void App::folder_left(const std::string& was, const std::string& now) {
-    debug_forget(was, now);
+    dbg().debug_forget(was, now);
     const ProfUi& u = *profui_;
     auto in = [](const std::string& p, const std::string& dir) { return !dir.empty() && (p == dir || p.starts_with(dir + "/")); };
     const std::string& p = u.program.empty() ? u.matlab : u.program;

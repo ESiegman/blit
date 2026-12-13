@@ -1757,30 +1757,30 @@ void App::run_script(const char* script) {
             if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
             term_sync();
         } else if (verb == "debugattach") {  // debugattach:PID, the debugger attached to that process
-            debug_attach(std::atoll(arg.c_str()));
+            dbg().debug_attach(std::atoll(arg.c_str()));
         } else if (verb == "debugcore") {  // debugcore:PROGRAM:CORE, a core file opened
             const size_t sep = arg.find(':');
-            debug_core(arg.substr(0, sep), sep == std::string::npos ? std::string() : arg.substr(sep + 1));
+            dbg().debug_core(arg.substr(0, sep), sep == std::string::npos ? std::string() : arg.substr(sep + 1));
         } else if (verb == "debug") {  // debug:what=value (program, args, cwd)
             const size_t eq = arg.find('=');
-            debug_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
+            dbg().debug_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
         } else if (verb == "break") {  // break:N, a breakpoint on line N of the file in front (F9 there)
             Editor& ed = pane_->doc->ed;
             ed.move_to(ed.buf.line_start(std::min<u64>(static_cast<u64>(std::max(1, std::atoi(arg.c_str()))) - 1, ed.buf.line_count() - 1)), false);
-            debug_toggle_break();
+            dbg().debug_toggle_break();
         } else if (verb == "breakif") {  // breakif:N, what Shift+F9 does on line N of the file in front (its boxes then take what is typed)
             Editor& ed = pane_->doc->ed;
             ed.move_to(ed.buf.line_start(std::min<u64>(static_cast<u64>(std::max(1, std::atoi(arg.c_str()))) - 1, ed.buf.line_count() - 1)), false);
-            debug_edit_break();
+            dbg().debug_edit_break();
         } else if (verb == "debugbreaks") {  // the breakpoints, where they are now and what they wait for
-            std::fprintf(stderr, "%s\n", debug_breaks_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_breaks_dump().c_str());
         } else if (verb == "debugpanel") {  // the side panel's Debug tab
             if (!panel_px()) panel_toggle();
             panel_show_debug();
         } else if (verb == "rrreplay") {  // rrreplay:TRACE, "Replay an rr recording…" with that one chosen
-            debug_rr_replay(arg);
+            dbg().debug_rr_replay(arg);
         } else if (verb == "reverse") {  // reverse:next|step|finish|continue, a replay stepped back
-            debug_reverse(arg);
+            dbg().debug_reverse(arg);
         } else if (verb == "origin") {  // origin:EXPR, "Where did this value come from?" of that expression
             dbg().debug_origin(arg);
         } else if (verb == "sweep") {  // sweep:N, "Run the logpoint over the whole recording" on line N of the file in front
@@ -1790,17 +1790,17 @@ void App::run_script(const char* script) {
             frame();  // (its rows as they are now)
             const std::string which = sep == std::string::npos ? "1" : arg.substr(sep + 1);  // (a number, or a variable's name)
             const bool named = !which.empty() && !std::isdigit(static_cast<unsigned char>(which[0]));
-            if (!debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
+            if (!dbg().debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
                 std::fprintf(stderr, "debugpick: no %s\n", arg.c_str());
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
             py_settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug_wait(arg);
         } else if (verb == "debugdump") {
-            std::fprintf(stderr, "%s\n", debug_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
             frame();
             const size_t sep = arg.rfind(':');
-            std::fprintf(stderr, "%s\n", debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
             std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
@@ -1814,13 +1814,13 @@ void App::run_script(const char* script) {
         } else if (verb == "debugchanged") {  // the variables and watches changed since the stop before, and the values in the code lit so (after a frame)
             std::fprintf(stderr, "%s\n", dbg().debug_changed_dump().c_str());
         } else if (verb == "debuginline") {  // the notes after the lines of the first view while stopped (where, the values), as last drawn
-            std::fprintf(stderr, "%s\n", debug_inline_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_inline_dump().c_str());
         } else if (verb == "debugfault") {  // a board's fault: the Debug tab's line (debugfault:report, the report's lines, " | " between them), or "no fault"
-            std::fprintf(stderr, "%s\n", debug_fault_dump(arg == "report").c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_fault_dump(arg == "report").c_str());
         } else if (verb == "debugfaultline") {  // debugfaultline:NAME, the fault report's cursor on the line of that register (PC, LR, mepc, EPC1)
-            if (!debug_fault_line(arg)) std::fprintf(stderr, "debugfaultline: no %s\n", arg.c_str());
+            if (!dbg().debug_fault_line(arg)) std::fprintf(stderr, "debugfaultline: no %s\n", arg.c_str());
         } else if (verb == "debugdisasm") {  // the disassembly tab's line at its cursor, or "no disassembly"
-            std::fprintf(stderr, "%s\n", debug_disasm_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_disasm_dump().c_str());
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
         } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
@@ -2101,19 +2101,19 @@ void App::run_script(const char* script) {
             std::string d;
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
-            std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
             std::fprintf(stderr, "pareto: %s\n", sweep_pareto_dump().c_str());
         } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
-            std::fprintf(stderr, "probes: %s\n", debug_probe_dump().c_str());
+            std::fprintf(stderr, "probes: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)
-            if (!settle_until([&] { return debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", debug_probe_dump().c_str());
+            if (!settle_until([&] { return dbg().debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
-            std::fprintf(stderr, "scope: %s\n", debug_live_scope_dump().c_str());
+            std::fprintf(stderr, "scope: %s\n", dbg().debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
-            const std::string was = debug_live_dump();
-            if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
+            const std::string was = dbg().debug_live_dump();
+            if (!settle_until([&] { const std::string now = dbg().debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "livewait: %s\n", dbg().debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage().dump().c_str());
         } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
@@ -2147,7 +2147,7 @@ void App::run_script(const char* script) {
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
             std::fprintf(stderr, "%s\n", size_view().treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
-            std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
             std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
         } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
@@ -2435,7 +2435,7 @@ void App::run_script(const char* script) {
             frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts
             build_settle();
-            std::fprintf(stderr, "%s\n", debug_board_dump(arg == "attach").c_str());
+            std::fprintf(stderr, "%s\n", dbg().debug_board_dump(arg == "attach").c_str());
         } else if (verb == "boarddump") {  // the board of the run configuration chosen, as read back from run.json
             build_settle();
             const BuildTask* t = run_config();

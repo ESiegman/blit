@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "debugger.hpp"
 #include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -328,7 +329,7 @@ void App::crash_cores(bool listed, const std::string& out) {
             const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(c.pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
                             said.starts_with("ok");
             if (!ok) return [](App& a) { a.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-            return [c, core](App& a) { a.debug_core(c.exe, core); };
+            return [c, core](App& a) { a.dbg().debug_core(c.exe, core); };
         });
     });
 }
@@ -384,7 +385,7 @@ void App::run_crashed(const std::string& cmd, const std::string& dir, const std:
             for (const FsEntry& e : fs_list("/cores"))
                 if (!e.dir && e.name.starts_with("core.") && mtime_of("/cores/" + e.name) >= started_at)
                     return [program, how, core = "/cores/" + e.name](App& a) {
-                        a.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [&a, program, core] { a.debug_core(program, core); });
+                        a.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [&a, program, core] { a.dbg().debug_core(program, core); });
                     };
             const char* home = std::getenv("HOME");
             const std::string reports = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
@@ -417,7 +418,7 @@ void App::run_crashed(const std::string& cmd, const std::string& dir, const std:
                                     const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
                                                     said.starts_with("ok");
                                     if (!ok) return [](App& b) { b.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-                                    return [exe, core](App& b) { b.debug_core(exe, core); };
+                                    return [exe, core](App& b) { b.dbg().debug_core(exe, core); };
                                 });
                             });
                         };
@@ -428,7 +429,7 @@ void App::run_crashed(const std::string& cmd, const std::string& dir, const std:
                 if (!e.dir && (e.name == "core" || (e.name.starts_with("core.") && std::isdigit(static_cast<unsigned char>(e.name[5])))) && mtime_of(dir + "/" + e.name) >= started_at)
                     return [program, how, dir, core = dir + "/" + e.name](App& a) {
                         a.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [&a, program, dir, core] {
-                            a.debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
+                            a.dbg().debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
                         });
                     };
             std::this_thread::sleep_for(std::chrono::milliseconds(300));

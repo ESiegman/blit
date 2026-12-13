@@ -32,6 +32,7 @@
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appencoding.hpp"
+#include "debugger.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -275,7 +276,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(shared));
     const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
-    const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
+    const std::string focus = dbg().debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
     mix(std::hash<std::string>{}(focus));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with

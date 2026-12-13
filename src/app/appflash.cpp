@@ -29,6 +29,7 @@
 #include "app.hpp"
 #include "appprobe.hpp"
 #include "boardactions.hpp"
+#include "debugger.hpp"
 #include "engine.hpp"
 #include "espparts.hpp"
 #include "flash.hpp"
@@ -687,7 +688,7 @@ void App::debug_under_reset() {
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (flashui_->busy || flashui_->run.doc) return notify("A flash is under way");
     flashui_->under_reset_next = true;  // (its flash first, if F5 flashes it, so too)
-    debug_board_under_reset();
+    dbg().debug_board_under_reset();
     if (flashui_ && !flashui_->busy) flashui_->under_reset_next = false;
 }
 

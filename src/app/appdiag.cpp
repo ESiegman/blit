@@ -26,6 +26,7 @@
 #include "app.hpp"
 #include "appfpgaresults.hpp"
 #include "applua.hpp"
+#include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "json.hpp"
@@ -683,7 +684,7 @@ void App::job_notify(const std::string& title, const std::string& body, u64 doc,
 std::vector<App::JobItem> App::jobs_list() {
     std::vector<JobItem> out;
     if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { build_stop(); }});
-    if (debugui_ && debug_running()) out.push_back({"A debug session", [this] { debug_command("stop"); }});
+    if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
     if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
     if (sweep_running()) out.push_back({"A parameter sweep", [this] { sweep_stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
@@ -1083,7 +1084,7 @@ void App::layout_delete_choose() {
 // session ended: that one back. layout.debug off: neither.
 void App::layout_debug_follow() {
     if (!debugui_) return;
-    const bool on = cfg_.layout_debug && debug_running();
+    const bool on = cfg_.layout_debug && dbg().debug_running();
     if (on == layout_debugging_) return;
     layout_debugging_ = on;
     if (on) {

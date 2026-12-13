@@ -31,6 +31,7 @@
 #include "app.hpp"
 #include "apppio.hpp"
 #include "applua.hpp"
+#include "debugger.hpp"
 #include "elf.hpp"
 #include "embcheck.hpp"
 #include "fsio.hpp"
@@ -501,7 +502,7 @@ void App::cycles_start() {
         return notify("Cycles are no longer counted at each stop");
     }
     if (!debug_board_stopped()) return notify("Cycles are counted from a stop of a board's session: stop at the first line (a breakpoint), then count", 1);
-    const BuildTask* c = debug_board_config();
+    const BuildTask* c = dbg().debug_board_config();
     ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
     const u64 gen = ++ui.cycles_gen;
     cycles_zero([this, gen](bool ok, std::string out) {
@@ -515,7 +516,7 @@ void App::cycles_start() {
         notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
     });
     if (ui.hz <= 0)  // (the core's clock: SystemCoreClock, as CMSIS keeps it)
-        debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+        dbg().debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
             if (!embui_ || embui_->cycles_gen != gen || !ok) return;
             const size_t eq = out.find("= ");
             if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
@@ -527,13 +528,13 @@ void App::cycles_start() {
 void App::cycles_zero(std::function<void(bool, std::string)> done) {
     char cmd[256];
     // (gdb's memory map leaves the System Control Space out: it is let in.)
-    debug_repl("set mem inaccessible-by-default off", [](bool, std::string) {});
+    dbg().debug_repl("set mem inaccessible-by-default off", [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 0x01000000", static_cast<unsigned long long>(kDemcr));
-    debug_repl(cmd, [](bool, std::string) {});
+    dbg().debug_repl(cmd, [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
-    debug_repl(cmd, [](bool, std::string) {});
+    dbg().debug_repl(cmd, [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 1", static_cast<unsigned long long>(kDwtCtrl));
-    debug_repl(cmd, std::move(done));
+    dbg().debug_repl(cmd, std::move(done));
 }
 
 // Whether two paths of this machine name the same file: the debugger's is
@@ -579,12 +580,12 @@ void App::cycles_measure(int which) {
         ui.measure_to = -1;
         return notify("The two lines are the same line: choose another to measure to", 1);
     }
-    debug_temp_clear();
-    ui.temp_from = debug_temp_break(static_cast<u32>(ui.measure_from));
-    ui.temp_to = debug_temp_break(static_cast<u32>(ui.measure_to));
+    dbg().debug_temp_clear();
+    ui.temp_from = dbg().debug_temp_break(static_cast<u32>(ui.measure_from));
+    ui.temp_to = dbg().debug_temp_break(static_cast<u32>(ui.measure_to));
     ui.measure_phase = 1;
     ++ui.measure_gen;
-    const BuildTask* c = debug_board_config();
+    const BuildTask* c = dbg().debug_board_config();
     ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
     const std::string lines = "line " + std::to_string(ui.measure_from + 1) + " to line " + std::to_string(ui.measure_to + 1);
     std::string at;
@@ -602,7 +603,7 @@ void App::cycles_measure_begin() {
     // back edge, and each stop there would add its halt and resume, some 35
     // to 45 cycles, to the count. Only the second line stops it now. The
     // user's own breakpoint there is left as it is.)
-    if (ui.temp_from) debug_temp_drop(ui.measure_path, static_cast<u32>(ui.measure_from));
+    if (ui.temp_from) dbg().debug_temp_drop(ui.measure_path, static_cast<u32>(ui.measure_from));
     ui.measure_again = 0;
     cycles_zero([this, gen](bool ok, std::string out) {
         if (!embui_ || embui_->measure_gen != gen || embui_->measure_phase != 1) return;
@@ -611,10 +612,10 @@ void App::cycles_measure_begin() {
             return notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
         }
         embui_->measure_phase = 2;
-        debug_command("continue");
+        dbg().debug_command("continue");
     });
     if (ui.hz <= 0)
-        debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+        dbg().debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
             if (!embui_ || embui_->measure_gen != gen || !ok) return;
             const size_t eq = out.find("= ");
             if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
@@ -627,7 +628,7 @@ void App::cycles_measure_end() {
     embui_->measure_phase = 0;
     embui_->measure_from = embui_->measure_to = -1;
     ++embui_->measure_gen;
-    debug_temp_clear();
+    dbg().debug_temp_clear();
 }
 
 // A stop while measuring: on the first line, counting starts; on the
@@ -649,14 +650,14 @@ void App::cycles_measure_stop() {
     // The core's halts do not count: DWT's counter stands still while it is.)
     if (ui.measure_phase == 2 && l == ui.measure_from) {
         ++ui.measure_again;
-        return debug_command("continue");
+        return dbg().debug_command("continue");
     }
     if (ui.measure_phase != 2 || l != ui.measure_to) return;
     const u64 gen = ui.measure_gen;
     const i64 from = ui.measure_from, to = ui.measure_to;
     const std::string path = ui.measure_path;
     const u32 again = ui.measure_again;
-    debug_read_bytes(kDwtCyccnt, 4, [this, gen, from, to, path, again](std::string bytes, u64) {
+    dbg().debug_read_bytes(kDwtCyccnt, 4, [this, gen, from, to, path, again](std::string bytes, u64) {
         if (!embui_ || embui_->measure_gen != gen) return;
         cycles_measure_end();
         if (bytes.size() < 4) return notify("DWT's cycle count could not be read", 1);
@@ -704,7 +705,7 @@ void App::cycles_stopped() {
     if (embui_ && embui_->measure_phase) cycles_measure_stop();
     if (!embui_ || !embui_->counting) return;
     const u64 gen = embui_->cycles_gen;
-    debug_read_bytes(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
+    dbg().debug_read_bytes(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
         if (!embui_ || embui_->cycles_gen != gen || !embui_->counting) return;
         if (bytes.size() < 4) return notify("DWT's cycle count could not be read", 1);
         u32 n = 0;
@@ -713,7 +714,7 @@ void App::cycles_stopped() {
         notify("Since the last stop: " + embui_->cycles_said);
         char cmd[96];
         std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
-        debug_repl(cmd, [](bool, std::string) {});
+        dbg().debug_repl(cmd, [](bool, std::string) {});
     });
 }
 
@@ -733,7 +734,7 @@ void App::emb_stopped(bool stopped) {
 void App::dma_check() {
     EmbUi& ui = emb();
     if (ui.dma_running) return notify("The DMA buffers are being checked already");
-    const BuildTask* c = debug_board_config();
+    const BuildTask* c = dbg().debug_board_config();
     if (!c) c = board_config();
     if (!c) c = run_config();
     const std::string root = build_root();
@@ -838,7 +839,7 @@ std::map<std::string, std::string, std::less<>> ioc_rcc(const std::string& path)
 void App::clock_tree_show() {
     EmbUi& ui = emb();
     const std::string ioc = ioc_in(build_root(), pane_->doc);
-    const BuildTask* c = debug_board_config();
+    const BuildTask* c = dbg().debug_board_config();
     if (!c) c = board_config();
     const std::string chip = c ? lower_text(c->board.chip) : std::string();
     const bool live = debug_board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
@@ -871,7 +872,7 @@ void App::clock_tree_show() {
     // (RCC at 0x58024400: CR, CFGR, the domains' dividers, the PLLs' sources and dividers.)
     constexpr u64 kRcc = 0x58024400;
     const double hse = std::strtod(rcc.contains("HSE_VALUE") ? rcc.at("HSE_VALUE").c_str() : "0", nullptr);
-    debug_read_bytes(kRcc, 0x38, [this, gen, fill, hse](std::string bytes, u64) {
+    dbg().debug_read_bytes(kRcc, 0x38, [this, gen, fill, hse](std::string bytes, u64) {
         if (!embui_ || embui_->clock_gen != gen) return;
         if (bytes.size() < 0x38) return fill({}, "RCC's registers could not be read");
         auto word = [&](size_t off) {
@@ -887,7 +888,7 @@ void App::clock_tree_show() {
 
 void App::gpio_show() {
     EmbUi& ui = emb();
-    const BuildTask* c = debug_board_config();
+    const BuildTask* c = dbg().debug_board_config();
     if (!c) c = board_config();
     const std::string chip = c ? c->board.chip : std::string();
     Doc* d = debug_tab(ui.gpio_doc, "GPIO");
@@ -913,7 +914,7 @@ void App::gpio_show() {
     const char last = lower.starts_with("stm32h7") ? 'K' : 'I';
     for (char p = 'A'; p <= last; ++p) ++*pending;
     for (char p = 'A'; p <= last; ++p)
-        debug_read_bytes(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
+        dbg().debug_read_bytes(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
             if (!embui_ || embui_->gpio_gen != gen) return;
             if (bytes.size() >= 0x28) {
                 auto word = [&](size_t off) {
@@ -1285,7 +1286,7 @@ std::vector<std::string> App::ldscript_hover(u64 off) {
         } else {
             said.push_back("origin " + it->origin + ", length " + it->length);
         }
-        const BuildTask* c = debug_board_config();
+        const BuildTask* c = dbg().debug_board_config();
         if (!c) c = board_config();
         for (const SizeRegion& r : map_regions(build_root(), c))
             if (r.name == it->name && r.length) {

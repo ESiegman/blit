@@ -22,6 +22,7 @@
 #include <cstdlib>
 
 #include "applua.hpp"
+#include "debugger.hpp"
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
@@ -1435,7 +1436,7 @@ void App::editor_context(float mx, float my) {
     if (!ed.path.empty()) {
         items.push_back({});
         own("Add or remove a breakpoint");
-        if (debug_running()) own("Run to the cursor");
+        if (dbg().debug_running()) own("Run to the cursor");
     }
     const u64 here = ed.buf.line_of(ed.cursor());
     if (std::ranges::any_of(d.hunks, [&](const GitHunk& h) {

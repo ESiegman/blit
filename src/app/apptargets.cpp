@@ -1378,7 +1378,7 @@ void App::events_tick() {
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
-    const bool stopped = debug_stopped(), running = debug_running();
+    const bool stopped = debug_stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {
         u.saved_open = panel_px() > 0;
         u.saved_tab = panel_tab();
@@ -2397,7 +2397,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     if (u.periph_key != pkey) {
                         u.periph_key = pkey;
                         u.periph_lines.clear();
-                        debug_periph_hover(periph, reg, [this, pkey](std::vector<std::string> lines) {
+                        dbg().debug_periph_hover(periph, reg, [this, pkey](std::vector<std::string> lines) {
                             if (!lab_ || lab_->periph_key != pkey) return;
                             lab_->periph_lines = std::move(lines);
                             ++lab_->more_gen;
@@ -3229,8 +3229,8 @@ bool App::lab_mouse_down(int px, int py) {
             if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
             else if (what == "stack") stack_depth().show();
             else if (what == "asm") asm_open();
-            else if (what == "watch") debug_watch_add(arg);
-            else if (what == "live") debug_live_add_many({arg});
+            else if (what == "watch") dbg().debug_watch_add(arg);
+            else if (what == "live") dbg().debug_live_add_many({arg});
             else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
             else if (what == "actions") lsp_actions();
             else if (what == "include") lsp_actions_only(2);
@@ -3432,7 +3432,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 };
             };
             // (Asked again at the next change when the debugger cannot be asked yet: its frames not in.)
-            if (debug_inspect_value(word, [this, key, word, gen](bool ok, std::string value, std::string type) {
+            if (dbg().debug_inspect_value(word, [this, key, word, gen](bool ok, std::string value, std::string type) {
                 if (!lab_ || lab_->live_key != key) return;
                 LabUi& v = *lab_;
                 if (!ok) {
@@ -3451,8 +3451,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             // each in the debugger's own language. One a value cannot answer is not said.)
             const LiveAsk ask = live_asks(f.lang, word);
             if (u.live_key == key) {
-                if (!ask.where.empty()) debug_inspect_value(ask.where, set(&LabUi::live_addr));
-                if (!ask.size.empty()) debug_inspect_value(ask.size, set(&LabUi::live_size));
+                if (!ask.where.empty()) dbg().debug_inspect_value(ask.where, set(&LabUi::live_addr));
+                if (!ask.size.empty()) dbg().debug_inspect_value(ask.size, set(&LabUi::live_size));
             }
         }
         f.head("Live", "stopped");

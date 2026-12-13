@@ -137,17 +137,17 @@ struct App::Lent final : AppCore {
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.board_config(); }
     std::vector<BuildTask> build_tasks() override { return app.build_tasks(); }
-    const BuildTask* debug_board_config() override { return app.debug_board_config(); }
+    const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
     void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
-        app.debug_take_once(program, args, cwd, {});
+        app.dbg().debug_take_once(program, args, cwd, {});
         app.debug_start();
     }
     bool board_stopped() override { return app.debug_board_stopped(); }
     std::string fault_title() override { return app.debug_fault_title(); }
-    void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.debug_read_bytes(addr, len, std::move(then)); }
-    void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.debug_repl(line, std::move(then)); }
+    void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.dbg().debug_read_bytes(addr, len, std::move(then)); }
+    void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.dbg().debug_repl(line, std::move(then)); }
     const Svd* svd() override { return app.debug_svd_now(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.test_coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
@@ -366,7 +366,7 @@ struct App::Lent final : AppCore {
     void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override {
         app.build_given(name, kind, std::move(found));
     }
-    void watch_live(const std::vector<std::string>& exprs) override { app.debug_live_add_many(exprs); }
+    void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
     bool term_lines(const Doc& d, TermLines* out) override { return app.term_lines(d, out); }
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.table_cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
@@ -429,7 +429,7 @@ struct App::Lent final : AppCore {
     std::vector<WaveView*> wave_views(bool front) override { return app.wave_views(front); }
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.build_crashes(doc, title, std::move(found)); }
     bool build_live() override { return app.build_live(); }
-    bool debug_running() override { return app.debug_running(); }
+    bool debug_running() override { return app.dbg().debug_running(); }
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
     Doc* asm_tab_of(Doc* d) override { return app.asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }

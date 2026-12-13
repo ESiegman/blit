@@ -24,6 +24,7 @@
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
+#include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -1722,7 +1723,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     }
     if (s.tab == kTabGit) return !cmd;
     if (s.tab == kTabProfile) return prof_panel_key(k) || !cmd;
-    if (s.tab == kTabDebug) return debug_panel_key(k) || !cmd;
+    if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
     if (s.tab == kTabBuild) return build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return test_panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
@@ -2004,7 +2005,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabDebug) {
-        debug_panel_click(row, col, b);
+        dbg().debug_panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabBuild) {
@@ -2196,7 +2197,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
     } else if (s.tab == kTabGit) {
         git_panel_wheel(w.y);
     } else if (s.tab == kTabDebug) {
-        debug_panel_wheel(w.y);
+        dbg().debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
         // (A name being typed for something new is one more row.)
         const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);
@@ -2497,7 +2498,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         } else if (s.tab == kTabProfile) {
             prof_panel_draw(box, s.focus);
         } else if (s.tab == kTabDebug) {
-            debug_panel_draw(box, s.focus);
+            dbg().debug_panel_draw(box, s.focus);
         } else if (s.tab == kTabBuild) {
             build_panel_draw(box, s.focus);
         } else if (s.tab == kTabTests) {

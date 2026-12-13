@@ -1234,27 +1234,27 @@ void App::commands_create() {
     own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { nb_choose_kernel(); });
     // Debugging.
     own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
-    own("Stop debugging", {key(SDLK_F5, kS)}, [this] { debug_command("stop"); });
-    own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { debug_restart(); });
-    own("Pause the program being debugged", {key(SDLK_F6)}, [this] { debug_command("pause"); });
-    own("Add or remove a breakpoint", {key(SDLK_F9)}, [this] { debug_toggle_break(); });
-    own("Set a breakpoint's condition and hit count\xE2\x80\xA6", {key(SDLK_F9, kS)}, [this] { debug_edit_break(); });
-    own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
-    own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(1); });
-    own("Add a logpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(2); });
-    own("Remove every breakpoint", {}, [this] { debug_breaks_every(true); });
-    own("Disable every breakpoint (or enable them)", {}, [this] { debug_breaks_every(false); });
-    own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
+    own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
+    own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });
+    own("Pause the program being debugged", {key(SDLK_F6)}, [this] { dbg().debug_command("pause"); });
+    own("Add or remove a breakpoint", {key(SDLK_F9)}, [this] { dbg().debug_toggle_break(); });
+    own("Set a breakpoint's condition and hit count\xE2\x80\xA6", {key(SDLK_F9, kS)}, [this] { dbg().debug_edit_break(); });
+    own("Enable or disable the breakpoint", {}, [this] { dbg().debug_enable_break(); });
+    own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { dbg().debug_edit_break(1); });
+    own("Add a logpoint\xE2\x80\xA6", {}, [this] { dbg().debug_edit_break(2); });
+    own("Remove every breakpoint", {}, [this] { dbg().debug_breaks_every(true); });
+    own("Disable every breakpoint (or enable them)", {}, [this] { dbg().debug_breaks_every(false); });
+    own("Step over", {key(SDLK_F10)}, [this] { dbg().debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
     // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,
     // shown first on a Mac, where F11 is Show Desktop unless that is turned off.)
 #if defined(__APPLE__)
-    own("Step into", {key(SDLK_F7), key(SDLK_F11)}, [this] { debug_command("stepIn"); });
+    own("Step into", {key(SDLK_F7), key(SDLK_F11)}, [this] { dbg().debug_command("stepIn"); });
 #else
-    own("Step into", {key(SDLK_F11), key(SDLK_F7)}, [this] { debug_command("stepIn"); });
+    own("Step into", {key(SDLK_F11), key(SDLK_F7)}, [this] { dbg().debug_command("stepIn"); });
 #endif
-    own("Step out", {key(SDLK_F11, kS)}, [this] { debug_command("stepOut"); });
-    own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { debug_evaluate(); });
+    own("Step out", {key(SDLK_F11, kS)}, [this] { dbg().debug_command("stepOut"); });
+    own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { dbg().debug_evaluate(); });
     own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
@@ -1274,11 +1274,11 @@ void App::commands_create() {
     own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
-    own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
+    own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { dbg().debug_attach_pick(); });
     own("Test on each save", {}, [this] { test_on_save_toggle(); });
-    own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
-    own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
-    own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
+    own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { dbg().debug_py_listen_pick(); });
+    own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { dbg().debug_py_attach_pick(); });
+    own("Attach the native debugger to the Python program", {}, [this] { dbg().debug_native_too(); });
     own("Debug Python and native together", {}, [this] {
         // (A pytest file in front: the test at the cursor, under debugpy with
         // the native debugger beside it. Started as a program, its pytest
@@ -1296,22 +1296,22 @@ void App::commands_create() {
     own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
     own("Run the program under Valgrind's memcheck", {}, [this] { valgrind_run(); });
-    own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
-    own("Debug each MPI rank", {}, [this] { debug_ranks(); });
-    own("Attach to the running board", {}, [this] { debug_board(true); });
+    own("Show what this process is doing\xE2\x80\xA6", {}, [this] { dbg().debug_pyspy_pick(); });
+    own("Debug each MPI rank", {}, [this] { dbg().debug_ranks(); });
+    own("Attach to the running board", {}, [this] { dbg().debug_board(true); });
     own("Capture a frame", {}, [this] { frame_capture().frame(); });
-    own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
-    own("Record the program with rr", {}, [this] { debug_rr_record(); });
-    own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Debug a core file\xE2\x80\xA6", {}, [this] { dbg().debug_core_pick(); });
+    own("Record the program with rr", {}, [this] { dbg().debug_rr_record(); });
+    own("Replay an rr recording\xE2\x80\xA6", {}, [this] { dbg().debug_rr_pick(); });
     own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu().debug_pick(); });
     own("Record the firmware under QEMU", {}, [this] { qemu().record(); });
     own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu().replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
-    own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
-    own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });
-    own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { debug_reverse("finish"); });
+    own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { dbg().debug_reverse("next"); });
+    own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { dbg().debug_reverse("step"); });
+    own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { dbg().debug_reverse("finish"); });
     own("Continue backwards (rr)", {key(SDLK_F5, kCtrlShared ? kC : kC | kS)},  // (Ctrl+F5 where Ctrl+Shift+F5 is Restart debugging)
-        [this] { debug_reverse("continue"); });
+        [this] { dbg().debug_reverse("continue"); });
     // Questions asked of a recording (an rr replay, or gdb's own record).
     own("Record the run from here, to step back (on or off)", {}, [this] { dbg().debug_record_toggle(); });
     own("Where did this value come from?", {}, [this] {
@@ -1324,7 +1324,7 @@ void App::commands_create() {
     own("Record the program until it fails (rr chaos mode)", {}, [this] { dbg().debug_until_fails(static_cast<u32>(cfg_.test_repeat)); });
     own("Record the test until it fails (rr chaos mode)", {}, [this] { test_until_fails_recorded(); });
     own("Stop at the first NaN (on or off)", {}, [this] { dbg().debug_nan_toggle(); });
-    own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
+    own("Break at a function\xE2\x80\xA6", {}, [this] { dbg().debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
@@ -1346,15 +1346,15 @@ void App::commands_create() {
         pane_->doc->ed.clear_carets();
         dirty_ = true;
     });
-    own("Start another debugging session", {}, [this] { debug_start_another(); });
-    own("Run to the cursor", {key(SDLK_F10, kC)}, [this] { debug_run_to_cursor(); });
-    own("Jump to the cursor's line", {}, [this] { debug_jump_to_cursor(); });
-    own("Show the disassembly", {}, [this] { debug_disasm_open(); });
-    own("Show the debugger's log", {}, [this] { debug_log_open(); });
-    own("Show the GPU's waves", {}, [this] { debug_waves_open(); });
-    own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
-    own("Show a value in each GPU lane\xE2\x80\xA6", {}, [this] { debug_lanevals_open(); });
-    own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
+    own("Start another debugging session", {}, [this] { dbg().debug_start_another(); });
+    own("Run to the cursor", {key(SDLK_F10, kC)}, [this] { dbg().debug_run_to_cursor(); });
+    own("Jump to the cursor's line", {}, [this] { dbg().debug_jump_to_cursor(); });
+    own("Show the disassembly", {}, [this] { dbg().debug_disasm_open(); });
+    own("Show the debugger's log", {}, [this] { dbg().debug_log_open(); });
+    own("Show the GPU's waves", {}, [this] { dbg().debug_waves_open(); });
+    own("Show the GPU's vector registers", {}, [this] { dbg().debug_vregs_open(); });
+    own("Show a value in each GPU lane\xE2\x80\xA6", {}, [this] { dbg().debug_lanevals_open(); });
+    own("Show the GPU's dispatches", {}, [this] { dbg().debug_disp_open(); });
     own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); });
     own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); });
     own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); });
@@ -1404,25 +1404,25 @@ void App::commands_create() {
     own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
     own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
-    own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
-    own("Show the fault report", {}, [this] { debug_fault_open(); });
+    own("Stop when a HIP call fails (on or off)", {}, [this] { dbg().debug_toggle_hip_errors(); });
+    own("Show the fault report", {}, [this] { dbg().debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
-    own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Watch live\xE2\x80\xA6", {}, [this] { dbg().debug_live_add(); });
     own("Probe this (its value beside the code while the board runs)", {}, [this] { debug_probe_here(); });
-    own("Remove the probes", {}, [this] { debug_probes_clear(); });
-    own("Show the live watch", {}, [this] { debug_live_open(); });
-    own("Plot the live watch (or stop plotting it)", {}, [this] { debug_live_plot(); });
-    own("Set the live watch's trigger\xE2\x80\xA6", {}, [this] { debug_live_trigger(); });
-    own("Show memory at\xE2\x80\xA6", {}, [this] { debug_memory_pick(); });
-    own("Next page of memory", {}, [this] { debug_memory_page(1); });
-    own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
-    own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
-    own("Show the memory as\xE2\x80\xA6", {}, [this] { debug_memory_type(); });
-    own("Show memory as a picture\xE2\x80\xA6", {}, [this] { debug_memory_as(true); });
-    own("Show memory as a table\xE2\x80\xA6", {}, [this] { debug_memory_as(false); });
-    own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
-    own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
-    own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
+    own("Remove the probes", {}, [this] { dbg().debug_probes_clear(); });
+    own("Show the live watch", {}, [this] { dbg().debug_live_open(); });
+    own("Plot the live watch (or stop plotting it)", {}, [this] { dbg().debug_live_plot(); });
+    own("Set the live watch's trigger\xE2\x80\xA6", {}, [this] { dbg().debug_live_trigger(); });
+    own("Show memory at\xE2\x80\xA6", {}, [this] { dbg().debug_memory_pick(); });
+    own("Next page of memory", {}, [this] { dbg().debug_memory_page(1); });
+    own("Previous page of memory", {}, [this] { dbg().debug_memory_page(-1); });
+    own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { dbg().debug_memory_write(); });
+    own("Show the memory as\xE2\x80\xA6", {}, [this] { dbg().debug_memory_type(); });
+    own("Show memory as a picture\xE2\x80\xA6", {}, [this] { dbg().debug_memory_as(true); });
+    own("Show memory as a table\xE2\x80\xA6", {}, [this] { dbg().debug_memory_as(false); });
+    own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { dbg().debug_memory_units(); });
+    own("Save the memory shown\xE2\x80\xA6", {}, [this] { dbg().debug_memory_save(); });
+    own("Show the disassembly at\xE2\x80\xA6", {}, [this] { dbg().debug_disasm_at(); });
     own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_view().open(); }); });  // (the folder's tasks read first: its board's ELF)
     own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage().readback(); });

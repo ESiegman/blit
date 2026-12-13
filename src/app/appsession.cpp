@@ -40,6 +40,7 @@
 
 #include "app.hpp"
 #include "appscratch.hpp"
+#include "debugger.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
 #include "termtabs.hpp"
@@ -607,7 +608,7 @@ std::string App::session_text(const std::string& extra) {
     for (const std::string& more : panel_extras())
         if (more.find('\n') == std::string::npos) out += "root\t" + more + "\n";
     if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
-    out += debug_session_text();
+    out += dbg().debug_session_text();
     out += py_session_text(u.folder);
     // The files pinned, and those of the folder used lately (Go to file's ranking).
     for (const std::string& pin : pins_)
