@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "apppython.hpp"
@@ -363,7 +364,7 @@ bool App::init(std::string* err) {
                 return;
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
-            if (file_ok && is_notebook_path(opt_.file)) nb_load(*pane_->doc);  // (a notebook: the script of its cells)
+            if (file_ok && is_notebook_path(opt_.file)) notebooks().load(*pane_->doc);  // (a notebook: the script of its cells)
             if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) matlab().mlx_load(*pane_->doc);       // (a live script: its script)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
@@ -1075,7 +1076,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->must_exist = must_exist;
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
-        if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
+        if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)
         if (is_mlx_path(full) || is_mlapp_path(full)) matlab().mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
@@ -1294,7 +1295,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb || nb_script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -1308,8 +1309,8 @@ bool App::save() {
         if (!fs_mkdirs(dir, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot make the folder " + dir + ": " + err).c_str()), false;
         notify("Made the folder " + dir + " for it", 1);
     }
-    const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
-    const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
+    const bool notebook = (pane_->doc->nb && !NotebookFeature::script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && notebooks().made_new(*pane_->doc));  // (a script run in a kernel: its text)
+    const bool saved = notebook ? notebooks().save(*pane_->doc, &err, force)  // (a notebook: written as one)
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
@@ -2088,7 +2089,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
-    nb_marks(fd);       // a notebook's saved outputs
+    notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_marks(fd);     // a Python function's values as its example ran
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines
@@ -2873,7 +2874,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
-                nb_sync();
+                notebooks().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
@@ -3103,7 +3104,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
     if (lsp_key(k)) return;    // a popup, or a language-server command, took it
     if (snippet_key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
-    if (nb_key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
+    if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
@@ -3454,7 +3455,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3471,7 +3472,7 @@ bool App::loop_once(int block_ms) {
         if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)
-        nb_tick();     // (a running cell's outputs since the model was last given them)
+        notebooks().tick();     // (a running cell's outputs since the model was last given them)
         proj_tick();   // (typing paused in a function with projection boxes: its example run again)
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)

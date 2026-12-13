@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "apppytools.hpp"
@@ -1475,7 +1476,7 @@ void App::run_script(const char* script) {
             remote_sync();
         } else if (verb == "clock") {
             clock_ns = now_ns();
-            nb_spent_ns_ = 0;
+            notebooks().spent_ns = 0;
         } else if (verb == "lap") {  // (for measuring: not for tests, whose output must not change from run to run)
             const u64 now = now_ns();
             std::fprintf(stderr, "%s %.3f ms\n", arg.c_str(), static_cast<double>(now - clock_ns) / 1e6);
@@ -1869,11 +1870,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", asm_dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
-            std::fprintf(stderr, "%s\n", nb_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
         } else if (verb == "celldump") {  // the cells of the script in front, each its kind and first line, the cursor's starred
-            std::printf("%s\n", nb_cell_dump().c_str());
+            std::printf("%s\n", notebooks().cell_dump().c_str());
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
-            std::fputs(nb_cells_dump().c_str(), stderr);
+            std::fputs(notebooks().cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
             std::fputs(nb_view_dump().c_str(), stderr);
         } else if (verb == "nbset") {  // nbset:CELL,COUNT,FILE, the cell (from 1) given the outputs in FILE (JSON) and that count, as a kernel would
@@ -1881,18 +1882,18 @@ void App::run_script(const char* script) {
             char file[1024] = "";
             std::string text;
             if (std::sscanf(arg.c_str(), "%d,%d,%1023[^\n]", &cell, &count, file) == 3 && fs_read(file, &text, 64u << 20) && cell > 0) {
-                if (!nb_set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
+                if (!notebooks().set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
             }
         } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output;
                                         // nbwait:ended, until no notebook has a kernel (one that ended heard of, and said)
             python().settle();  // (a kernel starts once its Python is known)
-            if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
+            if (!(arg == "ended" ? notebooks().kernel_end_wait() : notebooks().kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
-            const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
+            const u64 ms = notebooks().spent_ns / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
             if (ms <= most * drive_slowdown()) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
-            std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
+            std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
             matlab().tick();
             matlab().settle(60000);

@@ -481,7 +481,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
-- `appnotebook.cpp`: Jupyter notebooks: an .ipynb opened as the script of its cells (each after a "# %%" line, notebook.hpp), saved back as the notebook, its saved outputs shown...
+- `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)

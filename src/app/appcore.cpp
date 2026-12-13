@@ -3,6 +3,7 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "apparch.hpp"
@@ -101,6 +102,7 @@
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "hexdiff.hpp"
+#include "inspect.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
@@ -673,7 +675,7 @@ struct App::Lent final : AppCore {
         return out;
     }
     void lsp_set_python(const std::string& dir, const std::string& exe) override { app.lsp_->set_python(dir, exe); }
-    bool nb_script(const Doc& d) override { return App::nb_script(d); }
+    bool nb_script(const Doc& d) override { return NotebookFeature::script(d); }
     std::optional<PyFound> python_known(const std::string& dir) override { return app.python().known(dir); }
     void python_when(const std::string& dir, std::function<void()> then) override { app.python().when(dir, std::move(then)); }
     void python_again(bool full) override { app.python().again(full); }
@@ -735,6 +737,27 @@ struct App::Lent final : AppCore {
     void open_table_in(u64 doc, const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override { app.table_open_source(name, std::move(make), std::move(enter), doc); }
     bool plots_current(std::string* name, long* pid, std::string* path, std::string* title) override { return app.plots().current(name, pid, path, title); }
     void matlab_release_set(const std::string& release) override { app.cfg_.matlab_release = release; }
+    void matlab_workspace() override { app.matlab().workspace(); }
+    std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each) override { return app.matlab().eval(code, std::move(each)); }
+    void matlab_interrupt() override { app.matlab().interrupt(); }
+    void matlab_restart() override { app.matlab().restart(); }
+    std::string matlab_dump() override { return app.matlab().dump(); }
+    void matlab_vars_stale() override { app.matlab().vars_stale(); }
+    void md_view_beside(bool keep_keys) override {
+        Pane* const keep = app.pane_;
+        app.md_open();
+        if (keep_keys) app.pane_ = keep;
+    }
+    bool picture_open_remote(const std::string& overview, InspectRemote remote) override { return app.picture_open_remote(overview, remote); }
+    bool keys_taken_elsewhere() override { return app.find_open_ || app.panel_has_keyboard(); }
+    bool nb_command_mode() override { return app.nb_command_mode(); }
+    bool vim_command_line() override { return app.vim_->mode() == Vim::kCommand; }
+    void comp_kernel(u64 anchor, std::vector<CompletionItem> items) override { app.comp_kernel(anchor, std::move(items)); }
+    Doc* nb_of(Doc& d) override { return app.nb_of(d); }
+    u32 nb_view_room(const Doc& src) override { return app.nb_view_room(src); }
+    bool ran_there(const std::string& path) override { return app.ran_there(path); }
+    bool build_run_named(const std::string& name) override { return app.build_run_named(name); }
+    void frame_now() override { app.frame(); }
 };
 
 struct App::Features {
@@ -834,6 +857,7 @@ struct App::Features {
     ArchFeature arch{core};
     PlotsFeature plots{core};
     MatlabFeature matlab{core};
+    NotebookFeature notebooks{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -939,6 +963,7 @@ PyToolsFeature& App::py_tools() { return features().py_tools; }
 ArchFeature& App::arch() { return features().arch; }
 PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
+NotebookFeature& App::notebooks() { return features().notebooks; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;

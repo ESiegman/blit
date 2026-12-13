@@ -149,6 +149,7 @@ class PyToolsFeature;
 class ArchFeature;
 class PlotsFeature;
 class MatlabFeature;
+class NotebookFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -852,9 +853,6 @@ private:
         bool rule = false;
     };
     void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
-    void nb_complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor (appnotebook.cpp)
-    void nb_complete_answer(Doc& d, const std::string& json);
-    bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
     // Ghost text (LSP 3.18's textDocument/inlineCompletion: applsp.cpp):
@@ -1081,7 +1079,6 @@ private:
     void docs_search();
     void docs_url(const std::string& url, bool known_host = false);
     bool sphinx_lookup(const std::string& name);
-    bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
     bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
@@ -2429,83 +2426,24 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    // Jupyter notebooks (appnotebook.cpp).
-    bool nb_load(Doc& d);
     bool build_has_matlab() const;  // (the build runs MATLAB: appmatlab.hpp's feature starts it for that)
-    bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
-    std::string nb_json(Doc& d);
-    bool nb_new(Doc& d);
     std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
     void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
-    void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
-    static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
-    bool nb_run_cell();
-    bool nb_matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
-    bool nb_matlab_begin(Doc& d);
-    void nb_matlab_said(u64 doc, u64 key, const MatlabSaid& e);
-    // The cells of a script with "# %%" (a notebook's, or any): run and
-    // stay, run those above or from here down, insert, delete, move, split,
-    // merge, make code or Markdown, go to the next or the one before, and
-    // clear a notebook's outputs (appnotebook.cpp; nb_cell_dump for the tests).
-    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll, kBrowser };
-    bool nb_cell(CellOp op);
-    std::string nb_cell_dump();
-    void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
-    void nb_value_at_cursor(bool picture = false);
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
-    std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
-    void nb_value_shown(Doc& d, const std::string& json_line);
-    void nb_variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
-    void nb_variables_shown(Doc& d, const std::string& csv);
-    bool nb_key(const SDL_KeyboardEvent& k);
-    void nb_marks(FrameDesc& fd);
-    std::string nb_dump();
-    std::string nb_cells_dump();
-    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
-                  std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) const;
-    bool nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 count);
-    // Its kernel (kernel.hpp): cells run in it, their outputs put in the model.
+    // The notebook tab a tab is of (itself, or the one whose view it is: appmarkdown.cpp).
     Doc* nb_of(Doc& d);
-    void nb_queue(Doc& d, const std::vector<size_t>& cells);
-    bool nb_start(Doc& d);
-    void nb_next(Doc& d);
-    void nb_run_all();
-    // Stale cells: a cell that read a name another cell has written since it
-    // ran (the kernel says each statement's names); "Run the stale cells"
-    // runs them and those that read what they write; the code behind a
-    // cell's result gathered into a new script (appnotebook.cpp).
-    std::vector<size_t> nb_stale_cells(Doc& d, size_t after = ~size_t{0});
-    void nb_run_stale();
-    void nb_gather();
-    void nb_interrupt();
-    void nb_restart();
-    void nb_choose_kernel();  // "Choose the notebook's kernel…": blit's own, a Jupyter kernelspec, a Jupyter server's
-    void nb_use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel);
-    void nb_jupyter_read(Doc& d);
-    void nb_jupyter_keep(Doc& d);
-    void nb_sync();
-    int nb_wait_ms() const;  // (a running cell's outputs, put in the model a few times a second: until the next)
-    void nb_tick();
-    void nb_forget(const Doc& d);
-    bool nb_kernel_wait(bool started);
-    bool nb_kernel_end_wait();
-    std::string nb_kernel_dump();
-    std::string nb_kernel_status(Doc& d, bool* lost);
-    std::string nb_host_down(const Doc& d);
-    void nb_connections();  // (a connection has come up or gone: a kernel that went with it, said)
     // Its view (appmarkdown.cpp): the notebook drawn beside its script.
     void nb_view_toggle();
     bool nb_command_mode();  // (Escape in a notebook's script: the keyboard to its view, where Jupyter's command keys act on the cell)
     void nb_view_close(u64 source);
     std::string nb_view_dump();
     bool nb_view_point(u32 row, float* x, float* y);
-    std::vector<GridNote> nb_notes_[kMaxViews];
     // Projection boxes (appproj.cpp): a Python function's example call run
     // as typing pauses, the values each line set beside it.
     struct ProjUi;
@@ -2521,7 +2459,6 @@ private:
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
     // from: each run kept with what it read and wrote (appprov.cpp).
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
-    u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
     // uses too: Ctrl+` shows it with the keyboard on its terminal, and
     // with the keyboard there hides it and gives the keyboard back to the
@@ -2799,6 +2736,7 @@ private:
     ArchFeature& arch();
     PlotsFeature& plots();
     MatlabFeature& matlab();
+    NotebookFeature& notebooks();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

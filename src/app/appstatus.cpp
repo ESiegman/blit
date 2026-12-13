@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "apparch.hpp"
 #include "apppython.hpp"
 #include "appslurm.hpp"
@@ -268,7 +269,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(ui ? 1 : 0);
     mix(root ? std::hash<std::string>{}(*root) : 0);
     bool kernel_lost = false;
-    const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
+    const std::string kernel = start ? std::string() : notebooks().kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
     mix(python().gen());  // (the project's Python, named for a Python file)
     const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)

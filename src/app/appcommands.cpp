@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "apparch.hpp"
 #include "apppytools.hpp"
@@ -1138,12 +1139,12 @@ void App::commands_create() {
     own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
-    in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
-    in_cells("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
+    in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
+    in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
     own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
     own("Plot the array at the cursor", {}, [this] { value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
-    own("Show the notebook's variables", {}, [this] { nb_variables(); });
+    own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
@@ -1168,8 +1169,8 @@ void App::commands_create() {
     own("Open the MATLAB command window", {}, [this] { matlab().console(); });
     own("Debug the MEX file in MATLAB", {}, [this] { mex().debug(); });
     own("Run the lines in MATLAB", {}, [this] { matlab().send_lines(); });
-    own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
-    own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
+    own("Run the MATLAB section", {}, [this] { if (!notebooks().run_cell()) notify("The file has no %% sections"); });
+    own("Run all the MATLAB sections", {}, [this] { notebooks().run_all(); });
     own("Interrupt MATLAB", {}, [this] { matlab().interrupt(); });
     own("Restart MATLAB", {}, [this] { matlab().restart(); });
     own("Show MATLAB's workspace", {}, [this] { matlab().workspace(); });
@@ -1212,35 +1213,35 @@ void App::commands_create() {
     own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); });
     own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
-    in_cells("Run all the cells", {}, [this] { nb_run_all(); });
-    own("Run the stale cells", {}, [this] { nb_run_stale(); });
-    own("Gather the code for this output", {}, [this] { nb_gather(); });
+    in_cells("Run all the cells", {}, [this] { notebooks().run_all(); });
+    own("Run the stale cells", {}, [this] { notebooks().run_stale(); });
+    own("Gather the code for this output", {}, [this] { notebooks().gather(); });
     own("Show the values beside the function (projection boxes)", {}, [this] { proj_toggle(); });
     own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
     own("Where did this file come from?", {}, [this] { variants().prov_where(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
-    in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
-    in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
-    in_cells("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
-    in_cells("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
-    in_cells("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
-    in_cells("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
-    in_cells("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
-    in_cells("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
-    in_cells("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
-    in_cells("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
-    in_cells("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
-    in_cells("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
-    in_cells("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
-    in_cells("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
-    in_cells("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
-    in_cells("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
-    in_cells("Open the cell's outputs in the browser", {}, [this] { nb_cell(CellOp::kBrowser); });
-    own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
-    own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
-    own("Restart the kernel", {}, [this] { nb_restart(); });
-    own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { nb_choose_kernel(); });
+    in_cells("Run the cell and stay", {}, [this] { notebooks().cell(CellOp::kRunStay); });
+    in_cells("Run the cell and insert one below", {}, [this] { notebooks().cell(CellOp::kRunInsert); });
+    in_cells("Run the cells above", {}, [this] { notebooks().cell(CellOp::kRunAbove); });
+    in_cells("Run the cell and those below", {}, [this] { notebooks().cell(CellOp::kRunBelow); });
+    in_cells("Insert a cell above", {}, [this] { notebooks().cell(CellOp::kInsertAbove); });
+    in_cells("Insert a cell below", {}, [this] { notebooks().cell(CellOp::kInsertBelow); });
+    in_cells("Delete the cell", {}, [this] { notebooks().cell(CellOp::kDelete); });
+    in_cells("Move the cell up", {}, [this] { notebooks().cell(CellOp::kMoveUp); });
+    in_cells("Move the cell down", {}, [this] { notebooks().cell(CellOp::kMoveDown); });
+    in_cells("Split the cell at the cursor", {}, [this] { notebooks().cell(CellOp::kSplit); });
+    in_cells("Merge the cell with the next", {}, [this] { notebooks().cell(CellOp::kMerge); });
+    in_cells("Make the cell code", {}, [this] { notebooks().cell(CellOp::kCode); });
+    in_cells("Make the cell Markdown", {}, [this] { notebooks().cell(CellOp::kMarkdown); });
+    in_cells("Go to the next cell", {}, [this] { notebooks().cell(CellOp::kNext); });
+    in_cells("Go to the previous cell", {}, [this] { notebooks().cell(CellOp::kPrevious); });
+    in_cells("Clear the cell's outputs", {}, [this] { notebooks().cell(CellOp::kClear); });
+    in_cells("Open the cell's outputs in the browser", {}, [this] { notebooks().cell(CellOp::kBrowser); });
+    own("Clear all the outputs", {}, [this] { notebooks().cell(CellOp::kClearAll); });
+    own("Interrupt the kernel", {}, [this] { notebooks().interrupt(); });
+    own("Restart the kernel", {}, [this] { notebooks().restart(); });
+    own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { notebooks().choose_kernel(); });
     // Debugging.
     own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
     own("Stop debugging", {key(SDLK_F5, kS)}, [this] { debug_command("stop"); });
@@ -1324,7 +1325,7 @@ void App::commands_create() {
     // Questions asked of a recording (an rr replay, or gdb's own record).
     own("Record the run from here, to step back (on or off)", {}, [this] { dbg().debug_record_toggle(); });
     own("Where did this value come from?", {}, [this] {
-        const std::string expr = expr_at_cursor();
+        const std::string expr = notebooks().expr_at_cursor();
         if (!expr.empty()) return dbg().debug_origin(expr);
         find_choose(kFindInput, "Where did this come from", {}, [this](const std::string& e) { dbg().debug_origin(e); });
     });

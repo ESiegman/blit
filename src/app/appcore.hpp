@@ -60,6 +60,9 @@ struct SimConfigs;
 struct TimingPath;
 struct TextPlace;
 struct PyFound;
+struct MatlabSaid;      // (matlabsession.hpp)
+struct InspectRemote;   // (inspect.hpp)
+struct CompletionItem;  // (lsp.hpp)
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -751,6 +754,59 @@ public:
     // The MATLAB release the settings pin (blit.opt.matlab.release; "": none),
     // as .blit/init.lua now says.
     virtual void matlab_release_set(const std::string& release) = 0;
+
+    // blit's MATLAB (appmatlab.hpp): its workspace shown, code run at its prompt
+    // (what it says given to `each`: its id), interrupted, started again, what
+    // the tests are told of it, and its workspace's variables asked for again.
+    virtual void matlab_workspace() = 0;
+
+    virtual std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each) = 0;
+
+    virtual void matlab_interrupt() = 0;
+
+    virtual void matlab_restart() = 0;
+
+    virtual std::string matlab_dump() = 0;
+
+    virtual void matlab_vars_stale() = 0;
+
+    // The file in front's Markdown or notebook view, beside it (keep_keys: the
+    // split with the keyboard kept as it was).
+    virtual void md_view_beside(bool keep_keys) = 0;
+
+    // A remote kernel's array as a picture: its overview, its parts fetched as
+    // they come on show (false: not opened).
+    virtual bool picture_open_remote(const std::string& overview, InspectRemote remote) = 0;
+
+    // Whether the box at the top or the side panel has the keyboard.
+    virtual bool keys_taken_elsewhere() = 0;
+
+    // Escape in a notebook's script: the keyboard to its view, where Jupyter's
+    // command keys act on the cell.
+    virtual bool nb_command_mode() = 0;
+
+    // Whether modal editing's command line (:) is open.
+    virtual bool vim_command_line() = 0;
+
+    // A notebook's kernel's completions, shown with the rest.
+    virtual void comp_kernel(u64 anchor, std::vector<CompletionItem> items) = 0;
+
+    // The notebook tab a tab is of (itself, or the one whose view it is; null:
+    // none).
+    virtual Doc* nb_of(Doc& d) = 0;
+
+    // The columns a notebook's view has for a cell's outputs.
+    virtual u32 nb_view_room(const Doc& src) = 0;
+
+    // What a run on another machine wrote beside a file there, looked for.
+    virtual bool ran_there(const std::string& path) = 0;
+
+    // A build task or run configuration of the Build tab's run by its name
+    // (false: none so named).
+    virtual bool build_run_named(const std::string& name) = 0;
+
+    // A frame drawn now (the tests' settle: what came is on show).
+    virtual void frame_now() = 0;
 };
 
 }  // namespace blit

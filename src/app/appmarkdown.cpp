@@ -42,6 +42,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "apparch.hpp"
 #include "grammars.hpp"
 #include "picturestore.hpp"
@@ -740,7 +741,7 @@ void App::md_layout(FrameDesc& fd) {
         Doc* src = find_doc(v.source, &src_pane, &src_at);
         const u32 width = cols > 2 * kMargin + 12 ? cols - 2 * kMargin : cols;
         u64 nb_gen = 0;  // (a notebook's outputs: how many times they have changed)
-        if (v.notebook && src) nb_model(*src, &nb_gen);
+        if (v.notebook && src) notebooks().model(*src, &nb_gen);
         // How its diagrams look: the colours, the font, the display's density.
         u64 look = 1469598103934665603ull;
         {
@@ -791,7 +792,7 @@ void App::md_layout(FrameDesc& fd) {
             j.syntax.query_dirs = cfg_.query_dirs;
             j.syntax.parsers = grammar_parsers(grammar_list(cfg_.grammars));
             j.grammars = cfg_.grammars;
-            if (v.notebook && !nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
+            if (v.notebook && !notebooks().model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
             for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
             std::copy(theme_.bg, theme_.bg + 3, j.palette.bg);
             j.font_path = font.path(), j.font_index = font.index(), j.font_px = font.px();
@@ -1067,8 +1068,8 @@ bool App::md_key(const SDL_KeyboardEvent& k) {
             dirty_ = true;
             return true;
         };
-        if (enter && shift && !ctrl) return on_script([&] { nb_run_cell(); });
-        if (enter && ctrl && !shift) return on_script([&] { nb_cell(CellOp::kRunStay); });
+        if (enter && shift && !ctrl) return on_script([&] { notebooks().run_cell(); });
+        if (enter && ctrl && !shift) return on_script([&] { notebooks().cell(CellOp::kRunStay); });
         if (enter && !shift && !ctrl) {  // (edit mode: the script, at the cell)
             if (!src || !p) return false;
             focus_pane(p);
@@ -1079,18 +1080,18 @@ bool App::md_key(const SDL_KeyboardEvent& k) {
         if (!ctrl) {
             const u64 now = SDL_GetTicks();
             switch (k.key) {
-                case SDLK_A: return !shift && on_script([&] { nb_cell(CellOp::kInsertAbove); });
-                case SDLK_B: return !shift && on_script([&] { nb_cell(CellOp::kInsertBelow); });
-                case SDLK_M: return !shift && on_script([&] { nb_cell(CellOp::kMarkdown); });
-                case SDLK_Y: return !shift && on_script([&] { nb_cell(CellOp::kCode); });
-                case SDLK_J: return !shift && on_script([&] { nb_cell(CellOp::kNext); });
-                case SDLK_K: return !shift && on_script([&] { nb_cell(CellOp::kPrevious); });
+                case SDLK_A: return !shift && on_script([&] { notebooks().cell(CellOp::kInsertAbove); });
+                case SDLK_B: return !shift && on_script([&] { notebooks().cell(CellOp::kInsertBelow); });
+                case SDLK_M: return !shift && on_script([&] { notebooks().cell(CellOp::kMarkdown); });
+                case SDLK_Y: return !shift && on_script([&] { notebooks().cell(CellOp::kCode); });
+                case SDLK_J: return !shift && on_script([&] { notebooks().cell(CellOp::kNext); });
+                case SDLK_K: return !shift && on_script([&] { notebooks().cell(CellOp::kPrevious); });
                 case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
                 case SDLK_D:
                     if (shift) return false;
                     if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
                         d_at = 0;
-                        return on_script([&] { nb_cell(CellOp::kDelete); });
+                        return on_script([&] { notebooks().cell(CellOp::kDelete); });
                     }
                     term_drop_text_ = true;
                     return true;
@@ -1228,7 +1229,7 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
             }
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
-            nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
+            notebooks().trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (link.starts_with("blit-arch:")) {
             arch().link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
@@ -1317,7 +1318,7 @@ bool App::md_notebook(const Doc& d) { return d.md && d.md->notebook; }
 u32 App::nb_view_room(const Doc& src) {
     u64 gen = 0;
     std::shared_ptr<const std::vector<NotebookCell>> cells;
-    if (!nb_model(src, &gen, &cells)) return 0;
+    if (!notebooks().model(src, &gen, &cells)) return 0;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
             if (d->md && d->md->notebook && d->md->source == src.id && d->md->asked_width) return nb_room(d->md->asked_width, *cells);

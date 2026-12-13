@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -2844,7 +2845,7 @@ void App::request_completion(char trigger, bool again) {
         a.own = true;
         own_completions(start, cur);
         if (!filter_completions()) lsp_close(kPopCompletion);
-        nb_complete_ask(start);  // (a notebook's: its kernel's too)
+        notebooks().complete_ask(start);  // (a notebook's: its kernel's too)
         script_complete_ask(start);  // (and the plugins')
         dirty_ = true;
         return;
@@ -2866,7 +2867,7 @@ void App::request_completion(char trigger, bool again) {
     }
     a.comp_pending = true;
     lsp_->complete(cur, again ? a.comp_trigger : trigger, again);
-    nb_complete_ask(start);  // (a notebook's: its kernel's too)
+    notebooks().complete_ask(start);  // (a notebook's: its kernel's too)
     script_complete_ask(start);  // (and the plugins')
 }
 
@@ -3480,7 +3481,7 @@ void App::lsp_typed(std::string_view text) {
         if (a.comp_open) {
             if (!ident || !filter_completions()) lsp_close(kPopCompletion);
             dirty_ = true;
-        } else if (c == '.' && cfg_.lsp_completion && nb_kernel_up()) {  // (a notebook's kernel knows what a value has)
+        } else if (c == '.' && cfg_.lsp_completion && notebooks().kernel_up()) {  // (a notebook's kernel knows what a value has)
             request_completion('.');
         } else if (ident && cfg_.lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
             const u64 cur = pane_->doc->ed.cursor();

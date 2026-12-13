@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "apppython.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
@@ -629,8 +630,8 @@ void App::debug_evaluate(const std::string& start) { debugui_->dbg.debug_evaluat
 // debug_picture); else a notebook's kernel's (nb_value_at_cursor). It opens
 // in the inspector (inspect.hpp).
 void App::array_picture() {
-    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? nb_value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? notebooks().value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     notify("Working out " + expr + "\xE2\x80\xA6");
     debugui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
@@ -661,7 +662,7 @@ void App::value_table(const std::string& expr, bool plot) {
 // list, a Series) as a table, its values plotted under it.
 void App::value_plot() {
     if (!debugui_ || !debugui_->dbg.debug_python_paused()) return notify("No Python program paused in the debugger", 1);
-    const std::string expr = expr_at_cursor();
+    const std::string expr = notebooks().expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     value_table(expr, true);
 }
@@ -670,11 +671,11 @@ void App::value_plot() {
 // else a notebook's kernel's.
 void App::value_at_cursor() {
     if (debugui_ && debugui_->dbg.debug_python_paused() && !pane_->doc->nb) {
-        const std::string expr = expr_at_cursor();
+        const std::string expr = notebooks().expr_at_cursor();
         if (expr.empty()) return notify("No name at the cursor", 1);
         return value_table(expr);
     }
-    nb_value_at_cursor();
+    notebooks().value_at_cursor();
 }
 
 void App::debug_complete(const std::string& typed) { debugui_->dbg.debug_complete(typed); }

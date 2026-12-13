@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "apppytools.hpp"
 #include "apphdl.hpp"
@@ -906,7 +907,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     if (bytes) d.ed.open_bytes(d.ed.path, *bytes);
     else read = d.ed.open(d.ed.path.c_str(), &err);
     if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
-    if (read && d.nb && !nb_script(d)) nb_load(d);  // (a notebook: the script of its cells again)
+    if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
     if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
     if (read) {
         const u64 last = d.ed.buf.line_count() - 1;

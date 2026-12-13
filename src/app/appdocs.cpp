@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "applibrary.hpp"
@@ -933,7 +934,7 @@ bool App::docs_lookup(u64 off) {
         if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return notify(word + " is a keyword of the language: no documentation of its own", 1), true;
         return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
     }
-    if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
+    if (py && notebooks().help_value(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
     } else if (py && docset_pages().lookup(word)) {
     } else if (py) pydoc_open(word);
