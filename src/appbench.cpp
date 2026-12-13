@@ -18,6 +18,10 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appjson.hpp"
+#include "appila.hpp"
+#include "appcompare.hpp"
+#include "appactions.hpp"
 #include "appsim.hpp"
 #include "appdocsets.hpp"
 #include "applog.hpp"
@@ -1997,15 +2001,15 @@ void App::run_script(const char* script) {
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
             std::fprintf(stderr, "%s\n", gitlab_dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
-            if (!settle_until([&] { return folder_compare_dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
+            if (!settle_until([&] { return folder_cmp().dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
         } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
-            std::fprintf(stderr, "%s\n", folder_compare_dump().c_str());
+            std::fprintf(stderr, "%s\n", folder_cmp().dump().c_str());
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
             std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
             std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
-            std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
+            std::fprintf(stderr, "copied: %s | at: %s\n", json_trees().clip().c_str(), pane_->doc && pane_->doc->jtree ? json_trees().at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
             const Editor& ed = pane_->doc->ed;
             const u64 at = ed.buf.line_of(ed.cursor());
@@ -2104,9 +2108,9 @@ void App::run_script(const char* script) {
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage().dump().c_str());
         } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
-            std::fprintf(stderr, "%s\n", board_table_dump().c_str());
+            std::fprintf(stderr, "%s\n", board_tools().table_dump().c_str());
         } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
-            if (!settle_until([&] { return !board_table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
+            if (!settle_until([&] { return !board_tools().table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
         } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
@@ -2185,9 +2189,9 @@ void App::run_script(const char* script) {
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
             settle_until([&] { return !pins_busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
-            std::fprintf(stderr, "%s\n", ila_dump().c_str());
+            std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
-            settle_until([&] { return !ila_busy(); }, 180'000);
+            settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", timing_dump().c_str());
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)

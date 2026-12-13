@@ -126,7 +126,7 @@ release signatures.
 the editor: App's features (app*.cpp), the window, the GPU, and the engines only it uses.
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
-- `appactions.cpp`: "Board actions…" (milestone 18)
+- `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
 - `apparch.cpp`: The project's shape (archmodel.hpp reads it)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
@@ -141,12 +141,12 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
-- `appci.cpp`: CI runs, through GitHub's own command, gh (as pull requests are, apppr.cpp)
+- `appci.cpp, appci.hpp`: CI runs through gh, with their jobs, logs and artefacts, run again or cancelled (appci.cpp)
 - `appclang.cpp`: C and C++ at the cursor and in the build's problems, with the file's own compile command (from the compile_commands.json clangd reads, the active CMake confi...
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
 - `appcmake.cpp`: The project's active CMake configuration
 - `appcommands.cpp`: Every command blit has, with its keys
-- `appcompare.cpp`: Comparing outside git
+- `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp`: The containers tab (docs/research/blit/native-general.md 7)
 - `appcore.cpp, appcore.hpp`: AppCore: the narrow part of the App a feature talks to.
@@ -188,7 +188,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
 - `appgitlab.cpp`: GitLab, through its own command, glab (its sign-in, its idea of which project this is; a self-hosted GitLab as glab is set up for it)
 - `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
-- `appgpu.cpp`: Also rocr-debug-agent's dumps ("Open a GPU dump…")
+- `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
 - `apphdl.cpp`: Verilog and SystemVerilog projects in the app (filelist.hpp)
 - `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
@@ -202,7 +202,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apphistory.cpp`: Local history (history.hpp)
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
-- `appila.cpp`: The ILA tab (native-fpga.md 4, ila.hpp)
+- `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
 - `appinstall.cpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp).
 - `appinstance.cpp`: One blit takes the files (instance.hpp)
@@ -210,7 +210,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
-- `appjson.cpp`: JSON as a tree (docs/research/blit/native-general.md 6.6)
+- `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appleader.cpp`: The command menu: \ in Normal mode (editor.leader: another key, or none; Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped...
@@ -260,7 +260,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `appremote.cpp`: Files on other machines, in the editor (remote.hpp has the connections).
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
-- `appreport.cpp`: The Report view: an FPGA tool's report (Vivado's and Radiant's .rpt, Diamond's and Radiant's .twr and .mrp, nextpnr's and yosys's output kept as a file) read...
+- `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)

@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appgpu.hpp"
 #include "strutil.hpp"
 #include "asm.hpp"
 #include "asmtab.hpp"
@@ -598,9 +599,9 @@ void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd
     std::string dump = failed ? gpu_dump_of(cmd) : std::string();
     main_.post([this, term, dir, failed, started_at, dump = std::move(dump)] {
         isa_build_output(term, dir);
-        hipify_output(term);
+        gpu_dumps().hipify_output(term);
         if (failed) gpu_kernel_log(term, dir, started_at);
-        if (!dump.empty()) gpu_dump_after(dir, dump);
+        if (!dump.empty()) gpu_dumps().dump_after(dir, dump);
     });
 }
 

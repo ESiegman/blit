@@ -43,6 +43,8 @@ struct HdlIndex;
 struct FileList;
 struct RunEnvironment;
 struct WaveView;
+struct LspSymbol;
+struct TestOutcome;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -420,6 +422,37 @@ public:
     // run as the command search runs it, by its title.
     virtual bool run_config_choose(const std::string& name) = 0;
     virtual bool command_by_title(std::string_view title) = 0;
+    // What a design's hierarchical name (a cell, a net, a register) names in
+    // its sources, gone to (file, line: where a dump says it is declared, for a
+    // design with no index).
+    virtual void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0) = 0;
+    // A file's outline (gO) shown: its symbols, `pick` the one picked (~0:
+    // none); whether the docked Outline is what asks for it.
+    virtual void outline_show(std::vector<LspSymbol> list, u64 pick) = 0;
+    virtual bool outline_docked() = 0;
+    // A line said under the list just opened by choose() or ask() (warning:
+    // what went wrong, not a question).
+    virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;
+    // Whether a board session's gdb server holds the probe (true: the user
+    // asked to end it first, `go` called once it has; `what`: what is then
+    // done, as asked); what blit flashed last forgotten (something else wrote
+    // the chip).
+    virtual bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) = 0;
+    virtual void flash_forget() = 0;
+    // Two files compared byte by byte in a tab (named as given), its number.
+    virtual u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {}) = 0;
+    // Whether the repository's origin is on GitLab; its pipelines listed in a
+    // tab (through glab); the forge the origin is on ("github", "gitlab",
+    // "gitea"...; "": not known).
+    virtual bool gitlab_origin() = 0;
+    virtual void gitlab_pipelines(i64 mr = 0) = 0;
+    virtual std::string git_forge() = 0;
+    // Tests' outcomes from elsewhere (a CI run's JUnit reports) taken as the
+    // Tests tab's: how many were its tests.
+    virtual u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) = 0;
+    // Vivado's Tcl session, started if it is not running (false: it could not
+    // be).
+    virtual bool tcl_vivado() = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

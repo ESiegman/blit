@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appcompare.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -438,6 +439,27 @@ std::string App::hexdiff_dump() {
     const u64 at = ed.buf.line_of(ed.cursor());
     const u64 b = ed.buf.line_start(at);
     return t.summary + " | at: " + ed.buf.text(b, ed.line_end(at) - b);
+}
+
+namespace {
+
+bool local_dir(const std::string& p) { return !is_remote(p) && fs_kind(p) == 2; }
+
+}  // namespace
+
+// blit --diff A B and blit --merge LOCAL REMOTE BASE MERGED (and git
+// difftool -d's two folders): the tab made, whose closing ends the wait
+// (0: none made).
+u64 App::compare_open(const std::string& how, const std::vector<std::string>& files) {
+    if (how == "diff" && (files.size() == 2 || files.size() == 3)) {
+        if (local_dir(files[0]) && local_dir(files[1])) return folder_cmp().compare(files[0], files[1]);
+        // (git difftool's temporary files: the file's own name for both sides, where git gives it: blit --diff "$LOCAL" "$REMOTE" "$MERGED")
+        const std::string name = files.size() == 3 ? leaf_of(files[2]) : std::string();
+        return hexdiff_files(files[0], files[1], name.empty() ? std::string() : name + " (A)", name.empty() ? std::string() : name + " (B)");
+    }
+    if (how == "merge" && files.size() == 4) return merge_files(files[0], files[1], files[2], files[3]);
+    notify("blit --diff takes two files or folders; blit --merge takes LOCAL REMOTE BASE MERGED", 1);
+    return 0;
 }
 
 }  // namespace blit

@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "app.hpp"
+#include "appreport.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
 #include "engine.hpp"
@@ -45,7 +46,7 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
-    bool source_of(u64 doc, const std::string& cell) override { return app.report_cell_source(doc, cell); }
+    bool source_of(u64 doc, const std::string& cell) override { return app.fpga_reports().cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
     std::function<std::string()> python_for(const std::string& full) override {
         // (Waited for on the reader's thread: a first open before the

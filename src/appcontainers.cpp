@@ -27,6 +27,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appjson.hpp"
 #include "build.hpp"
 #include "datafile.hpp"
 #include "engine.hpp"
@@ -513,7 +514,7 @@ bool App::containers_key(const SDL_KeyboardEvent& k) {
 // i: docker inspect's answer, as a JSON tree (appjson.cpp).
 void App::containers_inspect(Doc& d, const std::string& what, const std::string& name) {
     const std::string host = d.containers->host, engine = d.containers->engine;
-    json_open_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
+    json_trees().open_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
         std::string err;
         int code = 0;
         if (!engine_capture(host, docker_argv(engine, {"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;

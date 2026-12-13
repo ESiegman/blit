@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appci.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -577,7 +578,7 @@ bool App::pr_tab_key(const SDL_KeyboardEvent& k) {
     if (line >= t.rows.size()) return true;
     const PrTab::Row& r = t.rows[line];
     switch (r.kind) {
-        case PrTab::Row::kCheck: ci_run(r.run, "run " + std::to_string(r.run)); break;
+        case PrTab::Row::kCheck: ci().show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
             git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);

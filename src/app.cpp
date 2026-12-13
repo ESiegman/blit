@@ -2,6 +2,13 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appgpu.hpp"
+#include "appjson.hpp"
+#include "appila.hpp"
+#include "appci.hpp"
+#include "appcompare.hpp"
+#include "appactions.hpp"
+#include "appreport.hpp"
 #include "appsim.hpp"
 #include "applog.hpp"
 #include "appprobe.hpp"
@@ -2671,7 +2678,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
-                board_table_done();
+                board_tools().table_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
@@ -2969,17 +2976,17 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
-        if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
-        if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
+        if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
-        if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
-        if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
+        if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
-        if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
@@ -3019,7 +3026,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
-        if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
+        if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
@@ -3029,7 +3036,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
-        if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
+        if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
@@ -3431,7 +3438,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3452,7 +3459,7 @@ bool App::loop_once(int block_ms) {
         proj_tick();   // (typing paused in a function with projection boxes: its example run again)
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
-        ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        ila().tick();    // (the wait for an ILA's trigger: its next second on show)
         if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)

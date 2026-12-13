@@ -18,6 +18,13 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appgpu.hpp"
+#include "appjson.hpp"
+#include "appila.hpp"
+#include "appci.hpp"
+#include "appcompare.hpp"
+#include "appactions.hpp"
+#include "appreport.hpp"
 #include "appqemu.hpp"
 #include "appmex.hpp"
 #include "appmca.hpp"
@@ -850,9 +857,9 @@ void App::commands_create() {
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
-    own("CI: Show the runs", {}, [this] { ci_runs(); });
+    own("CI: Show the runs", {}, [this] { ci().runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
-    own("Show as a tree", {}, [this] { json_tree_open(); });
+    own("Show as a tree", {}, [this] { json_trees().tree_open(); });
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
@@ -882,8 +889,8 @@ void App::commands_create() {
     own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { pr_tell("merge"); });
     own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { pr_pending_add(); });
     own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
-    own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
-    own("CI: Cancel the run", {}, [this] { ci_rerun(true); });
+    own("Run the CI run's failed jobs again", {}, [this] { ci().rerun(false); });
+    own("CI: Cancel the run", {}, [this] { ci().rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
     own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
@@ -1058,7 +1065,7 @@ void App::commands_create() {
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_depth().show(); });
     own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
-    own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
+    own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); });
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
     own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
@@ -1125,12 +1132,12 @@ void App::commands_create() {
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
-    own("Show the report's tables", {}, [this] { report_tables(); });
+    own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_show_results(); });
     own("Show the timing paths", {}, [this] { timing_show(); });
     own("Show the pins", {}, [this] { pins_show(); });
-    own("Show the ILA", {}, [this] { ila_show(); });
-    own("Show the VIO probes", {}, [this] { ila_show(true); });
+    own("Show the ILA", {}, [this] { ila().show(); });
+    own("Show the VIO probes", {}, [this] { ila().show(true); });
     own("Run the HLS C simulation", {}, [this] { hls().step(0); });
     own("Run HLS synthesis", {}, [this] { hls().step(1); });
     own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); });
@@ -1339,10 +1346,10 @@ void App::commands_create() {
     own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
     own("Show a value in each GPU lane\xE2\x80\xA6", {}, [this] { debug_lanevals_open(); });
     own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
-    own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dump_pick(); });
-    own("Dump the GPU's waves", {}, [this] { gpu_dump_waves(); });
+    own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); });
+    own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); });
     own("Dump a batch job's GPU waves", {}, [this] { job_dump_waves(); });
-    own("Show the GPU machine's report", {}, [this] { gpu_report(); });
+    own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); });
     own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
     own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
@@ -1353,7 +1360,7 @@ void App::commands_create() {
     own("Unlock the file (Git LFS)", {}, [this] { lfs().lock(false); });
     own("Show the Git LFS files and locks", {}, [this] { lfs().show(); });
     own("Show the TODOs", {}, [this] { todos().show(); });
-    own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
+    own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
     own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
     own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });

@@ -59,6 +59,13 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class GpuDumpFeature;
+class JsonTreeFeature;
+class IlaFeature;
+class CiFeature;
+class FolderCompareFeature;
+class BoardActionsFeature;
+class ReportFeature;
 class QemuFeature;
 class MexFeature;
 class McaFeature;
@@ -226,7 +233,6 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
-struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
 struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
 enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
 struct EspPart;        // an ESP32 partition (espparts.hpp)
@@ -752,17 +758,6 @@ private:
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
     void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
-    struct ActionUi;
-    std::shared_ptr<ActionUi> actionui_;
-    void board_actions();
-    void board_action(const BuildTask& config, const BoardAction& a);
-    void board_table(const BuildTask& config, const std::string& kind);
-    void board_table_read(const std::string& write);
-    void board_table_done();
-    void board_table_fill(i64 at);
-    bool board_table_key(const SDL_KeyboardEvent& k);
-    bool board_table_busy() const;
-    std::string board_table_dump();
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
     // each with its target: kept for the Inspector's "what the optimiser did".
@@ -1328,13 +1323,6 @@ private:
     bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
     std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
-    void ci_runs();
-    void ci_run(i64 run, const std::string& title);
-    bool ci_key(const SDL_KeyboardEvent& k);
-    void ci_log(i64 run, i64 job, const std::string& title);
-    void ci_rerun(bool cancel);
-    void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
-    void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
     // a .sql file in the cache whose first line names the database, Cmd+Enter
     // running the statement at the cursor into its table tab (apptable.cpp).
@@ -1344,20 +1332,6 @@ private:
     void table_query(const std::string& db, const std::string& sql);
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
     // JSON as a tree (appjson.cpp).
-    struct JsonUi;
-    std::shared_ptr<JsonUi> json_ui_;
-    std::string json_clip_;  // (what yp, yy copied last: the tests')
-    std::shared_ptr<JsonUi>& json_ui();
-    bool json_busy() const;
-    void json_tree_open();
-    void json_done();
-    void json_fill(Doc& d, const std::string& keep);
-    std::string json_at(const Doc& d) const;
-    bool json_key(const SDL_KeyboardEvent& k);
-    static std::string json_host(const std::string& path);
-    void json_filter(u64 doc, const std::string& expr);
-    void json_table(Doc& d, json::Value v, const std::string& path);
-    void json_open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read);
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
     struct ContainersUi;
@@ -1430,12 +1404,6 @@ private:
     std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
     std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
     // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
-    void folder_compare_ask();
-    u64 folder_compare(const std::string& a, const std::string& b);
-    void folder_compare_fill(Doc& d);
-    bool folder_compare_key(const SDL_KeyboardEvent& k);
-    std::string folder_compare_dump();
-    std::map<u64, std::shared_ptr<FolderCompare>> folder_cmps_;
     u64 compare_open(const std::string& how, const std::vector<std::string>& files);
     u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
@@ -1450,8 +1418,6 @@ private:
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
-    std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
-    std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     // Results tabs (appresults.cpp): Search in files' hits, references, a
     // call hierarchy or the problems, as a tab of the lines they are on, a
     // line of the file on each side; ] and [ go through them, Enter goes to
@@ -2100,13 +2066,6 @@ private:
     bool jobs_busy();
     std::vector<BuildJobRow> jobs_rows();
     std::string jobs_word();
-    std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
-    bool gpu_live();
-    void gpu_tick();
-    std::shared_ptr<struct GpuUi> gpustat_;
-    void gpu_dump_pick();  // "Open a GPU dump…"
-    void gpu_dump_open(const std::string& path, bool quiet = false);
-    bool gpu_dump_key(const SDL_KeyboardEvent& k);
     std::string jobs_dump();
     void job_follow(size_t i);
     void job_cancel(size_t i);
@@ -2393,11 +2352,7 @@ private:
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
-    void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
-    void gpu_dump_waves();
     void job_dump_waves();
-    void hipify_output(u64 term);
-    void gpu_report();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
@@ -2901,14 +2856,6 @@ private:
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
-    const struct Report* report_here();
-    void report_table(const struct ReportTable& t);
-    void report_tables();
-    bool report_outline();
-    bool report_key(const SDL_KeyboardEvent& k);
-    bool report_cell_source(u64 doc, const std::string& cell);
-    std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
-    u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);
     void nb_variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
     void nb_variables_shown(Doc& d, const std::string& csv);
@@ -3158,6 +3105,13 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    GpuDumpFeature& gpu_dumps();
+    JsonTreeFeature& json_trees();
+    IlaFeature& ila();
+    CiFeature& ci();
+    FolderCompareFeature& folder_cmp();
+    BoardActionsFeature& board_tools();
+    ReportFeature& fpga_reports();
     QemuFeature& qemu();
     MexFeature& mex();
     McaFeature& mca();
@@ -4551,20 +4505,6 @@ private:
     // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
-    struct IlaUi;
-    std::shared_ptr<IlaUi> ilaui_;
-    void ila_show(bool vio = false);
-    void ila_read(bool connect);
-    void ila_set(const std::string& tcl);
-    void ila_capture(bool now);
-    void ila_program();
-    void ila_fill(i64 line);
-    bool ila_doc(const Doc& d) const;
-    int ila_wait_ms() const;
-    void ila_tick();
-    bool ila_key(const SDL_KeyboardEvent& k);
-    bool ila_busy() const;
-    std::string ila_dump();
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     struct TimingUi;

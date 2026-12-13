@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appgpu.hpp"
+#include "appjson.hpp"
 #include "appencoding.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
@@ -270,7 +272,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(job));
     const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));
-    const std::string gpu = gpu_word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
+    const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
     const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
     mix(std::hash<std::string>{}(focus));
@@ -288,7 +290,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
     auto at_text = [&] {
-        if (d.jtree) return json_at(d);  // (a JSON tree's line: its path)
+        if (d.jtree) return json_trees().at(d);  // (a JSON tree's line: its path)
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
         if (ed.multi()) {  // (more carets than one: how many, for what one has selected says little)

@@ -72,8 +72,16 @@
 #include "appmca.hpp"
 #include "appmex.hpp"
 #include "appqemu.hpp"
+#include "appreport.hpp"
+#include "appactions.hpp"
+#include "appcompare.hpp"
+#include "appci.hpp"
+#include "appila.hpp"
+#include "appjson.hpp"
+#include "appgpu.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
+#include "lsp.hpp"
 #include "matlabui.hpp"
 #include "table.hpp"
 #include "tests.hpp"
@@ -426,6 +434,18 @@ struct App::Lent final : AppCore {
     std::vector<std::string> build_programs() override { return app.build_programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
+    void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
+    void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.outline_show(std::move(list), pick); }
+    bool outline_docked() override { return app.outline_dock_ask_; }
+    void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
+    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
+    void flash_forget() override { app.flash_forget(); }
+    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiff_files(a, b, std::move(name_a), std::move(name_b)); }
+    bool gitlab_origin() override { return app.gitlab_origin(); }
+    void gitlab_pipelines(i64 mr) override { app.gitlab_pipelines(mr); }
+    std::string git_forge() override { return app.git_forge(); }
+    u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.test_take_outcomes(outcomes); }
+    bool tcl_vivado() override { return app.tcl_vivado(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -444,6 +464,13 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    GpuDumpFeature gpu_dumps{core};
+    JsonTreeFeature json_trees{core};
+    IlaFeature ila{core};
+    CiFeature ci{core};
+    FolderCompareFeature folder_cmp{core};
+    BoardActionsFeature board_tools{core};
+    ReportFeature fpga_reports{core};
     QemuFeature qemu{core};
     MexFeature mex{core};
     McaFeature mca{core};
@@ -523,6 +550,13 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
+JsonTreeFeature& App::json_trees() { return features().json_trees; }
+IlaFeature& App::ila() { return features().ila; }
+CiFeature& App::ci() { return features().ci; }
+FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
+BoardActionsFeature& App::board_tools() { return features().board_tools; }
+ReportFeature& App::fpga_reports() { return features().fpga_reports; }
 QemuFeature& App::qemu() { return features().qemu; }
 MexFeature& App::mex() { return features().mex; }
 McaFeature& App::mca() { return features().mca; }
@@ -599,6 +633,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "probes") return features_->probe_picker.busy();
     if (which == "markup") return features_->docset_pages.markup_busy();
     if (which == "simulations") return features_->sim_runs.busy();
+    if (which == "json") return features_->json_trees.busy();
     return false;
 }
 

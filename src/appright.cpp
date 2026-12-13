@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appreport.hpp"
 #include "scripthooks.hpp"
 #include "git.hpp"
 #include "history.hpp"
@@ -190,7 +191,7 @@ void App::right_outline_ask() {
         return;
     }
     outline_dock_ask_ = true;  // (outline_show hands what it is given here)
-    const bool made = report_outline() || markdown_outline();
+    const bool made = fpga_reports().outline() || markdown_outline();
     outline_dock_ask_ = false;
     if (made) return;
     SyntaxStructure all;
