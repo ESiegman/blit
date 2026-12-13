@@ -33,6 +33,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
@@ -354,7 +355,7 @@ void App::compile_this_file() {
         const std::vector<std::string> words = compile_only_command(c.words, extra);
         const std::string title = "Compile " + leaf(path) + (c.header ? " (through " + leaf(c.source) + ")" : "");
         clang_ui().last_said = title + ": " + command_line(words);
-        build_command(c.dir, "cd " + sh_word(c.dir) + " && " + command_line(words), title);
+        builds().build_command(c.dir, "cd " + sh_word(c.dir) + " && " + command_line(words), title);
     };
     // (A header with no context kept: the index first, for a source that includes it.)
     if (header_file(path) && compile_database_path(path, build_root()) != "" && !clang_ui().index && header_contexts(build_root()).count(path) == 0)
@@ -993,7 +994,7 @@ i64 App::build_problem_here() {
     if (!d || d->ed.path.empty()) return -1;
     const std::string path = full_path(d->ed.path);
     const u32 line = static_cast<u32>(d->ed.buf.line_of(d->ed.cursor()) + 1);
-    const std::vector<BuildProblem>& bp = build_problems();
+    const std::vector<BuildProblem>& bp = builds().build_problems();
     i64 near = -1;
     for (size_t i = 0; i < bp.size(); ++i) {
         if (bp[i].path != path) continue;
@@ -1007,7 +1008,7 @@ i64 App::build_problem_here() {
 void App::overload_table_show() {
     const i64 i = build_problem_here();
     if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
+    const BuildProblem& p = builds().build_problems()[static_cast<size_t>(i)];
     const std::vector<OverloadCandidate> cands = overload_candidates(p.notes, line_of_file);
     if (cands.empty()) return notify("This problem names no candidates (not an overload that was not resolved)", 1);
     const std::string root = build_root();
@@ -1043,7 +1044,7 @@ void App::overload_table_show() {
 void App::build_fix_apply() {
     const i64 i = build_problem_here();
     if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
+    const BuildProblem& p = builds().build_problems()[static_cast<size_t>(i)];
     if (p.fixes.empty()) return notify("The compiler gave no fix for this problem (it writes them with -fdiagnostics-parseable-fixits: \"Compile this file\" asks for them)", 1);
     LspWorkspaceEdit e;
     e.utf16 = false;
@@ -1063,8 +1064,8 @@ void App::build_fix_apply() {
 void App::build_output_show() {
     const i64 i = build_problem_here();
     if (i < 0) return notify("No build problem here: on its line, or picked in the Problems tab", 1);
-    const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
-    const u64 id = build_problem_doc(static_cast<size_t>(i));
+    const BuildProblem& p = builds().build_problems()[static_cast<size_t>(i)];
+    const u64 id = builds().build_problem_doc(static_cast<size_t>(i));
     Pane* where = nullptr;
     size_t at = 0;
     Doc* d = id ? find_doc(id, &where, &at) : nullptr;
@@ -1077,9 +1078,9 @@ void App::build_output_show() {
     if (!p.path.empty()) place = leaf(p.path) + ":" + std::to_string(p.line) + (p.col ? ":" + std::to_string(p.col) : std::string()) + ":";
     std::string m = p.message.substr(0, std::min<size_t>(p.message.find('\n'), 40));
     size_t nth = 0;
-    const std::vector<BuildProblem>& bp = build_problems();
+    const std::vector<BuildProblem>& bp = builds().build_problems();
     for (size_t k = 0; k < static_cast<size_t>(i); ++k)
-        if (bp[k].path == p.path && bp[k].line == p.line && bp[k].col == p.col && build_problem_doc(k) == id) ++nth;
+        if (bp[k].path == p.path && bp[k].line == p.line && bp[k].col == p.col && builds().build_problem_doc(k) == id) ++nth;
     size_t found = std::string::npos;
     for (const std::string& what : {place, m}) {
         if (what.size() < 4) continue;

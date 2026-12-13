@@ -18,6 +18,7 @@
 
 #include <sys/stat.h>
 
+#include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "build.hpp"
@@ -496,7 +497,7 @@ void App::cmake_choose() {
         if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
             notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
             // (Its task, or, the Build tab not having listed it yet, CMake's configure of it as it is.)
-            if (!build_run_named(c.configure)) build_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
+            if (!builds().build_run_named(c.configure)) builds().build_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
         } else {
             notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
         }
@@ -588,7 +589,7 @@ void App::cmake_new_config(const std::string& root) {
                 cmake_active_set(root, dir);
                 std::string why;
                 cmake_query(root + "/" + dir, &why);  // (so that the configure answers what blit asks of it)
-                build_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
+                builds().build_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
                 notify("CMake configuration: " + dir + " (" + type + ", " + c.cxx.substr(c.cxx.find_last_of('/') + 1) + "), configured now");
                 build_changed();
                 test_find();

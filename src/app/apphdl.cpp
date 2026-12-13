@@ -12,6 +12,7 @@
 
 #include "app.hpp"
 #include "apppio.hpp"
+#include "builds.hpp"
 #include "flash.hpp"
 #include "buildscan.hpp"
 #include "filelist.hpp"
@@ -164,7 +165,7 @@ void App::hdl_list_problems(const std::string& full, const FileList& fl) {
     }
     build_forget(id);  // (what it said before goes)
     const size_t slash = full.rfind('/');
-    build_crashes(id, "File list " + full.substr(slash == std::string::npos ? 0 : slash + 1), std::move(found));
+    builds().build_crashes(id, "File list " + full.substr(slash == std::string::npos ? 0 : slash + 1), std::move(found));
 }
 
 // The working folder's file list: the one blit.opt.hdl.filelist names (a

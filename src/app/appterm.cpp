@@ -16,6 +16,7 @@
 
 #include "app.hpp"
 #include "appforward.hpp"
+#include "builds.hpp"
 #include "buildscan.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -362,7 +363,7 @@ void App::term_sync() {
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
                 notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { term_report_problems(id); });
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
-                if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {
                     d.term_closed = true;
                     terms().tabs.say_ended(v, n.status, {});
@@ -373,15 +374,15 @@ void App::term_sync() {
                 for (auto& [text, level] : n.notices) notify(text, level);
                 if (d.title != n.title) {
                     d.title = std::move(n.title);
-                    build_crashes(d.id, d.title, {});
+                    builds().build_crashes(d.id, d.title, {});
                 }
-                if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 stream_plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
             if (!n.results.empty() || n.outcome) build_outcome(d.id, std::move(n.results), n.outcome ? &*n.outcome : nullptr);
-            if (n.progress) build_progress(d.id, *n.progress);
+            if (n.progress) builds().build_progress(d.id, *n.progress);
             if (!n.title.empty() && d.title != n.title) d.title = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;
@@ -1090,7 +1091,7 @@ void App::build_show_first_problem(u64 doc) {
     TermLines tl;
     TermTabs::lines(*d->term, &tl);
     u64 best = ~0ull;
-    const std::vector<BuildProblem>& found = build_problems();
+    const std::vector<BuildProblem>& found = builds().build_problems();
     for (size_t i = 0; i < found.size() && i < 64; ++i) {
         const BuildProblem& p = found[i];
         std::vector<std::string> said;
@@ -1158,7 +1159,7 @@ void App::term_report_problems(u64 doc) {
     std::vector<BuildProblem> found = std::move(scan.found());
     if (found.empty()) return notify("Nothing in " + from->title + "'s lines reads as a problem", 1);
     const size_t n = found.size();
-    build_given("Terminal: " + from->title, "terminal", std::move(found));
+    builds().build_given("Terminal: " + from->title, "terminal", std::move(found));
     notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + from->title + ", in the Problems tab");
 }
 

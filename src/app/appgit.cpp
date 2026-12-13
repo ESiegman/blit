@@ -21,6 +21,7 @@
 #include "appcompare.hpp"
 #include "apphexdiff.hpp"
 #include "appencoding.hpp"
+#include "builds.hpp"
 #include "shell.hpp"
 #include "git.hpp"
 #include "secretscan.hpp"
@@ -246,7 +247,7 @@ struct App::GitUi final : GitPanel::Host {
     }
     std::string last_file, last_top;
     std::string default_workdir() override { return app.default_workdir(); }
-    void init_repo(const std::string& dir) override { app.build_command(dir, "git init -q", "git init"); }
+    void init_repo(const std::string& dir) override { app.builds().build_command(dir, "git init -q", "git init"); }
     void set_workdir(const std::string& dir) override { app.panel_set_workdir(dir); }
     void show_git() override { app.panel_show_git(); }
     void worktree_open(const std::string& tree, const std::string& root) override { app.worktree_open(tree, root); }
@@ -2915,7 +2916,7 @@ void App::git_bisect_pick() {
     // (From the top of the repository, where git bisect run runs: the folder's place in it.)
     std::string from = folder.starts_with(st.root + "/") ? folder.substr(st.root.size() + 1) : std::string();
     const TaskVars vars = build_vars();
-    for (const BuildTask& t : build_tasks()) {
+    for (const BuildTask& t : builds().build_tasks()) {
         if (t.config || t.cmd.empty() || !t.action.empty() || t.keys || !t.choices.empty() || t.foreign) continue;
         std::string dir = from;
         if (!t.cwd.empty()) dir += (dir.empty() ? "" : "/") + t.cwd;

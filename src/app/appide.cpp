@@ -37,6 +37,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "gitpanel.hpp"
 #include "scripthooks.hpp"
 #include "buildscan.hpp"
@@ -829,7 +830,7 @@ std::string App::problems_json(const std::string& host, const std::string& only)
     std::map<std::string, std::vector<Item>> by_path;
     for (const ProblemFile& f : lsp_->problems())
         for (const ProblemFile::Item& x : f.items) by_path[f.path].push_back({x.line, x.col, x.severity, x.message, x.source});
-    for (const BuildProblem& p : build_problems())
+    for (const BuildProblem& p : builds().build_problems())
         if (!p.path.empty()) by_path[p.path].push_back({p.line ? p.line - 1 : 0, p.col ? p.col - 1 : 0, p.severity, p.message, p.code.empty() ? std::string("build") : "build: " + p.code});
     static const char* const kSeverity[] = {"Error", "Error", "Warning", "Information", "Hint"};
     json::Writer w;

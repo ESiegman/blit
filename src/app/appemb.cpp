@@ -31,6 +31,7 @@
 #include "app.hpp"
 #include "apppio.hpp"
 #include "applua.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
 #include "embcheck.hpp"
@@ -346,7 +347,7 @@ void App::emb_tick() {
                 if (found.empty()) notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
                 else {
                     const size_t n = found.size();
-                    build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
+                    builds().build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
                     notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
                 }
             }
@@ -735,7 +736,7 @@ void App::dma_check() {
     EmbUi& ui = emb();
     if (ui.dma_running) return notify("The DMA buffers are being checked already");
     const BuildTask* c = dbg().debug_board_config();
-    if (!c) c = board_config();
+    if (!c) c = builds().board_config();
     if (!c) c = run_config();
     const std::string root = build_root();
     if (root.empty() || is_remote(root)) return notify("The DMA buffers are checked in a project on this machine: open its folder", 1);
@@ -840,7 +841,7 @@ void App::clock_tree_show() {
     EmbUi& ui = emb();
     const std::string ioc = ioc_in(build_root(), pane_->doc);
     const BuildTask* c = dbg().debug_board_config();
-    if (!c) c = board_config();
+    if (!c) c = builds().board_config();
     const std::string chip = c ? lower_text(c->board.chip) : std::string();
     const bool live = debug_board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
     if (ioc.empty() && !live) return notify("No clock tree: no CubeMX project (.ioc) in the folder, and no STM32H7 board stopped to read RCC's registers from", 1);
@@ -889,7 +890,7 @@ void App::clock_tree_show() {
 void App::gpio_show() {
     EmbUi& ui = emb();
     const BuildTask* c = dbg().debug_board_config();
-    if (!c) c = board_config();
+    if (!c) c = builds().board_config();
     const std::string chip = c ? c->board.chip : std::string();
     Doc* d = debug_tab(ui.gpio_doc, "GPIO");
     if (!d) return;
@@ -1177,7 +1178,7 @@ void App::cubemx_preview() {
     const std::string cmd = "for d in Core Inc Src; do [ -d " + sh_word(proj) + "/$d ] && cp -R " + sh_word(proj) + "/$d " + sh_word(dir + "/" + name) + "/; done; " + sh_word(program) +
                             " -q " + sh_word(script) + " && diff -ru -x Drivers -x Middlewares -x '*.ioc' -x '.*' -x build -x Debug -x Release " + sh_word(proj) + " " +
                             sh_word(dir + "/" + name) + " | grep -v '^Only in " + proj + "'; echo 'Generated into " + dir + "/" + name + ": what differs is above'";
-    build_command(proj, cmd, "CubeMX: preview the generation");
+    builds().build_command(proj, cmd, "CubeMX: preview the generation");
 }
 
 // ---------------------------------------------------------------- linker scripts
@@ -1287,7 +1288,7 @@ std::vector<std::string> App::ldscript_hover(u64 off) {
             said.push_back("origin " + it->origin + ", length " + it->length);
         }
         const BuildTask* c = dbg().debug_board_config();
-        if (!c) c = board_config();
+        if (!c) c = builds().board_config();
         for (const SizeRegion& r : map_regions(build_root(), c))
             if (r.name == it->name && r.length) {
                 char b[160];

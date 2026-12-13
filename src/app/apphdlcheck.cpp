@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -187,7 +188,7 @@ void App::hdl_source_check(const std::string& path) {
                 b.path = full, b.line = c.line, b.col = c.col, b.severity = 2, b.message = c.message, b.code = "blit";
                 found.push_back(std::move(b));
             }
-            if (!found.empty()) build_crashes(id, "Checks " + base_name(full), std::move(found));
+            if (!found.empty()) builds().build_crashes(id, "Checks " + base_name(full), std::move(found));
         }
     }
     // The design's instances against their modules' ports as they are now.
@@ -227,7 +228,7 @@ void App::hdl_source_check(const std::string& path) {
             }
         if (!u.ports) u.ports = next_doc_id_++;
         build_forget(u.ports);
-        if (!found.empty()) build_crashes(u.ports, "Instances' ports", std::move(found));
+        if (!found.empty()) builds().build_crashes(u.ports, "Instances' ports", std::move(found));
     }
     // The lint, on a worker (another machine's run there).
     std::string tool = cfg_.hdl_lint;
@@ -337,7 +338,7 @@ void App::hdl_lint_done() {
     if (!id) id = next_doc_id_++;
     build_forget(id);
     if (!why.empty()) notify(why, 1);
-    if (!found.empty()) build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
+    if (!found.empty()) builds().build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
     if (!again.empty()) hdl_source_check(again);
     dirty_ = true;
 }

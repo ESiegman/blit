@@ -27,6 +27,7 @@
 
 #include "app.hpp"
 #include "build.hpp"
+#include "builds.hpp"
 #include "fsio.hpp"
 #include "job.hpp"
 #include "matlab.hpp"
@@ -507,7 +508,7 @@ void App::matlab_tick() {
             mix(std::hash<std::string>{}(d->ed.path));
             mix(std::hash<std::string>{}(d->lang));
         }
-    const bool project = buildui_ && build_has_matlab();
+    const bool project = buildui_ && builds().build_has_matlab();
     mix(project);
     if (key != m.key) {
         m.key = key;

@@ -22,6 +22,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "asmtab.hpp"
 #include "build.hpp"
@@ -131,7 +132,7 @@ void App::cmake_cache_edit(const std::string& name) {
         if (value == entry.value) return;
         const std::string cmd = "cmake " + sh_word("-D" + entry.name + ":" + entry.type + "=" + value) + " -S " + sh_word(root) + " -B " + sh_word(build);
         ui_of(cxxtools_).last_said = cmd;
-        build_command(root, cmd, "Configure (" + entry.name + ")");
+        builds().build_command(root, cmd, "Configure (" + entry.name + ")");
     };
     if (entry.type == "BOOL") {
         const bool on = entry.value == "ON" || entry.value == "TRUE" || entry.value == "1" || entry.value == "YES";
@@ -322,7 +323,7 @@ void App::cmake_add_to_target() {
 void App::conan_install() {
     const std::string root = build_root();
     if (fs_kind(root + "/conanfile.txt") != 1 && fs_kind(root + "/conanfile.py") != 1) return notify("No conanfile.txt or conanfile.py in " + root, 1);
-    if (!build_run_named("Conan install", false)) notify("No \"Conan install\" task here", 1);
+    if (!builds().build_run_named("Conan install", false)) notify("No \"Conan install\" task here", 1);
 }
 
 // ---------------------------------------------------------------- a compiler cache's hits
@@ -376,7 +377,7 @@ void App::cache_stats_end(u64 doc) {
         if (hits + misses == 0) return;
         const std::string words = was.tool + " " + std::to_string(hits) + "/" + std::to_string(hits + misses) + " hits (" + std::to_string(hits * 100 / (hits + misses)) + "%)";
         ui_of(cxxtools_).last_said = words;
-        build_results(doc, words);
+        builds().build_results(doc, words);
     });
 }
 
@@ -544,20 +545,20 @@ void App::link_symbol_find() {
     std::string symbol;
     std::string from;  // the file whose link failed (its target is the one to link the library to)
     if (const i64 i = build_problem_here(); i >= 0) {
-        const BuildProblem& p = build_problems()[static_cast<size_t>(i)];
+        const BuildProblem& p = builds().build_problems()[static_cast<size_t>(i)];
         symbol = undefined_symbol(p.message);
         from = p.path;
     }
     if (symbol.empty())
-        for (const BuildProblem& p : build_problems())
+        for (const BuildProblem& p : builds().build_problems())
             if (!(symbol = undefined_symbol(p.message)).empty()) {
                 from = p.path;
                 break;
             }
     if (symbol.empty()) {  // (the linker's line, in the output of a run that failed: GCC's collect2 says only that ld failed)
         std::set<u64> runs;
-        for (size_t i = 0; i < build_problems().size(); ++i)
-            if (const u64 id = build_problem_doc(i)) runs.insert(id);
+        for (size_t i = 0; i < builds().build_problems().size(); ++i)
+            if (const u64 id = builds().build_problem_doc(i)) runs.insert(id);
         for (const u64 id : runs) {
             Doc* d = find_doc(id);
             TermLines tl;

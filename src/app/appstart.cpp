@@ -34,6 +34,7 @@
 
 #include "app.hpp"
 #include "build.hpp"
+#include "builds.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -1870,7 +1871,7 @@ void App::project_created() {
     if (!project_open(c.dir) && !panel_px()) panel_toggle();  // (the window's session is the new project's from here)
     if (!open.empty()) open_path(open.c_str());
     s.on = false;
-    if (!then.empty()) build_command(c.dir, then, "Setting up " + c.name);
+    if (!then.empty()) builds().build_command(c.dir, then, "Setting up " + c.name);
     build_changed();
 }
 

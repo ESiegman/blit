@@ -45,6 +45,7 @@
 #include "apprtos.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -2252,19 +2253,19 @@ void App::run_script(const char* script) {
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
-            build_settle();
+            builds().build_settle();
             if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
-            build_settle();
+            builds().build_settle();
             const BuildTask* t = run_config();
             std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
-            std::fprintf(stderr, "%s\n", build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
+            std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
-            if (!settle_until([&] { return build_dump("text").find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), build_dump("text").c_str());
+            if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
-            build_older(std::atoi(arg.c_str()));
+            builds().build_older(std::atoi(arg.c_str()));
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -2422,7 +2423,7 @@ void App::run_script(const char* script) {
             for (int i = 0; i < n; ++i) {
                 build_changed();
                 const u64 t0 = now_ns();
-                build_settle();
+                builds().build_settle();
                 ms.push_back(static_cast<double>(now_ns() - t0) / 1e6);
             }
             const double first = ms.front();
@@ -2434,10 +2435,10 @@ void App::run_script(const char* script) {
         } else if (verb == "capturewait") {  // "Capture a frame": the capture waited for (60 s at most)
             frame_capture().settle();
         } else if (verb == "boardplan") {  // boardplan (F5's) or boardplan:attach, what the run configuration's board preset starts
-            build_settle();
+            builds().build_settle();
             std::fprintf(stderr, "%s\n", dbg().debug_board_dump(arg == "attach").c_str());
         } else if (verb == "boarddump") {  // the board of the run configuration chosen, as read back from run.json
-            build_settle();
+            builds().build_settle();
             const BuildTask* t = run_config();
             if (!t || !t->board.set) {
                 std::fprintf(stderr, "no board\n");
@@ -2449,8 +2450,8 @@ void App::run_script(const char* script) {
         } else if (verb == "buildmarks") {  // the build's problems underlined in the split in front (line:columns and kind), and the cursor line's words
             std::fprintf(stderr, "%s\n", build_marks_dump().c_str());
         } else if (verb == "buildrun") {  // buildrun:name runs that task (buildrun alone: the Run button's)
-            build_settle();
-            if (!build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
+            builds().build_settle();
+            if (!builds().build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
             coverage_open(arg);
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
@@ -2464,7 +2465,7 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "settle: still busy: %s\n", what.empty() ? "nothing, but events still coming" : what.c_str());
             }
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
-            build_settle();
+            builds().build_settle();
             settle_until([&] { return !lab_busy(); }, 10'000);
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
             if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
@@ -2542,8 +2543,8 @@ void App::run_script(const char* script) {
                 const bool in = root && p.size() > root->size() + 1 && p.starts_with(*root) && p[root->size()] == '/';
                 return (in ? p.substr(root->size() + 1) : p) + ":" + std::to_string(line) + (col ? ":" + std::to_string(col) : "");
             };
-            std::string out = "problems: " + std::to_string(build_problems().size());
-            for (const BuildProblem& p : build_problems()) {
+            std::string out = "problems: " + std::to_string(builds().build_problems().size());
+            for (const BuildProblem& p : builds().build_problems()) {
                 out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + (p.path.empty() ? std::string("(no file)") : shown(p.path, p.line, p.col)) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += "\n  note " + (n.path.empty() ? "" : shown(n.path, n.line, n.col) + " ") + n.message;
             }
@@ -2552,7 +2553,7 @@ void App::run_script(const char* script) {
             term_sync();
             std::string out;
             auto place = [](const std::string& path, u32 line, u32 col) { return path + ":" + std::to_string(line) + (col ? ":" + std::to_string(col) : ""); };
-            for (const BuildProblem& p : build_problems()) {
+            for (const BuildProblem& p : builds().build_problems()) {
                 out += (out.empty() ? "" : " | ") + std::string(p.severity == 1 ? "E " : "W ") + place(p.path, p.line, p.col) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += " < " + (n.path.empty() ? "" : place(n.path, n.line, n.col) + " ") + n.message;
             }

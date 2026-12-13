@@ -26,6 +26,7 @@
 #include "app.hpp"
 #include "appfpgaresults.hpp"
 #include "applua.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -683,7 +684,7 @@ void App::job_notify(const std::string& title, const std::string& body, u64 doc,
 // the rest of what is working (busy_now's words), which cannot.
 std::vector<App::JobItem> App::jobs_list() {
     std::vector<JobItem> out;
-    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { build_stop(); }});
+    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
     if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
     if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
     if (sweep_running()) out.push_back({"A parameter sweep", [this] { sweep_stop(); }});

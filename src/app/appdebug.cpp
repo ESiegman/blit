@@ -19,6 +19,7 @@
 #include "apppacks.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
+#include "builds.hpp"
 #include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
@@ -165,12 +166,12 @@ struct App::DebugUi final : Debugger::Host {
     const BuildTask* run_config() override { return app.run_config(); }
     std::string build_program() override { return app.build_program(); }
     std::vector<std::string> build_programs() override { return app.build_programs(); }
-    const BuildTask* board_config() override { return app.board_config(); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
+    const BuildTask* board_config() override { return app.builds().board_config(); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
     bool build_first_busy() override { return app.build_first_busy(); }
     void build_first_settle() override { app.build_first_settle(); }
-    bool build_ready_for(const std::string& root) override { return app.build_ready_for(root); }
-    void build_when_ready(std::function<void()> go) override { app.build_when_ready(std::move(go)); }
+    bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
+    void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
     void flash_board(std::function<void(bool)> then) override { app.flash_board(FlashMode::kFlash, false, std::move(then)); }
     bool flash_busy() override { return app.flash_busy(); }
     void flash_forget() override { app.flash_forget(); }
@@ -624,7 +625,7 @@ void App::debug_bundle() {
                 if (fs_read(root + "/" + f, &text)) files.push_back({std::string("project/") + f, text});
             }
         files.push_back({"build.txt", build});
-        files.push_back({"last-run-output.txt", tail(build_dump("text"), 400)});
+        files.push_back({"last-run-output.txt", tail(builds().build_dump("text"), 400)});
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)
                 if (debug_console_doc(*d)) files.push_back({"debug-console.txt", tail(d->ed.buf.text(0, d->ed.buf.size()), 400)});

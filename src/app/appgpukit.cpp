@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
@@ -635,7 +636,7 @@ void App::port_lint_text(const std::string& path, const std::string& text, bool 
         p.path = path, p.line = h.line, p.col = h.col, p.severity = 2, p.code = h.code, p.message = h.message;
         found.push_back(std::move(p));
     }
-    build_given("Porting lint: " + file_name(path), "porting lint", std::move(found));
+    builds().build_given("Porting lint: " + file_name(path), "porting lint", std::move(found));
 }
 
 // ---------------------------------------------------------------- sweeps

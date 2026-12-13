@@ -999,7 +999,7 @@ void App::lab_follow() {
     const bool live = build_live();
     if (u.was_live && !live) {  // a run ended: when, and how
         u.built_at = static_cast<i64>(std::time(nullptr));
-        u.built_failed = build_failed() != 0 || build_counts_.errors > 0;
+        u.built_failed = builds().build_failed() != 0 || build_counts_.errors > 0;
         ++u.gen;
     }
     if (live != u.was_live) ++u.gen;
@@ -1374,7 +1374,7 @@ void App::events_tick() {
     if (u.ev_live && !live) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
-        if ((errors || build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
+        if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
@@ -1420,7 +1420,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
         for (int i = 0; i < 3; ++i) card[i] = c.bg[i];
     }
     card[3] = 1;
-    const std::vector<BuildGroup>& groups = build_groups();
+    const std::vector<BuildGroup>& groups = builds().build_groups();
     (void)groups;
     // A heading: how many, and how many boards are plugged in.
     {
@@ -3617,7 +3617,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     }
     {
         size_t shown = 0;
-        const std::vector<BuildProblem>& probs = build_problems();
+        const std::vector<BuildProblem>& probs = builds().build_problems();
         for (const BuildProblem& bp : probs) {
             if (shown >= 4 || f.word.size() < 2) break;
             const bool linky = bp.message.find("undefined reference") != std::string::npos || bp.message.find("multiple definition") != std::string::npos ||
@@ -3731,7 +3731,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         std::set<std::string> remark_codes;
         if (remarks_kept_)
             for (const auto& [tgt, r] : *remarks_kept_) remark_codes.insert(r.pass + "/" + r.name);
-        for (const BuildProblem& bp : build_problems())
+        for (const BuildProblem& bp : builds().build_problems())
             if (bp.path == f.path && bp.line >= ext.first && bp.line <= ext.second && !remark_codes.contains(bp.code) &&
                 std::ranges::none_of(found, [&](const Found& x) { return x.line == bp.line && x.text == bp.message; }))
                 found.push_back({bp.line, bp.severity, bp.message, bp.code});

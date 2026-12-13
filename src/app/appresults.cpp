@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
@@ -116,7 +117,7 @@ void App::results_open(int kind) {
         got = lsp_results(kind, &hits, &what);
         if (!got) return notify(kind == 1 ? "No references to show: find them first" : "No call hierarchy to show: show the calls to a function, or from it, first");
     } else {
-        for (const BuildProblem& p : build_problems()) {
+        for (const BuildProblem& p : builds().build_problems()) {
             if (p.path.empty()) continue;
             ResultHit h;
             h.path = p.path, h.line = p.line ? p.line - 1 : 0, h.col = p.col ? p.col - 1 : 0;

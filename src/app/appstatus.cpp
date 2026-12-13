@@ -32,6 +32,7 @@
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appencoding.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
@@ -548,7 +549,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     u.errors = u.warnings = 0;
                     const std::string file = is_remote(ed.path) ? ed.path : full_path(ed.path);
                     std::vector<std::pair<u32, u8>> built;  // (line from 1, severity)
-                    for (const BuildProblem& p : build_problems())
+                    for (const BuildProblem& p : builds().build_problems())
                         if (p.path == file) built.emplace_back(p.line, p.severity);
                     std::ranges::sort(built);
                     std::vector<bool> taken(built.size());

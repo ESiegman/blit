@@ -17,6 +17,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"
 #include "build.hpp"
@@ -620,7 +621,7 @@ void App::analyze(bool whole) {
     const std::string title = whole ? "Static analyzer (" + std::to_string(n) + (n == 1 ? " file)" : " files)") : "Static analyzer: " + path.substr(path.find_last_of('/') + 1);
     if (n == 1 && !whole) {
         script.pop_back();
-        build_command(parent_of(path), script, title);
+        builds().build_command(parent_of(path), script, title);
         return;
     }
     // (Many files: a script of them in blit's cache, run by sh, each line's file said first.)
@@ -632,7 +633,7 @@ void App::analyze(bool whole) {
         at = nl + 1;
     }
     if (std::string err; !fs_write(file, text, &err)) return notify("Cannot write " + file + ": " + err);
-    build_command(parent_of(path), "sh " + sh_word(file), title);
+    builds().build_command(parent_of(path), "sh " + sh_word(file), title);
 }
 
 }  // namespace blit

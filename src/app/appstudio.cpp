@@ -30,6 +30,7 @@
 #include <tuple>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -842,7 +843,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                     seen_lsp = lsp_->diagnostics_generation(), seen_build = build_counts_.prob_gen;
                     lsp_errors = lsp_warnings = 0;
                     std::multiset<std::tuple<std::string, u32, u8>> built;
-                    for (const BuildProblem& p : build_problems()) built.emplace(p.path, p.line, p.severity);
+                    for (const BuildProblem& p : builds().build_problems()) built.emplace(p.path, p.line, p.severity);
                     for (const ProblemFile& f : lsp_->problems())
                         for (const ProblemFile::Item& it : f.items) {
                             if (it.severity > 2) continue;
@@ -1113,7 +1114,7 @@ void App::studio_chooser(int which) {
     if (which == 1) {
         const std::string chosen = build_chosen();
         std::string system;
-        for (const BuildTask& t : build_tasks()) {
+        for (const BuildTask& t : builds().build_tasks()) {
             const std::string heading = t.config ? std::string("Run configurations") : t.system;
             if (heading != system) s.rows.push_back({UiIcon::kDot, system = heading, "", "", true});
             const std::string key = t.system + "\t" + t.name;
@@ -1172,7 +1173,7 @@ void App::studio_choose(int i) {
     const App::Studio::Row r = s.rows[static_cast<size_t>(i)];
     const int which = s.menu;
     s.menu = 0;
-    if (which == 1 && !r.key.empty()) build_choose(r.key);
+    if (which == 1 && !r.key.empty()) builds().build_choose(r.key);
     if (which == 2 && !r.key.empty()) {
         s.target = static_cast<size_t>(std::stoul(r.key));
         lab_select(s.target);  // (the Targets cards pick the same)
@@ -1303,9 +1304,9 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHTask: studio_chooser(1); break;
         case kHTarget: studio_chooser(2); break;
         case kHBuild:
-            if (!build_run_named("Build")) build_run(-1);
+            if (!builds().build_run_named("Build")) builds().build_run(-1);
             break;
-        case kHRun: build_run(-1); break;
+        case kHRun: builds().build_run(-1); break;
         case kHDebug: command_by_title("Start or continue debugging"); break;
         case kHFlash: {
             const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
@@ -1314,7 +1315,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         }
         case kHStop:
             if (dbg().debug_running()) command_by_title("Stop debugging");
-            else build_stop();
+            else builds().build_stop();
             break;
         case kHSearch: find_open(kFindAll); break;
         case kHPanel: panel_toggle(); break;

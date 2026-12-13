@@ -24,6 +24,7 @@
 
 #include "app.hpp"
 #include "appcrash.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "termtabs.hpp"
 #include "uipaint.hpp"
@@ -234,8 +235,8 @@ void App::serial_settle() {
 // The board's port (the run configuration's board: its serial.port, else
 // the port of the device with its probe's serial number), at its speed.
 void App::serial_board() {
-    if (!build_root().empty() && !build_ready_for(build_root())) return build_when_ready([this] { serial_board(); });
-    const BuildTask* c = board_config();
+    if (!build_root().empty() && !builds().build_ready_for(build_root())) return builds().build_when_ready([this] { serial_board(); });
+    const BuildTask* c = builds().board_config();
     if (!c) return serial_dock_show(true);  // (no board's port to open: the docked picker, a port and a speed chosen there)
     if (!c->action.empty()) return firmware_monitor(*c);  // (an ESP-IDF or PlatformIO project's own board: appfirmware.cpp)
     const Board& b = c->board;
@@ -274,7 +275,7 @@ void App::serial_board() {
 // its probe's serial number); else with the newest ELF the build made, and
 // no patterns of a configuration's.
 void App::serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) {
-    if (!board) board = board_config_on(id);
+    if (!board) board = builds().board_config_on(id);
     term_open_serial(id, cfg, ret, crash_decode().options_of(board));
 }
 

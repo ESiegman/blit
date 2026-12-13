@@ -27,6 +27,7 @@
 #include "app.hpp"
 #include "apphdlvhdl.hpp"
 #include "build.hpp"
+#include "builds.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
@@ -647,7 +648,7 @@ void App::hdl_run_testbench(const std::string& which) {
     t.name = "Testbench " + top;
     t.cmd = cmd;
     t.kind = "simulation";
-    build_command(root, cmd, t.name, {}, &t);
+    builds().build_command(root, cmd, t.name, {}, &t);
 }
 
 // ---------------------------------------------------------------- clocks and IP
@@ -805,7 +806,7 @@ void App::fpga_ip_regenerate() {
     t.name = "Regenerate the IP";
     t.kind = "synthesis";
     t.cmd = "vivado -mode batch -nojournal -nolog -source .blit/ip.tcl";
-    build_command(*root, t.cmd, t.name, {}, &t);
+    builds().build_command(*root, t.cmd, t.name, {}, &t);
 }
 
 // ---------------------------------------------------------------- .xpr

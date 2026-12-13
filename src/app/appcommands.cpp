@@ -98,6 +98,7 @@
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -817,7 +818,7 @@ void App::commands_create() {
     own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
     own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_pkg().cores_show(); });
     own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
-    own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
+    own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { builds().build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
     own("Go to the imported module", {}, [this] { cxx_modules().go(); });
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
     own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
@@ -1258,13 +1259,13 @@ void App::commands_create() {
     own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
-    own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
-    own("Build the project", {}, [this] { build_default(); });
+    own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
+    own("Build the project", {}, [this] { builds().build_default(); });
     own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
-    own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { build_stop(); });
+    own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { builds().build_stop(); });
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
     own("Look for build systems again", {}, [this] { build_changed(); });
-    own("Edit the run configurations", {}, [this] { run_config_edit(); });
+    own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
     own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); });
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
     own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flash_board(FlashMode::kFlash, false); });
@@ -1423,7 +1424,7 @@ void App::commands_create() {
     own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { dbg().debug_memory_units(); });
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { dbg().debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { dbg().debug_disasm_at(); });
-    own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_view().open(); }); });  // (the folder's tasks read first: its board's ELF)
+    own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); });  // (the folder's tasks read first: its board's ELF)
     own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage().readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });

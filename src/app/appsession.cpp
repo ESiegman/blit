@@ -40,6 +40,7 @@
 
 #include "app.hpp"
 #include "appscratch.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
@@ -1142,7 +1143,7 @@ void App::session_apply(Session& st) {
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
-        if (!st.build.empty()) build_choose(st.build);
+        if (!st.build.empty()) builds().build_choose(st.build);
         debug_session_take(st.debug);
         py_session_take(st.python);
         pins_ = std::move(st.pins);

@@ -14,6 +14,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
 #include "archmodel.hpp"
@@ -284,7 +285,7 @@ void App::arch_reflexion_show() {
         for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + md_escape(r.unmapped[k]) + "\n";
     }
     if (!u.arch_problems) u.arch_problems = next_doc_id_++;
-    build_crashes(u.arch_problems, "Architecture", std::move(problems));
+    builds().build_crashes(u.arch_problems, "Architecture", std::move(problems));
     arch_report("architecture", md);
     notify(r.divergent.empty() ? "The code keeps to the architecture's sketch" : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between parts is" : " dependencies between parts are") + " not in the sketch");
 }
@@ -499,7 +500,7 @@ void App::arch_docs_check() {
     ArchUi& u = arch_ui();
     if (!u.doc_problems) u.doc_problems = next_doc_id_++;
     const size_t n = problems.size();
-    build_crashes(u.doc_problems, "Docs", std::move(problems));
+    builds().build_crashes(u.doc_problems, "Docs", std::move(problems));
     notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
              : "Every code reference in the project's " + std::to_string(mds.size()) + " Markdown files resolves");
 }

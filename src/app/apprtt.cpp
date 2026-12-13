@@ -38,6 +38,7 @@
 #include "app.hpp"
 #include "appcrash.hpp"
 #include "boarddebug.hpp"
+#include "builds.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
 #include "debugger.hpp"
@@ -523,8 +524,8 @@ bool App::rtt_session_ready(const BuildTask& c, const std::string& elf, const st
 // already shown; else its tool started for RTT alone (the board as it
 // runs: not halted, not reset), and its tabs.
 void App::rtt_open() {
-    if (!build_root().empty() && !build_ready_for(build_root())) return build_when_ready([this] { rtt_open(); });
-    const BuildTask* found = board_config();
+    if (!build_root().empty() && !builds().build_ready_for(build_root())) return builds().build_when_ready([this] { rtt_open(); });
+    const BuildTask* found = builds().board_config();
     if (!found) return notify("No run configuration has a board");
     const BuildTask c = *found;
     const Board& b = c.board;
@@ -885,7 +886,7 @@ std::shared_ptr<StreamTab> App::stream_here(Doc** doc, bool say) {
 
 // The run configuration of that name, as the folder has it now.
 std::optional<BuildTask> App::rtt_config(const std::string& name) {
-    for (const BuildTask& t : build_tasks())
+    for (const BuildTask& t : builds().build_tasks())
         if (t.config && t.name == name) return t;
     return std::nullopt;
 }

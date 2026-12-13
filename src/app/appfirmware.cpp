@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "flash.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -76,7 +77,7 @@ struct App::FirmwareUi {
 
 BuildTask App::firmware_board(const BuildTask& task) {
     BuildTask c = task;
-    const BuildTask* user = board_config();  // (the Run button's run configuration if it has a board, else the first that has one)
+    const BuildTask* user = builds().board_config();  // (the Run button's run configuration if it has a board, else the first that has one)
     if (!user || !user->config) {
         // (The port chosen for its Monitor, from several: its Flash's too,
         // so that a serial tab on it lets go of it for the flash.)

@@ -134,6 +134,7 @@ struct App::BuildUi final : Builds::Host {
 };
 
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }
+Builds& App::builds() const { return buildui_->builds; }
 
 std::string App::build_root() const {
     const std::string* root = panel_root();
@@ -246,7 +247,7 @@ void App::run_args_pick() {
         if (!run_json_add(root + "/" + kRunConfigs, "{ \"name\": " + json_quote(leaf) + ", \"program\": " + json_quote(rel) + ", \"args\": [], \"cwd\": \".\" }", &why))
             return notify("Cannot add a configuration to " + std::string(kRunConfigs) + ": " + why, 1);
         build_changed();
-        build_when_ready([this, leaf] {
+        builds().build_when_ready([this, leaf] {
             if (run_config_choose(leaf)) run_args_pick();
         });
         return;
@@ -314,7 +315,6 @@ void App::build_read_choose() {
 }
 
 void App::build_read(const std::string& given) { buildui_->builds.build_read(is_remote(given) ? given : full_path(given)); }
-void App::build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) { buildui_->builds.build_given(name, kind, std::move(found)); }
 
 // The build's problems in the text of the split with the keyboard (the
 // document in front, if it is a file's), as the language server's are.
@@ -351,7 +351,7 @@ std::string App::build_progress_dump() { return buildui_->builds.build_progress_
 bool App::build_wait() {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most)
     const bool done = settle_until([&] { return buildui_->builds.build_idle(); }, 60'000);
     term_sync();
-    build_first_take();
+    builds().build_first_take();
     return done;
 }
 
@@ -362,41 +362,17 @@ void App::build_first_settle() {
 
 // ---------------------------------------------------------------- the build's own (builds.hpp)
 
-void App::build_follow() { buildui_->builds.build_follow(); }
-void App::build_sync() { buildui_->builds.build_sync(); }
 void App::build_changed() {
     if (buildui_) buildui_->builds.build_changed();
 }
-void App::build_settle() { buildui_->builds.build_settle(); }
-std::vector<BuildTask> App::build_tasks() { return buildui_->builds.build_tasks(); }
-bool App::build_ready_for(const std::string& root) { return buildui_->builds.build_ready_for(root); }
-void App::build_when_ready(std::function<void()> go) { buildui_->builds.build_when_ready(std::move(go)); }
 bool App::build_waiting() const { return buildui_ && buildui_->builds.build_waiting(); }
 const BuildTask* App::run_config() const { return buildui_ ? buildui_->builds.run_config() : nullptr; }
-void App::run_config_take() { buildui_->builds.run_config_take(); }
-void App::run_config_edit() { buildui_->builds.run_config_edit(); }
-const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
-const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
 bool App::build_chosen_auto() const { return !buildui_ || buildui_->builds.build_chosen_auto(); }
 std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
-void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
-void App::build_environment_apply() { buildui_->builds.build_environment_apply(); }
 const RunEnvironment* App::run_environment() const { return buildui_ ? buildui_->builds.run_environment() : nullptr; }
-i64 App::run_config_pid() { return buildui_->builds.run_config_pid(); }
-void App::build_option(int row) { buildui_->builds.build_option(row); }
-u64 App::build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) {
-    return buildui_->builds.build_command(dir, cmd, title, problems, task);
-}
-bool App::build_has_matlab() const { return buildui_->builds.build_has_matlab(); }
 
-u64 App::build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) { return buildui_->builds.build_run_on(row, dir, task); }
-void App::build_note(const std::string& row, const std::string& words) { buildui_->builds.build_note(row, words); }
-void App::build_run(int index, const std::string& chosen) { buildui_->builds.build_run(index, chosen); }
-void App::build_default() { buildui_->builds.build_default(); }
-bool App::build_run_named(const std::string& name, bool choose) { return buildui_->builds.build_run_named(name, choose); }
-void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
 void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
@@ -416,34 +392,17 @@ std::string App::build_run_command(u64 doc) const { return buildui_ ? buildui_->
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }
-void App::build_first(const std::string& what, std::function<void()> go, const BuildTask* config) { buildui_->builds.build_first(what, std::move(go), config); }
 bool App::build_first_busy() const { return buildui_ && buildui_->builds.build_first_busy(); }
-void App::build_first_take() { buildui_->builds.build_first_take(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
-void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) {
     const u32 hidden = fpga_msgs().hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
     buildui_->builds.build_found(doc, std::move(found));
     buildui_->builds.build_hidden(doc, hidden);
 }
-void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     test_live(doc, results);  // (the Tests tab's run's: each as it ends)
     buildui_->builds.build_outcome(doc, std::move(results), outcome);
 }
-void App::build_results(u64 doc, const std::string& words) { buildui_->builds.build_results(doc, words); }
-void App::build_progress(u64 doc, const BuildScan::Progress& p) { buildui_->builds.build_progress(doc, p); }
-const std::vector<BuildProblem>& App::build_problems() const { return buildui_->builds.build_problems(); }
-u64 App::build_problem_doc(size_t i) const { return buildui_->builds.build_problem_doc(i); }
-const std::vector<BuildGroup>& App::build_groups() { return buildui_->builds.build_groups(); }
-int App::build_failed() const { return buildui_->builds.build_failed(); }
-std::string App::build_failure() const { return buildui_->builds.build_failure(); }
-void App::build_go(size_t i) { buildui_->builds.build_go(i); }
-bool App::build_step(int by) { return buildui_->builds.build_step(by); }
-void App::build_panel_draw(TextBox& box, bool focused) { buildui_->builds.build_panel_draw(box, focused); }
-void App::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { buildui_->builds.build_panel_click(row, col, b); }
-bool App::build_panel_key(const SDL_KeyboardEvent& k) { return buildui_->builds.build_panel_key(k); }
-std::string App::build_dump(const std::string& what) { return buildui_->builds.build_dump(what); }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }
 bool App::build_live() const { return buildui_ && buildui_->builds.build_live(); }
 bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy(); }

@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
@@ -383,7 +384,7 @@ void App::test_find() {
     // `npm test`), where no runner here lists them one by one: each an
     // entry of its own, that runs the task (and is marked by how it ended).
     std::vector<std::pair<std::string, std::string>> task_tests;  // (its name, its key)
-    for (const BuildTask& t : build_tasks()) {
+    for (const BuildTask& t : builds().build_tasks()) {
         const std::string_view n = t.name;
         if (!t.config && t.system != "CMake" && t.system != "Python" && (n.ends_with(" test") || n.ends_with(" tests") || n.ends_with(" check")))
             task_tests.emplace_back(t.name, t.system + "\t" + t.name);  // (task_key's form)
@@ -671,9 +672,9 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             const std::string& g = which.empty() ? std::string() : u.tests[which[0]].group;
             return notify("Those came from " + g.substr(0, g.rfind(" (")) + ": run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes");
         }
-        build_choose(key);
+        builds().build_choose(key);
         if (build_chosen() != key) return notify("The task those tests came from is not there");
-        build_run(-1);
+        builds().build_run(-1);
     };
     if (!which.empty() && std::ranges::all_of(which, [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kOutput; }))
         return run_task(u.tests[which[0]].dir);
@@ -1004,7 +1005,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     // need themselves, where the folder's make is often a simulation.)
     auto go = [this, root = u.root, cmd, title = pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
         TestUi& v = *testui_;
-        v.term = build_command(root, cmd, title);
+        v.term = builds().build_command(root, cmd, title);
         v.running = true;
         v.stopping = false;
         ++test_gen_;
@@ -1021,7 +1022,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         return fs_read(c.group.starts_with("/") || is_remote(c.group) ? c.group : u.root + "/" + c.group, &text, 1u << 20) && text.find("cocotb") != std::string::npos;
     };
     if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || (u.tests[i].runner == TestCase::kPytest && (lab_hdl() || cocotb(i))); })) return go();
-    build_first("the tests", std::move(go));
+    builds().build_first("the tests", std::move(go));
 }
 
 // The tests the change touches (testpick.hpp): what git says changed (staged,
@@ -1284,7 +1285,7 @@ void App::test_take_run(std::vector<std::string> texts) {
         u.formal.clear();
         if (!problems.empty()) {
             if (!u.formal_problems) u.formal_problems = next_doc_id_++;
-            build_crashes(u.formal_problems, "Formal", std::move(problems));
+            builds().build_crashes(u.formal_problems, "Formal", std::move(problems));
         }
     }
     // What a run with coverage ran.
@@ -2827,7 +2828,7 @@ void App::test_reduce() {
                        sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
             else
                 run += py;
-            const u64 doc = build_command(root, run, "Reduce " + leaf_of(path));
+            const u64 doc = builds().build_command(root, run, "Reduce " + leaf_of(path));
             ended_then_[doc] = [this, path](int) {
                 std::string was, now;
                 if (!fs_read(path + ".reduced", &now) || !fs_read(path, &was)) return notify("Nothing was reduced: its terminal says why", 1);

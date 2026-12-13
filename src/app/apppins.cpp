@@ -24,6 +24,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "builds.hpp"
 #include "lsp.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -306,7 +307,7 @@ void App::pins_read_all() {
     }
     if (!u.problems_id) u.problems_id = next_doc_id_++;
     build_forget(u.problems_id);
-    build_crashes(u.problems_id, "Pins: " + u.top, std::move(found));
+    builds().build_crashes(u.problems_id, "Pins: " + u.top, std::move(found));
 }
 
 void App::pins_fill(i64 line) {

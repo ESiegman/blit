@@ -3,6 +3,7 @@
 // pre-commit hook stopped: commands of their own, each a tab or a
 // terminal's run.
 #include "app.hpp"
+#include "builds.hpp"
 #include "git.hpp"
 
 #include <algorithm>
@@ -310,7 +311,7 @@ void App::py_add_dependency(const std::string& module_given) {
                             "; elif [ -e poetry.lock ] || grep -q '^\\[tool\\.poetry' pyproject.toml 2>/dev/null; then poetry add " + w +
                             "; elif [ -e pixi.toml ] || grep -q '^\\[tool\\.pixi' pyproject.toml 2>/dev/null; then pixi add --pypi " + w + "; else " + py->command +
                             " -m pip install " + w + "; fi";
-    const u64 doc = build_command(py->root, cmd, "Add " + dist);
+    const u64 doc = builds().build_command(py->root, cmd, "Add " + dist);
     ended_then_[doc] = [this, dist, root = py->root](int status) {
         notify(status == 0 ? dist + " added to " + root.substr(root.rfind('/') + 1) : "Adding " + dist + " failed: what was said is in its terminal", status == 0 ? 0 : 1);
         py_again(false);
@@ -332,7 +333,7 @@ void App::py_build_dist() {
     const std::string cmd = "if [ ! -e pyproject.toml ] && [ ! -e setup.py ]; then echo 'No pyproject.toml or setup.py here: nothing to build' >&2; exit 2; fi; "
                             "if [ -e uv.lock ] && command -v uv >/dev/null 2>&1; then uv build; elif " + py->command + " -c 'import build' 2>/dev/null; then " + py->command +
                             " -m build; elif command -v uv >/dev/null 2>&1; then uv build; else echo 'Neither uv nor the build module is installed (pip install build)' >&2; exit 127; fi";
-    const u64 doc = build_command(py->root, cmd, "Build the package");
+    const u64 doc = builds().build_command(py->root, cmd, "Build the package");
     ended_then_[doc] = [this, root = py->root](int status) {
         if (status != 0) return;
         cpp_job([root](std::stop_token) -> std::function<void(App&)> {
@@ -566,8 +567,8 @@ void App::valgrind_run() {
     const std::string cmd = "if ! command -v valgrind >/dev/null 2>&1; then echo 'Valgrind is not installed (it runs on Linux; apt install valgrind, dnf install valgrind)' >&2; exit 127; fi; "
                             "valgrind --tool=memcheck --leak-check=full --track-origins=yes --xml=yes --xml-file=" + sh_word(xml) + " --child-silent-after-fork=yes -- " +
                             sh_word(prog_there) + (args.empty() ? std::string() : " " + args);
-    build_first("Valgrind's run", [this, dir, cmd, xml, remote, host] {
-        const u64 doc = build_command(dir, cmd, "Valgrind");
+    builds().build_first("Valgrind's run", [this, dir, cmd, xml, remote, host] {
+        const u64 doc = builds().build_command(dir, cmd, "Valgrind");
         ended_then_[doc] = [this, dir, xml, remote, host](int status) {
             if (status == 127) return;
             std::string text, why;
@@ -586,7 +587,7 @@ void App::valgrind_take(const std::string& xml, const std::string& dir) {
     if (!t.valgrind_problems) t.valgrind_problems = next_doc_id_++;
     const size_t n = found.size();
     t.valgrind_count = n;
-    build_crashes(t.valgrind_problems, "Valgrind", std::move(found));
+    builds().build_crashes(t.valgrind_problems, "Valgrind", std::move(found));
     notify(n ? "Valgrind: " + std::to_string(n) + (n == 1 ? " error" : " errors") + " (in the Problems tab)" : "Valgrind found no errors");
 }
 

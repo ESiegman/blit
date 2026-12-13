@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "builds.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -2033,7 +2034,7 @@ struct ScriptApi {
         return 1;
     }
     static int build_list_tasks(lua_State* L) {
-        const std::vector<BuildTask> tasks = app(L).build_tasks();
+        const std::vector<BuildTask> tasks = app(L).builds().build_tasks();
         lua_createtable(L, static_cast<int>(tasks.size()), 0);
         for (size_t i = 0; i < tasks.size(); ++i) {
             push_task(L, tasks[i]);
@@ -2156,7 +2157,7 @@ struct ScriptApi {
     // blit.build.run([name]): the task of that name ("Build", or "CMake: Build"), or the one the Run button runs.
     static int build_run(lua_State* L) {
         const std::string name = is_str(L, 1) ? std::string(str_at(L, 1)) : std::string();
-        lua_pushboolean(L, app(L).build_run_named(name, true));  // (a script's run is chosen, as Space chooses one)
+        lua_pushboolean(L, app(L).builds().build_run_named(name, true));  // (a script's run is chosen, as Space chooses one)
         return 1;
     }
 
@@ -3442,7 +3443,7 @@ struct ScriptApi {
             s.diag_sets.erase(ns);
         } else {
             s.diag_sets[ns] = owner(L);
-            a.build_crashes(id, title, std::move(found));
+            a.builds().build_crashes(id, title, std::move(found));
         }
         return 0;
     }

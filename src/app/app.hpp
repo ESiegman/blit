@@ -839,23 +839,14 @@ private:
     // Run configurations (.blit/run.json, appbuild.cpp): the one chosen,
     // its program taken by Debug and Profile, and the file made or opened.
     const BuildTask* run_config() const;
-    void run_config_take();
-    void run_config_edit();
     // "Run with arguments…": the run configuration run with arguments typed,
     // or with those it was run with before (each configuration's, newest
     // first, kept in the folder's session).
     void run_args_pick();
     void run_args_go(const std::string& config, const std::string& args);
     std::map<std::string, std::vector<std::string>> run_args_;
-    // A build first, where the folder has one (the run configuration's
-    // `build`, else the Build tab's Build): `go` runs once it has gone well,
-    // at once where there is none; one that fails says so, and `go` never
-    // runs. `what` names what waits for it (Debug, the tests, Record).
-    // (config: the one whose build that is, else the Run button's.)
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr);
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
-    void build_first_take();
     void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
@@ -1931,7 +1922,6 @@ private:
     void cmake_new_config(const std::string& root);  // (appcmake.cpp) a build folder with a compiler and build type chosen, configured
     std::vector<std::string> build_programs();  // (appcmake.cpp) every program the build makes that is there: the one it made, CMake's executables
     std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
-    void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
     std::shared_ptr<SessionUi> session_;
@@ -2153,7 +2143,6 @@ private:
                            std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why);
     i64 build_problem_here();
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
-    u64 build_problem_doc(size_t i) const;
     void overload_table_show();
     void build_fix_apply();
     void build_output_show();
@@ -2660,7 +2649,6 @@ private:
     struct MatlabUi;
     MatlabUi& matlab_ui();
     void matlab_tick();
-    bool build_has_matlab() const;
     int matlab_wait_ms() const;
     void matlab_stop();
     void matlab_start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
@@ -3111,6 +3099,7 @@ private:
     // with, the Build tab, the Run button at the top right, and the output
     // terminal below the text that runs a task.
     struct BuildUi;  // (builds.hpp: the build's state and logic; BuildUi lends it the app's services)
+    Builds& builds() const;  // (the build itself: what the commands and the tests ask of it that the app need not wrap)
     void build_create();
     u64 build_terminal(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
     // The Tests tab, test runs and their marks in the text (apptest.cpp).
@@ -3217,43 +3206,19 @@ private:
     std::string pytools_dump(const std::string& what);
     void panel_show_tests();
     std::string build_root() const;
-    void build_follow();   // after each frame: the folder looked at, when it changed
-    void build_sync();     // what the worker that looked found
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
     bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
     void cmake_choose();
     void cmake_server_args(LspServer* s);
     std::string cmake_dump(const std::string& what = {});
-    void build_settle();   // looked at now, and waited for
-    std::vector<BuildTask> build_tasks();
-    // (task: the Build tab's task it runs, if it is one: a long one's in a tab of its own, which the next run leaves alone.)
-    u64 build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems = {}, const BuildTask* task = nullptr);
-    // A run shown on another task's row (row: its task_key; a flash, on its
-    // run configuration's); and what a row says when nothing was run (a
-    // flash whose image is unchanged), as a run's summary.
-    u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
-    void build_note(const std::string& row, const std::string& words);
-    const BuildTask* board_config();  // the Run button's run configuration if it has a board, else the first that has one
-    const BuildTask* board_config_on(const SerialPortId& port);  // the one whose board's serial port that is (its serial.port, or its probe's serial number), if one is
-    void build_default();  // the folder's build, never a run configuration (the Run button may run one)
-    void build_run(int index, const std::string& chosen = {});  // (chosen: the command of a task that asks which, the one chosen)
-    void build_option(int row);  // a task of the Build tab's (-1: the Run button's)
-    void build_environment_apply();              // the environment chosen, laid over each run configuration's variables
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)
-    i64 run_config_pid();                        // (the shell the Run button's configuration runs in, while it runs here)
-    bool build_run_named(const std::string& name, bool choose = false);
-    void build_stop();
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure
-    void build_panel_draw(struct TextBox& box, bool focused);
-    void build_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    bool build_panel_key(const SDL_KeyboardEvent& k);
     void build_measure();
     int build_reserve(const Pane& p) const;  // the room the Run button takes from p's tab bar
     void build_layout(int w, FrameDesc& fd);
     bool build_mouse_down(const SDL_MouseButtonEvent& b);
-    std::string build_dump(const std::string& what = {});  // (what: "text", the last run's output, or a long task's by its name)
     bool build_wait();  // (false: still going at its limit)
     std::string build_wait_left() const;  // (what build_wait still waits for, in words)
     void panel_show_build();
@@ -3264,48 +3229,26 @@ private:
     // long runs made older by that many seconds.
     TaskVars build_vars() const;
     void build_forget(u64 doc);
-    bool build_ready_for(const std::string& root);
-    void build_when_ready(std::function<void()> go);
     bool build_waiting() const;  // (something waits for the folder's tasks to be read)
     int build_wait_ms() const;
     void script_user_event(const std::string& pattern, const std::string& name);  // a User event of blit's own, its data a name
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds);
-    void build_older(int seconds);
     bool front_ = true;  // the window is in front (its focus events say)
     // What each open run's output said was wrong (buildscan.hpp): taken from
     // its terminal as it comes (term_sync), shown in the Problems tab under
     // the run's heading, counted in the status bar (and the last run's on
     // the Run button); gone with the run's tab, or when it runs again.
     void build_found(u64 doc, std::vector<BuildProblem> found);
-    // And a serial tab's crashes (its dumps, decoded: appterm.cpp), under
-    // the tab's title, kept while it is open; the title as it changes ("(gone)").
-    void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found);
-    // And the tests' results it gave, for the Tests tab, and what it came to
-    // (outcome, when that changed), for its task's row and the Run button.
+    // And the tests' results a run gave, for the Tests tab, and what it came
+    // to (outcome, when that changed), for its task's row and the Run button.
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
-    void build_results(u64 doc, const std::string& words);
-    void build_progress(u64 doc, const BuildScan::Progress& p);  // (how far an engine the task runs has got: the Run button and its row)
     std::string build_progress_dump();
-    const std::vector<BuildProblem>& build_problems() const;
-    // Those problems as the Problems tab heads them (BuildGroup).
-    const std::vector<BuildGroup>& build_groups();
     std::string build_label() const;  // the Run button's words
     std::string build_activity() const;  // the toolbar's activity field's: the last run's, as it ended
-    // The last run, if it failed and its output gave no error: its exit
-    // code (0: not so); and what to say of the first open run that did so
-    // ("" for none).
-    int build_failed() const;
-    std::string build_failure() const;
-    // "Read the problems from this file": a file chosen (the one in front to
-    // begin with), read on a thread of its own (buildread.hpp) into the
-    // build's problems, in place of the last run's.
     void build_read_choose();
     void build_read(const std::string& path);
-    void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found);  // (blit's own problems, a group of their own)
     void build_marks(FrameDesc& fd);  // and those in the file in front, underlined in its text (the cursor's line: its first error in words)
     std::string build_marks_dump();   // (tests) what that drew
-    void build_go(size_t i);    // that one's file, at its line
-    bool build_step(int by);    // the next (1) or previous (-1) of them; false: there are none
     void problem_step(int by);  // F8 / Shift+F8 (apppanel.cpp): the build's problems, else the open file's
     void panel_problem_seen(size_t i);  // (apppanel.cpp) the Problems tab's row for the one gone to, picked
     std::string path_mapped(const std::string& path);  // a path printed that is not here, as the project's file (pathmap.hpp); "" if none

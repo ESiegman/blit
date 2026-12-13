@@ -41,6 +41,7 @@
 #include "app.hpp"
 #include "apphexdiff.hpp"
 #include "appsim.hpp"
+#include "builds.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -463,7 +464,7 @@ void App::sv_run(const std::string& test, const std::string& seed) {
     const std::string status = dir + "/last.status";
     const std::string body = compile.empty() ? go : compile + " && " + go;
     const std::string cmd = "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")";
-    u.run_term = build_command(*root, cmd, "Simulation: " + u.run_name);
+    u.run_term = builds().build_command(*root, cmd, "Simulation: " + u.run_name);
 }
 
 // "Profile the simulation (Verilator)": the active configuration built
@@ -502,7 +503,7 @@ void App::sv_profile() {
                             "[ -f " + d + "/profile_exec.dat ] && verilator_gantt --no-vcd " + d + "/profile_exec.dat > " + d + "/gantt.txt 2>/dev/null; exit $s";
     const std::string name = c.name;
     std::vector<std::string> files = fl.files;
-    const u64 term = build_command(*root, cmd, "Profile: " + name);
+    const u64 term = builds().build_command(*root, cmd, "Profile: " + name);
     ended_then_[term] = [this, dir, name, files, r = *root](int status) {
         SimProf p;
         std::string text;
@@ -2197,7 +2198,7 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                 u.run_name = j->id;
                 const std::string status = dir + "/last.status";
                 const std::string body = (compile.empty() ? std::string() : compile + " && ") + sim_run_command(*c, flat, dir, run2);
-                u.run_term = build_command(*root, "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")",
+                u.run_term = builds().build_command(*root, "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")",
                                            "Simulation: " + j->id);
                 return took();
             }

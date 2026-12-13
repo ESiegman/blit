@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 
+#include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "applibrary.hpp"
@@ -2427,7 +2428,7 @@ Renderer::Result App::frame(FrameStats* st) {
     }
     undo_later_take();  // (and the undo histories a session's tabs came back without)
     git_follow();  // and git, about the file in front
-    build_follow();  // and what the working folder builds with
+    builds().build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
         // window to be had): settle instead of spinning.
@@ -2787,7 +2788,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBuild)) {  // what the working folder builds with has been found
-                build_sync();
+                builds().build_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json

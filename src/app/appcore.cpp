@@ -88,6 +88,7 @@
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
+#include "builds.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -132,11 +133,11 @@ struct App::Lent final : AppCore {
         app.panel_show_tab(0);
     }
     bool windowed() override { return app.win_ != nullptr; }
-    void when_built(std::function<void()> then) override { app.build_when_ready(std::move(then)); }
-    bool built_for(const std::string& root) override { return app.build_ready_for(root); }
+    void when_built(std::function<void()> then) override { app.builds().build_when_ready(std::move(then)); }
+    bool built_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }
-    const BuildTask* board_config() override { return app.board_config(); }
-    std::vector<BuildTask> build_tasks() override { return app.build_tasks(); }
+    const BuildTask* board_config() override { return app.builds().board_config(); }
+    std::vector<BuildTask> build_tasks() override { return app.builds().build_tasks(); }
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
@@ -268,7 +269,7 @@ struct App::Lent final : AppCore {
         return ed.buf.text(from, n);
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
-        const u64 term = app.build_command(dir, cmd, title);
+        const u64 term = app.builds().build_command(dir, cmd, title);
         if (ended && term) app.ended_then_[term] = std::move(ended);
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
@@ -278,7 +279,7 @@ struct App::Lent final : AppCore {
     }
     void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
     void restart_servers() override { app.lsp_restart(); }
-    void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.build_command(dir, cmd, task.name, {}, &task); }
+    void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.builds().build_command(dir, cmd, task.name, {}, &task); }
     void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string&, const std::string&)> done) override {
         app.matlab_question(what, args, std::move(done));
     }
@@ -360,18 +361,18 @@ struct App::Lent final : AppCore {
     }
     void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) override {
         if (!*set) *set = app.next_doc_id_++;
-        app.build_crashes(*set, title, std::move(found));
+        app.builds().build_crashes(*set, title, std::move(found));
     }
     void forget_problems(u64 set) override { app.build_forget(set); }
     void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override {
-        app.build_given(name, kind, std::move(found));
+        app.builds().build_given(name, kind, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
     bool term_lines(const Doc& d, TermLines* out) override { return app.term_lines(d, out); }
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.table_cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.term_links(); }
-    const std::vector<BuildProblem>& build_problems() override { return app.build_problems(); }
+    const std::vector<BuildProblem>& build_problems() override { return app.builds().build_problems(); }
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
     bool tcl_vivado_running() override { return app.tcl_vivado_running(); }
@@ -381,7 +382,7 @@ struct App::Lent final : AppCore {
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
-    i64 run_config_pid() override { return app.run_config_pid(); }
+    i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl_index_now(); }
     std::shared_ptr<const FileList> hdl_project_list(std::string* path) override { return app.hdl_project_list(std::move(path)); }
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
@@ -427,7 +428,7 @@ struct App::Lent final : AppCore {
     }
     size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) override { return app.test_take_coverage(std::move(files), root); }
     std::vector<WaveView*> wave_views(bool front) override { return app.wave_views(front); }
-    void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.build_crashes(doc, title, std::move(found)); }
+    void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) override { app.builds().build_crashes(doc, title, std::move(found)); }
     bool build_live() override { return app.build_live(); }
     bool debug_running() override { return app.dbg().debug_running(); }
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.table_show_source(title, std::move(src)); }
@@ -440,7 +441,7 @@ struct App::Lent final : AppCore {
         app.dbg().debug_quiet_signals(quiet);
     }
     void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
     std::vector<std::string> build_programs() override { return app.build_programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
@@ -477,7 +478,7 @@ struct App::Lent final : AppCore {
     }
     TabLooks tab_looks() override { return app.tab_looks(); }
     std::string build_chosen() override { return app.build_chosen(); }
-    void build_results(u64 doc, const std::string& words) override { app.build_results(doc, words); }
+    void build_results(u64 doc, const std::string& words) override { app.builds().build_results(doc, words); }
     void docs_replace(const std::string& title, std::string markdown) override { app.docs_replace(title, std::move(markdown)); }
     void picture_tab(const std::string& title, const std::string& picture) override {
         for (const std::unique_ptr<Pane>& pane : app.panes_)

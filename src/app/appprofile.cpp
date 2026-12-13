@@ -23,6 +23,7 @@
 
 #include "app.hpp"
 #include "appcoz.hpp"
+#include "builds.hpp"
 #include "debugger.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
@@ -547,7 +548,7 @@ void App::prof_record(bool built) {
     }
     std::string program = u.program;
     if (u.job || program.empty()) return;
-    if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
+    if (!built) return builds().build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
     if (u.matlab.empty() && !u.given) {
