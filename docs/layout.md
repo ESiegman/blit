@@ -435,7 +435,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
 - `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
-- `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
+- `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
 - `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
@@ -494,7 +494,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
-- `apppr.cpp`: Pull requests, through GitHub's own command, gh (its sign-in, its idea of which repository this is)
+- `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp`: Profiling in the editor
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
@@ -562,7 +562,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
 - `appworkbench.cpp`: The workbench's tabs (milestone 24) woken from their workers as one (Wake::kWorkbench)
-- `appworkset.cpp`: A working set per branch (workset.hpp)
+- `appworkset.cpp, appworkset.hpp`: A working set per branch (workset.hpp)
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
 - `main.cpp`: blit's start: its arguments (files, --version, --drive, --bench...), a blit started apart from the terminal, files handed to a blit already running, then the...

@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -2092,7 +2094,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_marks(fd);     // a Python function's values as its example ran
     lens_marks(fd);     // how many references each definition on show has
-    pr_marks(fd);       // a pull request's comments, after their lines
+    prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
         history_tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
@@ -2368,7 +2370,7 @@ void App::device_tick() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
-    workset_note();  // (the file and place in front: a visit, for the branch's working set)
+    workset().note();  // (the file and place in front: a visit, for the branch's working set)
     if (scoped_ && win_on_ != (win_ ? 0 : drive_window_)) {  // (asked for while another window's event is handled: drawn after it)
         dirty_ = true;
         return Renderer::kSkipped;
@@ -3014,7 +3016,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
-        if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
+        if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)

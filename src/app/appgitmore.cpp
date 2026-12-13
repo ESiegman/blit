@@ -13,8 +13,10 @@
 #include <climits>
 #include <cstdlib>
 
-#include "app.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
 #include "appci.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "json.hpp"
@@ -87,39 +89,39 @@ bool is_hash(std::string_view s) { return s.size() == 40 && std::ranges::all_of(
 // "Git: Where HEAD has been (reflog)…": the reflog's entries, the latest
 // first, each with when and what moved HEAD there; one chosen offers what
 // can be done with it.
-void App::git_reflog() {
-    if (!git_status_known()) return notify("Not in a git repository");
-    git_ask(kReflogArgs, "Reflog", [this](bool ok, std::string text) {
-        if (!ok) return notify("git reflog: " + text, 1);
+void GitMoreFeature::reflog() {
+    if (!core_.git_status_known()) return core_.notify("Not in a git repository");
+    core_.git_ask(kReflogArgs, "Reflog", [this](bool ok, std::string text) {
+        if (!ok) return core_.notify("git reflog: " + text, 1);
         const std::vector<Reflog> log = parse_reflog(text);
-        if (log.empty()) return notify("The reflog is empty");
+        if (log.empty()) return core_.notify("The reflog is empty");
         std::vector<std::string> rows;
         for (const Reflog& e : log) rows.push_back(e.hash + "  " + e.what + "  \xC2\xB7 " + e.when);
-        find_choose_item("Where HEAD has been", std::move(rows), [this, log](int i) {
+        core_.choose("Where HEAD has been", std::move(rows), [this, log](int i) {
             if (i < 0 || static_cast<size_t>(i) >= log.size()) return;
             const Reflog& e = log[static_cast<size_t>(i)];
-            git_reflog_entry(e.full, e.hash + " (" + e.what + ", " + e.when + ")");
+            reflog_entry(e.full, e.hash + " (" + e.what + ", " + e.when + ")");
         });
     });
 }
 
 // What can be done with a commit of the reflog.
-void App::git_reflog_entry(const std::string& full, const std::string& said) {
+void GitMoreFeature::reflog_entry(const std::string& full, const std::string& said) {
     const std::string hash = full.substr(0, 10);
     std::vector<std::string> rows = {"Show the commit", "Check it out (no branch)", "Reset the branch to it, keeping changed files (reset --keep)",
                                      "Reset the branch to it, the files too (reset --hard)", "New branch from it\xE2\x80\xA6"};
-    find_choose_item(said, std::move(rows), [this, full, hash](int i) {
+    core_.choose(said, std::move(rows), [this, full, hash](int i) {
         switch (i) {
-            case 0: git_open_text({"show", "--stat", "--patch", "--no-ext-diff", full}, hash); break;
+            case 0: core_.git_open_text({"show", "--stat", "--patch", "--no-ext-diff", full}, hash); break;
             case 1:
-                if (confirm("Check out " + hash + "? No branch is checked out then: commits made there belong to none until a branch is made.", "Check out"))
-                    git_act({"checkout", "--detach", full}, "Check out " + hash);
+                if (core_.confirm("Check out " + hash + "? No branch is checked out then: commits made there belong to none until a branch is made.", "Check out"))
+                    core_.git_act({"checkout", "--detach", full}, "Check out " + hash, {});
                 break;
-            case 2: git_reset_to(full, "--keep", "reset to " + hash, "Reset"); break;
-            case 3: git_reset_to(full, "--hard", "reset to " + hash, "Reset"); break;
+            case 2: reset_to(full, "--keep", "reset to " + hash, "Reset"); break;
+            case 3: reset_to(full, "--hard", "reset to " + hash, "Reset"); break;
             case 4:
-                find_choose(kFindInput, "New branch at " + hash, {}, [this, full](const std::string& name) {
-                    if (!name.empty()) git_act({"switch", "-c", name, full}, "New branch");
+                core_.ask("New branch at " + hash, {}, [this, full](const std::string& name) {
+                    if (!name.empty()) core_.git_act({"switch", "-c", name, full}, "New branch", {});
                 });
                 break;
             default: break;
@@ -130,15 +132,15 @@ void App::git_reflog_entry(const std::string& full, const std::string& said) {
 // The branch (or HEAD) reset to `target` with git reset MODE, asked first
 // with what it changes: the commits it leaves (still in the reflog), those
 // it brings back, and, for --hard, that changed files go back too.
-void App::git_reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label) {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
-    if (st->rebasing || st->merging || st->picking) return notify("A rebase, merge or cherry-pick is under way: finish or abort it first");
-    git_ask({"log", "--format=%h %s", "HEAD", "^" + target, "--"}, "Reset", [this, target, mode, what, label](bool ok, std::string leaving) {
-        if (!ok) return notify("git log: " + leaving, 1);
-        git_ask({"log", "--format=%h %s", target, "^HEAD", "--"}, "Reset", [this, target, mode, what, label, leaving](bool ok2, std::string coming) {
-            if (!ok2) return notify("git log: " + coming, 1);
-            const GitStatus* now = git_status_known();
+void GitMoreFeature::reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label) {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
+    if (st->rebasing || st->merging || st->picking) return core_.notify("A rebase, merge or cherry-pick is under way: finish or abort it first");
+    core_.git_ask({"log", "--format=%h %s", "HEAD", "^" + target, "--"}, "Reset", [this, target, mode, what, label](bool ok, std::string leaving) {
+        if (!ok) return core_.notify("git log: " + leaving, 1);
+        core_.git_ask({"log", "--format=%h %s", target, "^HEAD", "--"}, "Reset", [this, target, mode, what, label, leaving](bool ok2, std::string coming) {
+            if (!ok2) return core_.notify("git log: " + coming, 1);
+            const GitStatus* now = core_.git_status_known();
             const std::string branch = now && !now->branch.empty() ? now->branch : "HEAD";
             size_t out_n = 0, in_n = 0;
             const std::string out = some_commits(leaving, &out_n), in = some_commits(coming, &in_n);
@@ -150,8 +152,8 @@ void App::git_reset_to(const std::string& target, const std::string& mode, const
             else if (mode == "--keep") q += "\nFiles changed and not committed are kept (it stops if one would be overwritten).";
             else q += "\nFiles changed and not committed go back too: those changes are lost.";
             if (what.starts_with("reset to")) q.replace(0, 6, "");  // (the reflog's own: not an undo)
-            if (!confirm(q, label.c_str())) return;
-            git_act({"reset", mode, target}, label);
+            if (!core_.confirm(q, label.c_str())) return;
+            core_.git_act({"reset", mode, target}, label, {});
         });
     });
 }
@@ -164,29 +166,29 @@ void App::git_reset_to(const std::string& target, const std::string& mode, const
 // change of branch, back to the branch it left. Undoing again undoes the
 // undo (it is a reset too). Where what it would go back to is the commit
 // checked out already, it says there is nothing to undo, rather than ask.
-void App::git_undo() {
-    if (!git_status_known()) return notify("Not in a git repository");
-    git_ask(kReflogArgs, "Undo", [this](bool ok, std::string text) {
-        if (!ok) return notify("git reflog: " + text, 1);
+void GitMoreFeature::undo() {
+    if (!core_.git_status_known()) return core_.notify("Not in a git repository");
+    core_.git_ask(kReflogArgs, "Undo", [this](bool ok, std::string text) {
+        if (!ok) return core_.notify("git reflog: " + text, 1);
         const std::vector<Reflog> log = parse_reflog(text);
-        if (log.empty()) return notify("Nothing to undo: the reflog is empty");
+        if (log.empty()) return core_.notify("Nothing to undo: the reflog is empty");
         const std::string& what = log[0].what;
         const std::string_view verb = std::string_view(what).substr(0, what.find(':'));
         if (verb == "checkout") {  // "checkout: moving from A to B"
             const size_t from = what.find("moving from "), to = what.rfind(" to ");
-            if (from == std::string::npos || to == std::string::npos || to < from + 12) return notify("Cannot tell what to undo: " + what, 1);
+            if (from == std::string::npos || to == std::string::npos || to < from + 12) return core_.notify("Cannot tell what to undo: " + what, 1);
             const std::string back = what.substr(from + 12, to - from - 12), there = what.substr(to + 4);
-            if (!confirm("Undo the change of branch to " + there + "? " + back + " is checked out again.", "Undo")) return;
-            if (is_hash(back)) git_act({"checkout", "--detach", back}, "Undo");
-            else git_act({"checkout", back}, "Undo");
+            if (!core_.confirm("Undo the change of branch to " + there + "? " + back + " is checked out again.", "Undo")) return;
+            if (is_hash(back)) core_.git_act({"checkout", "--detach", back}, "Undo", {});
+            else core_.git_act({"checkout", back}, "Undo", {});
             return;
         }
-        if (log.size() < 2 || verb == "commit (initial)") return notify("Nothing before " + what + " to go back to");
+        if (log.size() < 2 || verb == "commit (initial)") return core_.notify("Nothing before " + what + " to go back to");
         // (Back to an entry: unless HEAD is at that commit already, which an
         // undo that changes nothing would only pretend to undo.)
         auto back_to = [&](const std::string& full, const char* mode, const std::string& said) {
-            if (full == log[0].full) return notify("Nothing to undo: " + said + " left the branch at the commit it was at (" + log[0].hash + ")");
-            git_reset_to(full, mode, said, "Undo");
+            if (full == log[0].full) return core_.notify("Nothing to undo: " + said + " left the branch at the commit it was at (" + log[0].hash + ")");
+            reset_to(full, mode, said, "Undo");
         };
         // A rebase, or a pull that rebased (pull.rebase: "pull --no-edit
         // (finish): returning to refs/heads/main", "(pick): ...", "(start):
@@ -205,13 +207,13 @@ void App::git_undo() {
                 if (w.starts_with(words) && w.find("(start)") != std::string_view::npos)
                     return back_to(log[k + 1].full, "--keep", (verb.starts_with("pull") ? "the pull (" : "the rebase (") + what + ")");
             }
-            return notify(verb.starts_with("pull") ? "Cannot find where the pull's rebase began in the reflog" : "Cannot find where the rebase began in the reflog", 1);
+            return core_.notify(verb.starts_with("pull") ? "Cannot find where the pull's rebase began in the reflog" : "Cannot find where the rebase began in the reflog", 1);
         }
         if (verb == "commit" || verb == "commit (amend)") return back_to(log[1].full, "--soft", verb == "commit" ? "the commit " + what.substr(8) : "the amend " + what.substr(16));
         if (verb == "commit (merge)" || verb.starts_with("merge") || verb.starts_with("pull") || verb.starts_with("cherry-pick") || verb.starts_with("revert") ||
             verb.starts_with("reset") || verb.starts_with("am") || verb == "commit (cherry-pick)")
             return back_to(log[1].full, "--keep", what);
-        notify("Nothing blit knows how to undo: the last thing git did was " + what);
+        core_.notify("Nothing blit knows how to undo: the last thing git did was " + what);
     });
 }
 
@@ -220,125 +222,125 @@ void App::git_undo() {
 // "Git: Fix up a commit with what is staged…": the branch's commits; the one
 // chosen gets a fixup commit of what is staged (git commit --fixup), which
 // "Squash the fixups" folds into it.
-void App::git_fixup_pick() {
-    const GitStatus* st = git_status_known();
-    const std::vector<GitCommit>* log = git_log_known();
-    if (!st || !log) return notify("Not in a git repository");
-    if (std::ranges::none_of(st->entries, [](const GitEntry& e) { return e.staged(); })) return notify("Nothing is staged to fix a commit up with");
+void GitMoreFeature::fixup_pick() {
+    const GitStatus* st = core_.git_status_known();
+    const std::vector<GitCommit>* log = core_.git_log_known();
+    if (!st || !log) return core_.notify("Not in a git repository");
+    if (std::ranges::none_of(st->entries, [](const GitEntry& e) { return e.staged(); })) return core_.notify("Nothing is staged to fix a commit up with");
     std::vector<std::string> rows, hashes;
     for (const GitCommit& c : *log) {
         if (c.subject.starts_with("fixup! ") || c.subject.starts_with("squash! ")) continue;
         hashes.push_back(c.full.empty() ? c.hash : c.full);
         rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
     }
-    if (rows.empty()) return notify("No commits to fix up");
-    find_choose_item("Fix up which commit", std::move(rows), [this, hashes](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < hashes.size()) git_fixup(hashes[static_cast<size_t>(i)], false);
+    if (rows.empty()) return core_.notify("No commits to fix up");
+    core_.choose("Fix up which commit", std::move(rows), [this, hashes](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < hashes.size()) fixup(hashes[static_cast<size_t>(i)], false);
     });
 }
 
-void App::git_fixup(const std::string& commit, bool squash) {
-    git_act({"commit", squash ? "--squash=" + commit : "--fixup=" + commit, "--no-edit"}, squash ? "Squash commit" : "Fixup commit");
+void GitMoreFeature::fixup(const std::string& commit, bool squash) {
+    core_.git_act({"commit", squash ? "--squash=" + commit : "--fixup=" + commit, "--no-edit"}, squash ? "Squash commit" : "Fixup commit", {});
 }
 
 // "Git: Squash the fixups (autosquash)": an interactive rebase whose to-do
 // is git's own, with each fixup! and squash! commit moved under the one it
 // names, taken as it is (nothing to edit); from the branch the one checked
 // out follows, else from the first commit. Asked first, naming them.
-void App::git_autosquash() {
-    const GitStatus* st = git_status_known();
-    const std::vector<GitCommit>* log = git_log_known();
-    if (!st || !log) return notify("Not in a git repository");
-    if (st->rebasing || st->merging || st->picking) return notify("A rebase, merge or cherry-pick is under way");
+void GitMoreFeature::autosquash() {
+    const GitStatus* st = core_.git_status_known();
+    const std::vector<GitCommit>* log = core_.git_log_known();
+    if (!st || !log) return core_.notify("Not in a git repository");
+    if (st->rebasing || st->merging || st->picking) return core_.notify("A rebase, merge or cherry-pick is under way");
     size_t n = 0;
     for (const GitCommit& c : *log) n += c.subject.starts_with("fixup! ") || c.subject.starts_with("squash! ") || c.subject.starts_with("amend! ");
-    if (!n) return notify("No fixup! or squash! commits to fold in");
+    if (!n) return core_.notify("No fixup! or squash! commits to fold in");
     const std::string base = st->upstream;
-    if (!confirm("Fold " + std::to_string(n) + (n == 1 ? " fixup commit" : " fixup commits") + " into the commits they name, rebasing " +
+    if (!core_.confirm("Fold " + std::to_string(n) + (n == 1 ? " fixup commit" : " fixup commits") + " into the commits they name, rebasing " +
                      (base.empty() ? "the whole branch" : "onto " + base) + "?",
                  "Squash")) return;
     std::vector<std::string> args = {"-c", "sequence.editor=true", "rebase", "-i", "--autosquash"};
     if (base.empty()) args.push_back("--root");
     else args.push_back(base);
-    git_act(std::move(args), "Autosquash");
+    core_.git_act(std::move(args), "Autosquash", {});
 }
 
 // ---------------------------------------------------------------- the Git tab's actions, as commands
 
 // "Git: Abort the merge, rebase or cherry-pick": whichever is under way.
-void App::git_abort() {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
+void GitMoreFeature::abort() {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
     const char* what = st->rebasing ? "abortrebase" : st->picking ? "abortpick" : st->merging ? "abort" : nullptr;
-    if (!what) return notify("No merge, rebase or cherry-pick is under way");
-    panel_show_git();
-    git_command(what, {});
+    if (!what) return core_.notify("No merge, rebase or cherry-pick is under way");
+    core_.panel_show_git();
+    core_.git_command(what, {});
 }
 
 // "Git: Delete a branch…": the local branches but the one checked out;
 // the one chosen deleted (asked first, by the Git tab).
-void App::git_branch_delete_pick() {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
+void GitMoreFeature::branch_delete_pick() {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
     std::vector<std::string> names;
-    for (const GitBranch& b : *git_branches_known())
+    for (const GitBranch& b : *core_.git_branches_known())
         if (!b.current && !b.remote) names.push_back(b.name);
-    if (names.empty()) return notify("No branch to delete but the one checked out");
-    find_choose_item("Delete which branch", names, [this, names](int i) {
+    if (names.empty()) return core_.notify("No branch to delete but the one checked out");
+    core_.choose("Delete which branch", names, [this, names](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        panel_show_git();
-        git_command("delete", names[static_cast<size_t>(i)]);
+        core_.panel_show_git();
+        core_.git_command("delete", names[static_cast<size_t>(i)]);
     });
 }
 
 // "Git: Discard the file's changes": the file in front's changes not
 // staged thrown away (asked first, by the Git tab).
-void App::git_discard_front() {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
-    const Doc& d = *pane_->doc;
+void GitMoreFeature::discard_front() {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
+    const Doc& d = *core_.front_doc();
     const std::string rel = d.ed.path.empty() || d.gitview ? std::string() : rel_in_repo(st->root, full_path(d.ed.path));
-    if (rel.empty()) return notify("The tab in front is not a file in the repository");
+    if (rel.empty()) return core_.notify("The tab in front is not a file in the repository");
     const auto e = std::ranges::find_if(st->entries, [&](const GitEntry& x) { return x.path == rel; });
-    if (e == st->entries.end() || !e->unstaged()) return notify(rel + " has no changes that are not staged");
-    if (d.ed.modified()) return notify("Save or undo the tab's own changes first: discarding changes the file under it", 1);
-    git_command("discard", rel);
+    if (e == st->entries.end() || !e->unstaged()) return core_.notify(rel + " has no changes that are not staged");
+    if (d.ed.modified()) return core_.notify("Save or undo the tab's own changes first: discarding changes the file under it", 1);
+    core_.git_command("discard", rel);
 }
 
 // "Git: Apply a stash…", "Pop a stash…", "Drop a stash…", "Show a
 // stash…": the stashes, newest first; the one chosen.
-void App::git_stash_pick(const std::string& verb) {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
-    const std::vector<GitStash>& stashes = *git_stashes_known();
-    if (stashes.empty()) return notify("No stashes");
+void GitMoreFeature::stash_pick(const std::string& verb) {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
+    const std::vector<GitStash>& stashes = *core_.git_stashes_known();
+    if (stashes.empty()) return core_.notify("No stashes");
     std::vector<std::string> rows, names;
     for (const GitStash& s : stashes) {
         names.push_back(s.name);
         rows.push_back(s.name + "  " + s.subject + "  \xC2\xB7 " + s.when);
     }
     const char* title = verb == "apply" ? "Apply which stash" : verb == "pop" ? "Pop which stash" : verb == "drop" ? "Drop which stash" : "Show which stash";
-    find_choose_item(title, std::move(rows), [this, names, verb](int i) {
+    core_.choose(title, std::move(rows), [this, names, verb](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        if (verb != "showstash") panel_show_git();
-        git_command(verb, names[static_cast<size_t>(i)]);
+        if (verb != "showstash") core_.panel_show_git();
+        core_.git_command(verb, names[static_cast<size_t>(i)]);
     });
 }
 
 // "Git: Rebase interactively onto…": the base chosen from the branch it
 // follows, the other branches (local ones first) and the last few commits
 // (HEAD~N); a name or a commit not listed may be typed.
-void App::git_rebase_onto_pick() {
-    const GitStatus* st = git_status_known();
-    const std::vector<GitCommit>* log = git_log_known();
-    if (!st || !log) return notify("Not in a git repository");
+void GitMoreFeature::rebase_onto_pick() {
+    const GitStatus* st = core_.git_status_known();
+    const std::vector<GitCommit>* log = core_.git_log_known();
+    if (!st || !log) return core_.notify("Not in a git repository");
     std::vector<std::string> bases, rows;
     if (!st->upstream.empty()) {
         bases.push_back(st->upstream);
         rows.push_back(st->upstream + "  \xC2\xB7 the branch it follows");
     }
     for (const bool remote : {false, true})
-        for (const GitBranch& b : *git_branches_known()) {
+        for (const GitBranch& b : *core_.git_branches_known()) {
             if (b.current || b.remote != remote || b.name == st->upstream) continue;
             bases.push_back(b.name);
             rows.push_back(b.name + "  \xC2\xB7 " + (remote ? "remote branch" : "branch"));
@@ -350,13 +352,13 @@ void App::git_rebase_onto_pick() {
         }
     auto go = [this](const std::string& base) {
         const size_t a = base.find_first_not_of(" \t"), b = base.find_last_not_of(" \t");
-        if (a != std::string::npos) git_rebase_open(base.substr(a, b + 1 - a));
+        if (a != std::string::npos) core_.git_rebase_open(base.substr(a, b + 1 - a));
     };
-    if (bases.empty()) return find_choose(kFindInput, "Rebase onto", {}, go);
-    find_choose_item("Rebase interactively onto", std::move(rows), [bases, go](int i) {
+    if (bases.empty()) return core_.ask("Rebase onto", {}, go);
+    core_.choose("Rebase interactively onto", std::move(rows), [bases, go](int i) {
         if (i >= 0 && static_cast<size_t>(i) < bases.size()) go(bases[static_cast<size_t>(i)]);
     });
-    find_take_typed(go);
+    core_.choose_typed(go);
 }
 
 // ---------------------------------------------------------------- patches
@@ -377,10 +379,10 @@ std::string path_for_repo(const std::string& root, const std::string& path) {
 
 // "Git: Save commits as patches…": the commit chosen and those after it up
 // to HEAD, each a patch file (git format-patch) in the folder typed.
-void App::git_patches_out() {
-    const GitStatus* st = git_status_known();
-    const std::vector<GitCommit>* log = git_log_known();
-    if (!st || !log || log->empty()) return notify("Not in a git repository, or no commits");
+void GitMoreFeature::patches_out() {
+    const GitStatus* st = core_.git_status_known();
+    const std::vector<GitCommit>* log = core_.git_log_known();
+    if (!st || !log || log->empty()) return core_.notify("Not in a git repository, or no commits");
     std::vector<std::string> rows, hashes;
     for (size_t i = 0; i < log->size(); ++i) {
         const GitCommit& c = (*log)[i];
@@ -388,23 +390,23 @@ void App::git_patches_out() {
         rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + (i == 0 ? "this one" : "it and the " + std::to_string(i) + " after it"));
     }
     const std::string root = st->root;
-    find_choose_item("Patches from which commit to HEAD", std::move(rows), [this, hashes, root](int i) {
+    core_.choose("Patches from which commit to HEAD", std::move(rows), [this, hashes, root](int i) {
         if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
         const std::string from = hashes[static_cast<size_t>(i)];
-        find_choose(kFindInput, "Into the folder", root + "/patches", [this, from, root](const std::string& typed) {
+        core_.ask("Into the folder", root + "/patches", [this, from, root](const std::string& typed) {
             if (typed.empty()) return;
             const std::string dir = path_for_repo(root, typed);
-            if (dir.empty()) return notify("The folder must be on the repository's machine", 1);
+            if (dir.empty()) return core_.notify("The folder must be on the repository's machine", 1);
             // (The first commit of all has no parent: --root takes it.)
-            git_ask({"rev-parse", "--verify", "-q", from + "^"}, "Patches", [this, from, dir](bool has_parent, std::string) {
+            core_.git_ask({"rev-parse", "--verify", "-q", from + "^"}, "Patches", [this, from, dir](bool has_parent, std::string) {
                 std::vector<std::string> args = {"format-patch", "-o", dir};
                 if (has_parent) args.push_back(from + "^..HEAD");
                 else args.insert(args.end(), {"--root", "HEAD"});
-                git_ask(std::move(args), "Patches", [this, dir](bool ok, std::string text) {
-                    if (!ok) return notify("git format-patch: " + text, 1);
+                core_.git_ask(std::move(args), "Patches", [this, dir](bool ok, std::string text) {
+                    if (!ok) return core_.notify("git format-patch: " + text, 1);
                     size_t n = 0;
                     for (const char c : text) n += c == '\n';
-                    notify("Saved " + std::to_string(n) + (n == 1 ? " patch in " : " patches in ") + dir);
+                    core_.notify("Saved " + std::to_string(n) + (n == 1 ? " patch in " : " patches in ") + dir);
                 });
             });
         });
@@ -415,23 +417,23 @@ void App::git_patches_out() {
 // or a list's: "From <hash>" first) is applied as commits, git am --3way;
 // a plain diff to the files, git apply (all of it, or nothing and why). Its text is sent to git, so
 // a file here applies to a repository on another machine too.
-void App::git_patches_in() {
-    const GitStatus* st = git_status_known();
-    if (!st) return notify("Not in a git repository");
+void GitMoreFeature::patches_in() {
+    const GitStatus* st = core_.git_status_known();
+    if (!st) return core_.notify("Not in a git repository");
     const std::string root = st->root;
-    find_choose(kFindInput, "Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this](const std::string& typed) {
+    core_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this](const std::string& typed) {
         if (typed.empty()) return;
         std::string text;
-        if (is_remote(typed)) return notify("Copy the patch to this machine first, or apply it in a terminal there", 1);
-        if (!fs_read(typed, &text) || text.empty()) return notify("Cannot read " + typed, 1);
+        if (is_remote(typed)) return core_.notify("Copy the patch to this machine first, or apply it in a terminal there", 1);
+        if (!fs_read(typed, &text) || text.empty()) return core_.notify("Cannot read " + typed, 1);
         const bool mbox = text.starts_with("From ") || (text.find("\nFrom ") != std::string::npos && text.find("\nSubject: ") != std::string::npos);
         if (mbox) {
-            git_act({"am", "--3way"}, "Apply patches", std::move(text));
+            core_.git_act({"am", "--3way"}, "Apply patches", std::move(text));
             return;
         }
         // (git apply changes nothing unless all of it applies: what it says
         // when not is the Git tab's note.)
-        git_act({"apply", "-"}, "Apply patch", std::move(text));
+        core_.git_act({"apply", "-"}, "Apply patch", std::move(text));
     });
 }
 
@@ -440,38 +442,38 @@ void App::git_patches_in() {
 // The status bar's word on CI: the pull request of the branch checked out
 // and its checks, as the Git tab shows them (asked of gh in the background
 // a minute apart; only where origin is on GitHub).
-std::string App::ci_status_text() {
-    const GitStatus* st = git_status_known();
+std::string GitMoreFeature::ci_status_text() {
+    const GitStatus* st = core_.git_status_known();
     if (!st || st->branch.empty()) return {};
-    return pr_branch_state(st->root, st->branch);
+    return core_.pr_branch_state(st->root, st->branch);
 }
 
 // "Git: Read the failed CI jobs' logs into Problems": the latest run on
 // the branch checked out; each of its failed jobs' logs read as a build's
 // output is (ci_log), what the compilers said there in the Problems tab.
-void App::ci_failed_logs() {
-    const GitStatus* st = git_status_known();
-    if (!st || st->branch.empty()) return notify("No branch checked out");
+void GitMoreFeature::ci_failed_logs() {
+    const GitStatus* st = core_.git_status_known();
+    if (!st || st->branch.empty()) return core_.notify("No branch checked out");
     const std::string branch = st->branch;
-    pr_run({"run", "list", "--branch", branch, "--limit", "1", "--json", "databaseId,number,workflowName,conclusion,status"},
+    core_.pr_run({"run", "list", "--branch", branch, "--limit", "1", "--json", "databaseId,number,workflowName,conclusion,status"},
            [this, branch](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+               if (code != 0) return core_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                json::Doc doc;
-               if (!doc.parse(out) || doc.root().size() == 0) return notify("No CI runs on " + branch);
+               if (!doc.parse(out) || doc.root().size() == 0) return core_.notify("No CI runs on " + branch);
                const json::Value r = doc.root().at(0);
                const i64 run = r["databaseId"].integer();
                const std::string title = std::string(r["workflowName"].str()) + " #" + std::to_string(r["number"].integer());
-               pr_run({"run", "view", std::to_string(run), "--json", "jobs"}, [this, run, title](int code2, const std::string& out2, const std::string& err2) {
-                   if (code2 != 0) return notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
+               core_.pr_run({"run", "view", std::to_string(run), "--json", "jobs"}, [this, run, title](int code2, const std::string& out2, const std::string& err2) {
+                   if (code2 != 0) return core_.notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
                    json::Doc jobs;
                    size_t n = 0;
                    if (jobs.parse(out2))
                        for (const json::Value j : jobs.root()["jobs"])
                            if (j["conclusion"].str() == "failure" || j["conclusion"].str() == "timed_out") {
-                               ci().log(run, j["databaseId"].integer(), title + " " + std::string(j["name"].str()));
+                               core_.ci_log(run, j["databaseId"].integer(), title + " " + std::string(j["name"].str()));
                                ++n;
                            }
-                   if (!n) notify("No failed jobs in " + title);
+                   if (!n) core_.notify("No failed jobs in " + title);
                });
            });
 }

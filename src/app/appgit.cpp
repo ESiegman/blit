@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "apppytools.hpp"
@@ -260,7 +262,7 @@ struct App::GitUi final : GitPanel::Host {
     void merge_open(const std::string& full) override { app.git_merge_open(full); }
     void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) override { app.find_choose_item(title, std::move(items), std::move(chose)); }
     void rebase_open(const std::string& base) override { app.git_rebase_open(base); }
-    std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
+    std::string branch_pr(const std::string& root, const std::string& branch) override { return app.prs().branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
     void stage_here(bool stage) override { app.git_stage_here(stage); }
     void bisect_pick() override { app.git_bisect_pick(); }
@@ -365,7 +367,7 @@ void App::sync_git() {
                 }
                 const bool was_merging = g.m().status.merging || g.m().status.picking || g.m().status.rebasing;
                 const bool moved = g.panel.take_status(r);
-                workset_status();  // (another branch checked out: its working set back)
+                workset().status();  // (another branch checked out: its working set back)
                 script_git_status(g.m().status.root, g.m().status.branch);  // (the scripts' GitStatus handlers: blit.git.on)
                 shows |= panel_px() > 0;
                 // (A merge committed or aborted: its merge tabs, unless they

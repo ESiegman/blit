@@ -18,6 +18,9 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appworkset.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "apparch.hpp"
@@ -901,13 +904,13 @@ void App::commands_create() {
     own("Git: New issue\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().create();
     });
-    own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
-    own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
-    own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });
-    own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { pr_tell("request-changes"); });
-    own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { pr_tell("merge"); });
-    own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { pr_pending_add(); });
-    own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
+    own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { prs().create(); });
+    own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { prs().tell("comment"); });
+    own("Git: Approve the pull request", {}, [this] { prs().tell("approve"); });
+    own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { prs().tell("request-changes"); });
+    own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { prs().tell("merge"); });
+    own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { prs().pending_add(); });
+    own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { prs().pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci().rerun(false); });
     own("CI: Cancel the run", {}, [this] { ci().rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
@@ -1075,9 +1078,9 @@ void App::commands_create() {
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
     own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff().pick(); });
-    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
-    own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset_narrow(); });
-    own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
+    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset().go(); });
+    own("Git: Narrow the tree to this branch's working set (on or off)", {}, [this] { workset().narrow(); });
+    own("Git: Forget this branch's working set", {}, [this] { workset().forget(); });
     own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
     own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); });
@@ -1521,7 +1524,7 @@ void App::commands_create() {
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) pr_list();
+        if (Commands::git_ready(*this)) prs().list();
     });
     git("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command
@@ -1587,7 +1590,7 @@ void App::commands_create() {
         git_command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_rebase_onto_pick();
+        if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
     });
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
@@ -1607,39 +1610,39 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) git_permalink();
     });
     own("Git: Where HEAD has been (reflog)\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_reflog();
+        if (Commands::git_ready(*this)) git_more().reflog();
     });
     own("Git: Undo the last git action", {}, [this] {
-        if (Commands::git_ready(*this)) git_undo();
+        if (Commands::git_ready(*this)) git_more().undo();
     });
     own("Git: Fix up a commit with what is staged\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_fixup_pick();
+        if (Commands::git_ready(*this)) git_more().fixup_pick();
     });
     own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
-        if (Commands::git_ready(*this)) git_autosquash();
+        if (Commands::git_ready(*this)) git_more().autosquash();
     });
     own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_patches_out();
+        if (Commands::git_ready(*this)) git_more().patches_out();
     });
     own("Git: Apply a patch or a mailbox\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_patches_in();
+        if (Commands::git_ready(*this)) git_more().patches_in();
     });
     own("Git: Stop applying the mailbox (am --abort)", {}, [this] {
         if (Commands::git_ready(*this)) git_act({"am", "--abort"}, "Abort applying patches");
     });
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
-        if (Commands::git_ready(*this)) ci_failed_logs();
+        if (Commands::git_ready(*this)) git_more().ci_failed_logs();
     });
     // (The Git tab's actions on a row, as commands, to find and to bind:
     // on the file or branch in front, or asked for.)
     own("Git: Abort the merge, rebase or cherry-pick", {}, [this] {
-        if (Commands::git_ready(*this)) git_abort();
+        if (Commands::git_ready(*this)) git_more().abort();
     });
     own("Git: Delete a branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_delete_pick();
+        if (Commands::git_ready(*this)) git_more().branch_delete_pick();
     });
     own("Git: Discard the file's changes", {}, [this] {
-        if (Commands::git_ready(*this)) git_discard_front();
+        if (Commands::git_ready(*this)) git_more().discard_front();
     });
     git("Git: Unstage all", "unstageall");
     git("Git: Stash including new files", "stashall");
@@ -1648,7 +1651,7 @@ void App::commands_create() {
     for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
                                       std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
         own(title, {}, [this, v = std::string(verb)] {
-            if (Commands::git_ready(*this)) git_stash_pick(v);
+            if (Commands::git_ready(*this)) git_more().stash_pick(v);
         });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
     own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });

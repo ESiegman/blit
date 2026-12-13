@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "apparch.hpp"
 #include "apppython.hpp"
@@ -243,7 +245,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.loading ? 1 : 0);
     mix(remote_gen_);
     mix(cfg_.host_colors ? 1 : 2);
-    const std::string ci = cfg_.git ? ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
+    const std::string ci = cfg_.git ? git_more().ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
     mix(std::hash<std::string>{}(ci));
     for (const std::shared_ptr<Remote>& r : Remote::all()) mix(static_cast<u64>(r->latency_ms() + 2));  // (each connection's latency, as shown)
     mix(path_hash);
@@ -806,7 +808,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
             if (col >= s.c0 && col < s.c1) {
                 if (s.action == kGitTab) panel_show_git();
                 else if (s.action == kCiChecks) {
-                    if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) pr_tab(n);
+                    if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) prs().tab(n);
                 }
                 else if (s.action == kProblemsTab) panel_show_problems();
                 else if (s.action == kReconnect) remote_reconnect();

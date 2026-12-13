@@ -150,6 +150,9 @@ class ArchFeature;
 class PlotsFeature;
 class MatlabFeature;
 class NotebookFeature;
+class PrFeature;
+class GitMoreFeature;
+class WorksetFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1113,11 +1116,8 @@ private:
     std::string spell_dump();
     std::shared_ptr<struct SpellWork> spell_work_;
     std::shared_ptr<struct SpellUi> spell_;
-    // Pull requests, through gh (apppr.cpp).
     std::string git_root() const;
     std::string git_folder() const;
-    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
-    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
     std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
@@ -1246,33 +1246,8 @@ private:
     bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
-    void pr_list();
-    void pr_menu(i64 n);
-    void pr_checkout(i64 n);
-    void pr_changes(i64 n);
-    void pr_comments(i64 n, bool show);
-    void pr_comment_menu(size_t i);
-    void pr_review(i64 n, const std::string& kind);
-    void pr_marks(FrameDesc& fd);
-    void pr_tab(i64 n);
-    void pr_tab_fill(i64 n, const std::string& view);
-    bool pr_tab_key(const SDL_KeyboardEvent& k);
-    i64 pr_here();
-    void pr_tell(const std::string& what);
-    void pr_pending_add();
-    void pr_pending_submit();
-    void pr_create();
-    std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
-    std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
-    struct PrBranch {
-        std::string key, state;  // (root and branch, as last asked; what gh said)
-        u64 at_ns = 0;
-        bool asking = false;
-    } pr_branch_;
-    std::string pr_dump();
-    std::shared_ptr<struct PrUi> pr_;
     // Dev containers (appcontainer.cpp).
     // Updates (appupdate.cpp).
     static std::string version();
@@ -2219,20 +2194,6 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    // (appworkset.cpp) A working set per branch: the files and places
-    // visited while each branch was checked out; the tree and Go to file
-    // narrowed to them; brought back when the branch is.
-    struct WorkSetUi;
-    std::shared_ptr<WorkSetUi> workset_;
-    void workset_note();                     // (each frame) the file and place in front, a visit
-    void workset_status();                   // (git's status read) another branch: its set brought back (offered, when the switch was not blit's)
-    void workset_bring(const std::string& was);  // its files opened, the latest in front at its place
-    void workset_goto();                     // Go to a file of the branch's working set…
-    void workset_narrow();                   // the tree narrowed to it, or not
-    void workset_forget();                   // this branch's set forgotten
-    std::vector<std::string> workset_files();  // (Go to file) this branch's files, full paths, the latest first
-    std::string workset_dump();              // (tests) the branch and its files and places
-
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
@@ -2737,6 +2698,9 @@ private:
     PlotsFeature& plots();
     MatlabFeature& matlab();
     NotebookFeature& notebooks();
+    PrFeature& prs();
+    GitMoreFeature& git_more();
+    WorksetFeature& workset();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3137,34 +3101,12 @@ private:
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
     std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
     u64 git_asked_ = 0;
-    // (appgitmore.cpp) The reflog, undoing the last git action, fixups and
-    // autosquash, patches out and in, CI on the status bar.
-    void git_reflog();
-    void git_reflog_entry(const std::string& full, const std::string& said);
-    void git_reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label);
-    void git_undo();
-    void git_fixup_pick();
-    void git_fixup(const std::string& commit, bool squash);
-    void git_autosquash();
-    void git_patches_out();
-    void git_patches_in();
-    // The Git tab's actions as commands, on what is in front or asked
-    // for: abort what is under way, delete a branch, discard the file's
-    // changes, a stash applied, popped, dropped or shown; and the
-    // interactive rebase's base, from the branches or the last commits.
-    void git_abort();
-    void git_branch_delete_pick();
-    void git_discard_front();
-    void git_stash_pick(const std::string& verb);
-    void git_rebase_onto_pick();
     // (appgit.cpp) A change of branch asked for here lately (not in a
     // terminal), taken; the kind of server origin is on (git.forge and
     // git.forges, else as its URL says: forge_of).
     void git_switch_mark();
     bool git_switched_here();
     std::string git_forge() const;
-    void ci_failed_logs();
-    std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;

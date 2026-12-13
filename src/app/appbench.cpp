@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appworkset.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -1519,7 +1521,7 @@ void App::run_script(const char* script) {
                 archives().extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "worksetdump") {  // the branch's working set: its files, the latest first, and the places in each
-            std::fprintf(stderr, "%s\n", workset_dump().c_str());
+            std::fprintf(stderr, "%s\n", workset().dump().c_str());
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
@@ -1969,7 +1971,7 @@ void App::run_script(const char* script) {
                 loop_once(5);
             }
             frame();
-            std::fprintf(stderr, "%s\n", pr_dump().c_str());
+            std::fprintf(stderr, "%s\n", prs().dump().c_str());
         } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's inside the frame's strips, in hundredths
             frame();
             const int room = px_w_ - strip_px() - rstrip_px();

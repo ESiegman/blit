@@ -3,6 +3,9 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appworkset.hpp"
+#include "appgitmore.hpp"
+#include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -432,7 +435,7 @@ struct App::Lent final : AppCore {
     }
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
-    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.pr_run(std::move(args), done); }
+    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs_url(url, known_host); }
     bool on_show(u64 id) override {
@@ -758,6 +761,29 @@ struct App::Lent final : AppCore {
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
     bool build_run_named(const std::string& name) override { return app.build_run_named(name); }
     void frame_now() override { app.frame(); }
+    const GitStatus* git_status_known() override { return app.git_status_known(); }
+    const std::vector<GitCommit>* git_log_known() override { return app.git_log_known(); }
+    const std::vector<GitBranch>* git_branches_known() override { return app.git_branches_known(); }
+    const std::vector<GitStash>* git_stashes_known() override { return app.git_stashes_known(); }
+    void git_act(std::vector<std::string> args, const std::string& label, std::string input) override { app.git_act(std::move(args), label, std::move(input)); }
+    void git_run(std::vector<std::string> args, std::string label) override { app.git_->run(std::move(args), std::move(label)); }
+    void git_text(u64 doc, std::vector<std::string> args, std::string label) override { app.git_->text(doc, std::move(args), std::move(label)); }
+    void git_command(std::string_view name, const std::string& arg) override { app.git_command(name, arg); }
+    void panel_show_git() override { app.panel_show_git(); }
+    void git_switch_mark() override { app.git_switch_mark(); }
+    void git_open_text(std::vector<std::string> args, const std::string& title) override { app.git_open_text(std::move(args), title); }
+    void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path) override { app.git_open_view(std::move(args), title, kind, path); }
+    void git_rebase_open(const std::string& base) override { app.git_rebase_open(base); }
+    std::string pr_branch_state(const std::string& root, const std::string& branch) override { return app.prs().branch_state(root, branch); }
+    void ci_show_run(i64 run, const std::string& title) override { app.ci().show_run(run, title); }
+    void ci_log(i64 run, i64 job, const std::string& title) override { app.ci().log(run, job, title); }
+    void gitlab_mrs() override { app.gitlab().mrs(); }
+    void theme_pick() override { app.pick_theme(); }
+    void remember_place() override { app.remember_place(); }
+    void panel_narrow(const std::vector<std::string>& files, bool on) override { app.panel_narrow(files, on); }
+    bool panel_narrowed() override { return app.panel_narrowed(); }
+    bool git_switched_here() override { return app.git_switched_here(); }
+    void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
 };
 
 struct App::Features {
@@ -858,6 +884,9 @@ struct App::Features {
     PlotsFeature plots{core};
     MatlabFeature matlab{core};
     NotebookFeature notebooks{core};
+    PrFeature prs{core};
+    GitMoreFeature git_more{core};
+    WorksetFeature workset{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -964,6 +993,9 @@ ArchFeature& App::arch() { return features().arch; }
 PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
 NotebookFeature& App::notebooks() { return features().notebooks; }
+PrFeature& App::prs() { return features().prs; }
+GitMoreFeature& App::git_more() { return features().git_more; }
+WorksetFeature& App::workset() { return features().workset; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;

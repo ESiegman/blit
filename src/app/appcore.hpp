@@ -63,6 +63,10 @@ struct PyFound;
 struct MatlabSaid;      // (matlabsession.hpp)
 struct InspectRemote;   // (inspect.hpp)
 struct CompletionItem;  // (lsp.hpp)
+struct GitStatus;       // (git.hpp)
+struct GitCommit;
+struct GitBranch;
+struct GitStash;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -807,6 +811,75 @@ public:
 
     // A frame drawn now (the tests' settle: what came is on show).
     virtual void frame_now() = 0;
+
+    // What git last said of the repository worked in (null: none, or git is
+    // off), the commits the Git tab lists, its branches and its stashes.
+    virtual const GitStatus* git_status_known() = 0;
+
+    virtual const std::vector<GitCommit>* git_log_known() = 0;
+
+    virtual const std::vector<GitBranch>* git_branches_known() = 0;
+
+    virtual const std::vector<GitStash>* git_stashes_known() = 0;
+
+    // A git command that changes the repository, as the Git tab runs one (input:
+    // what it reads); one run so (git's own run, for the Git tab's status); its
+    // output in a tab (doc: that one, 0 a new one).
+    virtual void git_act(std::vector<std::string> args, const std::string& label, std::string input) = 0;
+
+    virtual void git_run(std::vector<std::string> args, std::string label) = 0;
+
+    virtual void git_text(u64 doc, std::vector<std::string> args, std::string label) = 0;
+
+    // One of the Git tab's actions by its name ("stage", "push", "delete"...);
+    // the Git tab shown.
+    virtual void git_command(std::string_view name, const std::string& arg) = 0;
+
+    virtual void panel_show_git() = 0;
+
+    // The branch about to be checked out was changed to from blit: its working
+    // set comes back without asking.
+    virtual void git_switch_mark() = 0;
+
+    // A git command's output in a tab of its own (git show, a diff: as the Git
+    // tab's views, of kind and path, gitui.hpp); a rebase's todo list onto a base.
+    virtual void git_open_text(std::vector<std::string> args, const std::string& title) = 0;
+
+    virtual void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path) = 0;
+
+    virtual void git_rebase_open(const std::string& base) = 0;
+
+    // A branch's pull request's checks, as the Git tab says them (apppr.hpp).
+    virtual std::string pr_branch_state(const std::string& root, const std::string& branch) = 0;
+
+    // A CI run's tab (appci.hpp: its jobs, their steps and its artefacts), and a
+    // job's log.
+    virtual void ci_show_run(i64 run, const std::string& title) = 0;
+
+    virtual void ci_log(i64 run, i64 job, const std::string& title) = 0;
+
+    // GitLab's merge requests (appgitlab.hpp: through glab).
+    virtual void gitlab_mrs() = 0;
+
+    // The theme's colours taken again (a tab of a new kind is on show).
+    virtual void theme_pick() = 0;
+
+    // Where the cursor is now remembered, to come back to.
+    virtual void remember_place() = 0;
+
+    // The side panel's tree narrowed to these files (off: all again); whether it
+    // is.
+    virtual void panel_narrow(const std::vector<std::string>& files, bool on) = 0;
+
+    virtual bool panel_narrowed() = 0;
+
+    // Whether the branch now checked out was changed to from blit (taken: asked
+    // once).
+    virtual bool git_switched_here() = 0;
+
+    // A state file written on the session's writer (beside itself, then in its
+    // place).
+    virtual void state_write(std::string file, std::string text) = 0;
 };
 
 }  // namespace blit
