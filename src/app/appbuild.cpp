@@ -12,6 +12,7 @@
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
+#include "appgit.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "appcxxtools.hpp"
@@ -138,7 +139,7 @@ struct App::BuildUi final : Builds::Host {
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
-    void git_look() override { app.git_command("look", {}); }
+    void git_look() override { app.git().command("look", {}); }
     std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
     void job_follow(size_t i) override { app.slurm().job_follow(i); }
     void job_cancel(size_t i) override { app.slurm().job_cancel(i); }

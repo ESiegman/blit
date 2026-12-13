@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "appemb.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "apptest.hpp"
@@ -473,7 +474,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (debug_gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
     if (lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
-    if (git_gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
+    if (git().gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
     TabBar& t = *pane_->bar;
     const int bar = tabs_px();
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);

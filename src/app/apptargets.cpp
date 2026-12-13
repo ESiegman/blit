@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptest.hpp"
@@ -2231,7 +2232,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const u64 line = src->cur_line;
     u64 key = 1469598103934665603ull;
     auto mixk = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
-    for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git_gen_,
+    for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git().gen(),
                   build_counts_.prob_gen, lsp_->diagnostics_generation()})
         mixk(v);
     // (What the other sections are made from: the profile, the stack depths, the
@@ -3240,8 +3241,8 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "actions") lsp_actions();
             else if (what == "include") lsp_actions_only(2);
             else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
-            else if (what == "commit") git_open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
-            else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
+            else if (what == "commit") git().open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
+            else if (what == "hist" && of) git().history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
             else if (what == "includers") clang_tools().includers_show();
             else if (what == "compile") clang_tools().compile_command_show();
             else if (what == "imports") py_imports().show();
@@ -3309,9 +3310,9 @@ void App::inspector_bin_ask(const std::string& image) {
 void App::inspector_deps_ask(const std::string& root) {
     LabUi& u = *lab_;
     if (root.empty() || is_remote(root) || u.deps_busy) return;
-    if (u.deps_root == root && (u.deps_git == git_gen_ || now_ns() - u.deps_ns < 30'000'000'000ull)) return;
+    if (u.deps_root == root && (u.deps_git == git().gen() || now_ns() - u.deps_ns < 30'000'000'000ull)) return;
     u.deps_busy = true;
-    u.deps_root = root, u.deps_git = git_gen_, u.deps_ns = now_ns();
+    u.deps_root = root, u.deps_git = git().gen(), u.deps_ns = now_ns();
     cpp_job([root](std::stop_token stop) -> std::function<void(App&)> {
         if (stop.stop_requested()) return {};
         auto deps = std::make_shared<std::vector<ArchDep>>(arch_deps(arch_files(root, 20000, true)));
@@ -3820,7 +3821,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 f.kv("its line", b.commits[b.lines[def_line]].author + ", " + ago_text(b.commits[b.lines[def_line]].time), kTMuted);
             f.cmd(body ? "History of its lines" : "History of this line", "git log -L", "hist:" + std::to_string(first) + ":" + std::to_string(last));
         }
-    } else if (gitui_ && cfg_.git && !f.d.ed.path.empty() && !git_root().empty() && f.path.starts_with(git_root() + "/")) {
+    } else if (cfg_.git && !f.d.ed.path.empty() && !git().root().empty() && f.path.starts_with(git().root() + "/")) {
         f.head("History");
         f.note("Asking git who changed it\xE2\x80\xA6");
     }

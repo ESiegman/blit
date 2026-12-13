@@ -24,6 +24,7 @@
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appinstance.hpp"
@@ -1235,16 +1236,16 @@ void App::run_script(const char* script) {
             // been read again, and the changed lines and the blame of the
             // files on show are in.
             auto settle = [&] {
-                git_follow();
+                git().follow();
                 // (Idle twice in a row, a frame between: a frame may ask for more.)
                 int quiet = 0;
                 settle_until(
                     [&] {
                         if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
-                        if (!git_->idle() || git_due_ns_ || gitui_scanning()) return quiet = 0, false;
+                        if (!git_->idle() || git().due() || git().scanning()) return quiet = 0, false;
                         frame();
-                        sync_git();
-                        quiet = git_->idle() && !git_due_ns_ && !gitui_scanning() ? quiet + 1 : 0;
+                        git().sync();
+                        quiet = git_->idle() && !git().due() && !git().scanning() ? quiet + 1 : 0;
                         return quiet >= 2;
                     },
                     20'000);
@@ -1252,10 +1253,10 @@ void App::run_script(const char* script) {
             settle();
             if (verb == "git") {
                 const size_t c2 = arg.find(':');
-                git_command(arg.substr(0, c2), c2 == std::string::npos ? std::string() : arg.substr(c2 + 1));
+                git().command(arg.substr(0, c2), c2 == std::string::npos ? std::string() : arg.substr(c2 + 1));
                 settle();
             }
-            if (verb == "gitdump") std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_dump().c_str());
+            if (verb == "gitdump") std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git().dump().c_str());
         } else if (verb == "menudump") {  // a menu of the menu bar (macOS): its items and their keys, " | " between (Menu/Submenu a submenu; a submenu's own item ends " >")
 #if defined(__APPLE__)
             char* text = blit_mac_menu_text(arg.c_str());
@@ -1276,21 +1277,21 @@ void App::run_script(const char* script) {
             frame();
 #endif
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
-            std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().graph_dump().c_str());
         } else if (verb == "remotequeuedump") {  // the files whose saves wait for their machine to be back
             std::fprintf(stderr, "%s\n", remote().queue_dump().c_str());
         } else if (verb == "hostcolorsdump") {  // each machine the tabs are on, with its colour (remote.host_colors)
             std::fprintf(stderr, "%s\n", remote().host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
-            std::fprintf(stderr, "%s\n", git_rebase_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().rebase_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open
-            std::fprintf(stderr, "%s\n", git_merge_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().merge_dump().c_str());
         } else if (verb == "gitview") {
-            std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_view_dump().c_str());
+            std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git().view_dump().c_str());
         } else if (verb == "codecolours") {  // a diff or a merge tab's code colours: its styles' names, and the lines its gutter marks added (+) and taken away (-)
-            settle_until([&] { return gitui_colouring_idle(); }, 10'000);
+            settle_until([&] { return git().colouring_idle(); }, 10'000);
             frame();
-            sync_git();
+            git().sync();
             const Doc& d = *pane_->doc;
             std::string out = d.code_styles.empty() ? std::string("no code colours") : "code colours:";
             for (const std::string& n : d.code_styles) out += " " + n;
@@ -1301,11 +1302,11 @@ void App::run_script(const char* script) {
             }
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
-            std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().field_dump().c_str());
         } else if (verb == "gitnote") {  // the Git tab's note's rows, as drawn; then Enter on it (all git said, where it said more)
-            std::fprintf(stderr, "%s\n", git_note_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().note_dump().c_str());
         } else if (verb == "gitbefore") {
-            std::fprintf(stderr, "%s\n", git_before_dump().c_str());
+            std::fprintf(stderr, "%s\n", git().before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
             const double ch = text_ch(), cw = text_cw();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,

@@ -159,6 +159,7 @@ class PlotsFeature;
 class MatlabFeature;
 class NotebookFeature;
 class PrFeature;
+class GitFeature;
 class GitMoreFeature;
 class WorksetFeature;
 class UpdateFeature;
@@ -251,14 +252,6 @@ enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
 struct EspPart;        // an ESP32 partition (espparts.hpp)
 struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
-// A line of a rebase tab's to-do, read: its action, the commit (an index of
-// the tab's; none for an exec or a break, kept as it is written), and a
-// reworded commit's new subject.
-struct RebaseLine {
-    std::string action;
-    size_t item = ~size_t{0};
-    std::string reword, verbatim;
-};
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
@@ -1021,9 +1014,6 @@ private:
     bool lsp_waiting() const;  // a file waits for its server (its project's environment)
     std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
-    std::string git_root() const;
-    std::string git_folder() const;
-    std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
     // a .sql file in the cache whose first line names the database, Cmd+Enter
@@ -1039,7 +1029,6 @@ private:
     // LaTeX and Typst (apptex.cpp).
     // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
     u64 compare_open(const std::string& how, const std::vector<std::string>& files);
-    u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
@@ -2101,6 +2090,7 @@ private:
     MatlabFeature& matlab();
     NotebookFeature& notebooks();
     PrFeature& prs();
+    GitFeature& git();
     GitMoreFeature& git_more();
     WorksetFeature& workset();
     UpdateFeature& updates();
@@ -2262,50 +2252,21 @@ private:
     void status_pick(int what);
     void set_line_ends(Doc& d, bool crlf);
     void set_language(Doc& d, const std::string& lang);
-    GitSummary git_summary() const;
-    const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
-    const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
-    const std::vector<GitBranch>* git_branches_known() const;  // its branches
-    const std::vector<GitStash>* git_stashes_known() const;    // and its stashes
-    void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
-    void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
-    std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
-    u64 git_asked_ = 0;
-    // (appgit.cpp) A change of branch asked for here lately (not in a
-    // terminal), taken; the kind of server origin is on (git.forge and
-    // git.forges, else as its URL says: forge_of).
-    void git_switch_mark();
-    bool git_switched_here();
-    std::string git_forge() const;
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
 
-    // Git (appgit.cpp).
-    struct GitUi;  // (gitpanel.hpp: the Git tab and what git says; GitUi lends it the app's services, and has the marks in the text)
-    void git_create();
-    void git_follow();
-    void sync_git();
-    void git_want(Doc& d);
+    // Git's own is GitFeature (appgit.hpp); App keeps git itself (git_) and
+    // what a file's tab shows of it. Files changed on disk and a question
+    // asked in a dialog box (appdesktop.cpp).
     bool blame_shown(const Doc& d) const { return cfg_.git && d.blame_on; }
-    int git_wait_ms() const;
-    void git_tick();
-    void git_do(u32 action, const std::string& arg = {});
-    void git_open_text(std::vector<std::string> args, const std::string& title);
     void reload_changed();
     void reread(Pane& p, Doc& d, const std::string* bytes);
     // A file blit has just written (a report): its tab, if one is open, shows
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
-    void git_note(FrameDesc& fd);
     bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (Return is `no`'s where enter_yes is false, as for trusting a folder, or yes loses something: confirm_destructive)
     static bool confirm_destructive(std::string_view yes);  // (its Return is Cancel's: a habit's Enter never does it)
-    void git_rows();
-    void git_panel_draw(struct TextBox& box, bool focused);
-    bool git_panel_key(const SDL_KeyboardEvent& k);
-    bool git_panel_text(std::string_view text);
-    void git_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    void git_panel_wheel(float dy);
     void panel_show_git();
     void panel_show_problems();
     const std::string* panel_root() const;  // the working directory, once there is one; else null
@@ -2315,91 +2276,8 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
-    std::string git_dump();
-    void git_command(std::string_view name, const std::string& arg);  // an action by its name ("stage", "push")
-    // Diff tabs whose changes can be staged a hunk or a line at a time, in
-    // one column or two; and the offer a change's mark in the gutter makes.
-    void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0);
-    void git_view_ask(Doc& d, bool again);
-    void git_view_set(Pane& p, Doc& d, GitResult& r);
-    void git_view_want(Doc& d);
-    void git_view_note(FrameDesc& fd);
-    void git_offer_layout(FrameDesc& fd);
-    bool git_view_key(const SDL_KeyboardEvent& k);  // (appcommands.cpp's command_key asks first)
-    bool git_gutter_click(const SDL_MouseButtonEvent& b);  // (apptabs.cpp's tabs_mouse_down asks first)
-    std::string git_graph_dump();
-    void git_rebase_open(const std::string& base);
-    void git_rebase_lay(Doc& d);
-    void git_rebase_colour(Doc& d);
-    bool git_rebase_parse(const Doc& d, std::vector<RebaseLine>* out, std::string* why) const;
-    bool git_rebase_key(const SDL_KeyboardEvent& k);
-    void git_rebase_start();
-    std::string git_rebase_dump();
-    void git_merge_open(const std::string& full);
-    void git_merge_lay(Doc& d, i64 chunk);
-    bool git_merge_key(const SDL_KeyboardEvent& k);
-    void git_merge_take(u8 take, bool all_simple);
-    void git_merge_save();
-    std::string git_merge_dump();
-    std::string git_searched() const;  // what History is searched for
-    std::string git_upstream() const;  // the branch the one checked out follows, if any
-    void git_history(bool lines);
-    void git_history_of(const Doc& d, u64 first, u64 last);  // (lines first..last, from 0: git log -L's)
-    void git_permalink();  // a web link to the lines chosen, on the clipboard
-    void git_compare_pick();
     std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
-    void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
-    void git_compare(const std::string& rev, const std::string& rel);
-    // The whole project's diff (appgit.cpp): against a commit (the files as
-    // they are), or a branch's since it left another (`base`...HEAD).
-    void git_project_pick(bool branch);
-    void git_project_diff(const std::string& rev, bool branch);
-    bool git_view_goto_file(Doc& d);  // Enter in such a tab: the file at the line the cursor is on
-    // A picture's diff (a changed PNG, an EXR): its two versions compared in
-    // the inspector (inspect.hpp) rather than as text: the one at the
-    // commit (or in the index) got with git show into blit's cache, against
-    // the file (or the index's). False where it is not a picture's diff.
-    bool git_picture_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel);
-    struct PicDiff {
-        std::string a, b, name_a, name_b;
-        int waiting = 0, got = 0;
-    };
-    std::map<u64, PicDiff> pic_diffs_;  // (a picture's diff tab, by its document: what git show is still to give it)
     void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
-    std::string git_commit_at(const Doc& d);
-    void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
-    // A file's changes since the last commit (appgit.cpp): the cursor to the
-    // next (n > 0) or one before (n < 0), a change's old text in a box under
-    // it, and a change put back as it was committed.
-    void git_change_go(i64 n);
-    // Blame (appgit.cpp): the commit that last changed the cursor's line,
-    // shown; the file as that commit's parent had it, blamed, in a tab.
-    void git_blame_commit();
-    void git_blame_back();
-    void git_blame_then(Doc& d);
-    void git_blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame = true);  // (blame false: the file as it was, read only, with no blame column)
-    // What git bisect run runs (appgit.cpp): a task of the folder's or a
-    // command typed, decided by its exit status or by the benchmark results
-    // it writes compared with a run kept (blit --bisect-bench).
-    void git_bisect_pick();
-    // A diff or a merge tab's code given its syntax colours, worked out on
-    // a thread of their own and taken once its text is still the same
-    // (in one column every line of code: the sign and the gutter say what
-    // changed; elsewhere the code that did not change).
-    void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
-    void git_colours_take();
-    bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
-    bool gitui_scanning() const;        // (a commit waits for its changes to be looked at for secrets, or a git job on a worker is not done)
-    u32 git_jobs_ = 0;                  // (git's work on cpp_job's workers not yet heard: a hook looked for, files staged again)
-    void git_before_show();
-    void git_revert_here();
-    void git_before_layout(FrameDesc& fd);
-    std::string git_before_dump();
-    void git_view_toggle();           // a diff tab in two columns, or back in one
-    void git_message_changed();
-    std::string git_view_dump();
-    std::string git_field_dump();
-    std::string git_note_dump();
     void messages_show();
 
     // Splits (appsplit.cpp).
@@ -3038,7 +2916,6 @@ private:
     Doc* lsp_doc_ = nullptr;  // the document the language server is following, if any
     u64 lsp_marks_gen_ = 0;   // counts up whenever lsp_gutter()'s marks may have changed
     std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
-    std::shared_ptr<GitUi> gitui_;
     std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
     u64 vim_doc_ = 0;         // which document that was when Vim last looked
     u64 vim_pane_ = 0;        // and in which split (a file two splits show: its selection is drawn in that one)
@@ -3169,8 +3046,6 @@ private:
     struct FilesUi;
     std::shared_ptr<FilesUi> files_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news
-    u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
-    u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)
     std::unique_ptr<Assist> assist_;  // popups and squiggles; see applsp.cpp
     std::unique_ptr<GrammarInstaller> grammars_;
     std::shared_ptr<Side> side_;  // the side panel; see apppanel.cpp

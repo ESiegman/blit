@@ -51,6 +51,7 @@
 #include "fwlibs.hpp"
 #include "cmakeproj.hpp"
 #include "git.hpp"
+#include "trust.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
 #include "engine.hpp"
@@ -685,7 +686,8 @@ App::App()
       assist_(std::make_unique<Assist>()),
       grammars_(std::make_unique<GrammarInstaller>()) {
     splits_create();
-    git_create();
+    // (Git in a folder not trusted runs none of what its own .git/config and hooks name: git.hpp.)
+    git_trust_check([](const std::string& root) { return folder_held_back(root); });
     vim_create();
     fx_create();
     find_create();

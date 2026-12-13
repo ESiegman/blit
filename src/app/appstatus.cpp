@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appdiag.hpp"
@@ -260,7 +261,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         std::hash<std::string>{}(d.lang);
     mix(colours);
     mix(ed.crlf() ? 1 : 0);
-    mix(git_gen_);
+    mix(git().gen());
     mix(arch().gen());
     mix(d.hunks_gen);
     mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
@@ -373,7 +374,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
             add_plugins();
         } else {
-            const GitSummary g = git_summary();  // (git_gen_ above says when this changes)
+            const GitSummary g = git().summary();  // (git's generation above says when this changes)
 
             // Vim's mode, first, on a lit run of its own.
             if (modal) {

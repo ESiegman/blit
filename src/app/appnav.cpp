@@ -13,6 +13,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appgit.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
@@ -352,7 +353,7 @@ std::string App::qf_dump() const {
 // pickaxe; with regex, -G: a changed line matches): the commits, newest
 // first, in a list; one chosen opens with its diff.
 void App::git_pickaxe(bool regex) {
-    const std::string dir = git_folder();
+    const std::string dir = git().folder();
     if (!cfg_.git || dir.empty()) return notify(cfg_.git ? "Not in a git repository" : "git is off (git.enabled)", 1);
     std::string start;
     if (const Editor& ed = pane_->doc->ed; ed.has_selection() && ed.sel_max() - ed.sel_min() < 200) start = ed.buf.text(ed.sel_min(), ed.sel_max() - ed.sel_min());
@@ -385,7 +386,7 @@ void App::git_pickaxe(bool regex) {
                 if (rows.empty()) return a.notify(std::string("No commit ") + (regex ? "changed a line matching " : "added or removed ") + what);
                 a.find_choose_item(std::to_string(rows.size()) + (rows.size() == 1 ? " commit with " : " commits with ") + what, std::move(rows), [&a, hashes](int i) {
                     if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
-                    a.git_open_view({"show", "--stat", "--patch", "--no-ext-diff", hashes[static_cast<size_t>(i)]}, hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
+                    a.git().open_view({"show", "--stat", "--patch", "--no-ext-diff", hashes[static_cast<size_t>(i)]}, hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
                 });
             };
         });
@@ -396,7 +397,7 @@ void App::git_pickaxe(bool regex) {
 // the text (as it stands; small letters either case); the lines found in a
 // list, one chosen opened as the file was at that revision, read only.
 void App::git_grep_rev() {
-    const std::string dir = git_folder();
+    const std::string dir = git().folder();
     if (!cfg_.git || dir.empty()) return notify(cfg_.git ? "Not in a git repository" : "git is off (git.enabled)", 1);
     find_choose(kFindInput, "Search the files at the revision", "HEAD~1", [this, dir](const std::string& rev) {
         if (rev.empty()) return;
@@ -450,7 +451,7 @@ void App::git_grep_rev() {
                     a.find_choose_item(rev + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " line has " : " lines have ") + what, std::move(rows), [&a, hits, rev](int i) {
                         if (i < 0 || static_cast<size_t>(i) >= hits.size()) return;
                         const Hit& h = hits[static_cast<size_t>(i)];
-                        a.git_blame_open(rev, h.rel, h.line, false);
+                        a.git().blame_open(rev, h.rel, h.line, false);
                     });
                 };
             });

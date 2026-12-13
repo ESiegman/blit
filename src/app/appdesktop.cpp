@@ -2,7 +2,10 @@
 // the system's own way of asking: pkexec, sudo, a Mac's administrator
 // prompt), or one changed on disk under it or made read-only (asked first,
 // "Compare with disk" showing the two); an input method's text being
-// composed, drawn at the cursor; a file shown in the system's file manager.
+// composed, drawn at the cursor; a file shown in the system's file manager;
+// open files another program changed on disk (git checking out another
+// branch, a formatter) read again under their tabs, their undo kept; a
+// question asked in a dialog box; blit --diff and --merge's files shown.
 #include <dirent.h>
 #if defined(__linux__)
 #include <dlfcn.h>
@@ -29,9 +32,19 @@
 #include "app.hpp"
 #include "appremote.hpp"
 #include "apphistory.hpp"
+#include "appcompare.hpp"
+#include "appencoding.hpp"
+#include "appgit.hpp"
+#include "apphdl.hpp"
+#include "apphexdiff.hpp"
+#include "appmatlab.hpp"
+#include "apppdf.hpp"
 #include "appnotebook.hpp"
 #include "engine.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
+#include "strutil.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "lsp.hpp"
@@ -1076,6 +1089,248 @@ void App::reveal_in_file_manager(const std::string& path) {
         run_quiet({"xdg-open", fs_kind(full) == 2 ? full : parent_of(full)});
     }).detach();
 #endif
+}
+
+// ---------------------------------------------------------------- asking, and files changed on disk
+
+namespace {
+
+// When a file was last written (0: it is not there).
+i64 disk_stamp_of(const std::string& path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+}
+
+}  // namespace
+
+// Whether saying yes loses something that cannot be had back (a change
+// thrown away, a branch, a stash, a file written over, a program ended) or
+// lets a folder's own code run: by the word on its button. Then Return is
+// Cancel's, not yes's: Enter pressed by habit never does it.
+bool App::confirm_destructive(std::string_view yes) {
+    for (const std::string_view w : {"Discard", "Delete", "Drop", "Remove", "Write over", "Overwrite", "Reset", "Force", "Trust", "Quit", "Close", "Stop", "Undo",
+                                     "Throw", "Clear", "Run again", "Cancel it", "Rebase", "Amend"})
+        if (yes.starts_with(w)) return true;
+    return false;
+}
+
+// (enter_yes false: Return is `no`'s whatever the word, as for trusting a folder.)
+bool App::confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) {
+    const bool careful = !enter_yes || confirm_destructive(yes);
+    const SDL_MessageBoxButtonData buttons[] = {
+        {careful ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
+        {careful ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, no},
+    };
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_WARNING;
+    box.window = win_;
+    box.title = "blit";
+    box.message = what.c_str();
+    box.numbuttons = 2;
+    box.buttons = buttons;
+    int hit = 0;
+#if BLIT_DEV
+    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, true;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
+#endif
+    SDL_ShowMessageBox(&box, &hit);
+    return hit == 1;
+}
+
+
+// Files that changed on disk under an open tab (git checked out another
+// branch, pulled, merged; or another program wrote them) are read again,
+// unless the tab has changes of its own that reading would lose.
+void App::reload_changed() {
+    for (const std::unique_ptr<Pane>& p : panes_) {
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            if (d->ed.path.empty() || d->read_only) continue;
+            if (is_remote(d->ed.path)) {  // (another machine's: looked at on a thread, read again there if it changed)
+                remote().load(*d, true);
+                continue;
+            }
+            const i64 stamp = disk_stamp_of(d->ed.path);
+            if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
+                d->gone = true;
+                d->disk_stamp = 0;
+                hdl().file_gone(d->ed.path);
+                const size_t slash = d->ed.path.rfind('/');
+                notify(d->ed.path.substr(slash + 1) + " is no longer on disk: its tab keeps the text, and saving writes it back", 1);
+                continue;
+            }
+            if (!stamp || stamp == d->disk_stamp) continue;
+            d->disk_stamp = stamp;
+            d->gone = false;
+            if (d->ed.modified()) {  // (left alone, but not without a word: saving it asks first)
+                disk_changed_under(*d);
+                continue;
+            }
+            reread(*p, *d, nullptr);
+            project_files_check(d->ed.path);  // (a task file, the run configurations, a build file: read again, as saving them here would)
+        }
+    }
+    picture_recheck();  // (and pictures, for their tabs and the Markdown preview)
+    pdfs().recheck();      // (and PDFs)
+    wave_recheck();     // (and dumps: a rerun, or a simulation still writing one)
+    watch_files();      // (one replaced by another program's save: the new file watched)
+    pick_theme();
+    dirty_ = true;
+}
+
+void App::reread_written(const std::string& path, const std::string& text) {
+    Pane* where = nullptr;
+    size_t have = 0;
+    if (!find_open(full_path(path), &where, &have) || !where || have >= where->docs.size()) return;
+    Doc& d = *where->docs[have];
+    if (d.ed.modified()) return;
+    reread(*where, d, &text);
+    d.disk_stamp = disk_stamp_of(d.ed.path);
+}
+
+namespace {
+
+// The lines of `now` that differ from the editor's text put in their place,
+// as one step that undo takes back, the text then marked saved: its undo
+// history, marks, folds and carets kept, and the cursor on the same text
+// (Vim's 'undoreload'). False, with nothing done, where the lines cannot be
+// lined up to make `now` exactly (a last line that lost its line break).
+bool reread_lines(Editor& ed, std::string_view now) {
+    const std::string was = ed.buf.text(0, ed.buf.size());
+    const std::vector<GitHunk> hunks = diff_lines(line_hashes(was), line_hashes(now));
+    auto starts = [](std::string_view t) {
+        std::vector<u64> s{0};
+        for (size_t i = 0; i < t.size(); ++i)
+            if (t[i] == '\n') s.push_back(i + 1);
+        return s;
+    };
+    const std::vector<u64> a = starts(was), b = starts(now);
+    auto at = [](const std::vector<u64>& s, u64 size, i64 l) { return l >= 0 && static_cast<size_t>(l) < s.size() ? s[static_cast<size_t>(l)] : size; };
+    struct Cut {
+        u64 a0, a1, b0, b1;
+        i64 line_a0, line_b0, line_b1;  // (the lines they start and end on)
+    };
+    std::vector<Cut> cuts;
+    i64 shift = 0;  // (a line of `now`, less this, is that line of the editor's)
+    for (const GitHunk& h : hunks) {
+        const i64 b0 = h.line, b1 = b0 + h.count, a0 = b0 - shift, a1 = a0 + h.removed;
+        cuts.push_back({at(a, was.size(), a0), at(a, was.size(), a1), at(b, now.size(), b0), at(b, now.size(), b1), a0, b0, b1});
+        shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+    }
+    std::string made;
+    u64 from = 0;
+    for (const Cut& c : cuts) {
+        if (c.a0 < from || c.a1 < c.a0 || c.b1 < c.b0) return false;
+        made.append(was, from, c.a0 - from);
+        made.append(now.substr(c.b0, c.b1 - c.b0));
+        from = c.a1;
+    }
+    if (from > was.size()) return false;
+    made.append(was, from);
+    if (made != now) return false;
+    // (The cursor stays by its text: after lines put in before it, or at
+    // its line's start. One in lines that changed stays on the same line
+    // of them, and column, as a whole read keeps it; on the last line of an
+    // empty file, or past a last line break, it stays where the new lines
+    // start. Each replace below would leave it at the end of what it put
+    // in, as typing does.)
+    const u64 cur = ed.cursor();
+    i64 cur_line = -1, delta = 0;
+    u32 cur_col = 0;
+    for (const Cut& c : cuts) {
+        if ((cur >= c.a0 && cur < c.a1) || (c.a0 == c.a1 && cur == c.a0 && cur == was.size())) {
+            const i64 line = static_cast<i64>(ed.buf.line_of(cur));
+            cur_col = ed.col_between(ed.buf.line_start(static_cast<u64>(line)), cur);
+            cur_line = c.line_b1 > c.line_b0 ? std::min(c.line_b0 + (line - c.line_a0), c.line_b1 - 1) : c.line_b0;
+            break;
+        }
+        if (c.a1 > cur) break;
+        delta += static_cast<i64>(c.b1 - c.b0) - static_cast<i64>(c.a1 - c.a0);
+    }
+    ed.begin_group();
+    for (size_t k = cuts.size(); k-- > 0;) ed.replace(cuts[k].a0, cuts[k].a1, now.substr(cuts[k].b0, cuts[k].b1 - cuts[k].b0));
+    ed.end_group();
+    ed.mark_saved();
+    if (cur_line >= 0) ed.move_to(ed.off_at(std::min(static_cast<u64>(cur_line), ed.buf.line_count() - 1), cur_col), false);
+    else ed.move_to(std::min(static_cast<u64>(static_cast<i64>(cur) + delta), ed.buf.size()), false);
+    return true;
+}
+
+}  // namespace
+
+// Reads a file again (or takes these bytes for it), keeping the cursor's
+// line and the view. A plain UTF-8 file of up to 8 MB keeps more: only its
+// lines that changed are put in their place, as one step that undo takes
+// back (reread_lines), so its undo history, marks, folds and carets
+// outlive another program's change (a formatter's, git checkout's, an
+// agent's), and the language server and the syntax hear of the lines that
+// changed, as they would of typing.
+void App::reread(Pane& p, Doc& d, const std::string* bytes) {
+    constexpr u64 kInPlaceMost = 8u << 20;
+    if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
+        std::string read;
+        const std::string* now = bytes;
+        if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
+        if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
+            reread_lines(d.ed, *now)) {
+            git_->forget(d.id);
+            d.disk_moved = false;  // (what is on disk is what it has now)
+            d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
+            d.blame.reset();
+            ++d.blame_gen;
+            p.cache_rev = ~0ull;
+            dirty_ = true;
+            return;
+        }
+    }
+    Pane* const focused = pane_;
+    Doc* const front = p.doc;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    const u32 col = d.ed.col_between(d.ed.buf.line_start(line), d.ed.cursor());
+    pane_ = &p;
+    p.doc = &d;
+    if (lsp_doc_ == &d) {
+        stop_lsp(true);
+        lsp_pending_ = true;
+    }
+    stop_syntax();
+    git_->forget(d.id);
+    remote().forget(d.id);
+    d.measurer = {};
+    d.disk_moved = false;  // (what is on disk is what it has now)
+    std::string err;
+    bool read = true;
+    if (bytes) d.ed.open_bytes(d.ed.path, *bytes);
+    else read = d.ed.open(d.ed.path.c_str(), &err);
+    if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
+    if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
+    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
+    if (read) {
+        const u64 last = d.ed.buf.line_count() - 1;
+        d.ed.move_to(d.ed.off_at(std::min(line, last), col), false);
+    }
+    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(text_ch()));
+    d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
+    d.blame.reset();
+    ++d.blame_gen;
+    p.cache_rev = ~0ull;
+    p.doc = front;
+    pane_ = focused;
+    dirty_ = true;
+}
+
+// blit --diff A B and blit --merge LOCAL REMOTE BASE MERGED (and git
+// difftool -d's two folders): the tab made, whose closing ends the wait
+// (0: none made).
+u64 App::compare_open(const std::string& how, const std::vector<std::string>& files) {
+    auto local_dir = [](const std::string& p) { return !is_remote(p) && fs_kind(p) == 2; };
+    if (how == "diff" && (files.size() == 2 || files.size() == 3)) {
+        if (local_dir(files[0]) && local_dir(files[1])) return folder_cmp().compare(files[0], files[1]);
+        // (git difftool's temporary files: the file's own name for both sides, where git gives it: blit --diff "$LOCAL" "$REMOTE" "$MERGED")
+        const std::string name = files.size() == 3 ? std::string(path_base(files[2])) : std::string();
+        return hexdiffs().files(files[0], files[1], name.empty() ? std::string() : name + " (A)", name.empty() ? std::string() : name + " (B)");
+    }
+    if (how == "merge" && files.size() == 4) return git().merge_files(files[0], files[1], files[2], files[3]);
+    notify("blit --diff takes two files or folders; blit --merge takes LOCAL REMOTE BASE MERGED", 1);
+    return 0;
 }
 
 }  // namespace blit

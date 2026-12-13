@@ -31,6 +31,7 @@
 
 #include "app.hpp"
 #include "appserial.hpp"
+#include "appgit.hpp"
 #include "appremote.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -641,7 +642,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         x = x1;
     }
     // The branch.
-    if (const GitSummary g = git_summary(); g.repo && !(!root && start_shown()) && left_room >= pt(14) + pt(16) + pt(40) + pt(14)) {
+    if (const GitSummary g = git().summary(); g.repo && !(!root && start_shown()) && left_room >= pt(14) + pt(16) + pt(40) + pt(14)) {
         const std::string br = g.branch.empty() ? "(" + g.head + ")" : g.branch;
         const int cap = std::min(pt(160), left_room - pt(14) - pt(16) - pt(14));
         const int tw = std::min(ui.text_w(br, title_pt), cap);
@@ -860,7 +861,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 if (errors) badge = std::to_string(errors), bink = c.red;
                 else if (warnings) badge = std::to_string(warnings), bink = c.amber;
             } else if (t == kTGit) {
-                if (const GitSummary g = git_summary(); g.repo && g.changed) badge = std::to_string(g.changed);
+                if (const GitSummary g = git().summary(); g.repo && g.changed) badge = std::to_string(g.changed);
             } else if (t == kTBuild && running) {
                 badge = " ";
             } else if (t == kTDebug && debugging) {
