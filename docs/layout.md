@@ -402,7 +402,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcpp.cpp, appcpp.hpp`: C and C++ depth (appcpp.cpp)
 - `appcrash.cpp, appcrash.hpp`: What crash dumps in a task's or a run's output are decoded with (appcrash.cpp, over crashscan.hpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
-- `appcxxtools.cpp`: C and C++ projects' tools around the build
+- `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
 - `appdebugview.cpp`: A debugged program's value in a view of its own

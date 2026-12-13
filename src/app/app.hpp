@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class CxxToolsFeature;
 class CppDepthFeature;
 class TestsFeature;
 class ClangFeature;
@@ -2108,26 +2109,12 @@ private:
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits; ELF files;
     // undefined references; two compilers' assembly.
-    std::shared_ptr<struct CxxToolsUi> cxxtools_;
-    void cmake_cache_show();
-    void cmake_cache_edit(const std::string& name);
-    void cmake_variable_show();
-    void genex_eval_here();
-    void cmake_targets_show();
-    void cmake_add_to_target();
-    void conan_install();
-    void cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd);
-    void cache_stats_end(u64 doc);
-    void elf_inspect(const std::string& path = {});
-    void elf_compare(const std::string& a = {}, const std::string& b = {});
-    void link_symbol_find();
     void compilers_compare();
     void compilers_compare_with(const std::vector<std::string>& compilers);
     void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
     void compilers_remove();  // the column in front (or one chosen) taken out
     std::vector<std::string> compilers_found();
     Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
-    std::string cxxtools_dump();
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
     void asm_open(bool preprocessed = false);
@@ -2926,6 +2913,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     TestsFeature& testing();
     ClangFeature& clang_tools();

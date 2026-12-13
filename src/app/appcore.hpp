@@ -25,7 +25,8 @@
 // And what the Tests tab needs: the build's runs and tasks, the debugger
 // started on a test, the project's Python, HDL testbenches, the gutter;
 // and C and C++ depth: files read for problems or as tables, profiles
-// taken in, core dumps debugged.
+// taken in, core dumps debugged; a tab saved from its pane, the build's
+// problem at the cursor.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
@@ -617,6 +618,11 @@ public:
     virtual void take_profile(std::shared_ptr<Profile> p) = 0;
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
     virtual void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) = 0;
+    // Around the build's (appcxxtools.hpp): what save does in the pane a tab
+    // is in (that pane's tab in front saved); the build's problem at the
+    // cursor, or picked in the Problems tab (-1: none).
+    virtual void save_in_pane_of(const Doc* d) = 0;
+    virtual i64 build_problem_here() = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

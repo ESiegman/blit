@@ -99,6 +99,7 @@
 #include "appclang.hpp"
 #include "apptest.hpp"
 #include "appcpp.hpp"
+#include "appcxxtools.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -656,6 +657,15 @@ struct App::Lent final : AppCore {
     void take_profile(std::shared_ptr<Profile> p) override { app.prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
+    void save_in_pane_of(const Doc* d) override {
+        Pane* const keep = app.pane_;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& x : p->docs)
+                if (x.get() == d) app.pane_ = p.get();
+        app.save();
+        app.pane_ = keep;
+    }
+    i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -674,6 +684,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    CxxToolsFeature cxx_tools{core};
     CppDepthFeature cpp_depth{core};
     TestsFeature testing{core};
     ClangFeature clang_tools{core};
@@ -775,6 +786,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }

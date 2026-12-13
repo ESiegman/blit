@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
@@ -64,7 +65,7 @@ struct App::BuildUi final : Builds::Host {
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
     u64 open_run(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) override {
         const u64 doc = app.build_terminal(near, old, dir, cmd, title, problems, task);
-        if (doc) app.cache_stats_start(doc, dir, cmd);  // (a compiler cache's hits, counted from here: appcxxtools.cpp)
+        if (doc) app.cxx_tools().cache_stats_start(doc, dir, cmd);  // (a compiler cache's hits, counted from here: appcxxtools.cpp)
         return doc;
     }
     bool close_tab(u64 doc) override {
@@ -379,7 +380,7 @@ const RunEnvironment* App::run_environment() const { return buildui_ ? buildui_-
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
 void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
-    cache_stats_end(doc);
+    cxx_tools().cache_stats_end(doc);
     testing().junit_again();  // (a run that wrote a JUnit report: its results)
     testing().after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)

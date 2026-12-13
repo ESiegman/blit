@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
@@ -972,16 +973,16 @@ void App::commands_create() {
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
-    own("Show CMake's cache", {}, [this] { cmake_cache_show(); });
+    own("Show CMake's cache", {}, [this] { cxx_tools().cmake_cache_show(); });
     own("Debug the CMake configure", {}, [this] { cmake_debug(); });
-    own("Show the CMake variable's value", {}, [this] { cmake_variable_show(); });
-    own("Work out the generator expression", {}, [this] { genex_eval_here(); });
-    own("Show the CMake targets and their sources", {}, [this] { cmake_targets_show(); });
-    own("Add this file to a CMake target\xE2\x80\xA6", {}, [this] { cmake_add_to_target(); });
-    own("Install the Conan dependencies", {}, [this] { conan_install(); });
-    own("Inspect an ELF file", {}, [this] { elf_inspect(); });
-    own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { elf_compare(); });
-    own("Find the library that defines the undefined symbol", {}, [this] { link_symbol_find(); });
+    own("Show the CMake variable's value", {}, [this] { cxx_tools().cmake_variable_show(); });
+    own("Work out the generator expression", {}, [this] { cxx_tools().genex_eval_here(); });
+    own("Show the CMake targets and their sources", {}, [this] { cxx_tools().cmake_targets_show(); });
+    own("Add this file to a CMake target\xE2\x80\xA6", {}, [this] { cxx_tools().cmake_add_to_target(); });
+    own("Install the Conan dependencies", {}, [this] { cxx_tools().conan_install(); });
+    own("Inspect an ELF file", {}, [this] { cxx_tools().elf_inspect(); });
+    own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { cxx_tools().elf_compare(); });
+    own("Find the library that defines the undefined symbol", {}, [this] { cxx_tools().link_symbol_find(); });
     own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
     own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
     own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });

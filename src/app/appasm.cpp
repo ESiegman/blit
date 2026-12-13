@@ -12,6 +12,7 @@
 // one architecture (isa.hpp; the ISA tab's own parts are in appisa.cpp), on
 // this machine or the file's own.
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -22,6 +23,7 @@
 #include "asm.hpp"
 #include "build.hpp"
 #include "asmtab.hpp"
+#include "gpukit.hpp"
 #include "isa.hpp"
 #include "missing.hpp"
 #include "fsio.hpp"
@@ -154,6 +156,21 @@ std::string database_for(const std::string& file, const std::string& root, std::
     std::string dir;
     if (!command_for(file, root, &argv, &dir, &seen) || seen.empty() || !fs_read(seen, text, 256u << 20)) return {};
     return seen;
+}
+
+// (A compiler on the PATH: its full path, "" for none.)
+std::string on_path(const std::string& name) {
+    const char* path = std::getenv("PATH");
+    if (!path) return {};
+    std::string_view p(path);
+    for (size_t at = 0; at <= p.size();) {
+        size_t end = p.find(':', at);
+        if (end == std::string_view::npos) end = p.size();
+        const std::string full = std::string(p.substr(at, end - at)) + "/" + name;
+        if (end > at && fs_kind(full) == 1) return full;
+        at = end + 1;
+    }
+    return {};
 }
 
 }  // namespace
@@ -634,6 +651,161 @@ void App::analyze(bool whole) {
     }
     if (std::string err; !fs_write(file, text, &err)) return notify("Cannot write " + file + ": " + err);
     builds().build_command(parent_of(path), "sh " + sh_word(file), title);
+}
+
+// ---------------------------------------------------------------- compilers compared
+
+// The C and C++ compilers on the PATH, versioned ones too (g++-14, clang++-18).
+std::vector<std::string> App::compilers_found() {
+    std::vector<std::string> found;
+    for (const char* base : {"g++", "clang++", "gcc", "clang", "c++", "cc"}) {
+        if (!on_path(base).empty()) found.emplace_back(base);
+        for (int v = 30; v >= 9; --v)
+            if (!on_path(std::string(base) + "-" + std::to_string(v)).empty()) found.push_back(std::string(base) + "-" + std::to_string(v));
+    }
+    return found;
+}
+
+// "Compare compilers' assembly…": two to start with; "Add a compiler to the
+// comparison…" adds a column (another compiler, or one already there with
+// other options: g++ -O0 beside g++ -O3), "Remove the compiler from the
+// comparison" takes one out, and "Change the compiler's options…" in a
+// column changes its options. Each column is an assembly tab of the file
+// (appasm.cpp), made from its text as it is, again when it is saved, and
+// linked to it and to the other columns line by line as that tab is.
+void App::compilers_compare() {
+    Doc& d = *pane_->doc;
+    if (d.term || d.read_only || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
+    const std::vector<std::string> found = compilers_found();
+    if (found.size() < 2) return notify("Fewer than two compilers on the PATH (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
+    find_choose_item("The first compiler", found, [this, found](int i) {
+        if (i < 0) return;
+        const std::string first = found[static_cast<size_t>(i)];
+        std::vector<std::string> rest;
+        for (const std::string& c : found)
+            if (c != first) rest.push_back(c);
+        find_choose_item("Beside " + first + ", the compiler", rest, [this, first, rest](int k) {
+            if (k < 0) return;
+            compilers_compare_with({first, rest[static_cast<size_t>(k)]});
+        });
+    });
+}
+
+// One column more for the file: an assembly tab with the compiler (and
+// these options of its own), in a split to the right of `left`.
+Doc* App::compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left) {
+    const std::string& path = src.ed.path;
+    const size_t dot = path.find_last_of('.'), slash = path.find_last_of('/');
+    const std::string ext = path.empty() || dot == std::string::npos || (slash != std::string::npos && dot < slash) ? std::string(".cpp") : path.substr(dot);
+    const std::string dir = cache_dir() + "/compilers";
+    std::string err;
+    if (!fs_mkdirs(dir, &err)) return notify("Cannot make " + dir + ": " + err, 2), nullptr;
+    Pane* const editing = pane_;
+    Pane* into = split_pane(left, kEdgeRight);
+    if (!into) into = left;
+    pane_ = into;
+    Doc* tab = add_doc(pane_->tab + 1);
+    tab->title = cc;
+    tab->read_only = true;
+    tab->asmv = std::make_shared<AsmTab>();
+    AsmTab& t = *tab->asmv;
+    t.source = src.id;
+    t.cc = cc;
+    t.extra = extra;
+    t.of = path.empty() || is_remote(path) ? std::string() : full_path(path);
+    t.path = dir + "/" + std::to_string(src.id) + "-" + std::to_string(tab->id) + ext;  // (the file's text, written there each time it is made)
+    for (size_t i = 0; i < pane_->docs.size(); ++i)
+        if (pane_->docs[i].get() == tab) tab_show(i);
+    pane_ = editing;
+    asm_ask(*tab);
+    return tab;
+}
+
+// The file in front (as it is, saved or not) made into assembly by each
+// compiler, side by side, each in a split to the right of the one before.
+void App::compilers_compare_with(const std::vector<std::string>& compilers) {
+    Doc& d = *pane_->doc;
+    if (d.term || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
+    if (is_remote(d.ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
+    Pane* const editing = pane_;
+    Pane* left = editing;
+    for (const std::string& cc : compilers) {
+        Doc* tab = compilers_column(d, cc, {}, left);
+        if (!tab) break;
+        if (Pane* p = nullptr; find_doc(tab->id, &p)) left = p;
+    }
+    focus_pane(editing);
+    pane_ = editing;
+    std::string names;
+    for (size_t i = 0; i < compilers.size(); ++i) names += (i == 0 ? "" : i + 1 == compilers.size() ? " and " : ", ") + compilers[i];
+    notify("The assembly of " + names + ", side by side (made again when the file is saved; Add a compiler to the comparison\xE2\x80\xA6 for more)");
+}
+
+// A column more: a compiler (one already there too, for other options),
+// then its options besides the file's own (-O3, -march=native, -DNDEBUG).
+// The file in front, or the one whose column is in front.
+void App::compilers_add(const std::string& cc, const std::string& options) {
+    Doc* src = pane_->doc->asmv ? find_doc(pane_->doc->asmv->source) : pane_->doc;
+    if (!src || src->term || src->asmv) return notify("Add a compiler to the comparison: in a C or C++ file, or one of its columns", 1);
+    if (is_remote(src->ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
+    if (cc.empty()) {
+        const std::vector<std::string> found = compilers_found();
+        if (found.empty()) return notify("No C or C++ compiler on the PATH", 1);
+        return find_choose_item("The compiler to add", found, [this, found, id = src->id](int i) {
+            if (i < 0) return;
+            const std::string pick = found[static_cast<size_t>(i)];
+            find_choose(kFindInput, pick + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
+                Doc* s = find_doc(id);
+                if (!s) return;
+                Pane* p = nullptr;
+                if (find_doc(id, &p)) focus_pane(p);
+                compilers_add(pick, typed);
+            });
+        });
+    }
+    std::vector<std::string> extra = command_words(options);
+    // (To the right of the file's last column, else of the file.)
+    Pane* left = nullptr;
+    Pane* home = nullptr;
+    find_doc(src->id, &home);
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& x : p->docs)
+            if (x->asmv && x->asmv->source == src->id && !x->asmv->cc.empty()) left = p.get();
+    Pane* const editing = pane_;
+    Doc* tab = compilers_column(*src, cc, extra, left ? left : home ? home : pane_);
+    focus_pane(editing);
+    pane_ = editing;
+    if (tab) notify("Added " + tab->title + " to the comparison");
+}
+
+// The column in front taken out (its tab closed, and its split if it was
+// the only tab there); with the file in front, one of its columns chosen.
+void App::compilers_remove() {
+    Doc& d = *pane_->doc;
+    auto close = [this](u64 id) {
+        Pane* p = nullptr;
+        size_t at = 0;
+        if (!find_doc(id, &p, &at)) return;
+        Pane* const keep = pane_;
+        pane_ = p;
+        const std::string title = p->docs[at]->title;
+        tab_close(at, true);
+        bool still = false;
+        for (const std::unique_ptr<Pane>& q : panes_) still |= q.get() == keep;
+        if (still && keep != p) pane_ = keep;
+        notify("Took " + title + " out of the comparison");
+    };
+    if (d.asmv && !d.asmv->cc.empty()) return close(d.id);
+    std::vector<u64> ids;
+    std::vector<std::string> names;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& x : p->docs)
+            if (x->asmv && x->asmv->source == d.id && !x->asmv->cc.empty()) ids.push_back(x->id), names.push_back(x->title);
+    if (ids.empty()) return notify("No compilers compared for this file (Compare compilers' assembly\xE2\x80\xA6)", 1);
+    if (ids.size() == 1) return close(ids[0]);
+    find_choose_item("Take out of the comparison", names, [ids, close](int i) {
+        if (i >= 0) close(ids[static_cast<size_t>(i)]);
+    });
 }
 
 }  // namespace blit
