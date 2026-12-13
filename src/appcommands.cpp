@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
@@ -875,7 +876,7 @@ void App::commands_create() {
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
-    own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
+    own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });

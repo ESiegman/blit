@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
@@ -941,7 +942,7 @@ void App::apply_config(Config next) {
         else std::fprintf(stderr, "blit: %s\n", err.c_str());
     }
     pick_theme();
-    library_sync();
+    doc_library().sync();
     dirty_ = true;
 }
 

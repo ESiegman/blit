@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
@@ -2090,11 +2091,11 @@ void App::run_script(const char* script) {
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdf_wait();
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !library_busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", library_dump("status").c_str());
+            if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
-            if (!settle_until([&] { return !packs().busy() && !library_busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
+            if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
-            std::fprintf(stderr, "library %s\n", library_dump(arg).c_str());
+            std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;

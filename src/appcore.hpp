@@ -515,6 +515,10 @@ public:
     // A git command's text for a tab (`doc`), as the Git tab asks for one: its
     // answer given to that tab's feature (git show's, for a hex diff).
     virtual void git_show(u64 doc, std::vector<std::string> args) = 0;
+    // A PDF at a page (from 0), what is looked for found there: in its tab if
+    // it has one, else in a split to the right of a file being edited (where
+    // the Docs tab is, if there is one), as K's pages go.
+    virtual void pdf_open_beside(const std::string& path, int page, const std::string& find) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

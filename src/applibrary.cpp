@@ -4,11 +4,14 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <memory>
 #include <utility>
 
-#include "app.hpp"
+#include "applibrary.hpp"
+#include "doc.hpp"
 #include "doclib.hpp"
 #include "fsio.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -39,10 +42,10 @@ std::string shown(const std::string& path) {  // ("~" for the home folder)
 
 }  // namespace
 
-void App::library_sync(bool again) {
+void LibraryFeature::sync(bool again) {
     std::vector<std::string> folders;
-    const std::string* root = panel_root();
-    for (const std::string& f : cfg_.docs_pdfs) {
+    const std::string* root = core_.open_folder();
+    for (const std::string& f : core_.config().docs_pdfs) {
         if (f.empty() || is_remote(f)) continue;  // (this machine's only)
         if (f == "~" || f.starts_with("~/")) folders.push_back(home() + f.substr(1));
         else if (f[0] == '/') folders.push_back(f);
@@ -59,16 +62,16 @@ void App::library_sync(bool again) {
     library_->set_folders(std::move(folders));
 }
 
-bool App::library_busy() const { return library_ && library_->busy(); }
+bool LibraryFeature::busy() const { return library_ && library_->busy(); }
 
 // "Search the document library…": its pages with every word typed (the
 // best first, each with its words in their place); with nothing typed, its
 // documents. One chosen opens at its page, the words found there.
-void App::library_search() {
-    if (!library_ || library_->folders().empty()) return notify("No document library: docs.pdfs in Settings names its folders", 1);
+void LibraryFeature::search() {
+    if (!library_ || library_->folders().empty()) return core_.notify("No document library: docs.pdfs in Settings names its folders", 1);
     auto hits = std::make_shared<std::vector<DocLibrary::Hit>>();
     auto words = std::make_shared<std::string>();
-    find_live_rows(
+    core_.find_live_rows(
         "Search the document library",
         [this, hits, words](const std::string& typed) {
             *words = typed;
@@ -83,7 +86,7 @@ void App::library_search() {
                 *hits = library_->search(typed, 200);
                 for (const DocLibrary::Hit& h : *hits) rows.push_back(h.id + " p. " + std::to_string(h.page + 1) + "   " + h.snippet);
             }
-            find_set_items(std::move(rows));
+            core_.find_set_items(std::move(rows));
         },
         [this, hits, words](int i) {
             if (i < 0 || static_cast<size_t>(i) >= hits->size()) return;
@@ -94,40 +97,25 @@ void App::library_search() {
                 else if (w.size() > find.size()) find = std::exchange(w, {});
                 else w.clear();
             }
-            library_open(h.path, h.page, find);
+            open(h.path, h.page, find);
         });
-    find_ask_footer(library_->status());
+    core_.find_ask_footer(library_->status());
 }
 
 // A document of the library at a page (from 0), what is looked for found
 // there: in its tab if it has one, else in a split to the right of a file
 // being edited (where the Docs tab is, if there is one), as K's pages go.
-void App::library_open(const std::string& path, int page, const std::string& find) {
-    Pane* where = nullptr;
-    size_t at = 0;
-    if (!find_open(path, &where, &at) && !pane_->doc->pdf && !pane_->doc->docs) {
-        Pane* into = nullptr;
-        if (Doc* d = docs_tab(false)) find_doc(d->id, &into, nullptr);
-        if (!into) into = split_pane(pane_, kEdgeRight);
-        if (into) focus_pane(into);
-        if (into && into->docs.empty()) {  // (a split just made: an empty file there, which the PDF takes the place of)
-            add_doc(0);
-            tab_show(0);
-        }
-    }
-    if (!open_path(path.c_str(), true) || !pane_->doc->pdf) return;
-    pdf_show(page, find);
-}
+void LibraryFeature::open(const std::string& path, int page, const std::string& find) { core_.pdf_open_beside(path, page, find); }
 
 // K on a register's name (RCC_AHB1ENR; AHB1ENR in RCC->AHB1ENR, its
 // peripheral's name and its own as the manuals write them tried first):
 // the library's page for it. False where it is not one, or the library
 // has no page with it (K goes on to the server's hover).
-bool App::library_k() {
-    if (!library_ || library_->folders().empty() || pane_->doc->docs || pane_->doc->pdf || pane_->doc->image) return false;
-    const Buffer& b = pane_->doc->ed.buf;
-    const u64 off = pane_->doc->ed.cursor(), line = b.line_of(off), start = b.line_start(line);
-    const std::string text = b.text(start, pane_->doc->ed.line_end(line) - start);
+bool LibraryFeature::k() {
+    if (!library_ || library_->folders().empty() || core_.front_doc()->docs || core_.front_doc()->pdf || core_.front_doc()->image) return false;
+    const Buffer& b = core_.front_doc()->ed.buf;
+    const u64 off = core_.front_doc()->ed.cursor(), line = b.line_of(off), start = b.line_start(line);
+    const std::string text = b.text(start, core_.front_doc()->ed.line_end(line) - start);
     size_t w0 = static_cast<size_t>(off - start), w1 = w0;
     while (w0 > 0 && name_char(text[w0 - 1])) --w0;
     while (w1 < text.size() && name_char(text[w1])) ++w1;
@@ -145,7 +133,7 @@ bool App::library_k() {
     tries.push_back(word);
     for (const std::string& t : tries)
         if (const std::vector<DocLibrary::Hit> hits = library_->name(t, 1); !hits.empty()) {
-            library_open(hits[0].path, hits[0].page, t);
+            open(hits[0].path, hits[0].page, t);
             return true;
         }
     return false;
@@ -154,7 +142,7 @@ bool App::library_k() {
 // A link to a document of the library and a page of it: DOCID#page=N
 // (RM0090#page=123: the reference manual RM0090, its page 123), or
 // DOCID#N. False if it is not one, or no document has that id.
-bool App::library_link(const std::string& link) {
+bool LibraryFeature::link(const std::string& link) {
     if (!library_) return false;
     const size_t hash = link.find('#');
     if (hash == std::string::npos || hash == 0 || link.find('/') != std::string::npos || link.find(':') != std::string::npos) return false;
@@ -163,13 +151,13 @@ bool App::library_link(const std::string& link) {
     if (n.empty() || n.size() > 6 || !std::all_of(n.begin(), n.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return false;
     const std::string path = library_->path_of(link.substr(0, hash));
     if (path.empty()) return false;
-    library_open(path, std::max(0, std::stoi(n) - 1), {});
+    open(path, std::max(0, std::stoi(n) - 1), {});
     return true;
 }
 
 // (The tests.) "status": what it holds or is doing; "docs": its documents;
 // "find:WORDS": the pages found; "name:WORD": K's pages for it.
-std::string App::library_dump(const std::string& what) {
+std::string LibraryFeature::dump(const std::string& what) {
     if (!library_) return "no library";
     std::string out;
     if (what == "status" || what.empty()) return library_->status();

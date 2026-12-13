@@ -87,6 +87,7 @@
 #include "appfpgaresults.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
+#include "applibrary.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -386,7 +387,7 @@ struct App::Lent final : AppCore {
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
     void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
-    void library_sync(bool again) override { app.library_sync(again); }
+    void library_sync(bool again) override { app.doc_library().sync(again); }
     bool reread_text(u64 id, const std::string& text) override {
         Pane* where = nullptr;
         Doc* d = id ? app.find_doc(id, &where) : nullptr;
@@ -511,6 +512,22 @@ struct App::Lent final : AppCore {
         return nullptr;
     }
     void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
+    void pdf_open_beside(const std::string& path, int page, const std::string& find) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_open(path, &where, &at) && !app.pane_->doc->pdf && !app.pane_->doc->docs) {
+            Pane* into = nullptr;
+            if (Doc* d = app.docs_tab(false)) app.find_doc(d->id, &into, nullptr);
+            if (!into) into = app.split_pane(app.pane_, kEdgeRight);
+            if (into) app.focus_pane(into);
+            if (into && into->docs.empty()) {  // (a split just made: an empty file there, which the PDF takes the place of)
+                app.add_doc(0);
+                app.tab_show(0);
+            }
+        }
+        if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
+        app.pdf_show(page, find);
+    }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -529,6 +546,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    LibraryFeature doc_library{core};
     HexDiffFeature hexdiffs{core};
     ForwardFeature forwards{core};
     FpgaResultsFeature fpga_runs{core};
@@ -623,6 +641,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+LibraryFeature& App::doc_library() { return features().doc_library; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }

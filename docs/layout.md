@@ -216,7 +216,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appleader.cpp`: The command menu: \ in Normal mode (editor.leader: another key, or none; Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped...
 - `applfs.cpp, applfs.hpp`: "Fetch the Git LFS file", "Fetch the Git LFS files" and "Lock the file (Git LFS)" (applfs.cpp)
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
-- `applibrary.cpp`: The document library in the app (doclib.hpp)
+- `applibrary.cpp, applibrary.hpp`: The document library (applibrary.cpp, over doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp`: The language servers' side of the editor

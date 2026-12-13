@@ -23,6 +23,7 @@
 // failing is turned off (script_strike). blit --clean runs no Lua at all.
 //
 // The functions scripts call are in src/luaapi.cpp.
+#include "applibrary.hpp"
 #include "applua.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -749,7 +750,7 @@ void App::script_start() {
     s.starting = false;
     if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
     remote_settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
-    library_sync();
+    doc_library().sync();
 }
 
 // Once the window is up: the first file was read, and blit has started.
@@ -785,7 +786,7 @@ void App::script_started(bool fresh) {
 
 void App::script_dir(const std::string& dir) {
     project_script(dir);
-    library_sync();  // (its relative folders are the working folder's)
+    doc_library().sync();  // (its relative folders are the working folder's)
     script_event(kEvDirChanged, pane_->doc->id, {}, dir);
 }
 

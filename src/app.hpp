@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class LibraryFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
@@ -2340,16 +2341,6 @@ private:
     bool pdf_open(const std::string& full);
     void pdf_show(int page, const std::string& find);
 
-    // The document library (applibrary.cpp, doclib.hpp): docs.pdfs's
-    // folders' PDFs in a full-text index; searched, K on a register's name,
-    // DOCID#page=N links.
-    void library_sync(bool again = false);  // its folders as the settings and the working folder have them now (and blit's packs'); again: looked through again
-    void library_search();
-    bool library_k();
-    bool library_link(const std::string& link);
-    void library_open(const std::string& path, int page, const std::string& find);
-    bool library_busy() const;
-    std::string library_dump(const std::string& what);
     // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
     void pdf_sync();
     void pdf_recheck();
@@ -3008,6 +2999,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    LibraryFeature& doc_library();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();
@@ -4241,7 +4233,6 @@ private:
     // the working folder becomes its project's; its settings, over
     // init.lua's while it is (taken away when another folder is).
     std::string project_lua_;
-    std::shared_ptr<DocLibrary> library_;
     std::vector<ConfigSetting> project_settings_;
     bool project_running_ = false;
     void project_script(const std::string& dir);
