@@ -2,6 +2,10 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -529,7 +533,7 @@ bool App::init(std::string* err) {
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
     if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
-    if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
+    if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -1128,7 +1132,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
-    hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
+    hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
 
@@ -1325,7 +1329,7 @@ bool App::save() {
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         asm_saved(path);     // (its assembly made again)
-        hdl_list_check(path);  // (a Verilog file list: checked again)
+        hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
@@ -2093,10 +2097,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     isa_marks(fd);   // GPU kernels' registers and memory after their definitions
-    hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
-    sv_cov_marks(fd);    // a coverpoint's functional coverage after its line (appsv.cpp)
+    hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
+    sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
-        schematic_wave_follow();
+        hdl().schematic_wave_follow();
         plots_size();  // (the size a figure is drawn at: the Plots tab's)
     }
     debug_marks(fd);  // and where the program being debugged has stopped
@@ -2590,7 +2594,7 @@ void App::handle_event(const SDL_Event& e) {
             pdf_mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
-                if (text_press_ && pins_mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
+                if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
                 if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;
@@ -2674,11 +2678,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
-                hdl_far_done();
+                hdl().hdl_far_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
-                hdl_lint_done();
+                hdl().hdl_lint_done();
                 pio().check_done();
                 break;
             }
@@ -2723,8 +2727,8 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
-                schematic_done();
-                hdl_net_done();
+                hdl().schematic_done();
+                hdl().hdl_net_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
@@ -2834,7 +2838,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
-                tcl_sync();
+                tcl().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLab)) {  // the project's targets found, or the USB devices listed
@@ -2917,7 +2921,7 @@ void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
-    if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
+    if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
@@ -2984,7 +2988,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
-        if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
@@ -2997,7 +3001,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
-        if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
+        if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
@@ -3008,7 +3012,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
-        if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
+        if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
         if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
         if (table_key(k)) return;  // a table's (apptable.cpp)
@@ -3031,7 +3035,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
-        if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
+        if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
@@ -3447,7 +3451,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3469,7 +3473,7 @@ bool App::loop_once(int block_ms) {
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
-        if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
+        if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)
@@ -3566,7 +3570,7 @@ std::vector<std::string> App::busy_now() const {
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
     add(feature_busy("fpga"), "fpga results");
-    add(tcl_busy(), "tcl");
+    add(feature_busy("tcl"), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");
@@ -3575,7 +3579,7 @@ std::vector<std::string> App::busy_now() const {
     add(py_busy(), "python");
     add(project_busy(), "project");
     add(prof_busy(), "profile");
-    add(hdl_far_busy(), "design there");
+    add(feature_busy("design there"), "design there");
     add(man_busy(), "man page");
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
@@ -3597,7 +3601,7 @@ std::vector<std::string> App::busy_now() const {
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
-    add(hdl_net_busy(), "the design's nets");
+    add(feature_busy("hdl nets"), "the design's nets");
     for (const char* f : features_busy()) add(true, f);
     return out;
 }

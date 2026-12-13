@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apphdl.hpp"
 #include "appcompare.hpp"
 #include "apphexdiff.hpp"
 #include "appencoding.hpp"
@@ -754,7 +755,7 @@ void App::reload_changed() {
             if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
                 d->gone = true;
                 d->disk_stamp = 0;
-                file_gone(d->ed.path);
+                hdl().file_gone(d->ed.path);
                 const size_t slash = d->ed.path.rfind('/');
                 notify(d->ed.path.substr(slash + 1) + " is no longer on disk: its tab keeps the text, and saving writes it back", 1);
                 continue;

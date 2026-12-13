@@ -36,11 +36,14 @@
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <memory>
 #include <set>
 
-#include "app.hpp"
+#include "appsv.hpp"
 #include "apphexdiff.hpp"
 #include "appsim.hpp"
+#include "doc.hpp"
+#include "remote.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -70,7 +73,7 @@ namespace {
 
 enum SvKind : u8 { kSvRegress, kSvLog, kSvAsserts, kSvClasses, kSvFactory, kSvConfigDb, kSvRand, kSvRegs, kSvCov, kSvCross, kSvXTrace, kSvCompare, kSvConflicts, kSvWhy, kSvFlow, kSvPipe, kSvExplain };
 
-// The tab's styles: 3 the accent and 4 quieter (debug_tab_fill's), and these.
+// The tab's styles: 3 the accent and 4 quieter (view_fill's), and these.
 constexpr u8 kStPlain = 0, kStAccent = 3, kStMuted = 4, kStError = 5, kStWarn = 6, kStOk = 7;
 
 std::string lower(std::string_view s) {
@@ -211,7 +214,7 @@ struct SvOut {
     }
 };
 
-struct App::SvUi {
+struct SvFeature::SvUi {
     // The configurations, as last read (.blit/sim.json), and why they could not be.
     std::string cfg_path, cfg_why;
     i64 cfg_stamp = -1;
@@ -273,17 +276,17 @@ struct App::SvUi {
     u64 tab_ids[24] = {};
 };
 
-App::SvUi& App::sv_ui() {
+SvFeature::SvUi& SvFeature::ui() {
     if (!svui_) svui_ = std::make_shared<SvUi>();
     return *svui_;
 }
 
 // ---------------------------------------------------------------- tabs
 
-Doc* App::sv_tab(const std::string& title, u8 kind) {
-    SvUi& u = sv_ui();
+Doc* SvFeature::show_tab(const std::string& title, u8 kind) {
+    SvUi& u = ui();
     u64& id = u.tab_ids[kind];
-    Doc* d = debug_tab(id, title.c_str());
+    Doc* d = core_.view_open(&id, title.c_str());
     d->title = title;
     d->no_numbers = true;
     if (!d->sv || d->sv->kind != kind) {
@@ -293,14 +296,14 @@ Doc* App::sv_tab(const std::string& title, u8 kind) {
     return d;
 }
 
-void App::sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line) {
-    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), line, 0);
+void SvFeature::tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line) {
+    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), line, 0);
     d.style_bits[kStError] = (kInkDiagnostic + 0) << kCellInkShift;
     d.style_bits[kStWarn] = (kInkDiagnostic + 1) << kCellInkShift;
     d.style_bits[kStOk] = kInkAdded << kCellInkShift;
 }
 
-void App::sv_fill(Doc& d, SvOut& o, i64 line) {
+void SvFeature::fill(Doc& d, SvOut& o, i64 line) {
     // A tab at its top (a new one): the cursor on its first line that leads somewhere.
     if (line < 0 && d.ed.buf.line_of(d.ed.cursor()) == 0) {
         for (size_t k = 0; k < o.acts.size(); ++k) {
@@ -312,14 +315,14 @@ void App::sv_fill(Doc& d, SvOut& o, i64 line) {
         }
     }
     d.sv->acts = std::move(o.acts);
-    sv_tab_fill(d, std::move(o.text), std::move(o.off), std::move(o.style), line);
+    tab_fill(d, std::move(o.text), std::move(o.off), std::move(o.style), line);
 }
 
 // ---------------------------------------------------------------- configurations
 
 // The configurations of a project (read again when the file changed).
-const SimConfigs* App::sv_configs(const std::string& root, std::string* why) {
-    SvUi& u = sv_ui();
+const SimConfigs* SvFeature::configs(const std::string& root, std::string* why) {
+    SvUi& u = ui();
     const std::string path = root + "/.blit/sim.json";
     const i64 st = mtime(path);
     if (u.cfg_path != path || u.cfg_stamp != st) {
@@ -352,9 +355,9 @@ std::string write_flat(const std::string& root, const SimConfig& c, const FileLi
 
 }  // namespace
 
-std::shared_ptr<const FileList> App::sv_project_list(const std::string& root, std::string* list) {
-    SvUi& u = sv_ui();
-    const SimConfigs* cs = sv_configs(root, nullptr);
+std::shared_ptr<const FileList> SvFeature::project_list(const std::string& root, std::string* list) {
+    SvUi& u = ui();
+    const SimConfigs* cs = configs(root, nullptr);
     const SimConfig* c = cs ? sim_config_find(*cs) : nullptr;
     if (!c || (c->filelists.empty() && c->files.empty())) return nullptr;
     const std::string key = root + "\n" + c->name + "\n" + std::to_string(u.cfg_stamp);
@@ -372,14 +375,14 @@ std::shared_ptr<const FileList> App::sv_project_list(const std::string& root, st
     return u.fl;
 }
 
-void App::sv_config_pick() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::config_pick() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
+    const SimConfigs* cs = configs(*root, &why);
     if (!cs || cs->configs.empty()) {
-        notify((cs ? std::string("No configurations in .blit/sim.json") : why) + ": one is made to start from", 1);
-        return sv_config_edit();
+        core_.notify((cs ? std::string("No configurations in .blit/sim.json") : why) + ": one is made to start from", 1);
+        return config_edit();
     }
     std::vector<std::string> items;
     const SimConfig* active = sim_config_find(*cs);
@@ -391,65 +394,65 @@ void App::sv_config_pick() {
                         }()));
     items.push_back("  Edit the configurations");
     const std::string r = *root;
-    find_choose_item("The simulation configuration", items, [this, r](int i) {
+    core_.choose("The simulation configuration", items, [this, r](int i) {
         std::string why2;
-        const SimConfigs* now = sv_configs(r, &why2);
+        const SimConfigs* now = configs(r, &why2);
         if (!now) return;
         if (i < 0) return;
-        if (static_cast<size_t>(i) >= now->configs.size()) return sv_config_edit();
+        if (static_cast<size_t>(i) >= now->configs.size()) return config_edit();
         SimConfigs c = *now;
         c.active = c.configs[static_cast<size_t>(i)].name;
         std::string err;
-        if (!fs_write(r + "/.blit/sim.json", sim_configs_text(c), &err)) return notify("Could not write .blit/sim.json: " + err, 1);
-        notify("Simulating with " + c.active + " (" + std::string(sim_tool_name(c.configs[static_cast<size_t>(i)].tool)) + "): its file lists are the project's now");
-        lsp_restart();  // (the servers given its list)
+        if (!fs_write(r + "/.blit/sim.json", sim_configs_text(c), &err)) return core_.notify("Could not write .blit/sim.json: " + err, 1);
+        core_.notify("Simulating with " + c.active + " (" + std::string(sim_tool_name(c.configs[static_cast<size_t>(i)].tool)) + "): its file lists are the project's now");
+        core_.restart_servers();  // (the servers given its list)
     });
 }
 
-void App::sv_config_edit() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::config_edit() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     const std::string path = *root + "/.blit/sim.json";
     if (fs_kind(path) != 1) {
         std::vector<std::string> names;
         for (const FsEntry& e : fs_list(*root))
             if (!e.dir) names.push_back(e.name);
-        std::vector<std::string> lists = filelist_candidates(names, cfg_.hdl_filelist);
+        std::vector<std::string> lists = filelist_candidates(names, core_.config().hdl_filelist);
         if (lists.size() > 1) lists.resize(1);
         std::string err;
-        if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, config_template(lists, "tb"), &err)) return notify("Cannot write " + path + ": " + err, 1);
+        if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, config_template(lists, "tb"), &err)) return core_.notify("Cannot write " + path + ": " + err, 1);
     }
-    open_path(path.c_str());
+    core_.open_file(path.c_str());
 }
 
 // ---------------------------------------------------------------- a run
 
-void App::sv_run_ask() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::run_ask() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
-    if (!cs || !sim_config_find(*cs)) return notify((cs ? std::string("No configurations") : why) + ": \"Edit the simulation configurations\" makes one", 1);
-    find_choose(kFindInput, "Run " + sim_config_find(*cs)->name + ": the test and the seed (both may be left out)", {}, [this](const std::string& typed) {
+    const SimConfigs* cs = configs(*root, &why);
+    if (!cs || !sim_config_find(*cs)) return core_.notify((cs ? std::string("No configurations") : why) + ": \"Edit the simulation configurations\" makes one", 1);
+    core_.ask("Run " + sim_config_find(*cs)->name + ": the test and the seed (both may be left out)", {}, [this](const std::string& typed) {
         std::string test, seed;
         const size_t sp = typed.find(' ');
         test = typed.substr(0, sp);
         if (sp != std::string::npos) seed = typed.substr(typed.find_first_not_of(' ', sp) == std::string::npos ? typed.size() : typed.find_first_not_of(' ', sp));
-        sv_run(test, seed);
+        run_once(test, seed);
     });
 }
 
-void App::sv_run(const std::string& test, const std::string& seed) {
-    const std::string* root = panel_root();
+void SvFeature::run_once(const std::string& test, const std::string& seed) {
+    const std::string* root = core_.open_folder();
     if (!root) return;
-    SvUi& u = sv_ui();
+    SvUi& u = ui();
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
+    const SimConfigs* cs = configs(*root, &why);
     const SimConfig* c = cs ? sim_config_find(*cs) : nullptr;
-    if (!c) return notify(why.empty() ? std::string("No simulation configuration") : why, 1);
+    if (!c) return core_.notify(why.empty() ? std::string("No simulation configuration") : why, 1);
     const FileList fl = sim_config_list(*c, *root, here_io());
     for (const FileListProblem& p : fl.problems)
-        if (!p.warning) notify(leaf(p.list) + ":" + std::to_string(p.line) + ": " + p.message, 1);
+        if (!p.warning) core_.notify(leaf(p.list) + ":" + std::to_string(p.line) + ": " + p.message, 1);
     const std::string flat = write_flat(*root, *c, fl);
     const std::string dir = build_dir(*root, c->name);
     SimRun run;
@@ -463,23 +466,23 @@ void App::sv_run(const std::string& test, const std::string& seed) {
     const std::string status = dir + "/last.status";
     const std::string body = compile.empty() ? go : compile + " && " + go;
     const std::string cmd = "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")";
-    u.run_term = build_command(*root, cmd, "Simulation: " + u.run_name);
+    u.run_term = core_.term_run(*root, cmd, "Simulation: " + u.run_name);
 }
 
 // "Profile the simulation (Verilator)": the active configuration built
 // again in a folder of its own with --prof-cfuncs (gprof) and --prof-exec,
 // run, and what gprof, verilator_profcfunc and verilator_gantt make of it
 // shown on a page (simprof.hpp).
-void App::sv_profile() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::profile() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
+    const SimConfigs* cs = configs(*root, &why);
     const SimConfig* found = cs ? sim_config_find(*cs) : nullptr;
-    if (!found) return notify(why.empty() ? std::string("No simulation configuration: \"Edit the simulation configurations\" makes one") : why, 1);
-    if (found->tool != "verilator") return notify("Profiling a simulation: a Verilator configuration (" + found->name + " is " + std::string(sim_tool_name(found->tool)) + "'s)", 1);
-    if (!found->command.empty()) return notify(found->name + " runs a command of its own: profiling needs blit's Verilator build", 1);
-    if (is_remote(*root)) return notify("Profiling a simulation: a project on this machine, for now", 1);
+    if (!found) return core_.notify(why.empty() ? std::string("No simulation configuration: \"Edit the simulation configurations\" makes one") : why, 1);
+    if (found->tool != "verilator") return core_.notify("Profiling a simulation: a Verilator configuration (" + found->name + " is " + std::string(sim_tool_name(found->tool)) + "'s)", 1);
+    if (!found->command.empty()) return core_.notify(found->name + " runs a command of its own: profiling needs blit's Verilator build", 1);
+    if (is_remote(*root)) return core_.notify("Profiling a simulation: a project on this machine, for now", 1);
     SimConfig c = *found;
     const FileList fl = sim_config_list(c, *root, here_io());
     const std::string flat = write_flat(*root, c, fl);
@@ -502,26 +505,25 @@ void App::sv_profile() {
                             "[ -f " + d + "/profile_exec.dat ] && verilator_gantt --no-vcd " + d + "/profile_exec.dat > " + d + "/gantt.txt 2>/dev/null; exit $s";
     const std::string name = c.name;
     std::vector<std::string> files = fl.files;
-    const u64 term = build_command(*root, cmd, "Profile: " + name);
-    ended_then_[term] = [this, dir, name, files, r = *root](int status) {
+    core_.run_command(*root, cmd, "Profile: " + name, [this, dir, name, files, r = *root](int status) {
         SimProf p;
         std::string text;
         if (fs_read(dir + "/profcfunc.txt", &text, 16u << 20)) simprof_cfuncs(text, &p);
         text.clear();
         if (fs_read(dir + "/gantt.txt", &text, 16u << 20)) simprof_gantt(text, &p);
         if (p.by_module.empty() && p.code.empty() && p.summary.empty())
-            return notify(status ? "The profiled simulation failed: its tab has its output" : "The run left no profile (gprof and Verilator's verilator_profcfunc and verilator_gantt are needed)", 1);
+            return core_.notify(status ? "The profiled simulation failed: its tab has its output" : "The run left no profile (gprof and Verilator's verilator_profcfunc and verilator_gantt are needed)", 1);
         std::map<std::string, std::string> mods;
         for (const std::string& f : files) {
             std::string src;
             if (fs_read(f, &src, 8u << 20)) simprof_modules(src, f, &mods);
         }
-        docs_open("Profile: " + name, simprof_markdown(p, mods, r, name));
-        if (status) notify("The profiled simulation ended with status " + std::to_string(status) + ": the profile is of what it ran", 1);
-    };
+        core_.open_page("Profile: " + name, simprof_markdown(p, mods, r, name));
+        if (status) core_.notify("The profiled simulation ended with status " + std::to_string(status) + ": the profile is of what it ran", 1);
+    });
 }
 
-void App::sv_run_ended(u64 doc, int status) {
+void SvFeature::run_ended(u64 doc, int status) {
     if (!svui_ || doc != svui_->run_term || !doc) return;
     SvUi& u = *svui_;
     u.run_term = 0;
@@ -532,26 +534,26 @@ void App::sv_run_ended(u64 doc, int status) {
     // (Questa's and xsim's waves, which blit's run line had them write: the
     // wave tab opens them, as a Verilator or Icarus task's are, if this run
     // wrote them.)
-    if (!u.run_waves.empty()) sim_runs().ended(doc, u.run_dir, u.run_waves, u.run_started);
-    sv_waves_flag();
+    if (!u.run_waves.empty()) core_.sim_ended(doc, u.run_dir, u.run_waves, u.run_started);
+    waves_flag();
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;
     const LogVerdict v = regress_judge(text, status);
-    if (failed) notify(std::to_string(failed) + (failed == 1 ? " assertion" : " assertions") + " failed in " + u.run_name + ": \"Show the assertions\" lists them", 1);
-    else if (!v.passed) notify(u.run_name + " failed: " + v.error, 1);
-    if (Doc* d = u.tab_ids[kSvAsserts] ? find_doc(u.tab_ids[kSvAsserts]) : nullptr; d && d->sv) sv_asserts_show(text, u.run_name);
+    if (failed) core_.notify(std::to_string(failed) + (failed == 1 ? " assertion" : " assertions") + " failed in " + u.run_name + ": \"Show the assertions\" lists them", 1);
+    else if (!v.passed) core_.notify(u.run_name + " failed: " + v.error, 1);
+    if (Doc* d = u.tab_ids[kSvAsserts] ? core_.find_doc(u.tab_ids[kSvAsserts]) : nullptr; d && d->sv) asserts_show(text, u.run_name);
 }
 
 // ---------------------------------------------------------------- regressions
 
-void App::sv_regress_pick() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::regress_pick() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     // The file in front, if it is one; else those in the project whose names say so.
-    if (pane_->doc && !pane_->doc->ed.path.empty()) {
-        const std::string p = full_path(pane_->doc->ed.path);
+    if (core_.front_doc() && !core_.front_doc()->ed.path.empty()) {
+        const std::string p = full_path(core_.front_doc()->ed.path);
         std::string head;
-        if ((p.ends_with(".yaml") || p.ends_with(".yml") || p.ends_with(".json")) && fs_read(p, &head, 1u << 20) && head.find("tests") != std::string::npos) return sv_regress_start(p);
+        if ((p.ends_with(".yaml") || p.ends_with(".yml") || p.ends_with(".json")) && fs_read(p, &head, 1u << 20) && head.find("tests") != std::string::npos) return regress_start(p);
     }
     std::vector<std::string> files;
     for (const std::string& f : files_under(*root, {".yaml", ".yml", ".json"}, 4, 4000)) {
@@ -560,46 +562,46 @@ void App::sv_regress_pick() {
         std::string head;
         if (fs_read(f, &head, 1u << 20) && head.find("tests") != std::string::npos) files.push_back(f);
     }
-    if (files.empty()) return notify("No regression file in the project (a .yaml or .json with tests in it, its name with \"regress\" in it)", 1);
+    if (files.empty()) return core_.notify("No regression file in the project (a .yaml or .json with tests in it, its name with \"regress\" in it)", 1);
     std::vector<std::string> items;
     for (const std::string& f : files) items.push_back(f.substr(root->size() + 1));
-    find_choose_item("Run the regression", items, [this, files](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < files.size()) sv_regress_start(files[static_cast<size_t>(i)]);
+    core_.choose("Run the regression", items, [this, files](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < files.size()) regress_start(files[static_cast<size_t>(i)]);
     });
 }
 
-void App::sv_regress_start(const std::string& file) {
-    const std::string* root = panel_root();
+void SvFeature::regress_start(const std::string& file) {
+    const std::string* root = core_.open_folder();
     if (!root) return;
     std::string text, why;
-    if (!fs_read(file, &text, 4u << 20)) return notify("Could not read " + file, 1);
+    if (!fs_read(file, &text, 4u << 20)) return core_.notify("Could not read " + file, 1);
     RegressSpec s;
-    if (!regress_read(text, !file.ends_with(".json"), &s, &why)) return notify(leaf(file) + ": " + why, 1);
-    const SimConfigs* cs = sv_configs(*root, &why);
-    if (!cs) return notify(why + ": a regression runs the simulation configurations (\"Edit the simulation configurations\")", 1);
+    if (!regress_read(text, !file.ends_with(".json"), &s, &why)) return core_.notify(leaf(file) + ": " + why, 1);
+    const SimConfigs* cs = configs(*root, &why);
+    if (!cs) return core_.notify(why + ": a regression runs the simulation configurations (\"Edit the simulation configurations\")", 1);
     const SimConfig* active = sim_config_find(*cs);
     std::vector<RegressJob> jobs = regress_jobs(s, active ? active->name : std::string(), static_cast<u64>(std::time(nullptr)));
-    sv_regress_jobs(std::move(jobs), s.name.empty() ? leaf(file) : s.name, file, s.workers, s.timeout, s.submit);
+    regress_launch(std::move(jobs), s.name.empty() ? leaf(file) : s.name, file, s.workers, s.timeout, s.submit);
 }
 
-void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit) {
-    const std::string* root = panel_root();
+void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit) {
+    const std::string* root = core_.open_folder();
     if (!root) return;
-    SvUi& u = sv_ui();
-    if (u.reg && !u.reg->done) return notify("A regression is running: \"Stop the regression\" first", 1);
+    SvUi& u = ui();
+    if (u.reg && !u.reg->done) return core_.notify("A regression is running: \"Stop the regression\" first", 1);
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
-    if (!cs) return notify(why, 1);
+    const SimConfigs* cs = configs(*root, &why);
+    if (!cs) return core_.notify(why, 1);
     auto r = std::make_shared<SvUi::Regress>();
     r->cfgs = *cs;
     for (const RegressJob& j : jobs)
-        if (!sim_config_find(r->cfgs, j.config)) return notify("No simulation configuration " + (j.config.empty() ? std::string("is active") : "\"" + j.config + "\"") + " (in .blit/sim.json), which " + j.id + " runs in", 1);
+        if (!sim_config_find(r->cfgs, j.config)) return core_.notify("No simulation configuration " + (j.config.empty() ? std::string("is active") : "\"" + j.config + "\"") + " (in .blit/sim.json), which " + j.id + " runs in", 1);
     r->root = *root;
     const std::string stamp = clock_text(true);
     r->dir = *root + "/.blit/regress/" + stamp;
     r->json = r->dir + ".json";
     std::string err;
-    if (!fs_mkdirs(r->dir, &err)) return notify("Could not make " + r->dir + ": " + err, 1);
+    if (!fs_mkdirs(r->dir, &err)) return core_.notify("Could not make " + r->dir + ": " + err, 1);
     r->run.name = name, r->run.file = file, r->run.started = clock_text(false);
     r->run.jobs = std::move(jobs);
     for (RegressJob& j : r->run.jobs) j.state = JobState::kWaiting, j.log = r->dir + "/" + j.id + ".log", j.error.clear(), j.cause.clear(), j.seconds = 0, j.status = 0;
@@ -628,7 +630,7 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
         std::weak_ptr<SvUi::Regress> weak = r;
         const std::string cname = c.name, log = dir + "/compile.log";
         r->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-            main_.post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
+            core_.main_queue().post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || rr->stopped) return;
                 if (code == 0) {
@@ -640,21 +642,21 @@ void App::sv_regress_jobs(std::vector<RegressJob> jobs, const std::string& name,
                     rr->compile[cname] = 1;
                     rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
                 }
-                sv_regress_next();
+                regress_next();
             });
         }));
     }
-    notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
+    core_.notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
            (r->workers == 1 ? " worker" : " workers") + (r->submit.empty() ? std::string() : ", submitted with " + r->submit.substr(0, r->submit.find(' '))));
-    Doc* d = sv_tab("Regression: " + name, kSvRegress);
+    Doc* d = show_tab("Regression: " + name, kSvRegress);
     u.regress_doc = d->id;
     d->sv->live = true;
     d->sv->kept.clear();
-    sv_regress_next();
+    regress_next();
 }
 
 // The jobs going on topped up to the workers, once their configurations are compiled; the end said.
-void App::sv_regress_next() {
+void SvFeature::regress_next() {
     if (!svui_ || !svui_->reg) return;
     SvUi& u = *svui_;
     SvUi::Regress& r = *u.reg;
@@ -685,7 +687,7 @@ void App::sv_regress_next() {
         r.began[i] = SDL_GetTicksNS();
         std::weak_ptr<SvUi::Regress> weak = u.reg;
         r.engines[i] = Engine::run(std::move(es), {}, [this, weak, i](const EngineExit& x) {
-            main_.post([this, weak, i, x] {
+            core_.main_queue().post([this, weak, i, x] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || i >= rr->run.jobs.size()) return;
                 RegressJob& job = rr->run.jobs[i];
@@ -706,9 +708,9 @@ void App::sv_regress_next() {
                 if (const auto it = rr->engines.find(i); it != rr->engines.end()) {
                     std::shared_ptr<Engine> e = std::move(it->second);
                     rr->engines.erase(it);
-                    main_.post([e] {});
+                    core_.main_queue().post([e] {});
                 }
-                sv_regress_next();
+                regress_next();
             });
         });
     }
@@ -722,22 +724,18 @@ void App::sv_regress_next() {
         (void)fs_write(r.json, regress_run_json(r.run), &err);  // (the run's record, for the regressions' history: its results are shown either way)
         u32 passed = 0, failed = 0;
         for (const RegressJob& j : r.run.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
-        notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + secs(r.run.seconds) + ")",
+        core_.notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + secs(r.run.seconds) + ")",
                failed ? 1 : 0);
         // (init.lua's: blit.on("User", { pattern = "RegressionDone" }, ...), what it came to as its data)
-        if (script_ && (script_->mask & script::bit(script::kEvUser))) {
-            using Field = ScriptUi::Queued::Field;
-            ScriptUi::Queued q{script::kEvUser, pane_->doc->id, r.run.file, "RegressionDone", {}};
-            q.data = {Field{"name", r.run.name, 0, 's'}, Field{"file", r.json, 0, 's'}, Field{"passed", {}, static_cast<double>(passed), 'n'},
-                      Field{"failed", {}, static_cast<double>(failed), 'n'}, Field{"stopped", {}, r.stopped ? 1.0 : 0.0, 'b'}, Field{"seconds", {}, r.run.seconds, 'f'}};
-            script_->queue.push_back(std::move(q));
-        }
+        core_.script_event("RegressionDone", r.run.file,
+                           {ScriptField{"name", r.run.name, 0, 's'}, ScriptField{"file", r.json, 0, 's'}, ScriptField{"passed", {}, static_cast<double>(passed), 'n'},
+                            ScriptField{"failed", {}, static_cast<double>(failed), 'n'}, ScriptField{"stopped", {}, r.stopped ? 1.0 : 0.0, 'b'}, ScriptField{"seconds", {}, r.run.seconds, 'f'}});
     }
-    sv_regress_fill();
+    regress_fill();
 }
 
-void App::sv_regress_stop() {
-    if (!svui_ || !svui_->reg || svui_->reg->done) return notify("No regression is running");
+void SvFeature::regress_stop() {
+    if (!svui_ || !svui_->reg || svui_->reg->done) return core_.notify("No regression is running");
     SvUi::Regress& r = *svui_->reg;
     r.stopped = true;
     for (auto& [i, e] : r.engines)
@@ -746,14 +744,14 @@ void App::sv_regress_stop() {
         if (e) e->cancel();
     for (auto& [c, st] : r.compile)
         if (st < 0) st = 1, r.compile_error[c] = "stopped";
-    sv_regress_next();
+    regress_next();
 }
 
 // The dashboard: the run's counts, its failures grouped by their first error, then each job.
-void App::sv_regress_fill() {
+void SvFeature::regress_fill() {
     if (!svui_) return;
     SvUi& u = *svui_;
-    Doc* d = u.regress_doc ? find_doc(u.regress_doc) : nullptr;
+    Doc* d = u.regress_doc ? core_.find_doc(u.regress_doc) : nullptr;
     if (!d || !d->sv) return;
     SvTab& t = *d->sv;
     if (t.live && u.reg) t.run = u.reg->run;
@@ -817,16 +815,16 @@ void App::sv_regress_fill() {
         if (!j.error.empty()) o.put(j.error.size() > 160 ? j.error.substr(0, 159) + "\xE2\x80\xA6" : j.error, j.state == JobState::kFailed ? kStPlain : kStMuted);
         o.end(a);
     }
-    sv_fill(*d, o);
+    fill(*d, o);
 }
 
-void App::sv_regress_runs() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::regress_runs() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::vector<std::string> runs;
     for (const FsEntry& e : fs_list(*root + "/.blit/regress"))
         if (!e.dir && e.name.ends_with(".json")) runs.push_back(*root + "/.blit/regress/" + e.name);
-    if (runs.empty()) return notify("No regression has been run in this project yet", 1);
+    if (runs.empty()) return core_.notify("No regression has been run in this project yet", 1);
     std::ranges::reverse(runs);
     std::vector<std::string> items;
     for (const std::string& p : runs) {
@@ -837,29 +835,29 @@ void App::sv_regress_runs() {
         for (const RegressJob& j : r.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
         items.push_back(r.started + "  " + r.name + "  \xC2\xB7 " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed");
     }
-    find_choose_item("A kept regression run", items, [this, runs](int i) {
+    core_.choose("A kept regression run", items, [this, runs](int i) {
         if (i < 0 || static_cast<size_t>(i) >= runs.size()) return;
         std::string text;
         RegressRun r;
-        if (!fs_read(runs[static_cast<size_t>(i)], &text, 16u << 20) || !regress_run_read(text, &r)) return notify("Could not read " + runs[static_cast<size_t>(i)], 1);
-        Doc* d = sv_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress);
+        if (!fs_read(runs[static_cast<size_t>(i)], &text, 16u << 20) || !regress_run_read(text, &r)) return core_.notify("Could not read " + runs[static_cast<size_t>(i)], 1);
+        Doc* d = show_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress);
         svui_->regress_doc = d->id;
         d->sv->live = false;
         d->sv->kept = runs[static_cast<size_t>(i)];
         d->sv->run = std::move(r);
-        sv_regress_fill();
+        regress_fill();
     });
 }
 
-void App::sv_regress_compare(const std::string& kept) {
-    Doc* now_doc = svui_ && svui_->regress_doc ? find_doc(svui_->regress_doc) : nullptr;
+void SvFeature::regress_compare_with(const std::string& kept) {
+    Doc* now_doc = svui_ && svui_->regress_doc ? core_.find_doc(svui_->regress_doc) : nullptr;
     if (!now_doc || !now_doc->sv) return;
     const RegressRun now = now_doc->sv->run;
     std::string text;
     RegressRun was;
-    if (!fs_read(kept, &text, 16u << 20) || !regress_run_read(text, &was)) return notify("Could not read " + kept, 1);
+    if (!fs_read(kept, &text, 16u << 20) || !regress_run_read(text, &was)) return core_.notify("Could not read " + kept, 1);
     const RegressDiff df = regress_compare(was, now);
-    Doc* d = sv_tab("Regressions compared", kSvCompare);
+    Doc* d = show_tab("Regressions compared", kSvCompare);
     d->sv->run = now;
     SvOut o;
     o.put(now.name + " " + now.started, kStAccent);
@@ -886,31 +884,31 @@ void App::sv_regress_compare(const std::string& kept) {
     part("Failing in both", df.still, kStWarn);
     if (!df.added.empty()) part("Only in this run", df.added, kStMuted);
     if (!df.gone.empty()) part("Only in the kept run", df.gone, kStMuted);
-    sv_fill(*d, o, 0);
+    fill(*d, o, 0);
 }
 
 // ---------------------------------------------------------------- a simulation's log
 
-void App::sv_log_pick() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::log_pick() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::vector<std::pair<i64, std::string>> logs;
     for (const std::string& f : files_under(*root, {".log"}, 6, 4000)) logs.push_back({mtime(f), f});
     for (const std::string& f : files_under(*root + "/.blit", {".log"}, 4, 4000)) logs.push_back({mtime(f), f});
     std::ranges::sort(logs, std::greater<>());
     logs.erase(std::unique(logs.begin(), logs.end()), logs.end());
-    if (logs.empty()) return notify("No .log files in the project", 1);
+    if (logs.empty()) return core_.notify("No .log files in the project", 1);
     std::vector<std::string> items, paths;
     for (const auto& [st, f] : logs) items.push_back(f.substr(root->size() + 1)), paths.push_back(f);
-    find_choose_item("Open the simulation log", items, [this, paths](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < paths.size()) sv_log_open(paths[static_cast<size_t>(i)]);
+    core_.choose("Open the simulation log", items, [this, paths](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < paths.size()) log_open(paths[static_cast<size_t>(i)]);
     });
 }
 
-void App::sv_log_open(const std::string& path, const std::string& title, u32 at) {
+void SvFeature::log_open(const std::string& path, const std::string& title, u32 at) {
     std::string text;
-    if (!fs_read(path, &text, 256u << 20)) return notify("Could not read " + path, 1);
-    Doc* d = sv_tab(title.empty() ? "Log: " + leaf(path) : title, kSvLog);
+    if (!fs_read(path, &text, 256u << 20)) return core_.notify("Could not read " + path, 1);
+    Doc* d = show_tab(title.empty() ? "Log: " + leaf(path) : title, kSvLog);
     SvTab& t = *d->sv;
     t.path = path;
     t.lines.clear();
@@ -924,7 +922,7 @@ void App::sv_log_open(const std::string& path, const std::string& title, u32 at)
         t.parsed.push_back(log_line(l));
         t.lines.push_back(std::move(l));
     }
-    sv_log_fill(*d, at);
+    log_fill(*d, at);
 }
 
 namespace {
@@ -948,7 +946,7 @@ std::string source_of(const std::string& name, const std::string& near, const st
 
 }  // namespace
 
-void App::sv_log_fill(Doc& d, u32 at) {
+void SvFeature::log_fill(Doc& d, u32 at) {
     SvTab& t = *d.sv;
     SvOut o;
     u32 counts[5] = {};
@@ -987,43 +985,40 @@ void App::sv_log_fill(Doc& d, u32 at) {
         o.put(t.lines[i].empty() ? std::string(" ") : t.lines[i], st);
         o.end(a);
     }
-    sv_fill(d, o, cursor);
+    fill(d, o, cursor);
 }
 
-void App::sv_log_diff(const std::string& a, const std::string& b) {
-    HexSide sa, sb;
+void SvFeature::log_diff(const std::string& a, const std::string& b) {
     std::string ta, tb;
-    if (!fs_read(a, &ta, 64u << 20) || !fs_read(b, &tb, 64u << 20)) return notify("Could not read the logs", 1);
-    sa.path = a, sa.name = leaf(a), sa.bytes = log_masked(ta), sa.have = true;
-    sb.path = b, sb.name = leaf(b) == sa.name ? leaf(folder(b)) + "/" + leaf(b) : leaf(b), sb.bytes = log_masked(tb), sb.have = true;
-    Doc& tab = hexdiffs().tab_for(sa.name + " \xE2\x87\x84 " + sb.name + " (masked)");
-    hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
+    if (!fs_read(a, &ta, 64u << 20) || !fs_read(b, &tb, 64u << 20)) return core_.notify("Could not read the logs", 1);
+    const std::string na = leaf(a), nb = leaf(b) == na ? leaf(folder(b)) + "/" + leaf(b) : leaf(b);
+    core_.text_compare(na + " \xE2\x87\x84 " + nb + " (masked)", a, na, log_masked(ta), b, nb, log_masked(tb));
 }
 
 // ---------------------------------------------------------------- assertions
 
-void App::sv_asserts_here() {
-    SvUi& u = sv_ui();
+void SvFeature::asserts_here() {
+    SvUi& u = ui();
     // The log in front, else the last run's.
-    if (pane_->doc && pane_->doc->sv && pane_->doc->sv->kind == kSvLog) {
+    if (core_.front_doc() && core_.front_doc()->sv && core_.front_doc()->sv->kind == kSvLog) {
         std::string text;
-        for (const std::string& l : pane_->doc->sv->lines) text += l + "\n";
-        return sv_asserts_show(text, leaf(pane_->doc->sv->path));
+        for (const std::string& l : core_.front_doc()->sv->lines) text += l + "\n";
+        return asserts_show(text, leaf(core_.front_doc()->sv->path));
     }
-    if (pane_->doc && pane_->doc->term) {  // (a terminal's output: what it shows)
-        const std::string text = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
-        if (!text.empty()) return sv_asserts_show(text, pane_->doc->title);
+    if (core_.front_doc() && core_.front_doc()->term) {  // (a terminal's output: what it shows)
+        const std::string text = core_.front_doc()->ed.buf.text(0, core_.front_doc()->ed.buf.size());
+        if (!text.empty()) return asserts_show(text, core_.front_doc()->title);
     }
     std::string text;
-    if (!u.run_log.empty() && fs_read(u.run_log, &text, 64u << 20)) return sv_asserts_show(text, u.run_name);
-    if (!u.asserts.empty()) return sv_asserts_show({}, u.asserts_from);
-    notify("No run to read the assertions of: \"Run the simulation…\", or a simulation's log in front", 1);
+    if (!u.run_log.empty() && fs_read(u.run_log, &text, 64u << 20)) return asserts_show(text, u.run_name);
+    if (!u.asserts.empty()) return asserts_show({}, u.asserts_from);
+    core_.notify("No run to read the assertions of: \"Run the simulation…\", or a simulation's log in front", 1);
 }
 
-void App::sv_asserts_show(const std::string& output, const std::string& from) {
-    SvUi& u = sv_ui();
+void SvFeature::asserts_show(const std::string& output, const std::string& from) {
+    SvUi& u = ui();
     if (!output.empty()) u.asserts = assert_rows(output), u.asserts_from = from;
-    Doc* d = sv_tab("Assertions", kSvAsserts);
+    Doc* d = show_tab("Assertions", kSvAsserts);
     SvOut o;
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;
@@ -1035,9 +1030,9 @@ void App::sv_asserts_show(const std::string& output, const std::string& from) {
     size_t w = 8;
     for (const AssertRow& r : u.asserts) w = std::max(w, std::min<size_t>(40, (r.path.empty() ? r.name : r.path).size()));
     if (u.asserts.empty()) o.put("No assertion's failure or count in the output", kStMuted), o.end();
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     std::string list_path;
-    const std::shared_ptr<const FileList> fl = root ? hdl_project_list(&list_path) : nullptr;
+    const std::shared_ptr<const FileList> fl = root ? core_.hdl_project_list(&list_path) : nullptr;
     for (const AssertRow& r : u.asserts) {
         SvAct a;
         a.file = source_of(r.file, root ? *root : std::string(), root ? *root : std::string(), fl.get());
@@ -1050,51 +1045,51 @@ void App::sv_asserts_show(const std::string& output, const std::string& from) {
         o.put(r.message);
         o.end(a);
     }
-    sv_fill(*d, o);
-    sv_waves_flag();
+    fill(*d, o);
+    waves_flag();
 }
 
 // The assertions' failures over the wave tabs open.
-void App::sv_waves_flag() {
-    if (!svui_ || !waves_) return;
+void SvFeature::waves_flag() {
+    if (!svui_ || core_.wave_views(false).empty()) return;
     std::vector<std::pair<std::string, std::string>> flags;
     for (const AssertRow& r : svui_->asserts)
         for (const std::string& tm : r.times) flags.push_back({tm, r.name});
-    for (WaveView* v : wave_views(false)) WaveTabs::set_flags(*v, flags);
-    dirty_ = true;
+    for (WaveView* v : core_.wave_views(false)) WaveTabs::set_flags(*v, flags);
+    core_.redraw();
 }
 
 // ---------------------------------------------------------------- functional coverage
 
-void App::sv_cov_pick() {
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+void SvFeature::cov_pick() {
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::vector<std::pair<i64, std::string>> found;
     for (const std::string& f : files_under(*root, {".dat", ".xml", ".txt", ".rpt", ".report"}, 6, 8000)) {
         const std::string n = lower(leaf(f));
         if (n.find("cov") != std::string::npos) found.push_back({mtime(f), f});
     }
     std::ranges::sort(found, std::greater<>());
-    if (found.empty()) return notify("No coverage report in the project (a file with \"cov\" in its name: Verilator's coverage.dat, a text or XML report)", 1);
+    if (found.empty()) return core_.notify("No coverage report in the project (a file with \"cov\" in its name: Verilator's coverage.dat, a text or XML report)", 1);
     std::vector<std::string> items, paths;
     for (const auto& [st, f] : found) items.push_back(f.substr(root->size() + 1)), paths.push_back(f);
-    find_choose_item("Load functional coverage from", items, [this, paths](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < paths.size()) sv_cov_load(paths[static_cast<size_t>(i)]);
+    core_.choose("Load functional coverage from", items, [this, paths](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < paths.size()) cov_load(paths[static_cast<size_t>(i)]);
     });
 }
 
-void App::sv_cov_load(const std::string& path) {
-    SvUi& u = sv_ui();
+void SvFeature::cov_load(const std::string& path) {
+    SvUi& u = ui();
     std::string text, why;
-    if (!fs_read(path, &text, 256u << 20)) return notify("Could not read " + path, 1);
+    if (!fs_read(path, &text, 256u << 20)) return core_.notify("Could not read " + path, 1);
     FuncCov c;
-    if (!cov_read(text, &c, &why)) return notify(leaf(path) + ": " + why, 1);
+    if (!cov_read(text, &c, &why)) return core_.notify(leaf(path) + ": " + why, 1);
     u.cov = std::move(c);
     u.cov_from = path;
     ++u.cov_gen;
     // Each coverpoint's place: "NAME: coverpoint" / "NAME: cross" in a covergroup of the sources.
     u.cov_places.clear();
-    for (const SvFile& f : sv_sources()) {
+    for (const SvFile& f : sources()) {
         std::string group;
         u32 ln = 0;
         for (size_t at = 0; at <= f.text.size();) {
@@ -1127,12 +1122,12 @@ void App::sv_cov_load(const std::string& path) {
             }
         }
     }
-    Doc* d = sv_tab("Coverage: " + leaf(path), kSvCov);
-    sv_cov_fill(*d);
+    Doc* d = show_tab("Coverage: " + leaf(path), kSvCov);
+    cov_fill(*d);
 }
 
-void App::sv_cov_fill(Doc& d) {
-    SvUi& u = sv_ui();
+void SvFeature::cov_fill(Doc& d) {
+    SvUi& u = ui();
     SvOut o;
     u32 cov = 0, cnt = 0;
     for (const CovGroup& g : u.cov.groups) cov += g.covered(), cnt += g.counted();
@@ -1173,16 +1168,16 @@ void App::sv_cov_fill(Doc& d) {
             }
         }
     }
-    sv_fill(d, o);
+    fill(d, o);
 }
 
-void App::sv_cov_cross(size_t gi, size_t pi) {
-    SvUi& u = sv_ui();
+void SvFeature::cov_cross(size_t gi, size_t pi) {
+    SvUi& u = ui();
     if (gi >= u.cov.groups.size() || pi >= u.cov.groups[gi].points.size()) return;
     const CovPoint& p = u.cov.groups[gi].points[pi];
     const CovMatrix m = cov_matrix(p);
-    if (m.cols.size() <= 1 && !p.cross) return notify(p.name + " is a coverpoint, not a cross", 1);
-    Doc* d = sv_tab("Cross: " + p.name, kSvCross);
+    if (m.cols.size() <= 1 && !p.cross) return core_.notify(p.name + " is a coverpoint, not a cross", 1);
+    Doc* d = show_tab("Cross: " + p.name, kSvCross);
     d->sv->group = gi, d->sv->point = pi;
     SvOut o;
     o.put("Cross " + p.name + " of " + u.cov.groups[gi].name, kStAccent);
@@ -1212,17 +1207,16 @@ void App::sv_cov_cross(size_t gi, size_t pi) {
         }
         o.end();
     }
-    sv_fill(*d, o, 0);
+    fill(*d, o, 0);
 }
 
 // A coverpoint's coverage after its line, in the sources on show.
-void App::sv_cov_marks(FrameDesc& fd) {
+void SvFeature::cov_marks(FrameDesc& fd, Font& font) {
     if (!svui_ || svui_->cov.groups.empty()) return;
     SvUi& u = *svui_;
-    Font& font = *font_;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || d->loading || d->wave || d->sch || d->sv || !hdl_file(d->ed.path)) continue;
         const std::string file = full_path(d->ed.path);
         SvUi::Notes& nt = u.notes[d->id];
@@ -1265,11 +1259,11 @@ void App::sv_cov_marks(FrameDesc& fd) {
 // ---------------------------------------------------------------- UVM
 
 // The testbench's sources: the project's list's (with its .svh beside them), else every .sv and .svh in the project.
-std::vector<SvFile> App::sv_sources() {
+std::vector<SvFile> SvFeature::sources() {
     std::vector<SvFile> out;
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     std::vector<std::string> paths;
-    if (const std::shared_ptr<const FileList> fl = hdl_project_list(); fl && !fl->files.empty()) {
+    if (const std::shared_ptr<const FileList> fl = core_.hdl_project_list(); fl && !fl->files.empty()) {
         paths = fl->files;
         std::set<std::string> dirs;
         for (const std::string& f : fl->files) dirs.insert(folder(f));
@@ -1282,16 +1276,16 @@ std::vector<SvFile> App::sv_sources() {
     }
     for (const std::string& p : paths) {
         std::string text;
-        if (hdl_text(p, &text)) out.push_back({p, std::move(text)});
+        if (core_.hdl_text(p, &text)) out.push_back({p, std::move(text)});
     }
     return out;
 }
 
-void App::sv_uvm_classes() {
-    const std::vector<SvFile> files = sv_sources();
+void SvFeature::uvm_classes() {
+    const std::vector<SvFile> files = sources();
     const std::vector<SvClass> classes = sv_classes(files);
-    if (classes.empty()) return notify("No classes in the sources (the project's file list, else its .sv and .svh files)", 1);
-    Doc* d = sv_tab("UVM classes", kSvClasses);
+    if (classes.empty()) return core_.notify("No classes in the sources (the project's file list, else its .sv and .svh files)", 1);
+    Doc* d = show_tab("UVM classes", kSvClasses);
     SvOut o;
     o.put("Classes and what they extend", kStAccent);
     o.put("  \xC2\xB7 " + std::to_string(classes.size()) + " in the sources; the UVM's own (and others' not in them) at the left, dimmed", kStMuted);
@@ -1304,13 +1298,13 @@ void App::sv_uvm_classes() {
         if (!r.outside) o.put("   " + leaf(r.at.file) + ":" + std::to_string(r.at.line), kStMuted);
         o.end(a);
     }
-    sv_fill(*d, o, 2);
+    fill(*d, o, 2);
 }
 
-void App::sv_uvm_factory() {
-    const std::vector<SvFile> files = sv_sources();
+void SvFeature::uvm_factory() {
+    const std::vector<SvFile> files = sources();
     const std::vector<UvmCall> calls = uvm_calls(files);
-    Doc* d = sv_tab("UVM factory", kSvFactory);
+    Doc* d = show_tab("UVM factory", kSvFactory);
     SvOut o;
     std::map<std::string, std::string> overridden;
     u32 n = 0;
@@ -1346,24 +1340,24 @@ void App::sv_uvm_factory() {
         o.put("   in " + c.in_class + ", " + leaf(c.at.file) + ":" + std::to_string(c.at.line), kStMuted);
         o.end(a);
     }
-    sv_fill(*d, o, 2);
+    fill(*d, o, 2);
 }
 
-void App::sv_uvm_config_db() {
-    const std::vector<SvFile> files = sv_sources();
+void SvFeature::uvm_config_db() {
+    const std::vector<SvFile> files = sources();
     const std::vector<UvmCall> calls = uvm_calls(files);
     const std::vector<CdbMatch> matches = uvm_config_match(calls);
     // (the field at the cursor, if it is one a get or set names: only it)
     std::string only;
-    if (pane_->doc && !pane_->doc->sv) {
-        const Buffer& b = pane_->doc->ed.buf;
-        const u64 at = pane_->doc->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
-        const std::string text = b.text(start, pane_->doc->ed.line_end(line) - start);
+    if (core_.front_doc() && !core_.front_doc()->sv) {
+        const Buffer& b = core_.front_doc()->ed.buf;
+        const u64 at = core_.front_doc()->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
+        const std::string text = b.text(start, core_.front_doc()->ed.line_end(line) - start);
         if (text.find("uvm_config_db") != std::string::npos)
             for (const UvmCall& c : calls)
                 if ((c.kind == UvmCall::kGet || c.kind == UvmCall::kSet) && text.find(c.field) != std::string::npos && c.at.line == line + 1) only = c.field;
     }
-    Doc* d = sv_tab("uvm_config_db", kSvConfigDb);
+    Doc* d = show_tab("uvm_config_db", kSvConfigDb);
     SvOut o;
     o.put("uvm_config_db: each get, and the sets that can reach it", kStAccent);
     o.put(only.empty() ? "  \xC2\xB7 by field, the set's path a glob against where the getter is made" : "  \xC2\xB7 " + only + " only", kStMuted);
@@ -1405,14 +1399,14 @@ void App::sv_uvm_config_db() {
         o.end(a);
     }
     if (matches.empty() && !head) o.put("  No uvm_config_db get or set in the sources", kStMuted), o.end();
-    sv_fill(*d, o, 0);
+    fill(*d, o, 0);
 }
 
-void App::sv_uvm_tlm() {
-    const std::vector<SvFile> files = sv_sources();
+void SvFeature::uvm_tlm() {
+    const std::vector<SvFile> files = sources();
     const std::vector<UvmCall> calls = uvm_calls(files);
     const std::string chart = uvm_tlm_mermaid(calls);
-    if (chart.empty()) return notify("No TLM connections in the sources (a port's connect() in a connect_phase)", 1);
+    if (chart.empty()) return core_.notify("No TLM connections in the sources (a port's connect() in a connect_phase)", 1);
     std::string md = "# TLM connections\n\nAs each `connect_phase` connects them: each box a component, each arrow a port and what it is connected to.\n\n```mermaid\n" + chart +
                      "```\n\n| Port | Connected to | In | Where |\n|---|---|---|---|\n";
     for (const UvmCall& c : calls)
@@ -1420,24 +1414,24 @@ void App::sv_uvm_tlm() {
     const std::string dir = cache_dir() + "/sv";
     std::string err;
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     const std::string path = dir + "/tlm-" + std::to_string(std::hash<std::string>{}(root ? *root : std::string())) + ".md";
-    if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
-    if (!open_path(path.c_str())) return;
-    md_open();
+    if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
+    if (!core_.open_file(path.c_str())) return;
+    core_.markdown_view();
 }
 
 // ---------------------------------------------------------------- constraints
 
-void App::sv_rand_here() {
-    if (!pane_->doc || pane_->doc->ed.path.empty()) return notify("Not a SystemVerilog file", 1);
-    const std::string file = full_path(pane_->doc->ed.path);
-    const u32 line = static_cast<u32>(pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()) + 1);
-    std::vector<SvFile> files = sv_sources();
-    if (std::ranges::none_of(files, [&](const SvFile& f) { return f.path == file; })) files.push_back({file, pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size())});
+void SvFeature::rand_here() {
+    if (!core_.front_doc() || core_.front_doc()->ed.path.empty()) return core_.notify("Not a SystemVerilog file", 1);
+    const std::string file = full_path(core_.front_doc()->ed.path);
+    const u32 line = static_cast<u32>(core_.front_cursor_line() + 1);
+    std::vector<SvFile> files = sources();
+    if (std::ranges::none_of(files, [&](const SvFile& f) { return f.path == file; })) files.push_back({file, core_.front_doc()->ed.buf.text(0, core_.front_doc()->ed.buf.size())});
     SvRandClass rc;
-    if (!sv_rand_class(files, file, line, {}, &rc)) return notify("The cursor is in no class", 1);
-    Doc* d = sv_tab("Constraints: " + rc.name, kSvRand);
+    if (!sv_rand_class(files, file, line, {}, &rc)) return core_.notify("The cursor is in no class", 1);
+    Doc* d = show_tab("Constraints: " + rc.name, kSvRand);
     SvTab& t = *d->sv;
     t.rc = std::move(rc);
     t.samples.clear();
@@ -1446,11 +1440,11 @@ void App::sv_rand_here() {
     t.note.clear();
     t.bounds = sv_rand_bounds(t.rc);
     t.path = file;
-    sv_rand_refill(*d);
+    rand_refill(*d);
 }
 
 // The constraints tab drawn from what it holds: the class, blit's look at its bounds, the simulator's samples and what it said.
-void App::sv_rand_refill(Doc& dd) {
+void SvFeature::rand_refill(Doc& dd) {
     Doc* d = &dd;
     SvTab& t = *d->sv;
     SvOut o;
@@ -1522,21 +1516,21 @@ void App::sv_rand_refill(Doc& dd) {
             o.end();
         }
     }
-    sv_fill(*d, o);
+    fill(*d, o);
 }
 
 // The class randomized by the simulator: a small test of its own, compiled
 // with the active configuration's sources (Verilator or another one of the
 // configurations' simulators), its samples read back.
-void App::sv_rand_preview(u64 doc) {
-    Doc* d = find_doc(doc);
+void SvFeature::rand_preview(u64 doc) {
+    Doc* d = core_.find_doc(doc);
     if (!d || !d->sv || d->sv->kind != kSvRand) return;
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
-    SvUi& u = sv_ui();
-    if (u.rand_engine && u.rand_engine->running()) return notify("A preview is being made");
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
+    SvUi& u = ui();
+    if (u.rand_engine && u.rand_engine->running()) return core_.notify("A preview is being made");
     std::string why;
-    const SimConfigs* cs = sv_configs(*root, &why);
+    const SimConfigs* cs = configs(*root, &why);
     SimConfig c;
     if (const SimConfig* a = cs ? sim_config_find(*cs) : nullptr) c = *a;
     else c.name = "verilator", c.tool = "verilator";
@@ -1551,7 +1545,7 @@ void App::sv_rand_preview(u64 doc) {
     std::string err;
     const std::string test = dir + "/blit_rand_preview.sv";
     // (the class's own file in the list, or `included by the test; the test after the sources)
-    if (!fs_mkdirs(dir, &err) || !fs_write(test, sv_rand_test(t.rc, 20, listed ? std::string() : t.path), &err)) return notify("Cannot write " + test + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err) || !fs_write(test, sv_rand_test(t.rc, 20, listed ? std::string() : t.path), &err)) return core_.notify("Cannot write " + test + ": " + err, 1);
     fl.files.push_back(test);
     if (!listed) fl.incdirs.push_back(folder(t.path));
     c.top = "blit_rand_preview";
@@ -1583,9 +1577,9 @@ void App::sv_rand_preview(u64 doc) {
                 std::lock_guard l(*mu);
                 text = *out;
             }
-            main_.post([this, doc, text, x, tool] {
-                sv_ui().rand_pending = false;
-                Doc* dd = find_doc(doc);
+            core_.main_queue().post([this, doc, text, x, tool] {
+                ui().rand_pending = false;
+                Doc* dd = core_.find_doc(doc);
                 if (!dd || !dd->sv) return;
                 SvTab& tt = *dd->sv;
                 std::vector<std::string> names;
@@ -1600,16 +1594,16 @@ void App::sv_rand_preview(u64 doc) {
                 } else {
                     tt.note.clear();
                 }
-                sv_rand_refill(*dd);
+                rand_refill(*dd);
             });
         });
-    sv_rand_refill(*d);
+    rand_refill(*d);
 }
 
-void App::sv_rand_explain(const std::string& output, const std::string& from) {
+void SvFeature::rand_explain(const std::string& output, const std::string& from) {
     if (output.empty()) return;
     const std::vector<SvConflict> cs = sv_rand_conflicts(output);
-    Doc* d = sv_tab("randomize() failures", kSvConflicts);
+    Doc* d = show_tab("randomize() failures", kSvConflicts);
     SvOut o;
     o.put("randomize() failures in " + from, kStAccent);
     o.end();
@@ -1617,25 +1611,25 @@ void App::sv_rand_explain(const std::string& output, const std::string& from) {
     for (const SvConflict& c : cs) {
         SvAct a;
         a.file = c.file, a.line = c.line;
-        const std::string* root = panel_root();
-        if (!a.file.empty() && root) a.file = source_of(a.file, *root, *root, hdl_project_list().get());
+        const std::string* root = core_.open_folder();
+        if (!a.file.empty() && root) a.file = source_of(a.file, *root, *root, core_.hdl_project_list().get());
         o.put("  " + pad(c.name.empty() ? std::string("?") : c.name, 16), kStError);
         o.put(c.text, kStMuted);
         if (!c.file.empty()) o.put("   " + leaf(c.file) + ":" + std::to_string(c.line), kStMuted);
         o.end(a);
     }
-    sv_fill(*d, o, 0);
+    fill(*d, o, 0);
 }
 
 // ---------------------------------------------------------------- registers
 
-void App::sv_regs_pick() {
-    if (pane_->doc && !pane_->doc->ed.path.empty()) {
-        const std::string p = full_path(pane_->doc->ed.path);
-        if (p.ends_with(".rdl") || p.ends_with(".xml") || p.ends_with(".ipxact")) return sv_regs_open(p);
+void SvFeature::regs_pick() {
+    if (core_.front_doc() && !core_.front_doc()->ed.path.empty()) {
+        const std::string p = full_path(core_.front_doc()->ed.path);
+        if (p.ends_with(".rdl") || p.ends_with(".xml") || p.ends_with(".ipxact")) return regs_open(p);
     }
-    const std::string* root = panel_root();
-    if (!root) return notify("No project folder open", 1);
+    const std::string* root = core_.open_folder();
+    if (!root) return core_.notify("No project folder open", 1);
     std::vector<std::string> files;
     for (const std::string& f : files_under(*root, {".rdl", ".xml", ".ipxact"}, 6, 4000)) {
         if (f.ends_with(".rdl")) {
@@ -1645,20 +1639,20 @@ void App::sv_regs_pick() {
         std::string head;
         if (fs_read(f, &head, 4096) && (head.find("ipxact") != std::string::npos || head.find("spirit") != std::string::npos)) files.push_back(f);
     }
-    if (files.empty()) return notify("No register map in the project (a SystemRDL .rdl, or an IP-XACT .xml)", 1);
+    if (files.empty()) return core_.notify("No register map in the project (a SystemRDL .rdl, or an IP-XACT .xml)", 1);
     std::vector<std::string> items;
     for (const std::string& f : files) items.push_back(f.substr(root->size() + 1));
-    find_choose_item("Open the register map", items, [this, files](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < files.size()) sv_regs_open(files[static_cast<size_t>(i)]);
+    core_.choose("Open the register map", items, [this, files](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < files.size()) regs_open(files[static_cast<size_t>(i)]);
     });
 }
 
-void App::sv_regs_open(const std::string& path) {
+void SvFeature::regs_open(const std::string& path) {
     std::string text, why;
-    if (!hdl_text(path, &text) && !fs_read(path, &text, 64u << 20)) return notify("Could not read " + path, 1);
+    if (!core_.hdl_text(path, &text) && !fs_read(path, &text, 64u << 20)) return core_.notify("Could not read " + path, 1);
     RegMap m;
-    if (!reg_read(path, text, &m, &why)) return notify(leaf(path) + ": " + why, 1);
-    Doc* d = sv_tab("Registers: " + (m.name.empty() ? leaf(path) : m.name), kSvRegs);
+    if (!reg_read(path, text, &m, &why)) return core_.notify(leaf(path) + ": " + why, 1);
+    Doc* d = show_tab("Registers: " + (m.name.empty() ? leaf(path) : m.name), kSvRegs);
     d->sv->map = m;
     d->sv->path = path;
     SvOut o;
@@ -1694,36 +1688,34 @@ void App::sv_regs_open(const std::string& path) {
             }
         }
     }
-    sv_fill(*d, o);
+    fill(*d, o);
 }
 
-void App::sv_regs_write(bool header) {
-    Doc* d = svui_ && svui_->tab_ids[kSvRegs] ? find_doc(svui_->tab_ids[kSvRegs]) : nullptr;
-    if (!d || !d->sv || d->sv->map.blocks.empty()) return notify("No register map open: \"Open a register map…\" first", 1);
+void SvFeature::regs_write(bool header) {
+    Doc* d = svui_ && svui_->tab_ids[kSvRegs] ? core_.find_doc(svui_->tab_ids[kSvRegs]) : nullptr;
+    if (!d || !d->sv || d->sv->map.blocks.empty()) return core_.notify("No register map open: \"Open a register map…\" first", 1);
     const RegMap& m = d->sv->map;
     std::string base = d->sv->path;
     base = base.substr(0, base.find_last_of('.'));
     const std::string name = m.name.empty() ? leaf(base) : m.name;
     const std::string out = folder(d->sv->path) + "/" + (header ? name + "_regs.h" : name + "_ral_pkg.sv");
     std::string err;
-    if (!fs_write(out, header ? reg_c_header(m) : reg_sv_package(m), &err)) return notify("Could not write " + out + ": " + err, 1);
-    notify("Wrote " + leaf(out));
-    open_path(out.c_str());
+    if (!fs_write(out, header ? reg_c_header(m) : reg_sv_package(m), &err)) return core_.notify("Could not write " + out + ": " + err, 1);
+    core_.notify("Wrote " + leaf(out));
+    core_.open_file(out.c_str());
 }
 
 // ---------------------------------------------------------------- X traced back
 
-void App::sv_xtrace() {
-    Pane* wp = nullptr;
-    size_t wt = 0;
-    WaveView* v = hdl_wave(&wp, &wt);
-    if (!v) return notify("No wave tab open", 1);
+void SvFeature::xtrace() {
+    WaveView* v = core_.wave_in_use(nullptr);
+    if (!v) return core_.notify("No wave tab open", 1);
     const i64 chosen = WaveTabs::chosen_var(*v);
-    if (chosen < 0) return notify("Choose the signal that is X in the wave tab first", 1);
+    if (chosen < 0) return core_.notify("Choose the signal that is X in the wave tab first", 1);
     const std::vector<std::string> paths = WaveTabs::var_paths(*v);
     if (static_cast<size_t>(chosen) >= paths.size()) return;
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix) return notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
+    if (!ix) return core_.notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
     std::map<std::string, u32> by_path;
     for (size_t i = 0; i < paths.size(); ++i) by_path.emplace(paths[i], static_cast<u32>(i));
     auto value = [&](const std::string& p, std::string* bits) {
@@ -1732,11 +1724,11 @@ void App::sv_xtrace() {
         if (it == by_path.end()) return false;
         return WaveTabs::bits_at_cursor(*v, it->second, bits);
     };
-    auto read = [this](const std::string& f, std::string* t) { return hdl_text(f, t); };
+    auto read = [this](const std::string& f, std::string* t) { return core_.hdl_text(f, t); };
     std::string start = paths[static_cast<size_t>(chosen)];
     if (start.starts_with("TOP.")) start.erase(0, 4);
     const std::vector<XStep> steps = x_trace(*ix, read, value, start);
-    Doc* d = sv_tab("Where the X comes from", kSvXTrace);
+    Doc* d = show_tab("Where the X comes from", kSvXTrace);
     SvOut o;
     o.put("From " + start, kStAccent);
     o.put("  \xC2\xB7 at the waves' cursor, each step the signal its driver reads that is X or Z too", kStMuted);
@@ -1754,7 +1746,7 @@ void App::sv_xtrace() {
         o.end(a);
         if (!s.why.empty()) o.put("    " + s.why, i + 1 == steps.size() ? kStError : kStMuted), o.end(a);
     }
-    sv_fill(*d, o, static_cast<i64>(std::max<size_t>(2, o.acts.size()) - 1));
+    fill(*d, o, static_cast<i64>(std::max<size_t>(2, o.acts.size()) - 1));
 }
 
 // ---------------------------------------------------------------- why a value
@@ -1774,20 +1766,18 @@ std::string why_shown(const std::string& bits) {
 
 }  // namespace
 
-void App::sv_why(const std::string& path_in, i64 at) {
-    Pane* wp = nullptr;
-    size_t wt = 0;
-    WaveView* v = hdl_wave(&wp, &wt);
-    if (!v) return notify("No wave tab open", 1);
+void SvFeature::why_failed(const std::string& path_in, i64 at) {
+    WaveView* v = core_.wave_in_use(nullptr);
+    if (!v) return core_.notify("No wave tab open", 1);
     const std::vector<std::string> paths = WaveTabs::var_paths(*v);
     std::string path = path_in;
     if (path.empty()) {
         const i64 chosen = WaveTabs::chosen_var(*v);
-        if (chosen < 0 || static_cast<size_t>(chosen) >= paths.size()) return notify("Choose the signal in the wave tab first", 1);
+        if (chosen < 0 || static_cast<size_t>(chosen) >= paths.size()) return core_.notify("Choose the signal in the wave tab first", 1);
         path = paths[static_cast<size_t>(chosen)];
     }
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix) return notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
+    if (!ix) return core_.notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
     std::map<std::string, u32> by_path;
     for (size_t i = 0; i < paths.size(); ++i) {
         by_path.emplace(paths[i], static_cast<u32>(i));
@@ -1799,12 +1789,12 @@ void App::sv_why(const std::string& path_in, i64 at) {
         if (it == by_path.end()) return false;
         return WaveTabs::bits_at(*v, it->second, t, bits, since);
     };
-    auto read = [this](const std::string& f, std::string* t) { return hdl_text(f, t); };
+    auto read = [this](const std::string& f, std::string* t) { return core_.hdl_text(f, t); };
     if (path.starts_with("TOP.")) path.erase(0, 4);
     if (const size_t b = path.find('['); b != std::string::npos && path.back() == ']') path.resize(b);
     const u64 t = at >= 0 ? static_cast<u64>(at) : WaveTabs::cursor_time(*v);
     const WhyValue y = why_value(*ix, read, value, path, t);
-    Doc* d = sv_tab("Why " + path.substr(path.rfind('.') + 1), kSvWhy);
+    Doc* d = show_tab("Why " + path.substr(path.rfind('.') + 1), kSvWhy);
     SvTab& tab = *d->sv;
     tab.why_path = path, tab.why_at = static_cast<i64>(t);
     SvOut o;
@@ -1872,7 +1862,7 @@ void App::sv_why(const std::string& path_in, i64 at) {
             o.end(a);
         }
     }
-    sv_fill(*d, o, -1);
+    fill(*d, o, -1);
 }
 
 // ---------------------------------------------------------------- valid/ready, a pipeline, a counterexample
@@ -1887,15 +1877,13 @@ std::string percent(u64 n, u64 of) {
 
 }  // namespace
 
-void App::sv_flow() {
-    Pane* wp = nullptr;
-    size_t wt = 0;
-    WaveView* v = hdl_wave(&wp, &wt);
-    if (!v) return notify("No wave tab open", 1);
+void SvFeature::flow() {
+    WaveView* v = core_.wave_in_use(nullptr);
+    if (!v) return core_.notify("No wave tab open", 1);
     const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
     std::shared_lock lock(w->mu);
     const std::vector<WaveHandshake> hs = wave_handshakes(*w);
-    if (hs.empty()) return notify("No handshakes in the dump: no *valid with a *ready beside it", 1);
+    if (hs.empty()) return core_.notify("No handshakes in the dump: no *valid with a *ready beside it", 1);
     const auto [t0, t1] = WaveTabs::stretch(*v);
     struct Row {
         const WaveHandshake* h;
@@ -1911,8 +1899,8 @@ void App::sv_flow() {
         if (!edges.contains(c)) edges[c] = wave_edges(*w, static_cast<u32>(c));
         rows.push_back({&h, wave_flow(*w, h, edges[c], t0, t1), w->path(static_cast<u32>(c))});
     }
-    if (rows.empty()) return notify("No clock in the dump for its handshakes (a signal named clk)", 1);
-    Doc* d = sv_tab("Valid/ready throughput", kSvFlow);
+    if (rows.empty()) return core_.notify("No clock in the dump for its handshakes (a signal named clk)", 1);
+    Doc* d = show_tab("Valid/ready throughput", kSvFlow);
     SvOut o;
     o.put("Valid/ready throughput", kStAccent);
     o.put("  \xC2\xB7 " + std::to_string(rows.size()) + (rows.size() == 1 ? " handshake" : " handshakes") + ", " + w->time_text(t0) + " to " + w->time_text(t1), kStMuted);
@@ -1955,19 +1943,17 @@ void App::sv_flow() {
               kStMuted);
         o.end();
     }
-    sv_fill(*d, o, -1);
+    fill(*d, o, -1);
 }
 
-void App::sv_pipeline() {
-    Pane* wp = nullptr;
-    size_t wt = 0;
-    WaveView* v = hdl_wave(&wp, &wt);
-    if (!v) return notify("No wave tab open", 1);
+void SvFeature::pipeline() {
+    WaveView* v = core_.wave_in_use(nullptr);
+    if (!v) return core_.notify("No wave tab open", 1);
     const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
     // The stages, as .blit/pipeline.txt names them (beside the dump, else in the project).
     const std::string dump = WaveTabs::path(*v);
     const std::string here = dump.substr(0, dump.rfind('/') == std::string::npos ? 0 : dump.rfind('/'));
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     std::string spec_path = here + "/.blit/pipeline.txt", text;
     if (!fs_read(spec_path, &text) && root) {
         spec_path = *root + "/.blit/pipeline.txt";
@@ -1993,21 +1979,21 @@ void App::sv_pipeline() {
             if (const i64 c = wave_clock_near(*w, {}); c >= 0) guess += "clock " + w->path(static_cast<u32>(c)) + "\n";
         }
         std::string err;
-        if (!fs_mkdirs(spec_path.substr(0, spec_path.rfind('/')), &err) || !fs_write(spec_path, guess, &err)) return notify("Could not write " + spec_path + ": " + err, 1);
-        open_path(spec_path.c_str());
-        return notify("Name the pipeline's stages in .blit/pipeline.txt (one guessed from the dump), then show the diagram again");
+        if (!fs_mkdirs(spec_path.substr(0, spec_path.rfind('/')), &err) || !fs_write(spec_path, guess, &err)) return core_.notify("Could not write " + spec_path + ": " + err, 1);
+        core_.open_file(spec_path.c_str());
+        return core_.notify("Name the pipeline's stages in .blit/pipeline.txt (one guessed from the dump), then show the diagram again");
     }
     WavePipeSpec spec;
     std::string why;
     WavePipe p;
     {
         std::shared_lock lock(w->mu);
-        if (!wave_pipe_spec(*w, text, &spec, &why)) return notify(".blit/pipeline.txt: " + why, 1);
+        if (!wave_pipe_spec(*w, text, &spec, &why)) return core_.notify(".blit/pipeline.txt: " + why, 1);
         const auto [t0, t1] = WaveTabs::stretch(*v);
         p = wave_pipe(*w, spec, t0, t1);
     }
-    if (p.insns.empty()) return notify("No stage was ever valid at a clock edge", 1);
-    Doc* d = sv_tab("Pipeline", kSvPipe);
+    if (p.insns.empty()) return core_.notify("No stage was ever valid at a clock edge", 1);
+    Doc* d = show_tab("Pipeline", kSvPipe);
     SvTab& tab = *d->sv;
     tab.col_times = p.times;
     tab.kanata = wave_pipe_kanata(p, spec);
@@ -2060,22 +2046,20 @@ void App::sv_pipeline() {
     o.end();
     o.put("  a capital: the cycle it entered the stage; lower case: it stayed (a stall)", kStMuted);
     o.end();
-    sv_fill(*d, o, -1);
+    fill(*d, o, -1);
 }
 
-void App::sv_explain(const std::string& given) {
-    Pane* wp = nullptr;
-    size_t wt = 0;
-    WaveView* v = hdl_wave(&wp, &wt);
-    if (!v) return notify("No wave tab open", 1);
+void SvFeature::explain(const std::string& given) {
+    WaveView* v = core_.wave_in_use(nullptr);
+    if (!v) return core_.notify("No wave tab open", 1);
     const std::string dump = WaveTabs::path(*v);
     std::string text = given, block_clock, where;
     bool comb = false;
     if (text.empty()) {
         const auto it = cex_props_.find(dump);
         if (it == cex_props_.end()) {
-            find_choose(kFindInput, "The failed assertion: file:line, or the property (req |-> ##2 ack)", {}, [this](const std::string& s) {
-                if (!s.empty()) sv_explain(s);
+            core_.ask("The failed assertion: file:line, or the property (req |-> ##2 ack)", {}, [this](const std::string& s) {
+                if (!s.empty()) explain(s);
             });
             return;
         }
@@ -2085,14 +2069,14 @@ void App::sv_explain(const std::string& given) {
     if (const size_t c = text.rfind(':'); c != std::string::npos && c + 1 < text.size() && std::all_of(text.begin() + static_cast<std::ptrdiff_t>(c) + 1, text.end(), [](char x) { return std::isdigit(static_cast<unsigned char>(x)); })) {
         std::string src;
         const std::string file = text.substr(0, c);
-        if (!hdl_text(file, &src) && !fs_read(file, &src)) return notify("Could not read " + file, 1);
+        if (!core_.hdl_text(file, &src) && !fs_read(file, &src)) return core_.notify("Could not read " + file, 1);
         where = file.substr(file.rfind('/') + 1) + ":" + text.substr(c + 1);
         text = wave_property_at(src, static_cast<u32>(std::atoi(text.c_str() + c + 1)), &block_clock, &comb);
-        if (text.empty()) return notify("No assertion at " + where, 1);
+        if (text.empty()) return core_.notify("No assertion at " + where, 1);
     }
     WaveProperty prop;
     std::string why;
-    if (!wave_property(text, &prop, &why)) return notify(why, 1);
+    if (!wave_property(text, &prop, &why)) return core_.notify(why, 1);
     if (prop.clock.empty() && !block_clock.empty()) {
         prop.edge = block_clock.starts_with("negedge") ? -1 : 1;
         prop.clock = block_clock.substr(8);
@@ -2105,7 +2089,7 @@ void App::sv_explain(const std::string& given) {
         const u64 cursor = WaveTabs::cursor_time(*v);
         ex = wave_explain(*w, prop, {}, cursor ? cursor : w->end);  // (no cursor placed: the whole run)
     }
-    Doc* d = sv_tab("Why the assertion failed", kSvExplain);
+    Doc* d = show_tab("Why the assertion failed", kSvExplain);
     SvOut o;
     o.put("Why it failed", kStAccent);
     o.put("  \xC2\xB7 " + (where.empty() ? std::string("the property given") : where) + (ex.failed ? ", its attempt from cycle " + std::to_string(ex.from) + " (" + w->time_text(ex.from_time) + ") to cycle " + std::to_string(ex.to) + " (" + w->time_text(ex.to_time) + ")" : std::string()), kStMuted);
@@ -2129,43 +2113,43 @@ void App::sv_explain(const std::string& given) {
     }
     if (!ex.why.empty()) o.put("  " + ex.why, ex.failed ? kStWarn : kStError), o.end();
     if (!flags.empty()) WaveTabs::set_flags(*v, flags);
-    sv_fill(*d, o, -1);
+    fill(*d, o, -1);
 }
 
 // ---------------------------------------------------------------- keys
 
-bool App::sv_key(const SDL_KeyboardEvent& k) {
-    Doc* d = pane_->doc;
+bool SvFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* d = core_.front_doc();
     if (!d || !d->sv || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
+    if (!core_.view_keys()) return false;
     SvTab& t = *d->sv;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     const SvAct* a = line < t.acts.size() ? &t.acts[line] : nullptr;
     auto took = [&] {
-        term_drop_text_ = true;
-        dirty_ = true;
+        core_.key_taken();
+        core_.redraw();
         return true;
     };
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     auto go_source = [&](const SvAct& act) {
-        if (act.file.empty() || !act.line) return notify("This line names no place in a source");
+        if (act.file.empty() || !act.line) return core_.notify("This line names no place in a source");
         std::string f = act.file;
-        if (fs_kind(f) != 1) f = source_of(f, folder(t.path), root ? *root : std::string(), hdl_project_list().get());
-        if (f.empty()) return notify("No " + act.file + " here", 1);
-        go_to_place(f, act.line, 0);
+        if (fs_kind(f) != 1) f = source_of(f, folder(t.path), root ? *root : std::string(), core_.hdl_project_list().get());
+        if (f.empty()) return core_.notify("No " + act.file + " here", 1);
+        core_.go_to(f, act.line, 0);
     };
     auto go_time = [&](const SvAct& act) {
-        if (act.time.empty()) return notify("This line has no time");
+        if (act.time.empty()) return core_.notify("This line has no time");
         TextPlace tp;
         if (!place_in_text(act.time, 0, &tp, true) || !tp.time) {
             char* end = nullptr;
             const unsigned long long n = std::strtoull(act.time.c_str(), &end, 10);
-            if (end == act.time.c_str()) return notify("Not a time: " + act.time, 1);
+            if (end == act.time.c_str()) return core_.notify("Not a time: " + act.time, 1);
             tp = {};
             tp.time = true, tp.digits = n;
         }
-        if (!wave_go_time(tp)) notify("No wave tab open, or " + act.time + " is not in its dump", 1);
+        if (!core_.wave_go_time(tp)) core_.notify("No wave tab open, or " + act.time + " is not in its dump", 1);
     };
     const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
     switch (t.kind) {
@@ -2175,29 +2159,29 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
             const RegressJob* j = a && a->job >= 0 && static_cast<size_t>(a->job) < run.jobs.size() ? &run.jobs[static_cast<size_t>(a->job)] : nullptr;
             if (enter) {
                 if (!j) return took();
-                if (fs_kind(j->log) != 1) return notify("No log for " + j->id + (j->state == JobState::kWaiting ? ": it has not run" : "")), took();
-                sv_log_open(j->log, "Log: " + j->id, j->error_line);  // (at its first error's line)
+                if (fs_kind(j->log) != 1) return core_.notify("No log for " + j->id + (j->state == JobState::kWaiting ? ": it has not run" : "")), took();
+                log_open(j->log, "Log: " + j->id, j->error_line);  // (at its first error's line)
                 return took();
             }
             if (t.kind != kSvRegress) return false;
             if (k.key == SDLK_R && !shift) {  // (the job again, in the output terminal, exactly)
                 if (!j || !root) return took();
-                const SimConfigs* cs = sv_configs(*root, nullptr);
+                const SimConfigs* cs = configs(*root, nullptr);
                 const SimConfig* c = cs ? sim_config_find(*cs, j->config) : nullptr;
-                if (!c) return notify("No configuration " + j->config, 1), took();
+                if (!c) return core_.notify("No configuration " + j->config, 1), took();
                 SimRun run2;
                 run2.test = j->test, run2.seed = j->seed, run2.plusargs = j->plusargs;
                 const std::string dir = build_dir(*root, c->name);
                 const FileList fl = sim_config_list(*c, *root, here_io());
                 const std::string flat = write_flat(*root, *c, fl);
                 const std::string compile = sim_compile_command(*c, fl, flat, dir);
-                SvUi& u = sv_ui();
+                SvUi& u = ui();
                 u.run_log = dir + "/last.log";
                 u.waves_for(*c, dir);
                 u.run_name = j->id;
                 const std::string status = dir + "/last.status";
                 const std::string body = (compile.empty() ? std::string() : compile + " && ") + sim_run_command(*c, flat, dir, run2);
-                u.run_term = build_command(*root, "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")",
+                u.run_term = core_.term_run(*root, "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")",
                                            "Simulation: " + j->id);
                 return took();
             }
@@ -2205,17 +2189,17 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                 std::vector<RegressJob> again;
                 for (const RegressJob& x : run.jobs)
                     if (x.state == JobState::kFailed) again.push_back(x);
-                if (again.empty()) return notify("No job failed"), took();
+                if (again.empty()) return core_.notify("No job failed"), took();
                 const u32 workers = svui_ && svui_->reg ? svui_->reg->workers : 0;
                 const u32 timeout = svui_ && svui_->reg ? svui_->reg->timeout : 0;
                 const std::string submit = svui_ && svui_->reg ? svui_->reg->submit : std::string();
-                sv_regress_jobs(std::move(again), run.name + " (failed again)", run.file, workers, timeout, submit);
+                regress_launch(std::move(again), run.name + " (failed again)", run.file, workers, timeout, submit);
                 return took();
             }
-            if (k.key == SDLK_S && !shift) return sv_regress_stop(), took();
+            if (k.key == SDLK_S && !shift) return regress_stop(), took();
             if (k.key == SDLK_F && !shift) {
                 t.failed_only = !t.failed_only;
-                sv_regress_fill();
+                regress_fill();
                 return took();
             }
             if (k.key == SDLK_C && !shift) {
@@ -2226,15 +2210,15 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                 std::ranges::reverse(runs);
                 std::erase_if(runs, [&](const std::string& p) { return svui_ && svui_->reg && p == svui_->reg->json && t.live; });
                 std::erase(runs, t.kept);
-                if (runs.empty()) return notify("No other kept run to compare with"), took();
+                if (runs.empty()) return core_.notify("No other kept run to compare with"), took();
                 for (const std::string& p : runs) {
                     std::string text;
                     RegressRun r;
                     if (fs_read(p, &text, 16u << 20) && regress_run_read(text, &r)) items.push_back(r.started + "  " + r.name);
                     else items.push_back(leaf(p));
                 }
-                find_choose_item("Compare with the run", items, [this, runs](int i) {
-                    if (i >= 0 && static_cast<size_t>(i) < runs.size()) sv_regress_compare(runs[static_cast<size_t>(i)]);
+                core_.choose("Compare with the run", items, [this, runs](int i) {
+                    if (i >= 0 && static_cast<size_t>(i) < runs.size()) regress_compare_with(runs[static_cast<size_t>(i)]);
                 });
                 return took();
             }
@@ -2245,7 +2229,7 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             if (k.key == SDLK_V && !shift) {
                 t.least = t.least == LogSev::kNone ? LogSev::kInfo : t.least == LogSev::kInfo ? LogSev::kWarning : t.least == LogSev::kWarning ? LogSev::kError : LogSev::kNone;
-                sv_log_fill(*d);
+                log_fill(*d);
                 return took();
             }
             if ((k.key == SDLK_C || k.key == SDLK_I) && !shift) {
@@ -2256,38 +2240,38 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                     const std::string& v = comp ? l.component : l.id;
                     if (!v.empty() && seen.insert(v).second) items.push_back(v);
                 }
-                if (items.size() == 1) return notify(comp ? "No UVM components in the log" : "No UVM ids in the log"), took();
+                if (items.size() == 1) return core_.notify(comp ? "No UVM components in the log" : "No UVM ids in the log"), took();
                 const u64 id = d->id;
-                find_choose_item(comp ? "Only the component" : "Only the id", items, [this, id, items, comp](int i) {
-                    Doc* dd = find_doc(id);
+                core_.choose(comp ? "Only the component" : "Only the id", items, [this, id, items, comp](int i) {
+                    Doc* dd = core_.find_doc(id);
                     if (!dd || !dd->sv || i < 0) return;
                     (comp ? dd->sv->component : dd->sv->id) = i == 0 ? std::string() : items[static_cast<size_t>(i)];
-                    sv_log_fill(*dd);
+                    log_fill(*dd);
                 });
                 return took();
             }
             if (k.key == SDLK_F && shift) {
                 t.least = LogSev::kNone, t.component.clear(), t.id.clear();
-                sv_log_fill(*d);
+                log_fill(*d);
                 return took();
             }
             if (k.key == SDLK_D && !shift) {
                 const std::string a2 = t.path;
-                find_choose(kFindOpen, "Compare " + leaf(a2) + " (times and seeds masked) with", folder(a2) + "/", [this, a2](const std::string& chosen) {
-                    if (!chosen.empty()) sv_log_diff(a2, full_path(chosen));
+                core_.ask_file("Compare " + leaf(a2) + " (times and seeds masked) with", folder(a2) + "/", [this, a2](const std::string& chosen) {
+                    if (!chosen.empty()) log_diff(a2, full_path(chosen));
                 });
                 return took();
             }
             if (k.key == SDLK_A && !shift) {
                 std::string text;
                 for (const std::string& l : t.lines) text += l + "\n";
-                sv_asserts_show(text, leaf(t.path));
+                asserts_show(text, leaf(t.path));
                 return took();
             }
             if (k.key == SDLK_X && !shift) {
                 std::string text;
                 for (const std::string& l : t.lines) text += l + "\n";
-                sv_rand_explain(text, leaf(t.path));
+                rand_explain(text, leaf(t.path));
                 return took();
             }
             return false;
@@ -2299,13 +2283,13 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
         case kSvCov:
             if (enter) return a ? (go_source(*a), took()) : took();
             if (k.key == SDLK_X && !shift) {
-                if (a && a->group >= 0 && a->point >= 0) sv_cov_cross(static_cast<size_t>(a->group), static_cast<size_t>(a->point));
+                if (a && a->group >= 0 && a->point >= 0) cov_cross(static_cast<size_t>(a->group), static_cast<size_t>(a->point));
                 return took();
             }
             return false;
         case kSvRand:
             if (enter) return a ? (go_source(*a), took()) : took();
-            if (k.key == SDLK_P && !shift) return sv_rand_preview(d->id), took();
+            if (k.key == SDLK_P && !shift) return rand_preview(d->id), took();
             return false;
         case kSvWhy:
             if (enter) {
@@ -2313,20 +2297,20 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                 if (!a->path.empty()) {
                     t.trail.emplace_back(t.why_path, t.why_at);
                     const std::vector<std::pair<std::string, i64>> trail = t.trail;
-                    sv_why(a->path, a->at);
-                    if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
+                    why_failed(a->path, a->at);
+                    if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? core_.find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
                     return took();
                 }
                 return go_source(*a), took();
             }
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             if (k.key == SDLK_B && !shift) {
-                if (t.trail.empty()) return notify("Nothing before this"), took();
+                if (t.trail.empty()) return core_.notify("Nothing before this"), took();
                 std::vector<std::pair<std::string, i64>> trail = t.trail;
                 const auto back = trail.back();
                 trail.pop_back();
-                sv_why(back.first, back.second);
-                if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
+                why_failed(back.first, back.second);
+                if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? core_.find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
                 return took();
             }
             return false;
@@ -2347,22 +2331,22 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
             }
             if (k.key == SDLK_K && !shift) {
                 std::string err;
-                if (!fs_write(t.kanata_path, t.kanata, &err)) return notify("Could not write " + t.kanata_path + ": " + err, 1), took();
-                notify("Wrote " + leaf(t.kanata_path) + ": open it in Konata");
+                if (!fs_write(t.kanata_path, t.kanata, &err)) return core_.notify("Could not write " + t.kanata_path + ": " + err, 1), took();
+                core_.notify("Wrote " + leaf(t.kanata_path) + ": open it in Konata");
                 return took();
             }
             return false;
         case kSvExplain:
             if (enter) return a ? (go_time(*a), took()) : took();
             if (k.key == SDLK_W && !shift) {
-                if (a && !a->path.empty()) sv_why(a->path, a->at);
+                if (a && !a->path.empty()) why_failed(a->path, a->at);
                 return took();
             }
             return false;
         case kSvRegs:
             if (enter) return a ? (go_source(*a), took()) : took();
-            if (k.key == SDLK_S && !shift) return sv_regs_write(false), took();
-            if (k.key == SDLK_H && !shift) return sv_regs_write(true), took();
+            if (k.key == SDLK_S && !shift) return regs_write(false), took();
+            if (k.key == SDLK_H && !shift) return regs_write(true), took();
             return false;
         default:
             if (enter) return a ? (go_source(*a), took()) : took();
@@ -2372,8 +2356,8 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
 
 // ---------------------------------------------------------------- the tests
 
-std::string App::sv_dump() {
-    Doc* d = pane_->doc;
+std::string SvFeature::dump_text() {
+    Doc* d = core_.front_doc();
     if (d && !d->sv && svui_) {  // (a source: the coverage after its lines, as last drawn)
         const auto it = svui_->notes.find(d->id);
         if (it == svui_->notes.end() || it->second.texts.empty()) return "no notes";
@@ -2397,7 +2381,7 @@ std::string App::sv_dump() {
     return out;
 }
 
-bool App::sv_busy() const {
+bool SvFeature::busy() const {
     if (!svui_) return false;
     if (svui_->reg && !svui_->reg->done) return true;
     if ((svui_->rand_engine && svui_->rand_engine->running()) || svui_->rand_pending) return true;

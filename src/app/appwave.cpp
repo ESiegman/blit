@@ -10,6 +10,8 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
 #include "appsim.hpp"
 #include "watch.hpp"
 #include "hdlindex.hpp"
@@ -31,10 +33,10 @@ struct App::Waves final : WaveTabs::Host {
     explicit Waves(App& a) : app(a), tabs(*this, *a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
-    void source_of(const std::string& path) override { app.hdl_go_path(path); }
-    void source_at(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
-    void drivers_of(const std::string& path) override { app.hdl_drivers_path(path); }
-    void why_of(const std::string& path) override { app.sv_why(path); }
+    void source_of(const std::string& path) override { app.hdl().hdl_go_path(path); }
+    void source_at(const std::string& path, const std::string& file, u32 line) override { app.hdl().hdl_go_path(path, file, line); }
+    void drivers_of(const std::string& path) override { app.hdl().hdl_drivers_path(path); }
+    void why_of(const std::string& path) override { app.sv().why_failed(path); }
     WaveTabs::Settings settings() override {
         return {static_cast<u64>(app.cfg_.timeline_max_mb) << 20, static_cast<u64>(app.cfg_.wave_remote_fetch_mb) << 20, app.cfg_.scroll_lines};
     }
@@ -74,7 +76,7 @@ struct App::Waves final : WaveTabs::Host {
     std::map<std::string, std::shared_ptr<const WaveEnum>> source_names(const Wave& w) override {
         std::map<std::string, std::shared_ptr<const WaveEnum>> out;
         if (w.vars.empty() || w.samples || !app.pane_ || !app.pane_->doc) return out;
-        const std::shared_ptr<const HdlIndex> ix = app.hdl_index_now();
+        const std::shared_ptr<const HdlIndex> ix = app.hdl().hdl_index_now();
         if (!ix || ix->modules.empty()) return out;
         std::map<std::pair<const HdlModule*, std::string>, std::shared_ptr<const WaveEnum>> made;
         for (u32 var = 0; var < w.vars.size(); ++var) {

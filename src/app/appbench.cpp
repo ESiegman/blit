@@ -18,6 +18,10 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -1628,14 +1632,14 @@ void App::run_script(const char* script) {
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
         } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
-            hdl_go_path(arg);
+            hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
-            std::fprintf(stderr, "%s\n", hdl_wave_marks_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().hdl_wave_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
-            if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+            if (!settle_until([&] { return hdl().schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
         } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn
             float x = 0, y = 0;
-            if (!schematic_node_at(arg, &x, &y)) {
+            if (!hdl().schematic_node_at(arg, &x, &y)) {
                 std::fprintf(stderr, "schematicclick: no node %s on show\n", arg.c_str());
             } else {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1646,7 +1650,7 @@ void App::run_script(const char* script) {
                 handle(e);
             }
         } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
-            std::fprintf(stderr, "%s\n", schematic_dump().c_str());
+            std::fprintf(stderr, "%s\n", hdl().schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
             const size_t at = arg.find('@');
             std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
@@ -1985,14 +1989,14 @@ void App::run_script(const char* script) {
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
-            sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
+            sv().why_failed(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
         } else if (verb == "explain") {  // explain:FILE:LINE or explain:PROPERTY, "Explain the failed assertion in the waves" of it
-            sv_explain(arg);
+            sv().explain(arg);
         } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
-            std::fprintf(stderr, "%s\n", sv_dump().c_str());
+            std::fprintf(stderr, "%s\n", sv().dump_text().c_str());
         } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after
-            settle_until([&] { return !sv_busy(); }, 60'000);
-            if (svui_) sv_regress_fill();
+            settle_until([&] { return !sv().busy(); }, 60'000);
+            if (sv().started()) sv().regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", system_log().dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
@@ -2187,16 +2191,16 @@ void App::run_script(const char* script) {
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
             if (!wave_until(arg)) std::fprintf(stderr, "waveuntil: %s never came\n", arg.c_str());
         } else if (verb == "tcldump") {  // the Tcl session's tool, whether it runs, and its tab's lines (an error's marked !, an object's @)
-            std::fprintf(stderr, "%s\n", tcl_dump().c_str());
+            std::fprintf(stderr, "%s\n", tcl().dump().c_str());
         } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
-            settle_until([&] { return !tcl_busy() && (arg.empty() || tcl_dump().find(arg) != std::string::npos); }, 20'000);
+            settle_until([&] { return !tcl().busy() && (arg.empty() || tcl().dump().find(arg) != std::string::npos); }, 20'000);
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
         } else if (verb == "pintabdump") {  // the Pins tab: its title and its lines
-            std::fprintf(stderr, "%s\n", pintab_dump().c_str());
+            std::fprintf(stderr, "%s\n", pins().pintab_dump().c_str());
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
-            settle_until([&] { return !pins_busy(); }, 180'000);
+            settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)

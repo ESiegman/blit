@@ -438,7 +438,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
-- `apphdl.cpp`: Verilog and SystemVerilog projects in the app (filelist.hpp)
+- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
 - `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
@@ -489,7 +489,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppdf.cpp`: The PDF tabs in the app (pdftabs.hpp has what they show and are asked)
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
-- `apppins.cpp`: The Pins tab (native-fpga.md 10, pins.hpp)
+- `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
 - `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
@@ -536,13 +536,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstart.cpp`: The start screen: what blit shows when it starts with no file to open.
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.
 - `appstudio.cpp`: The Pro Studio frame
-- `appsv.cpp`: SystemVerilog verification in the app.
+- `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
 - `apptable.cpp`: The table tabs in the app (tabletabs.hpp has what they show and are asked)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
-- `apptcl.cpp`: The Tcl console (native-fpga.md 8.2, 8.3)
+- `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and "Send the lines to the Tcl console" (apptcl.cpp)
 - `appterm.cpp`: Terminals in the editor
 - `apptest.cpp`: Testing: the side panel's Tests tab lists the project's tests (CTest's, so GoogleTest, Catch2 and doctest tests registered with it, and pytest's), found on a...
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)

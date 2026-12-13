@@ -18,6 +18,10 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "appfpgagen.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
@@ -799,23 +803,23 @@ void App::commands_create() {
     own("Restart the language server", {}, [this] { lsp_restart(); });
     own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
-    own("Show the schematic", {}, [this] { schematic_open(); });
-    own("Show the state machines", {}, [this] { schematic_open(true); });
-    own("Show the name at the cursor in the schematic", {}, [this] { schematic_here(); });
+    own("Show the schematic", {}, [this] { hdl().schematic_open(); });
+    own("Show the state machines", {}, [this] { hdl().schematic_open(true); });
+    own("Show the name at the cursor in the schematic", {}, [this] { hdl().schematic_here(); });
     own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); });
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
-    own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
-    own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl_blocks_show(); });
-    own("Show the clock domains and their crossings", {}, [this] { hdl_cdc_show(); });
-    own("Show the block design\xE2\x80\xA6", {}, [this] { bd_show(); });
-    own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
-    own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
+    own("Show the design hierarchy", {}, [this] { hdl().hdl_hierarchy(); });
+    own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl().hdl_blocks_show(); });
+    own("Show the clock domains and their crossings", {}, [this] { hdl().hdl_cdc_show(); });
+    own("Show the block design\xE2\x80\xA6", {}, [this] { hdl().bd_show(); });
+    own("Add the signal at the cursor to the waves", {}, [this] { hdl().hdl_wave_add_here(); });
+    own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl().hdl_drivers_here(); });
     // SystemVerilog verification (appsv.cpp).
-    own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv_config_pick(); });
-    own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
-    own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
-    own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
+    own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); });
+    own("Edit the simulation configurations", {}, [this] { sv().config_edit(); });
+    own("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); });
+    own("Profile the simulation (Verilator)", {}, [this] { sv().profile(); });
     own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_pkg().cores_show(); });
     own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
@@ -827,23 +831,23 @@ void App::commands_create() {
     own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_pkg().core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_pkg().deps_fetch(); });
-    own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
-    own("Stop the regression", {}, [this] { sv_regress_stop(); });
-    own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });
-    own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv_log_pick(); });
-    own("Show the assertions", {}, [this] { sv_asserts_here(); });
-    own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv_cov_pick(); });
-    own("Show the UVM class hierarchy", {}, [this] { sv_uvm_classes(); });
-    own("Show the UVM factory overrides", {}, [this] { sv_uvm_factory(); });
-    own("Trace uvm_config_db's sets and gets", {}, [this] { sv_uvm_config_db(); });
-    own("Show the UVM TLM connections", {}, [this] { sv_uvm_tlm(); });
-    own("Show the constraints of the class at the cursor", {}, [this] { sv_rand_here(); });
-    own("Open a register map\xE2\x80\xA6", {}, [this] { sv_regs_pick(); });
-    own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
-    own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
-    own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
-    own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv_why(); });
-    own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv_flow(); });
+    own("Run a regression\xE2\x80\xA6", {}, [this] { sv().regress_pick(); });
+    own("Stop the regression", {}, [this] { sv().regress_stop(); });
+    own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv().regress_runs(); });
+    own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv().log_pick(); });
+    own("Show the assertions", {}, [this] { sv().asserts_here(); });
+    own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv().cov_pick(); });
+    own("Show the UVM class hierarchy", {}, [this] { sv().uvm_classes(); });
+    own("Show the UVM factory overrides", {}, [this] { sv().uvm_factory(); });
+    own("Trace uvm_config_db's sets and gets", {}, [this] { sv().uvm_config_db(); });
+    own("Show the UVM TLM connections", {}, [this] { sv().uvm_tlm(); });
+    own("Show the constraints of the class at the cursor", {}, [this] { sv().rand_here(); });
+    own("Open a register map\xE2\x80\xA6", {}, [this] { sv().regs_pick(); });
+    own("Write the register map as a UVM package", {}, [this] { sv().regs_write(false); });
+    own("Write the register map as a C header", {}, [this] { sv().regs_write(true); });
+    own("Trace the X at the waves' cursor back", {}, [this] { sv().xtrace(); });
+    own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv().why_failed(); });
+    own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv().flow(); });
     own("Show the files that change together", {}, [this] { arch_coupling_show(); });
     own("Show the dependency structure matrix", {}, [this] { arch_dsm_show(); });
     own("Check the architecture against its sketch", {}, [this] { arch_reflexion_show(); });
@@ -851,12 +855,12 @@ void App::commands_create() {
     own("Check the docs' code references", {}, [this] { arch_docs_check(); });
     own("Go to the decision record named here", {}, [this] { arch_adr_go(); });
     own("Show the code that cites this decision", {}, [this] { arch_adr_cited(); });
-    own("Show the pipeline diagram from the waves", {}, [this] { sv_pipeline(); });
-    own("Explain the failed assertion in the waves", {}, [this] { sv_explain(); });
-    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
-    own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
-    own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
-    own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
+    own("Show the pipeline diagram from the waves", {}, [this] { sv().pipeline(); });
+    own("Explain the failed assertion in the waves", {}, [this] { sv().explain(); });
+    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl().hdl_insert_instance(); });
+    own("Connect the instance's ports to same-named signals", {}, [this] { hdl().hdl_connect_ports(false); });
+    own("Add the instance's missing ports", {}, [this] { hdl().hdl_connect_ports(true); });
+    own("Go to the port's declaration in the RTL", {}, [this] { pins().xdc_goto_port(true); });
     own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_import_xpr(); });
     own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_clock_wizard(); });
     own("Regenerate the IP (.xci)", {}, [this] { fpga_gen().fpga_ip_regenerate(); });
@@ -1145,14 +1149,14 @@ void App::commands_create() {
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_runs().show_results(); });
     own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); });
-    own("Show the pins", {}, [this] { pins_show(); });
+    own("Show the pins", {}, [this] { pins().show(); });
     own("Show the ILA", {}, [this] { ila().show(); });
     own("Show the VIO probes", {}, [this] { ila().show(true); });
     own("Run the HLS C simulation", {}, [this] { hls().step(0); });
     own("Run HLS synthesis", {}, [this] { hls().step(1); });
     own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); });
     own("Show the HLS report", {}, [this] { hls().show(); });
-    own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
+    own("Read the part's pins from Vivado", {}, [this] { pins().from_vivado(); });
     own("Show the placed design", {}, [this] { fpga_runs().picture(false); });
     own("Show the routed design", {}, [this] { fpga_runs().picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
@@ -1195,10 +1199,10 @@ void App::commands_create() {
     own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
-    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
-    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
-    own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
-    own("End the Tcl session", {}, [this] { tcl_end(); });
+    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl().open(); });
+    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl().open_checkpoint(); });
+    own("Send the lines to the Tcl console", {}, [this] { tcl().send_lines(); });
+    own("End the Tcl session", {}, [this] { tcl().end(); });
     own("Explain the Vivado message", {}, [this] { fpga_msgs().explain(false); });
     own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); });
     own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); });

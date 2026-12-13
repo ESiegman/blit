@@ -20,10 +20,12 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "apphdl.hpp"
+#include "doc.hpp"
 #include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -36,7 +38,7 @@
 
 namespace blit {
 
-struct App::HdlCheckUi {
+struct HdlFeature::HdlCheckUi {
     std::map<std::string, u64> checks;  // blit's checks' heading, by file
     u64 ports = 0;                      // the instances' ports' heading
     u64 lint = 0;                       // the last lint run's heading (of a lint of the whole design)
@@ -159,7 +161,7 @@ std::vector<BuildProblem> lint_lines(const std::string& out, const std::string& 
 
 }  // namespace
 
-void App::hdl_source_check(const std::string& path) {
+void HdlFeature::hdl_source_check(const std::string& path) {
     const std::string full = full_path(path);
     if (full.empty()) return;
     const bool remote = is_remote(full);
@@ -171,23 +173,23 @@ void App::hdl_source_check(const std::string& path) {
     // (Its text: as it is in its tab, else from the disk, or as another machine's design was read there.)
     std::string text;
     bool have = false;
-    for (Doc* d : open_docs())
+    for (Doc* d : core_.open_docs())
         if ((d->ed.path == full || full_path(d->ed.path) == full) && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size()), have = true;
     if (!have) have = remote ? hdl_text(full, &text) : fs_read(full, &text, 16u << 20);
     const std::shared_ptr<const HdlIndex> ix = vhdl ? nullptr : hdl_index_now();
     // blit's own checks of the file's always blocks (Verilog's).
     if (!vhdl && have) {
         u64& id = u.checks[full];
-        if (!id) id = next_doc_id_++;
-        build_forget(id);
-        if (cfg_.hdl_checks) {
+        if (!id) id = core_.new_id();
+        core_.forget_problems(id);
+        if (core_.config().hdl_checks) {
             std::vector<BuildProblem> found;
             for (const HdlCheck& c : hdl_checks(text, ix.get())) {
                 BuildProblem b;
                 b.path = full, b.line = c.line, b.col = c.col, b.severity = 2, b.message = c.message, b.code = "blit";
                 found.push_back(std::move(b));
             }
-            if (!found.empty()) build_crashes(id, "Checks " + base_name(full), std::move(found));
+            if (!found.empty()) core_.build_crashes(id, "Checks " + base_name(full), std::move(found));
         }
     }
     // The design's instances against their modules' ports as they are now.
@@ -225,12 +227,12 @@ void App::hdl_source_check(const std::string& path) {
                         found.push_back(std::move(b));
                     }
             }
-        if (!u.ports) u.ports = next_doc_id_++;
-        build_forget(u.ports);
-        if (!found.empty()) build_crashes(u.ports, "Instances' ports", std::move(found));
+        if (!u.ports) u.ports = core_.new_id();
+        core_.forget_problems(u.ports);
+        if (!found.empty()) core_.build_crashes(u.ports, "Instances' ports", std::move(found));
     }
     // The lint, on a worker (another machine's run there).
-    std::string tool = cfg_.hdl_lint;
+    std::string tool = core_.config().hdl_lint;
     if (tool == "none") return;
     {
         std::lock_guard l(u.mu);
@@ -316,7 +318,7 @@ void App::hdl_source_check(const std::string& path) {
     });
 }
 
-void App::hdl_lint_done() {
+void HdlFeature::hdl_lint_done() {
     if (!hdlcheck_) return;
     HdlCheckUi& u = *hdlcheck_;
     std::string tool, why, again, file;
@@ -334,24 +336,24 @@ void App::hdl_lint_done() {
     // (A lint of one file at a time: that file's heading, the others' kept;
     // of the whole design: one heading, put in the last one's place.)
     u64& id = one_file ? u.lint_files[file] : u.lint;
-    if (!id) id = next_doc_id_++;
-    build_forget(id);
-    if (!why.empty()) notify(why, 1);
-    if (!found.empty()) build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
+    if (!id) id = core_.new_id();
+    core_.forget_problems(id);
+    if (!why.empty()) core_.notify(why, 1);
+    if (!found.empty()) core_.build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
     if (!again.empty()) hdl_source_check(again);
-    dirty_ = true;
+    core_.redraw();
 }
 
 // "Insert an instance of a module…": the design's modules to choose from;
 // the one chosen written at the cursor's line (on it, if it is blank;
 // else after it), named u_MODULE (with a number, if its module has one).
-void App::hdl_insert_instance() {
-    Doc* d = pane_->doc;
+void HdlFeature::hdl_insert_instance() {
+    Doc* d = core_.front_doc();
     const bool vhdl = d && vhdl_source_name(d->ed.path);
     if (!d || d->read_only || !(vhdl || d->ed.path.ends_with(".sv") || d->ed.path.ends_with(".v") || d->ed.path.ends_with(".svh") || d->ed.path.ends_with(".vh")))
-        return notify("Insert an instance in a Verilog, SystemVerilog or VHDL source", 1);
+        return core_.notify("Insert an instance in a Verilog, SystemVerilog or VHDL source", 1);
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return core_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;
     for (const auto& [name, m] : ix->modules) {
         std::string ports;
@@ -360,10 +362,9 @@ void App::hdl_insert_instance() {
         items.push_back(name + "  (" + ports + ")");
     }
     const u64 doc = d->id;
-    find_choose_item("Insert an instance of", std::move(items), [this, doc, names, ix, vhdl](int i) {
+    core_.choose("Insert an instance of", std::move(items), [this, doc, names, ix, vhdl](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        Pane* where = nullptr;
-        Doc* dd = find_doc(doc, &where);
+        Doc* dd = core_.find_doc(doc);
         if (!dd) return;
         const HdlModule& m = ix->modules.at(names[static_cast<size_t>(i)]);
         Editor& ed = dd->ed;
@@ -401,24 +402,19 @@ void App::hdl_insert_instance() {
         if (blank && to == ed.buf.size() && (to == 0 || ed.buf.text(to - 1, 1) != "\n")) put.pop_back();  // (the file's last line: no newline added after it)
         ed.replace(at, to, put);
         ed.move_to(at + (nl_before ? 1 : 0) + ind.size(), false);
-        if (where) {
-            Pane* const keep = pane_;
-            pane_ = where;
-            scroll_to_cursor();
-            pane_ = keep;
-        }
-        dirty_ = true;
+        core_.tab_cursor_shown(dd->id);
+        core_.redraw();
     });
 }
 
 // The instance at the cursor's ports that it leaves out, added at the end
 // of its port list: each by the signal of its name in the module it is in
 // (`.clk(clk)`), and (all) the others too, left open (`.irq()`).
-void App::hdl_connect_ports(bool all) {
-    Doc* d = pane_->doc;
+void HdlFeature::hdl_connect_ports(bool all) {
+    Doc* d = core_.front_doc();
     if (!d || d->read_only) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix) return notify("No Verilog or VHDL modules found", 1);
+    if (!ix) return core_.notify("No Verilog or VHDL modules found", 1);
     Editor& ed = d->ed;
     const std::string full = full_path(ed.path);
     const u32 line = static_cast<u32>(ed.buf.line_of(ed.cursor())) + 1;
@@ -427,16 +423,16 @@ void App::hdl_connect_ports(bool all) {
     for (const auto& [mn, m] : ix->modules)
         for (const HdlInstance& x : m.instances)
             if (x.at.file == full && x.start.line <= line && line <= x.close.line) outer = &m, in = &x;
-    if (!in) return notify("The cursor is in no instance of a module", 1);
+    if (!in) return core_.notify("The cursor is in no instance of a module", 1);
     const auto target = ix->modules.find(in->module);
-    if (target == ix->modules.end()) return notify(in->module + " is not among the design's sources", 1);
-    if (std::ranges::any_of(in->conns, [](const HdlConn& c) { return c.port.empty(); })) return notify(in->name + " connects its ports by position", 1);
-    if (in->wildcard) return notify(in->name + " connects the rest with .*", 1);
+    if (target == ix->modules.end()) return core_.notify(in->module + " is not among the design's sources", 1);
+    if (std::ranges::any_of(in->conns, [](const HdlConn& c) { return c.port.empty(); })) return core_.notify(in->name + " connects its ports by position", 1);
+    if (in->wildcard) return core_.notify(in->name + " connects the rest with .*", 1);
     std::vector<std::string> adds;
     std::string unwired;
     // (VHDL's: `clk => clk`, an output left out `irq => open`; Verilog's: `.clk(clk)`, `.irq()`)
     const bool vhdl = outer->vhdl;
-    if (vhdl && in->close.line == in->at.line && in->close.col == in->at.col) return notify(in->name + " has no port map to add to", 1);
+    if (vhdl && in->close.line == in->at.line && in->close.col == in->at.col) return core_.notify(in->name + " has no port map to add to", 1);
     for (const HdlPort& p : target->second.ports) {
         if (std::ranges::any_of(in->conns, [&](const HdlConn& c) { return c.port == p.name; })) continue;
         if (outer->signals.contains(p.name)) adds.push_back(vhdl ? p.name + " => " + p.name : "." + p.name + "(" + p.name + ")");
@@ -444,7 +440,7 @@ void App::hdl_connect_ports(bool all) {
         else unwired += (unwired.empty() ? "" : ", ") + p.name;
     }
     if (adds.empty())
-        return notify(unwired.empty() ? "Every port of " + in->name + " is connected" : "No signal in " + outer->name + " is named as " + in->name + "'s ports left out: " + unwired);
+        return core_.notify(unwired.empty() ? "Every port of " + in->name + " is connected" : "No signal in " + outer->name + " is named as " + in->name + "'s ports left out: " + unwired);
     auto offset = [&](const HdlPlace& p) { return std::min<u64>(ed.buf.line_start(p.line - 1) + (p.col ? p.col - 1 : 0), ed.buf.size()); };
     std::string put;
     u64 at = 0;
@@ -466,8 +462,8 @@ void App::hdl_connect_ports(bool all) {
         for (const std::string& a : adds) put += own ? ",\n" + text + a : ", " + a;
     }
     ed.replace(at, at, put);
-    notify(std::string(all ? "Added " : "Connected ") + std::to_string(adds.size()) + (adds.size() == 1 ? " port" : " ports") + " of " + in->name);
-    dirty_ = true;
+    core_.notify(std::string(all ? "Added " : "Connected ") + std::to_string(adds.size()) + (adds.size() == 1 ? " port" : " ports") + " of " + in->name);
+    core_.redraw();
 }
 
 }  // namespace blit

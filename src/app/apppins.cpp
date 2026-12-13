@@ -21,9 +21,12 @@
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <set>
 
-#include "app.hpp"
+#include "apppins.hpp"
+#include "doc.hpp"
+#include "grid.hpp"
 #include "lsp.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -81,7 +84,7 @@ struct PinCell {
     u32 col = 0;
 };
 
-struct App::PinsUi {
+struct PinsFeature::PinsUi {
     u64 doc = 0, problems_id = 0;
     std::string top, part, root;
     std::vector<std::string> files;  // the constraint files read
@@ -104,52 +107,48 @@ struct App::PinsUi {
     std::set<std::string> fetched;  // (the parts asked for this time blit runs: once each)
 };
 
-void App::pins_show() {
-    if (hdl_wait_far([this] { pins_show(); })) return;
+void PinsFeature::show() {
+    if (core_.hdl_wait_far([this] { show(); })) return;
     std::string why;
-    if (!pins_prepare(&why)) return notify(why, 1);
+    if (!prepare(&why)) return core_.notify(why, 1);
     PinsUi& u = *pinsui_;
-    if (u.doc && find_doc(u.doc)) {
-        Pane* p = nullptr;
-        size_t at = 0;
-        find_doc(u.doc, &p, &at);
-        focus_pane(p);
-        tab_show(at);
+    if (u.doc && core_.tab_open(u.doc)) {
+        core_.show_doc(u.doc);
     } else {
-        Doc* d = debug_tab(u.doc, "Pins");
+        Doc* d = core_.view_open(&u.doc, "Pins");
         d->no_numbers = true;
     }
-    pins_read_all();
-    if (u.package.empty() && !u.part.empty() && !u.fetched.contains(u.part)) pins_fetch(u.part);
-    pins_fill(-1);
+    read_all();
+    if (u.package.empty() && !u.part.empty() && !u.fetched.contains(u.part)) fetch(u.part);
+    fill(-1);
 }
 
 // A constraint file opened or saved (an .xdc, .sdc, .pcf...): the checks
 // made again, in the Problems tab (and the Pins tab, if it is open), as
 // "Show the pins" makes them. A working folder on this machine's alone
 // (another's are looked through when the Pins tab is shown).
-void App::pins_saved(const std::string& path) {
+void PinsFeature::saved(const std::string& path) {
     if (!pins_constraint_file(path)) return;
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     if (!root || is_remote(*root) || !full_path(path).starts_with(*root + "/")) return;
     std::string why;
-    if (!pins_prepare(&why)) return;
-    pins_read_all();
-    if (find_doc(pinsui_->doc)) pins_fill(-1);
+    if (!prepare(&why)) return;
+    read_all();
+    if (core_.tab_open(pinsui_->doc)) fill(-1);
 }
 
 // The top, the constraint files and the part, looked for under the
 // working folder. False (and why) where there is no design to check.
-bool App::pins_prepare(std::string* why) {
+bool PinsFeature::prepare(std::string* why) {
     if (!pinsui_) pinsui_ = std::make_shared<PinsUi>();
     PinsUi& u = *pinsui_;
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     if (!root) return *why = "Open a folder first", false;
     u.root = *root;
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
     if (!ix || ix->modules.empty()) return *why = "No Verilog sources found: no file list (files.f) in the working folder", false;
     std::string list;
-    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+    const std::shared_ptr<const FileList> fl = core_.hdl_project_list(&list);
     u.top = fl && !fl->top.empty() ? fl->top : !ix->tops.empty() ? ix->tops.front() : ix->modules.begin()->first;
     if (!ix->modules.contains(u.top)) return *why = "The top, " + u.top + ", is not in the sources", false;
     // (the constraint files, and the part, under the working folder)
@@ -229,7 +228,7 @@ static std::vector<std::pair<std::string, std::vector<std::pair<std::string, std
 
 // A 7-series part's package_pins.csv from prjxray-db, into blit's cache
 // (the part's own speed grade, or another's: the pins are the same).
-void App::pins_fetch(const std::string& part) {
+void PinsFeature::fetch(const std::string& part) {
     const std::vector<std::string> paths = pins_prjxray_paths(part);
     if (paths.empty() || !pinsui_) return;
     pinsui_->fetched.insert(part);
@@ -242,7 +241,7 @@ void App::pins_fetch(const std::string& part) {
     net_log("FPGA pin database", base + "/" + paths.front());
     std::string err;
     (void)fs_mkdirs(cache_dir() + "/parts", &err);  // (what is made in it says if this failed)
-    script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {
+    core_.script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {
         if (!pinsui_) return;
         pinsui_->fetching.clear();
         const size_t n = code == 0 ? pins_package_csv(out).size() : 0;
@@ -251,27 +250,27 @@ void App::pins_fetch(const std::string& part) {
             std::string last = errs;  // (curl's last word: the last speed grade's)
             while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
             last.erase(0, last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
-            notify("Could not fetch " + part + "'s pins from prjxray-db" + (last.empty() ? std::string() : ": " + last), 1);
+            core_.notify("Could not fetch " + part + "'s pins from prjxray-db" + (last.empty() ? std::string() : ": " + last), 1);
         } else if (!fs_write(cache_dir() + "/parts/" + part + ".csv", out, &why)) {
-            notify(why, 1);
+            core_.notify(why, 1);
         } else {
-            notify(part + ": " + std::to_string(n) + " pins, from prjxray-db");
+            core_.notify(part + ": " + std::to_string(n) + " pins, from prjxray-db");
         }
-        if (find_doc(pinsui_->doc)) {
-            pins_read_all();
-            pins_fill(-1);
+        if (core_.tab_open(pinsui_->doc)) {
+            read_all();
+            fill(-1);
         }
     });
 }
 
 // The constraints (an open file's text as it is in its tab) and the package read again; the rows and the checks made.
-void App::pins_read_all() {
+void PinsFeature::read_all() {
     PinsUi& u = *pinsui_;
     u.settings.clear();
     for (const std::string& f : u.files) {
         std::string text;
         bool open = false;
-        for (Doc* d : open_docs())
+        for (Doc* d : core_.open_docs())
             if (!d->loading && !d->ed.path.empty() && full_path(d->ed.path) == f) text = d->ed.buf.text(0, d->ed.buf.size()), open = true;
         if (!open && !fs_read(f, &text, 8u << 20)) continue;
         for (PinSetting& s : pins_read(f, text)) u.settings.push_back(std::move(s));
@@ -281,7 +280,7 @@ void App::pins_read_all() {
         std::string text;
         if (fs_read(cache_dir() + "/parts/" + u.part + ".csv", &text, 8u << 20)) u.package = pins_package_csv(text);
     }
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
     std::vector<PinPort> ports;
     const HdlModule* m = nullptr;
     if (ix)
@@ -304,14 +303,13 @@ void App::pins_read_all() {
         }
         if (!b.path.empty()) found.push_back(std::move(b));
     }
-    if (!u.problems_id) u.problems_id = next_doc_id_++;
-    build_forget(u.problems_id);
-    build_crashes(u.problems_id, "Pins: " + u.top, std::move(found));
+    if (u.problems_id) core_.forget_problems(u.problems_id);
+    core_.problems(&u.problems_id, "Pins: " + u.top, std::move(found));
 }
 
-void App::pins_fill(i64 line) {
+void PinsFeature::fill(i64 line) {
     PinsUi& u = *pinsui_;
-    Doc* d = find_doc(u.doc);
+    Doc* d = core_.find_doc(u.doc);
     if (!d) return;
     std::string text;
     std::vector<u32> off;
@@ -460,14 +458,14 @@ void App::pins_fill(i64 line) {
     }
     for (u8 k = 0; k < 8; ++k) d->style_bits[kStyleBank + k] = (1u + (k * 3u) % 17u) << kCellInkShift;
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 0);
-    pins_info();
+    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 0);
+    info();
 }
 
 // The ball at the cursor (in the grid), or none.
-bool App::pins_ball_here(u32* row, u32* col) {
+bool PinsFeature::ball_here(u32* row, u32* col) {
     const PinsUi& u = *pinsui_;
-    const Doc* d = find_doc(u.doc);
+    const Doc* d = core_.find_doc(u.doc);
     if (!d || !u.grid_line) return false;
     const u64 at = d->ed.cursor(), line = d->ed.buf.line_of(at), c = at - d->ed.buf.line_start(line);
     if (line < u.grid_line || line >= u.grid_line + u.grid_rows || c < 4) return false;
@@ -476,9 +474,9 @@ bool App::pins_ball_here(u32* row, u32* col) {
 }
 
 // The board's element at a place in the tab (its cell, or the space before it), or null.
-const PinCell* App::pins_cell_at(u64 off) {
+const PinCell* PinsFeature::cell_at(u64 off) {
     const PinsUi& u = *pinsui_;
-    const Doc* d = find_doc(u.doc);
+    const Doc* d = core_.find_doc(u.doc);
     if (!d || u.cells.empty()) return nullptr;
     const u64 line = d->ed.buf.line_of(off), c = off - d->ed.buf.line_start(line);
     for (const PinCell& cell : u.cells)
@@ -487,17 +485,17 @@ const PinCell* App::pins_cell_at(u64 off) {
 }
 
 // The line under the grid: what the ball (or the board's element) at the cursor is.
-void App::pins_info() {
+void PinsFeature::info() {
     PinsUi& u = *pinsui_;
-    Doc* d = find_doc(u.doc);
+    Doc* d = core_.find_doc(u.doc);
     if (!d || !u.info_line || u.info_line >= d->ed.buf.line_count()) return;
     std::string s = " ";
     u32 r = 0, c = 0;
-    if (const PinCell* cell = pins_cell_at(d->ed.cursor())) {
+    if (const PinCell* cell = cell_at(d->ed.cursor())) {
         s = cell->label + " \xC2\xB7 " + cell->pin;
         for (const PinRow& row : u.rows)
             if (row.pin == cell->pin) s += " \xC2\xB7 " + row.port.name;
-    } else if (pins_ball_here(&r, &c)) {
+    } else if (ball_here(&r, &c)) {
         if (const auto it = u.balls.find({r, c}); it != u.balls.end()) {
             const PackagePin& p = u.package[it->second];
             s = p.pin + " \xC2\xB7 " + p.function + (p.bank.empty() ? std::string() : " \xC2\xB7 bank " + p.bank);
@@ -513,13 +511,13 @@ void App::pins_info() {
     ed.mark_saved();
     ed.move_to(std::min<u64>(cur, ed.buf.size()), false);
     if (d->marks) d->marks->end = ed.buf.size();
-    dirty_ = true;
+    core_.redraw();
 }
 
-bool App::pins_doc(const Doc& d) const { return pinsui_ && pinsui_->doc && d.id == pinsui_->doc; }
+bool PinsFeature::is_tab(const Doc& d) const { return pinsui_ && pinsui_->doc && d.id == pinsui_->doc; }
 
 // The chosen port put on the ball at the cursor: its pin's line changed (or one added) in its constraint file's tab.
-void App::pins_assign_here(std::string pin, std::string port, bool asked) {
+void PinsFeature::assign_here(std::string pin, std::string port, bool asked) {
     PinsUi& u = *pinsui_;
     if (port.empty()) port = std::exchange(u.chosen, {});
     const auto r = std::ranges::find_if(u.rows, [&](const PinRow& x) { return x.port.name == port; });
@@ -532,19 +530,19 @@ void App::pins_assign_here(std::string pin, std::string port, bool asked) {
         items.push_back("Put " + port + " on " + pin + " anyway (both on it)");
         items.push_back("Leave it");
         const bool swap = !had.empty();
-        find_choose_item(pin + " has " + them + " on it", std::move(items), [this, pin, port, had, them, swap](int i) {
+        core_.choose(pin + " has " + them + " on it", std::move(items), [this, pin, port, had, them, swap](int i) {
             if (i < 0 || (swap && i == 2) || (!swap && i == 1)) return;
-            pins_assign_here(pin, port, true);
-            if (swap && i == 0) pins_assign_here(had, them, true);
+            assign_here(pin, port, true);
+            if (swap && i == 0) assign_here(had, them, true);
         });
         return;
     }
     std::string file = r != u.rows.end() ? r->file : std::string();
     if (file.empty() && !u.files.empty()) file = u.files.front();
-    if (file.empty()) return notify("No constraint file to put it in: add an .xdc (or .pcf, .lpf, .pdc, .cst, .qsf) to the project", 1);
-    Pane* const keep = pane_;
-    if (!open_path(file.c_str(), true)) return;
-    Doc* d = pane_->doc;
+    if (file.empty()) return core_.notify("No constraint file to put it in: add an .xdc (or .pcf, .lpf, .pdc, .cst, .qsf) to the project", 1);
+    const u64 keep = core_.front_id();
+    if (!core_.open_file(file.c_str(), true)) return;
+    Doc* d = core_.front_doc();
     Editor& ed = d->ed;
     const PinEdit e = pins_assign(file, ed.buf.text(0, ed.buf.size()), port, pin);
     if (e.line && e.line <= ed.buf.line_count()) {
@@ -557,79 +555,72 @@ void App::pins_assign_here(std::string pin, std::string port, bool asked) {
         ed.replace(end, end, (nl ? "\n" : "") + e.text + "\n");
         ed.move_to(ed.buf.line_start(ed.buf.line_of(ed.buf.size() - 1)), false);
     }
-    scroll_to_cursor();
+    core_.cursor_shown();
     // (the Pins tab again, with the keyboard)
-    Pane* p = nullptr;
-    size_t at = 0;
-    if (find_doc(u.doc, &p, &at)) {
-        focus_pane(p);
-        tab_show(at);
-    } else {
-        focus_pane(keep);
-    }
-    pins_read_all();
-    pins_fill(-1);
-    notify(port + " on " + pin + " in " + file.substr(file.rfind('/') + 1));
+    core_.show_doc(core_.tab_open(u.doc) ? u.doc : keep);
+    read_all();
+    fill(-1);
+    core_.notify(port + " on " + pin + " in " + file.substr(file.rfind('/') + 1));
 }
 
 // A drag in the tab from a port's row onto a ball or a board's element
 // (the mouse let go there): the port put on that pin, as `a` then Enter
 // puts it. False if the drag was not one.
-bool App::pins_mouse_up() {
-    if (!pane_->doc || !pins_doc(*pane_->doc) || !pinsui_) return false;
+bool PinsFeature::mouse_up() {
+    if (!core_.front_doc() || !is_tab(*core_.front_doc()) || !pinsui_) return false;
     PinsUi& u = *pinsui_;
-    Editor& ed = pane_->doc->ed;
+    Editor& ed = core_.front_doc()->ed;
     const u64 from = ed.buf.line_of(ed.anchor()), to = ed.cursor();
     if (from == ed.buf.line_of(to) || from < u.first_row || from >= u.first_row + u.rows.size()) return false;
     std::string pin;
-    if (const PinCell* cell = pins_cell_at(to)) {
+    if (const PinCell* cell = cell_at(to)) {
         pin = cell->pin;
     } else {
         u32 r = 0, c = 0;
-        if (!pins_ball_here(&r, &c)) return false;
+        if (!ball_here(&r, &c)) return false;
         const auto it = u.balls.find({r, c});
         if (it == u.balls.end()) return false;
         if (!u.package[it->second].user()) {
-            notify(u.package[it->second].pin + " is " + u.package[it->second].function + ", not a user I/O", 1);
+            core_.notify(u.package[it->second].pin + " is " + u.package[it->second].function + ", not a user I/O", 1);
             return true;
         }
         pin = u.package[it->second].pin;
     }
     u.chosen = u.rows[from - u.first_row].port.name;
     ed.move_to(to, false);  // (the drag's selection let go)
-    pins_assign_here(pin);
+    assign_here(pin);
     return true;
 }
 
 // Keys in the tab: Enter, a; h j k l and the arrows over the balls.
-bool App::pins_key(const SDL_KeyboardEvent& k) {
-    if (!pane_->doc || !pins_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
+bool PinsFeature::key(const SDL_KeyboardEvent& k) {
+    if (!core_.front_doc() || !is_tab(*core_.front_doc()) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (!core_.view_keys()) return false;
     PinsUi& u = *pinsui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    Editor& ed = pane_->doc->ed;
+    Editor& ed = core_.front_doc()->ed;
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_row = line >= u.first_row && line < u.first_row + u.rows.size();
     u32 br = 0, bc = 0;
-    const bool on_ball = pins_ball_here(&br, &bc);
+    const bool on_ball = ball_here(&br, &bc);
     auto to_ball = [&](u32 r, u32 c) {
         ed.move_to(ed.buf.line_start(u.grid_line + r) + 4 + 2 * c + 1, false);
-        scroll_to_cursor();
-        pins_info();
+        core_.cursor_shown();
+        info();
     };
     if (shift) return false;
-    if (const PinCell* cell = pins_cell_at(ed.cursor()); cell && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER)) {  // (a board's element: as a ball)
-        term_drop_text_ = true;
+    if (const PinCell* cell = cell_at(ed.cursor()); cell && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER)) {  // (a board's element: as a ball)
+        core_.key_taken();
         if (!u.chosen.empty()) {
-            pins_assign_here(cell->pin);
+            assign_here(cell->pin);
             return true;
         }
         for (const PinRow& r : u.rows)
             if (r.pin == cell->pin && !r.file.empty()) {
-                go_to_place(r.file, r.line, 0);
+                core_.go_to(r.file, r.line, 0);
                 return true;
             }
-        notify(cell->label + " (" + cell->pin + ") has no port on it", 1);
+        core_.notify(cell->label + " (" + cell->pin + ") has no port on it", 1);
         return true;
     }
     if (on_ball) {
@@ -642,25 +633,25 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
             const i64 r = static_cast<i64>(br) + dr, c = std::clamp<i64>(static_cast<i64>(bc) + dc, 0, u.grid_cols - 1);
             if (r >= static_cast<i64>(u.grid_rows)) return false;
             to_ball(static_cast<u32>(r), static_cast<u32>(c));
-            term_drop_text_ = true;
+            core_.key_taken();
             return true;
         }
         if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
-            term_drop_text_ = true;
+            core_.key_taken();
             const auto it = u.balls.find({br, bc});
             if (it == u.balls.end()) return true;
             const PackagePin& p = u.package[it->second];
             if (!u.chosen.empty()) {
                 if (!p.user()) {
-                    notify(p.pin + " is " + p.function + ", not a user I/O", 1);
+                    core_.notify(p.pin + " is " + p.function + ", not a user I/O", 1);
                     return true;
                 }
-                pins_assign_here(p.pin);
+                assign_here(p.pin);
                 return true;
             }
             for (const PinRow& r : u.rows)
                 if (r.pin == p.pin && !r.file.empty()) {
-                    go_to_place(r.file, r.line, 0);
+                    core_.go_to(r.file, r.line, 0);
                     return true;
                 }
             return true;
@@ -669,25 +660,25 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
     if (on_row) {
         const PinRow& r = u.rows[line - u.first_row];
         if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
-            term_drop_text_ = true;
-            if (!r.file.empty()) go_to_place(r.file, r.line, 0);
-            else notify(r.port.name + " is set nowhere", 1);
+            core_.key_taken();
+            if (!r.file.empty()) core_.go_to(r.file, r.line, 0);
+            else core_.notify(r.port.name + " is set nowhere", 1);
             return true;
         }
         if (k.key == SDLK_A) {  // (chosen to assign: to the grid, at its ball or the first)
-            term_drop_text_ = true;
+            core_.key_taken();
             if (!u.grid_line && u.cells.empty()) {
-                notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
+                core_.notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
                 return true;
             }
             u.chosen = r.port.name;
-            pins_fill(-1);
+            fill(-1);
             if (!u.grid_line) {  // (no package: the board's elements, at its pin's or the first)
                 const auto cell = std::ranges::find(u.cells, r.pin, &PinCell::pin);
                 const PinCell& to = cell != u.cells.end() ? *cell : u.cells.front();
                 ed.move_to(ed.buf.line_start(to.line) + to.col, false);
-                scroll_to_cursor();
-                pins_info();
+                core_.cursor_shown();
+                info();
                 return true;
             }
             u32 rr = 0, cc = 0;
@@ -698,7 +689,7 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
     }
     if (k.key == SDLK_ESCAPE && !u.chosen.empty()) {
         u.chosen.clear();
-        pins_fill(-1);
+        fill(-1);
         return false;
     }
     return false;
@@ -706,9 +697,9 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
 
 // "Read the part's pins from Vivado": its package's pins, from the Tcl
 // session (Vivado's, started if none is), kept in blit's cache.
-void App::pins_from_vivado() {
-    if (!pinsui_ || pinsui_->part.empty()) return notify("No part found: show the pins first (a Vivado project, a Tcl script or a task that names the part)", 1);
-    if (!tcl_vivado()) return;
+void PinsFeature::from_vivado() {
+    if (!pinsui_ || pinsui_->part.empty()) return core_.notify("No part found: show the pins first (a Vivado project, a Tcl script or a task that names the part)", 1);
+    if (!core_.tcl_vivado()) return;
     const std::string part = pinsui_->part;
     pinsui_->asking = true;
     // (get_package_pins needs an open design, and takes no part for -of_objects: a design of the part linked
@@ -719,25 +710,25 @@ void App::pins_from_vivado() {
                             "set ::blit_o \"pin,bank,site,tile,pin_function\\n\"; "
                             "foreach p [get_package_pins] {append ::blit_o \"[get_property NAME $p],[get_property BANK $p],,,[get_property PIN_FUNC $p]\\n\"}; "
                             "set ::blit_o";
-    tcl_send(cmd, [this, part](const TclEvent& e) {
+    core_.tcl_send(cmd, [this, part](const TclEvent& e) {
         if (!pinsui_) return;
         pinsui_->asking = false;
-        if (!e.ok) return notify("Vivado could not say " + part + "'s pins: " + e.result, 1);
+        if (!e.ok) return core_.notify("Vivado could not say " + part + "'s pins: " + e.result, 1);
         std::string err;
-        if (!fs_mkdirs(cache_dir() + "/parts", &err) || !fs_write(cache_dir() + "/parts/" + part + ".csv", e.result, &err)) return notify(err, 1);
-        if (find_doc(pinsui_->doc)) {
-            pins_read_all();
-            pins_fill(-1);
+        if (!fs_mkdirs(cache_dir() + "/parts", &err) || !fs_write(cache_dir() + "/parts/" + part + ".csv", e.result, &err)) return core_.notify(err, 1);
+        if (core_.tab_open(pinsui_->doc)) {
+            read_all();
+            fill(-1);
         }
-        notify(part + ": " + std::to_string(pins_package_csv(e.result).size()) + " pins, from Vivado");
+        core_.notify(part + ": " + std::to_string(pins_package_csv(e.result).size()) + " pins, from Vivado");
     });
 }
 
-bool App::pins_busy() const { return pinsui_ && (pinsui_->asking || !pinsui_->fetching.empty()); }
+bool PinsFeature::busy() const { return pinsui_ && (pinsui_->asking || !pinsui_->fetching.empty()); }
 
-std::string App::pintab_dump() {
+std::string PinsFeature::pintab_dump() {
     if (!pinsui_) return "no pins";
-    const Doc* d = find_doc(pinsui_->doc);
+    const Doc* d = core_.find_doc(pinsui_->doc);
     if (!d) return "no tab";
     std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
     for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");
@@ -754,10 +745,10 @@ bool xdc_path(const std::string& p) { return p.ends_with(".xdc") || p.ends_with(
 
 // The design's top module (the file list's --top, else the first module
 // none instantiates), for a constraint file's names; null if there is none.
-const HdlModule* App::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
-    *keep = hdl_index_now();
+const HdlModule* PinsFeature::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
+    *keep = core_.hdl_index_now();
     if (!*keep || (*keep)->modules.empty()) return nullptr;
-    const std::shared_ptr<const FileList> fl = hdl_project_list();
+    const std::shared_ptr<const FileList> fl = core_.hdl_project_list();
     const std::string top = fl && !fl->top.empty() ? fl->top : !(*keep)->tops.empty() ? (*keep)->tops.front() : std::string();
     const auto it = (*keep)->modules.find(top);
     return it == (*keep)->modules.end() ? nullptr : &it->second;
@@ -766,8 +757,8 @@ const HdlModule* App::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
 // The top's port named at `off` in an XDC or SDC file (`sw` in `[get_ports
 // {sw[3]}]`): what it is, a line each (its declaration as its source has
 // it; where), and its place. False where the word there is no port of the top.
-bool App::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) {
-    const Doc* d = pane_->doc;
+bool PinsFeature::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) {
+    const Doc* d = core_.front_doc();
     if (!d || !xdc_path(d->ed.path)) return false;
     const Buffer& b = d->ed.buf;
     const u64 line = b.line_of(std::min<u64>(off, b.size())), start = b.line_start(line);
@@ -790,7 +781,7 @@ bool App::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) 
     if (lines) {
         lines->push_back(p->dir + (p->type.empty() ? "" : " " + p->type) + (p->range.empty() ? "" : " " + p->range) + " " + p->name + "  (a port of " + top->name + ")");
         std::string src;
-        if (hdl_text(place.file, &src)) {
+        if (core_.hdl_text(place.file, &src)) {
             size_t ls = 0;
             for (u32 l = 1; l < place.line && ls != std::string::npos; ++l) ls = src.find('\n', ls) == std::string::npos ? std::string::npos : src.find('\n', ls) + 1;
             if (ls != std::string::npos) {
@@ -806,21 +797,21 @@ bool App::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) 
 
 // "Go to the port's declaration" (and gd in an XDC file with no server):
 // the top's port named at the cursor, in its source.
-bool App::xdc_goto_port(bool say) {
+bool PinsFeature::xdc_goto_port(bool say) {
     HdlPlace at;
-    if (!xdc_port_info(pane_->doc->ed.cursor(), nullptr, &at)) {
-        if (say) notify("The cursor is on no port of the design's top", 1);
+    if (!xdc_port_info(core_.front_doc()->ed.cursor(), nullptr, &at)) {
+        if (say) core_.notify("The cursor is on no port of the design's top", 1);
         return false;
     }
-    jump_record();
-    return go_to_place(at.file, at.line, at.col);
+    core_.jump_record();
+    return core_.go_to(at.file, at.line, at.col);
 }
 
 // What an XDC or SDC file completes with, where no server completes it:
 // the top's ports, then the constraint commands, properties and values
 // Vivado's XDC has.
-void App::xdc_items(std::vector<CompletionItem>* out) {
-    if (!pane_->doc || !xdc_path(pane_->doc->ed.path)) return;
+void PinsFeature::xdc_items(std::vector<CompletionItem>* out) {
+    if (!core_.front_doc() || !xdc_path(core_.front_doc()->ed.path)) return;
     auto item = [&](const std::string& label, const std::string& detail, u8 kind) {
         CompletionItem it;
         it.label = it.filter = it.insert = label;

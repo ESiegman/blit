@@ -55,6 +55,8 @@ struct ImageView;
 struct PictureInfo;
 struct TabLooks;
 struct SimConfigs;
+struct TimingPath;
+struct TextPlace;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -75,6 +77,15 @@ struct GitSummary {
     int ahead = 0, behind = 0;
     size_t changed = 0;    // files that differ from the last commit, or are new
     size_t untracked = 0;  // (of them, git's untracked: new)
+};
+
+// A field of a User event's data for init.lua's handlers (script_event):
+// a string, a whole number, a number or true or false (kind 's', 'n', 'f',
+// 'b').
+struct ScriptField {
+    std::string key, text;
+    double num = 0;
+    char kind = 's';
 };
 
 // Markdown made easy to read as text (appdocs.cpp).
@@ -537,6 +548,115 @@ public:
 
     // A folder's simulation configurations (.blit/sim.json; null: none).
     virtual const SimConfigs* sim_configs(const std::string& root) = 0;
+
+    // An HDL source's text: as it is in its tab, else as another machine's
+    // design last read it, else from the disk here (false: none).
+    virtual bool hdl_text(const std::string& file, std::string* text) = 0;
+
+    // The cursor's place in the file in front kept in the jump list (before a
+    // jump).
+    virtual void jump_record() = 0;
+
+    // A program run as a script's are (its network use logged), what it said
+    // given to `done` on the main thread.
+    virtual void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
+
+    // A muted word at the right of each row of the list just opened by
+    // choose().
+    virtual void find_notes(std::vector<std::string> notes) = 0;
+
+    // Timing paths (a report's) shown in the Timing tab, `source` said as
+    // where they are from.
+    virtual void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) = 0;
+
+    // Whether modal editing is in Normal mode with nothing pending (no count
+    // or operator typed).
+    virtual bool vim_idle() = 0;
+
+    // A console's tab in the dock below the text (made there, read-only, if
+    // *id is not open; its number kept in *id), titled `title`, brought to the
+    // front with the keyboard.
+    virtual Doc* dock_tab(u64* id, const std::string& title) = 0;
+
+    // A tab's view scrolled to its cursor, if it is in front of its split.
+    virtual void tab_cursor_shown(u64 id) = 0;
+
+    // A file opened in a split of the text's, not the one of tab `away_from`
+    // (a console's) nor the dock, the keyboard left where it is.
+    virtual void open_file_aside(const std::string& path, u64 away_from) = 0;
+
+    // `work` done, then the keyboard given back to the split that had it (if
+    // it is still there).
+    virtual void focus_kept(const std::function<void()>& work) = 0;
+
+    // A command run in a terminal tab of the build panel (as run_command), its
+    // tab's number given back (a feature told when it ends by its own hook).
+    virtual u64 term_run(const std::string& dir, const std::string& cmd, const std::string& title) = 0;
+
+    // A simulation's run ended (its terminal tab, folder, the waves it wrote,
+    // when it started): its waves opened as a simulation's are.
+    virtual void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) = 0;
+
+    // A User event of a feature's own for init.lua's handlers (blit.on("User",
+    // { pattern = ... })), its data given them.
+    virtual void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) = 0;
+
+    // Two texts compared line by line in the hex diff's tab titled `title`
+    // (made again if it is open), each with its file and the name it is shown
+    // by.
+    virtual void text_compare(const std::string& title, const std::string& path_a, const std::string& name_a, std::string a, const std::string& path_b, const std::string& name_b, std::string b) = 0;
+
+    // The Markdown file in front shown rendered.
+    virtual void markdown_view() = 0;
+
+    // The wave tab's cursor moved to a time read from text (false: no wave
+    // tab, or not in its dump).
+    virtual bool wave_go_time(const TextPlace& time) = 0;
+
+    // The wave tab the sources talk to: the first in front of a split, else
+    // the first open (null: none; *doc: its tab's number).
+    virtual WaveView* wave_in_use(u64* doc) = 0;
+
+    // A variable of a wave tab's dump added to its rows; a dump changed on
+    // disk read again (its tab behind or not); the waves' states named again
+    // (a state machine is new).
+    virtual void wave_add_var(WaveView& v, u32 var) = 0;
+    virtual void wave_read_if_changed(WaveView& v) = 0;
+    virtual void wave_names_again() = 0;
+
+    // A tab brought to the front of its split, the keyboard left where it is.
+    virtual void tab_to_front(u64 id) = 0;
+
+    // A number of a feature's own for a set of problems, unique as tabs'
+    // numbers are.
+    virtual u64 new_id() = 0;
+
+    // A PIO program's (.pio) check by pioasm; a constraint file's (.xdc, .sdc,
+    // .pcf) the pins' checks (opened or saved).
+    virtual void pio_check(const std::string& path) = 0;
+    virtual void pins_saved(const std::string& path) = 0;
+
+    // A folder's file list from its simulation configurations, the active
+    // one's lists put together (null: no .blit/sim.json; *list: where it
+    // was written).
+    virtual std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) = 0;
+
+    // Whether the language server of the file in front offers a command; it
+    // asked to run one (`then` given its result; false: no server asked).
+    virtual bool lsp_has_command(const std::string& name) = 0;
+    virtual bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) = 0;
+
+    // The list just opened: Left and Right on a row given to `fn` (true: it
+    // took them); its rows put anew, the row `at` chosen.
+    virtual void find_on_side(std::function<bool(int, bool)> fn) = 0;
+    virtual void find_set_rows(std::vector<std::string> items, size_t at) = 0;
+
+    // Pictures a feature made forgotten: those `named` says yes to (how many).
+    virtual size_t pictures_unmade(const std::function<bool(const std::string&)>& named) = 0;
+
+    // Pixels per window coordinate; each split's tab in front.
+    virtual float density() = 0;
+    virtual std::vector<Doc*> front_docs() = 0;
 };
 
 }  // namespace blit

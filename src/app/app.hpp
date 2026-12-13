@@ -140,6 +140,10 @@ class UsbDescFeature;
 class SecretsFeature;
 class IrqShareFeature;
 class FpgaGenFeature;
+class PinsFeature;
+class TclFeature;
+class SvFeature;
+class HdlFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -158,22 +162,6 @@ bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, veri
 
 // The Markdown preview's inks for a theme (appmarkdown.cpp).
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
-
-// A row of a signal's drivers and loads from beyond its module's own lines
-// (App::hdl_drivers_text's `more`): 0 drives, 1 wired, 2 reads.
-struct HdlDriverRow {
-    u8 kind = 0;
-    std::string item, file;
-    u32 line = 0, col = 0;
-};
-
-// The design's sources, as yosys reads them (App::hdl_sources).
-struct HdlSources {
-    std::string root;  // where yosys runs, and the sources' paths are from
-    std::vector<std::string> files, incdirs, defines;
-    std::string top;   // (empty: the one yosys finds)
-    bool listed = false;  // (from the project's file list)
-};
 
 struct Options {
     const char* file = nullptr;
@@ -602,151 +590,35 @@ private:
     bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
     // A Verilog file list's own problems, in the Problems tab under its
     // name: read as it is opened and saved (apphdl.cpp).
-    void hdl_list_check(const std::string& path);
     // The working folder's file list (files.f, rtl.f, ...), as last read
     // (null: none); and a server's command given what it says (verible's
     // --file_list_path, a flat list in blit's cache).
-    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
     // The design's hierarchy, from its sources' text (hdlindex.hpp): the
     // list's files, else the .sv and .v files beside the file in front.
     // A command lists it from each top; a hierarchical name (a wave's
     // signal, gd there) goes to the place that declares it.
-    std::shared_ptr<const HdlIndex> hdl_index_now();
-    bool hdl_far(const std::string& root, std::function<void()> then = {}, bool again = false);  // another machine's design read (false: still to come; again: read once more first)
-    void hdl_list_problems(const std::string& list, const struct FileList& fl);
-    void file_gone(const std::string& path);  // apphdl.cpp: a file no longer on disk: the problems found in it (a file list's) gone
-    void hdl_far_done();                                                     // (Wake::kHdl)
-    bool hdl_far_busy() const;
-    bool hdl_wait_far(std::function<void()> then);  // (true: the design is another machine's, still to come; then run once it has)
-    bool hdl_text(const std::string& file, std::string* text);
-    std::vector<std::string> hdl_far_files();  // another machine's design's sources, as last read  // a source's text: its tab's, another machine's as read, else the disk's
-    void hdl_hierarchy();
-    std::vector<std::string> hdl_hier_texts();
-    bool hdl_hier_side(int index, bool right);
-    void hdl_hier_tops();
-    void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
-    void hdl_server_args(LspServer* s);
-    void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
     // configurations (.blit/sim.json) and the active one's file lists, runs
     // and regressions, a run's log, assertions and functional coverage,
     // UVM's structure, constraints, register maps, an X traced back.
-    struct SvUi;
-    std::shared_ptr<SvUi> svui_;
-    SvUi& sv_ui();
-    std::shared_ptr<const struct FileList> sv_project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
-    void sv_config_pick();
-    void sv_config_edit();
-    void sv_run_ask();
-    void sv_run(const std::string& test, const std::string& seed);
-    void sv_run_ended(u64 doc, int status);  // (build_ended: a run's terminal has ended)
-    void sv_regress_pick();
-    void sv_regress_start(const std::string& file);
-    void sv_regress_jobs(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
-    void sv_regress_next();
-    void sv_regress_stop();
-    void sv_regress_runs();
-    void sv_regress_fill();
-    void sv_regress_compare(const std::string& kept);
-    void sv_log_pick();
-    void sv_log_open(const std::string& path, const std::string& title = {}, u32 at = 0);  // (at: the log's line, from 1, the cursor goes to)
-    void sv_log_fill(Doc& d, u32 at = 0);
-    void sv_log_diff(const std::string& a, const std::string& b);
-    void sv_asserts_show(const std::string& output, const std::string& from);
-    void sv_asserts_here();
-    void sv_waves_flag();  // (the assertions' failures over the waves on show)
-    void sv_cov_pick();
-    void sv_cov_load(const std::string& path);
-    void sv_cov_fill(Doc& d);
-    void sv_cov_cross(size_t group, size_t point);
-    void sv_cov_marks(FrameDesc& fd);  // (each frame) a coverpoint's coverage after its line
-    std::vector<struct SvFile> sv_sources();
-    void sv_uvm_classes();
-    void sv_uvm_factory();
-    void sv_uvm_config_db();
-    void sv_uvm_tlm();
-    void sv_rand_here();
-    void sv_rand_preview(u64 doc);
-    void sv_rand_refill(Doc& d);
-    void sv_rand_explain(const std::string& output, const std::string& from);
-    void sv_regs_pick();
-    void sv_regs_open(const std::string& path);
-    void sv_regs_write(bool header);
-    void sv_xtrace();
-    void sv_why(const std::string& path = {}, i64 at = -1);  // why a signal has its value at the waves' cursor (or at a time)
-    void sv_flow();                                       // the handshakes' valid/ready throughput over the waves
-    void sv_pipeline();                                   // the pipeline diagram (.blit/pipeline.txt names its stages)
-    void sv_explain(const std::string& property = {});    // why the failed assertion failed: the values whose flip makes it pass
-    std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place (apptest.cpp)
-    bool sv_key(const SDL_KeyboardEvent& k);
-    void sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
-    void sv_fill(Doc& d, struct SvOut& o, i64 line = -1);
-    const struct SimConfigs* sv_configs(const std::string& root, std::string* why);
-    Doc* sv_tab(const std::string& title, u8 kind);
-    std::string sv_dump();
-    bool sv_busy() const;
     // A Verilog source checked as it is opened and saved (apphdlcheck.cpp):
     // blit's own checks (latches, = and <= in the wrong blocks), the
     // design's instances against their modules' ports, and Verilator's (or
     // verible's) lint on a worker; instances made and their ports connected.
-    struct HdlCheckUi;
-    std::shared_ptr<HdlCheckUi> hdlcheck_;
-    void hdl_source_check(const std::string& path);
-    void hdl_lint_done();  // (Wake::kHdlLint)
-    void hdl_insert_instance();
-    void hdl_connect_ports(bool all);
     // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
     // Omniprobe's memory analysis of the GPU kernels (appomniprobe.cpp).
-    // The path map between the sources and the waves (apphdlwave.cpp): a
-    // signal of the source added to a wave tab, its drivers and loads, the
-    // values at the wave cursor after the source's lines.
-    struct HdlWaves;
-    std::shared_ptr<HdlWaves> hdlw_;
-    struct WaveView* hdl_wave(Pane** pane, size_t* tab);
-    const struct HdlWaveMap* hdl_wave_map(struct WaveView& v, u64 doc, std::shared_ptr<const struct HdlIndex> ix = nullptr);
-    void hdl_wave_add(const std::string& module, const std::string& name);
     void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
-    void hdl_wave_add_here();
-    bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
-    void hdl_drivers(const std::string& module, const std::string& name);       // through the design (apphdlnet.cpp), else as hdl_drivers_text
     // The lines of its module that name it; with `more` (through the design): those rows too, among them.
-    void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
-    void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
-    bool hdl_net_busy() const;
-    void hdl_flat_netlist(std::function<void(App&, std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
-    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
-    bool hdl_sources(HdlSources* out);
-    void hdl_drivers_here();
-    void hdl_drivers_path(const std::string& path);
-    void hdl_wave_marks(FrameDesc& fd);
     // A module's signal at the wave cursor, its bits (the instance the row
     // chosen there is of, else the first): false with no wave tab or no such
     // signal in it. *key changes when the cursor, the row chosen or what is read does.
-    bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
-    void schematic_wave_follow();  // (each frame) a state machine on show lit at the state the waves' cursor is in
-    std::string hdl_wave_marks_dump();
     // A Verilog design's schematic (appschematic.cpp): yosys makes its
     // netlist from the project's file list (or the file's folder) on a
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)
-    void schematic_here();  // the module the cursor is in, the signal or instance at the cursor chosen
-    void schematic_done();                         // (Wake::kSchematic)
-    bool schematic_key(const SDL_KeyboardEvent& k);
-    bool schematic_idle() const;                   // (tests) nothing being made
-    std::string schematic_dump();                  // (tests) the tab in front's schematic
-    bool schematic_click(Doc& d, float px, float py);  // a click on a node (window pixels): it chosen
-    bool schematic_node_at(const std::string& name, float* x, float* y);  // (tests) where a node is in the window, in points
-    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
-    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
-    void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
-    void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
-    struct SchUi;
-    std::shared_ptr<SchUi> schui_;
-    std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs (apphdlnet.cpp)
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
     bool debug_board_stopped();
@@ -2421,7 +2293,6 @@ private:
     std::vector<std::string> workset_files();  // (Go to file) this branch's files, full paths, the latest first
     std::string workset_dump();              // (tests) the branch and its files and places
 
-    void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
@@ -3068,6 +2939,10 @@ private:
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
     FpgaGenFeature& fpga_gen();
+    PinsFeature& pins();
+    TclFeature& tcl();
+    SvFeature& sv();
+    HdlFeature& hdl();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3259,7 +3134,6 @@ private:
     void test_sync();
     void test_run(const std::vector<size_t>& which, bool coverage = false);
     void test_run_touched();  // the tests the change touches (testpick.hpp)
-    void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);
@@ -4337,60 +4211,10 @@ private:
     // each set against the task's run before (kept in blit's cache).
     // The Tcl console (apptcl.cpp, tclsession.hpp): a tool's Tcl shell kept
     // running in the project's folder, and its tab.
-    struct TclUi;
-    std::shared_ptr<TclUi> tclui_;
-    void tcl_open();
-    void tcl_start(size_t which);
-    void tcl_open_checkpoint();
-    void tcl_tab();
-    void tcl_fill(bool to_input);
-    void tcl_line();
-    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet = {});
-    void tcl_enter();
-    void tcl_command(const std::string& cmd);
-    void tcl_sync();
-    std::map<std::string, i64> tcl_reports(const std::string& dir);
-    void tcl_reports_taken(const std::string& cmd, const std::string& output);
-    void tcl_object_go(const std::string& name, const std::string& kind);
-    void tcl_complete();
-    bool tcl_doc(const Doc& d) const;
-    bool tcl_key(const SDL_KeyboardEvent& k);
-    bool tcl_text(const char* text);
-    void tcl_send_lines();
-    void tcl_end();
-    bool tcl_busy() const;
-    int tcl_wait_ms() const;  // (till the running command's time on show is a second on)
-    std::string tcl_dump() const;
-    bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
-    void tcl_warm_take();
     // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
     // constraint files set for them, the checks, the package's balls.
-    struct PinsUi;
-    std::shared_ptr<PinsUi> pinsui_;
-    void pins_show();
-    bool pins_prepare(std::string* why);
-    void pins_saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
     // An XDC file's names and the RTL (apppins.cpp): the top's port at an
     // offset (its hover's lines, its place), gd to it, its completions.
-    const HdlModule* xdc_top(std::shared_ptr<const HdlIndex>* keep);
-    bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at);
-    bool xdc_goto_port(bool say);
-    void xdc_items(std::vector<CompletionItem>* out);
-    void pins_read_all();
-    void pins_fill(i64 line);
-    bool pins_ball_here(u32* row, u32* col);
-    void pins_info();
-    bool pins_doc(const Doc& d) const;
-    void pins_assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
-    bool pins_key(const SDL_KeyboardEvent& k);
-    bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
-    const PinCell* pins_cell_at(u64 off);
-    void pins_from_vivado();
-    void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
-    bool pins_busy() const;
-    std::string pintab_dump();
-    bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
-    bool tcl_vivado_running() const;  // (apptcl.cpp) a Vivado session runs here
     // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
@@ -4448,8 +4272,6 @@ private:
     std::string ime_dump() const;  // (tests)
     struct CompareUi;
     std::shared_ptr<CompareUi> compare_;
-    struct HdlUi;
-    std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)

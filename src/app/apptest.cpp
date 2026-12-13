@@ -35,6 +35,7 @@
 
 #include "app.hpp"
 #include "appfpgagen.hpp"
+#include "appsv.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
@@ -1275,7 +1276,7 @@ void App::test_take_run(std::vector<std::string> texts) {
                 }
                 b.line = std::max(1u, p.line);
                 b.col = p.col;
-                if (!named && !t->waves.empty()) cex_props_[t->waves] = {b.path, b.line}, named = true;  // (the counterexample's property: "Explain the failed assertion")
+                if (!named && !t->waves.empty()) sv().cex_property(t->waves, b.path, b.line), named = true;  // (the counterexample's property: "Explain the failed assertion")
                 b.message = "Assertion failed" + (p.name.empty() || p.name.starts_with('$') ? std::string() : ": " + p.name) + (p.step >= 0 ? " in step " + std::to_string(p.step) : "") + " (" + t->group + " " + t->name + ")";
                 b.code = "sby";
                 problems.push_back(std::move(b));

@@ -3,6 +3,10 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "apphdl.hpp"
+#include "appsv.hpp"
+#include "apptcl.hpp"
+#include "apppins.hpp"
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appmutation.hpp"
@@ -91,11 +95,14 @@
 #include "applibrary.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
+#include "hexdiff.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
+#include "scripthooks.hpp"
 #include "table.hpp"
 #include "tests.hpp"
+#include "timingpaths.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -375,16 +382,16 @@ struct App::Lent final : AppCore {
     const std::vector<BuildProblem>& build_problems() override { return app.build_problems(); }
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
-    bool tcl_vivado_running() override { return app.tcl_vivado_running(); }
-    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl_send(cmd, quiet); }
+    bool tcl_vivado_running() override { return app.tcl().vivado_running(); }
+    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl().send(cmd, quiet); }
     bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.run_config_pid(); }
-    std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl_index_now(); }
-    std::shared_ptr<const FileList> hdl_project_list(std::string* path) override { return app.hdl_project_list(std::move(path)); }
+    std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path) override { return app.hdl().hdl_project_list(std::move(path)); }
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
     void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
@@ -445,7 +452,7 @@ struct App::Lent final : AppCore {
     std::vector<std::string> build_programs() override { return app.build_programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
-    void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
+    void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl().hdl_go_path(path, file, line); }
     void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.outline_show(std::move(list), pick); }
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
@@ -456,7 +463,7 @@ struct App::Lent final : AppCore {
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git_forge(); }
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.test_take_outcomes(outcomes); }
-    bool tcl_vivado() override { return app.tcl_vivado(); }
+    bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
     std::string git_origin() override { return app.git_origin(); }
     void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
@@ -495,9 +502,9 @@ struct App::Lent final : AppCore {
         app.tab_show(app.pane_->tab + 1);
         app.dirty_ = true;
     }
-    bool hdl_wait_far(std::function<void()> then) override { return app.hdl_wait_far(std::move(then)); }
-    void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl_wave_add(module, name); }
-    void schematic_open(bool fsm, std::string cone) override { app.schematic_open(fsm, std::move(cone)); }
+    bool hdl_wait_far(std::function<void()> then) override { return app.hdl().hdl_wait_far(std::move(then)); }
+    void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl().hdl_wave_add(module, name); }
+    void schematic_open(bool fsm, std::string cone) override { app.hdl().schematic_open(fsm, std::move(cone)); }
     void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_rows(prompt, typed, std::move(chose)); }
     void find_set_items(std::vector<std::string> items) override { app.find_set_items(std::move(items)); }
     bool find_open() override { return app.find_open_; }
@@ -539,7 +546,127 @@ struct App::Lent final : AppCore {
     void redraw() override { app.dirty_ = true; }
     MainQueue& main_queue() override { return app.main_; }
     void vhdl_testbench_run(const std::string& which) override { app.vhdl_benches().run_vhdl_testbench(which); }
-    const SimConfigs* sim_configs(const std::string& root) override { return app.sv_configs(root, nullptr); }
+    const SimConfigs* sim_configs(const std::string& root) override { return app.sv().configs(root, nullptr); }
+    bool hdl_text(const std::string& file, std::string* text) override { return app.hdl().hdl_text(file, text); }
+    void jump_record() override { app.jump_record(); }
+    void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override { app.script_run(std::move(argv), std::move(cwd), std::move(done)); }
+    void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
+    void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
+    bool vim_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
+    Doc* dock_tab(u64* id, const std::string& title) override {
+        Pane* const from = app.pane_;
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* d = *id ? app.find_doc(*id, &where, &at) : nullptr;
+        if (!d) {
+            Pane* const dock = app.dock_show(from);
+            where = dock ? dock : from;
+            app.pane_ = where;
+            at = where->docs.size();
+            d = app.add_doc(at);
+            d->read_only = true;
+            d->no_numbers = true;
+            *id = d->id;
+            app.pane_ = from;
+        }
+        d->title = title;
+        app.pane_ = where;
+        app.tab_show(at);
+        app.pane_ = from;
+        app.place_panes(app.px_w_, app.px_h_);
+        app.focus_pane(where);
+        app.panel_focus(false);
+        return d;
+    }
+    void tab_cursor_shown(u64 id) override {
+        Pane* where = nullptr;
+        if (Doc* d = app.find_doc(id, &where); !d || where->doc != d) return;
+        Pane* const keep = app.pane_;
+        app.pane_ = where;
+        app.scroll_to_cursor();
+        app.pane_ = keep;
+    }
+    void open_file_aside(const std::string& path, u64 away_from) override {
+        Pane* const keep = app.pane_;
+        Pane* where = nullptr;
+        app.find_doc(away_from, &where);
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != where && p.get() != app.dock_pane() && !p->floating) {
+                app.pane_ = p.get();
+                break;
+            }
+        app.open_path(path.c_str());
+        app.pane_ = keep;
+    }
+    void focus_kept(const std::function<void()>& work) override {
+        Pane* const keep = app.pane_;
+        work();
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() == keep) app.focus_pane(keep);
+    }
+    u64 term_run(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.build_command(dir, cmd, title); }
+    void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) override { app.sim_runs().ended(term, dir, waves, started); }
+    void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) override {
+        if (!app.script_ || !(app.script_->mask & script::bit(script::kEvUser))) return;
+        App::ScriptUi::Queued q{script::kEvUser, app.pane_->doc->id, file, pattern, {}};
+        for (ScriptField& f : data) q.data.push_back({std::move(f.key), std::move(f.text), f.num, f.kind});
+        app.script_->queue.push_back(std::move(q));
+    }
+    void text_compare(const std::string& title, const std::string& path_a, const std::string& name_a, std::string a, const std::string& path_b, const std::string& name_b, std::string b) override {
+        HexSide sa, sb;
+        sa.path = path_a, sa.name = name_a, sa.bytes = std::move(a), sa.have = true;
+        sb.path = path_b, sb.name = name_b, sb.bytes = std::move(b), sb.have = true;
+        Doc& tab = app.hexdiffs().tab_for(title);
+        app.hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
+    }
+    void markdown_view() override { app.md_open(); }
+    bool wave_go_time(const TextPlace& time) override { return app.wave_go_time(time); }
+    WaveView* wave_in_use(u64* doc) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc && p->doc->wave) {
+                if (doc) *doc = p->doc->id;
+                return p->doc->wave.get();
+            }
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (d->wave) {
+                    if (doc) *doc = d->id;
+                    return d->wave.get();
+                }
+        return nullptr;
+    }
+    void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
+    void wave_read_if_changed(WaveView& v) override { app.wave_read_if_changed(v); }
+    void wave_names_again() override { app.wave_names_again(); }
+    void tab_to_front(u64 id) override {
+        Pane* p = nullptr;
+        size_t t = 0;
+        if (!app.find_doc(id, &p, &t) || p->tab == t) return;
+        Pane* const keys = app.pane_;
+        app.focus_pane(p);
+        app.tab_show(t);
+        app.focus_pane(keys);
+    }
+    u64 new_id() override { return app.next_doc_id_++; }
+    void pio_check(const std::string& path) override { app.pio().source_check(path); }
+    void pins_saved(const std::string& path) override { app.pins().saved(path); }
+    std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) override { return app.sv().project_list(root, list); }
+    bool lsp_has_command(const std::string& name) override {
+        for (const auto& [n, server] : app.lsp_->commands())
+            if (n == name) return true;
+        return false;
+    }
+    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) override { return app.lsp_ask_command(name, args, std::move(then)); }
+    void find_on_side(std::function<bool(int, bool)> fn) override { app.find_on_side(std::move(fn)); }
+    void find_set_rows(std::vector<std::string> items, size_t at) override { app.find_set_rows(std::move(items), at); }
+    size_t pictures_unmade(const std::function<bool(const std::string&)>& named) override { return app.pictures_unmade(named); }
+    float density() override { return app.density_; }
+    std::vector<Doc*> front_docs() override {
+        std::vector<Doc*> out;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc) out.push_back(p->doc);
+        return out;
+    }
 };
 
 struct App::Features {
@@ -630,6 +757,10 @@ struct App::Features {
     SecretsFeature secrets{core};
     IrqShareFeature irq_share{core};
     FpgaGenFeature fpga_gen{core};
+    PinsFeature pins{core};
+    TclFeature tcl{core};
+    SvFeature sv{core};
+    HdlFeature hdl{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -726,6 +857,10 @@ UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
 IrqShareFeature& App::irq_share() { return features().irq_share; }
 FpgaGenFeature& App::fpga_gen() { return features().fpga_gen; }
+PinsFeature& App::pins() { return features().pins; }
+TclFeature& App::tcl() { return features().tcl; }
+SvFeature& App::sv() { return features().sv; }
+HdlFeature& App::hdl() { return features().hdl; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
@@ -743,6 +878,9 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "sizes") return features_->size_view.busy();
     if (which == "fpga") return features_->fpga_runs.busy();
     if (which == "hexdiff") return features_->hexdiffs.busy();
+    if (which == "tcl") return features_->tcl.busy();
+    if (which == "design there") return features_->hdl.hdl_far_busy();
+    if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     return false;
 }
 
