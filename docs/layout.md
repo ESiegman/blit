@@ -406,12 +406,12 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
-- `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt)
+- `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt), or on...
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
-- `appdiag.cpp`: What blit says about itself
-- `appdired.cpp`: "Edit the folder as text"
+- `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
+- `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
-- `appdocs.cpp`: The Docs tab: documentation read in blit, as Markdown in a tab of its own to the right (one for the window)
+- `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
@@ -447,7 +447,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
-- `apphistory.cpp`: Local history (history.hpp)
+- `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
@@ -468,7 +468,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp`: The language servers' side of the editor
-- `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp, appemb.cp...
+- `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appinstance.cpp, appem...
 - `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
 - `appmarkdown.cpp`: The Markdown preview
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)

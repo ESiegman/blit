@@ -43,6 +43,11 @@
 // come from another machine put in its tab, saves there and what waits for
 // them (closing a tab, quitting), ssh's questions in the box, the tree's
 // folder at a point, a thread of its own.
+// For a folder edited as text, local history, the Docs tab and what blit
+// says of itself: threads of the copies' kind, files renamed on disk, a
+// workspace edit's tabs and their saving, a tab shown in its split as it
+// is, the documentation sets', the library's and a notebook kernel's help,
+// a tab of text, the background jobs and the language servers to read.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
@@ -104,6 +109,7 @@ struct GitCommit;
 struct GitBranch;
 struct GitStash;
 struct LspServer;  // (lsp.hpp)
+class Lsp;
 class UiPaint;    // (uipaint.hpp)
 class Renderer;
 struct ThemeColors;
@@ -1234,11 +1240,58 @@ public:
     // The tree's folder at a point of the window ("": not on the Files
     // tab); the file or folder chosen in the tree while it has the keyboard
     // ("": none); a file of blit's own beside `recent` ("": this run keeps
-    // none); work on a thread of its own, stopped and joined as blit goes.
+    // none). (Work on a thread of its own: copy_thread.)
     virtual std::string panel_folder_at(float x, float y) = 0;
     virtual std::string panel_chosen() = 0;
     virtual std::string kept_file(const char* name) = 0;
-    virtual void thread_apart(std::function<void(std::stop_token)> work) = 0;
+    // "Edit the folder as text" (appdired.hpp): `work` run on a thread of its
+    // own, of the copies' kind (stopped and joined as blit goes); files
+    // renamed on disk (each from, to) whose tabs go by their new names,
+    // watched by them; the tab a file a workspace edit changes is open in
+    // (null: none); tabs saved by their numbers (`clean`) and what is said
+    // of those not saved for changes of their own (`dirty`: "" for none);
+    // whether modal editing is in Normal mode with nothing half typed (no
+    // character awaited, no command begun).
+    virtual void copy_thread(std::function<void(std::stop_token)> work) = 0;
+    virtual void files_renamed(const std::vector<std::pair<std::string, std::string>>& moved) = 0;
+    virtual Doc* edit_doc(const std::string& path) = 0;
+    virtual std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) = 0;
+    virtual bool vim_normal_bare() = 0;
+    // What blit says of itself (appdiag.hpp): a read-only tab of text (the
+    // one of that title made again, if it is open); what is working in the
+    // background (each its words, and whether it can be stopped from here);
+    // the memory init.lua's and the plugins' Lua holds (false: none runs);
+    // the language servers' client, to read their state from; the servers
+    // that would not start, or stopped working.
+    virtual void text_tab(const std::string& title, const std::string& text) = 0;
+    virtual std::vector<std::pair<std::string, bool>> jobs_working() = 0;
+    virtual bool lua_memory(u64* bytes) = 0;
+    virtual const Lsp& language_servers() = 0;
+    virtual std::vector<std::string> lsp_failed() = 0;
+    // A tab shown in its split, the keyboard staying where it is (its place in
+    // the tab bar shown even if it is in front already).
+    virtual void tab_revealed(u64 id) = 0;
+    // The Docs tab's (appdocs.hpp): a document given a language as the
+    // status bar gives one, in its own split, its view there back at its top
+    // if it is in front (a new page in it); a link of the document library's
+    // opened (DOCID#page=N; false: it is not one); a DevDocs set's page
+    // opened, a name looked up in the sets named (false: none has it), their
+    // entries listed (each one's set and path in *where); the same of Dash's
+    // and Zeal's docsets; a name's value in a notebook's kernel shown as its
+    // help (false: none there); a list to choose from whose rows come later
+    // (find_set_items()), what is typed filtering them (`typed` told it);
+    // the box at the top closed (chosen: as a choice closes it).
+    virtual void page_language(Doc& d, const std::string& lang) = 0;
+    virtual bool library_link(const std::string& url) = 0;
+    virtual bool devdocs_open(const std::string& slug, const std::string& path) = 0;
+    virtual bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) = 0;
+    virtual void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) = 0;
+    virtual bool docset_open(size_t set, const std::string& path) = 0;
+    virtual bool docset_lookup(const std::string& name) = 0;
+    virtual void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) = 0;
+    virtual bool nb_help_value(Doc& d, const std::string& expr) = 0;
+    virtual void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
+    virtual void find_close(bool chosen) = 0;
 };
 
 }  // namespace blit

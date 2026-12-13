@@ -30,6 +30,7 @@
 #include "app.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
+#include "appdiag.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -826,7 +827,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kPython) python().choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 else if (s.action == kScript) script_status_click(std::string(s.script));
-                else if (s.action == kServers) lsp_servers_show();
+                else if (s.action == kServers) diag().servers_show();
                 else if (s.action == kServerDown) lsp_down_choose();
                 break;
             }

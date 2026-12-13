@@ -682,7 +682,7 @@ void RemoteFeature::copy_file(const std::string& from, const std::string& to) {
     const Doc& front = *core_.front_doc();
     const bool changed = front.ed.path == from && front.ed.modified();
     ++copies_;
-    core_.thread_apart([this, from, to, changed](std::stop_token stop) {
+    core_.copy_thread([this, from, to, changed](std::stop_token stop) {
         std::string why;
         const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {

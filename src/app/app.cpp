@@ -3,8 +3,15 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "json.hpp"
+#include "applua.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
+#include "appdiag.hpp"
+#include "notify.hpp"
+#include "appdocs.hpp"
+#include "apphistory.hpp"
+#include "appdired.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -1313,7 +1320,7 @@ void App::open_setting(const std::string& key) {
 
 bool App::save() {
     if (sharing().save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
-    if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
@@ -1370,12 +1377,12 @@ bool App::save() {
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
-        history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
-        history_saved(*pane_->doc);
+        history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
+        history().saved(*pane_->doc);
         remote().save(*pane_->doc, over);
         return true;
     }
-    history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
+    history().before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
     std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
@@ -1411,7 +1418,7 @@ bool App::save() {
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
-        history_saved(*pane_->doc);  // (a version kept in its local history)
+        history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
     }
@@ -1537,7 +1544,7 @@ bool App::remote_quit_jobs() {
     return true;
 }
 
-bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || dired_busy_.load() > 0; }
+bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired"); }
 
 void App::copy_thread(std::function<void(std::stop_token)> work) {
     std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
@@ -2250,7 +2257,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lens_marks(fd);     // how many references each definition on show has
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
-        history_tick();     // (typed in for a while: a version of it kept)
+        history().tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
     }
     spelling().marks(fd);    // words not known, underlined
@@ -2715,7 +2722,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader_mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
-                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
+                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (applua.cpp)
                 if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
                 if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
@@ -2834,7 +2841,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
                 packs().done();
-                man_done();
+                docs().man_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
@@ -3146,7 +3153,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
-        if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
+        if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
@@ -3646,9 +3653,9 @@ bool App::loop_once(int block_ms) {
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough
-        slow_note("plugins' timers and events", now_ns() - t0);
+        diag().slow_note("plugins' timers and events", now_ns() - t0);
     }
-    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appdiag.cpp)
+    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();
         const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
@@ -3672,7 +3679,7 @@ bool App::loop_once(int block_ms) {
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
         frame();
-        slow_note("drawing a frame", now_ns() - t0);
+        diag().slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
         gpu_->release();
@@ -3740,7 +3747,7 @@ std::vector<std::string> App::busy_now() const {
     add(project_busy(), "project");
     add(feature_busy("profile"), "profile");
     add(feature_busy("design there"), "design there");
-    add(man_busy(), "man page");
+    add(feature_busy("man page"), "man page");
     add(feature_busy("probes"), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");
@@ -3939,6 +3946,261 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
         k = t;
     }
 
+}
+
+// ---------------------------------------------------------------- jobs, and the system's notifications of them
+
+void App::job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) {
+    if (front_ || cfg_.notify_job_seconds <= 0) return;
+    if (started_ns && static_cast<double>(now_ns() - started_ns) * 1e-9 < static_cast<double>(cfg_.notify_job_seconds)) return;
+    if (notify_missing().empty()) system_notify(title, body, doc);
+}
+
+// What is working in the background that can be stopped from here, and
+// the rest of what is working (busy_now's words), which cannot.
+std::vector<App::JobItem> App::jobs_list() {
+    std::vector<JobItem> out;
+    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
+    if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
+    if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
+    if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
+    if (script_ && script_->jobs && script_->jobs->running() > 0)
+        out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
+                           if (script_ && script_->jobs) script_->jobs->stop_all();
+                       }});
+    for (const std::string& b : busy_now())
+        if (b != "build" && b != "profile") out.push_back({"Working: " + b, nullptr});
+    return out;
+}
+
+void App::jobs_cancel_choose() {
+    std::vector<JobItem> all = jobs_list();
+    std::erase_if(all, [](const JobItem& j) { return !j.cancel; });
+    if (all.empty()) return notify("Nothing in the background that can be stopped");
+    std::vector<std::string> names;
+    for (const JobItem& j : all) names.push_back("Stop: " + j.what);
+    find_choose_item("Stop a background job", names, [all](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
+    });
+}
+
+// ---------------------------------------------------------------- the slow operations, timed (the log is DiagFeature's)
+
+// An event taken in, timed: one that held the main thread past diag.slow_ms
+// goes in the log, by what it was.
+void App::handle_timed(const SDL_Event& e) {
+    const u64 t0 = now_ns();
+    handle(e);
+    const u64 took = now_ns() - t0;
+    if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
+    std::string what;
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN: what = "the key " + chord_text(e.key.key, e.key.mod); break;
+        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + std::string(e.text.text ? e.text.text : "") + "\""; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: what = "a click"; break;
+        case SDL_EVENT_MOUSE_WHEEL: what = "scrolling"; break;
+        case SDL_EVENT_MOUSE_MOTION: what = "the mouse moving"; break;
+        case SDL_EVENT_DROP_FILE: what = "a file dropped"; break;
+        default:
+            if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) what = "the window changing";
+            else if (e.type >= SDL_EVENT_USER) what = "a worker's news (wake " + std::to_string(e.user.code) + ")";
+            else what = "an event (" + std::to_string(e.type) + ")";
+            break;
+    }
+    diag().slow_note(what, took);
+}
+
+// ---------------------------------------------------------------- stdin's text, and scripts' asks (instance.hpp)
+
+// A new tab with the text in it, never saved: closing it asks, as an
+// untitled file's does.
+void App::text_new(const std::string& text) {
+    if (Pane* to = open_target(); to && to != pane_) focus_pane(to);
+    Doc* d = add_doc(pane_->tab + 1);
+    tab_show(pane_->tab + 1);
+    if (!text.empty()) {
+        d->ed.replace(0, 0, text);
+        d->ed.move_to(0, false);
+    }
+    pane_->target_y = pane_->scroll_y = 0;
+    dirty_ = true;
+}
+
+namespace {
+
+// A Lua value as JSON (tables to 8 deep: a list where it is one, else an
+// object of its string keys).
+void lua_json(lua_State* L, int i, json::Writer& w, int depth = 0) {
+    i = lua_absindex(L, i);
+    switch (lua_type(L, i)) {
+        case LUA_TBOOLEAN: w.value(static_cast<bool>(lua_toboolean(L, i))); return;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, i)) w.value(static_cast<i64>(lua_tointeger(L, i)));
+            else w.value(static_cast<double>(lua_tonumber(L, i)));
+            return;
+        case LUA_TSTRING: {
+            size_t n = 0;
+            const char* p = lua_tolstring(L, i, &n);
+            w.value(std::string_view(p, n));
+            return;
+        }
+        case LUA_TTABLE: {
+            if (depth > 8 || !lua_checkstack(L, 4)) {
+                w.null();
+                return;
+            }
+            const lua_Unsigned n = lua_rawlen(L, i);
+            if (n > 0) {
+                w.begin_array();
+                for (lua_Unsigned k = 1; k <= n; ++k) {
+                    lua_rawgeti(L, i, static_cast<lua_Integer>(k));
+                    lua_json(L, -1, w, depth + 1);
+                    lua_pop(L, 1);
+                }
+                w.end_array();
+                return;
+            }
+            w.begin_object();
+            lua_pushnil(L);
+            while (lua_next(L, i)) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    size_t kn = 0;
+                    const char* k = lua_tolstring(L, -2, &kn);
+                    w.key(std::string_view(k, kn));
+                    lua_json(L, -1, w, depth + 1);
+                }
+                lua_pop(L, 1);
+            }
+            w.end_object();
+            return;
+        }
+        default: w.null(); return;
+    }
+}
+
+}  // namespace
+
+// What blit is like now, for a script: the folder, the files open (each
+// split's), the one in front and its cursor, what is working.
+std::string App::remote_state_json() {
+    json::Writer w;
+    w.begin_object();
+    w.member("ok", true);
+    const std::string* root = panel_root();
+    w.member("folder", root ? *root : std::string());
+    w.key("files").begin_array();
+    for (size_t pi = 0; pi < panes_.size(); ++pi) {
+        const Pane& p = *panes_[pi];
+        for (size_t i = 0; i < p.docs.size(); ++i) {
+            const Doc& d = *p.docs[i];
+            w.begin_object();
+            w.member("path", d.ed.path);
+            if (!d.title.empty()) w.member("title", d.title);
+            w.member("split", static_cast<u64>(pi));
+            w.member("front", &p == pane_ && i == p.tab);
+            w.member("modified", d.ed.modified());
+            w.member("terminal", d.term != nullptr);
+            w.end_object();
+        }
+    }
+    w.end_array();
+    const Doc& d = *pane_->doc;
+    const u64 cur = std::min(d.ed.cursor(), d.ed.buf.size());
+    const u64 line = d.ed.buf.line_of(cur);
+    w.key("cursor").begin_object();
+    w.member("path", d.ed.path);
+    w.member("line", line + 1);
+    w.member("col", cur - d.ed.buf.line_start(line) + 1);
+    w.end_object();
+    w.key("busy").begin_array();
+    for (const std::string& b : busy_now()) w.value(b);
+    w.end_array();
+    w.key("jobs").begin_array();
+    for (const JobItem& j : jobs_list()) w.value(j.what);
+    w.end_array();
+    w.end_object();
+    return w.out;
+}
+
+// A script's ask through the instance socket (blit --remote-*), answered
+// as a line of JSON: {"ok": true, ...} or {"ok": false, "error": why}.
+std::string App::remote_answer(const InstanceAsk& ask) {
+    auto failed = [](const std::string& why) {
+        json::Writer w;
+        w.begin_object().member("ok", false).member("error", why).end_object();
+        return w.out;
+    };
+    if (!ask.query.empty()) {
+        if (ask.query == "state") return remote_state_json();
+        if (ask.query == "network") {
+            json::Writer w;
+            w.begin_object().member("ok", true).key("requests").begin_array();
+            for (const NetRequest& r : net_log_entries()) w.begin_object().member("when_ms", r.when_ms).member("what", r.what).member("where", r.where).end_object();
+            w.end_array().end_object();
+            return w.out;
+        }
+        // What an agent may read of the editor, the debugger and the waves
+        // (read only: nothing here changes anything). "waves:TIME" asks for
+        // the shown signals at a time of the dump's, not the cursor's.
+        const size_t colon = ask.query.find(':');
+        const std::string name = ask.query.substr(0, colon), arg = colon == std::string::npos ? std::string() : ask.query.substr(colon + 1);
+        if (name == "problems" || name == "diagnostics") {
+            return R"({"ok":true,"files":)" + problems_json("*", arg) + "}";
+        }
+        if (name == "debug" || name == "fault" || name == "peripherals" || name == "live") return debug_agent_json(name);
+        if (name == "waves") return wave_state_json(arg);
+        if (name == "timing") {
+            json::Writer w;
+            w.begin_object().member("ok", true).member("paths", fpga_runs().timing_dump()).end_object();
+            return w.out;
+        }
+        return failed("unknown query \"" + ask.query + "\" (state, network, problems, debug, fault, peripherals, live, waves, waves:TIME, timing)");
+    }
+    if (!ask.command.empty()) {
+        if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"
+            if (!cfg_.modal) return failed("Ex commands need Vim's modes (editor.modal)");
+            vim_attach();
+            vim_->ex(pane_->doc->ed, ask.command.substr(1));
+            vim_after(Vim::kHandled);
+        } else if (!command_run_named(ask.command)) {
+            return failed("no command called \"" + ask.command + "\"");
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).member("command", ask.command).end_object();
+        dirty_ = true;
+        return w.out;
+    }
+    if (!ask.eval.empty()) {
+        // (Lua, as init.lua runs: the socket is this account's alone, and
+        // so is what it runs. "return " is tried first, so that an
+        // expression gives its value.)
+        if (!script_ensure()) return failed("Lua could not be started");
+        lua_State* L = script_->L;
+        const int top = lua_gettop(L);
+        std::string code = "return " + ask.eval;
+        if (luaL_loadbufferx(L, code.data(), code.size(), "=remote", "t") != LUA_OK) {
+            lua_pop(L, 1);
+            if (luaL_loadbufferx(L, ask.eval.data(), ask.eval.size(), "=remote", "t") != LUA_OK) {
+                const std::string why = lua_tostring(L, -1) ? lua_tostring(L, -1) : "cannot load";
+                lua_settop(L, top);
+                return failed(why);
+            }
+        }
+        const size_t errors = script_->messages.size();
+        if (!script_call(0, 1, "remote")) {
+            const std::string why = script_ && script_->messages.size() > errors ? script_->messages.back() : std::string("error");
+            if (script_ && script_->L) lua_settop(script_->L, top);
+            return failed(why.substr(0, why.find("\nstack traceback:")));
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).key("value");
+        lua_json(L, -1, w);
+        w.end_object();
+        lua_settop(L, top);
+        dirty_ = true;
+        return w.out;
+    }
+    return failed("nothing asked");
 }
 
 }  // namespace blit

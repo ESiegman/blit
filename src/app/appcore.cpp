@@ -8,6 +8,10 @@
 #include "app.hpp"
 #include "appcore.hpp"
 #include "apptable.hpp"
+#include "appdired.hpp"
+#include "apphistory.hpp"
+#include "appdocs.hpp"
+#include "appdiag.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
@@ -131,6 +135,7 @@
 #include "inspect.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
+#include <lua.hpp>
 #include "matlabui.hpp"
 #include "missing.hpp"
 #include "scripthooks.hpp"
@@ -374,7 +379,7 @@ struct App::Lent final : AppCore {
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
-    void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs_open(title, std::move(markdown), url); }
+    void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -502,7 +507,7 @@ struct App::Lent final : AppCore {
     void panel_refresh() override { app.panel_refresh(); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
-    void docs_url(const std::string& url, bool known_host) override { app.docs_url(url, known_host); }
+    void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
     bool on_show(u64 id) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             if (p->doc && p->doc->id == id) return true;
@@ -561,7 +566,7 @@ struct App::Lent final : AppCore {
     TabLooks tab_looks() override { return app.tab_looks(); }
     std::string build_chosen() override { return app.build_chosen(); }
     void build_results(u64 doc, const std::string& words) override { app.builds().build_results(doc, words); }
-    void docs_replace(const std::string& title, std::string markdown) override { app.docs_replace(title, std::move(markdown)); }
+    void docs_replace(const std::string& title, std::string markdown) override { app.docs().replace(title, std::move(markdown)); }
     void picture_tab(const std::string& title, const std::string& picture) override {
         for (const std::unique_ptr<Pane>& pane : app.panes_)
             for (size_t i = 0; i < pane->docs.size(); ++i)
@@ -600,7 +605,7 @@ struct App::Lent final : AppCore {
         size_t at = 0;
         if (!app.find_open(path, &where, &at) && !app.pane_->doc->pdf && !app.pane_->doc->docs) {
             Pane* into = nullptr;
-            if (Doc* d = app.docs_tab(false)) app.find_doc(d->id, &into, nullptr);
+            if (Doc* d = app.docs().tab(false)) app.find_doc(d->id, &into, nullptr);
             if (!into) into = app.split_pane(app.pane_, kEdgeRight);
             if (into) app.focus_pane(into);
             if (into && into->docs.empty()) {  // (a split just made: an empty file there, which the PDF takes the place of)
@@ -1075,7 +1080,7 @@ struct App::Lent final : AppCore {
             if (p->doc) each(p.get(), *p->doc, p->x0, p->text_y, p->x1 - p->x0, p->y1 - p->text_y);
     }
     void mouse_at(float* x, float* y) override { *x = app.mouse_x_ * app.density_, *y = app.mouse_y_ * app.density_; }
-    void open_link(const std::string& url, bool beside) override { app.open_link(url, beside); }
+    void open_link(const std::string& url, bool beside) override { app.docs().open_link(url, beside); }
     u64 open_id(const std::string& full) override {
         Pane* where = nullptr;
         size_t at = 0;
@@ -1299,7 +1304,58 @@ struct App::Lent final : AppCore {
     std::string panel_folder_at(float x, float y) override { return app.panel_folder_at(x, y); }
     std::string panel_chosen() override { return app.panel_has_keyboard() ? app.panel_selected() : std::string(); }
     std::string kept_file(const char* name) override { return app.kept_file(name); }
-    void thread_apart(std::function<void(std::stop_token)> work) override { app.copy_thread(std::move(work)); }
+    void copy_thread(std::function<void(std::stop_token)> work) override { app.copy_thread(std::move(work)); }
+    void files_renamed(const std::vector<std::pair<std::string, std::string>>& moved) override {
+        for (const auto& [from, to] : moved) app.renamed_on_disk(from, to);
+        app.watch_files();  // (watched by their new names)
+    }
+    Doc* edit_doc(const std::string& path) override { return app.lsp_edit_doc(path); }
+    std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
+    void page_language(Doc& d, const std::string& lang) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(d.id, &where, &at)) return;
+        Pane* const keys = app.pane_;
+        app.pane_ = where;
+        if (where->doc == &d) where->scroll_y = 0;
+        app.set_language(d, lang);
+        app.pane_ = keys;
+    }
+    bool library_link(const std::string& url) override { return app.doc_library().link(url); }
+    bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
+    bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
+    void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) override { app.dev_docs().entries(items, where); }
+    bool docset_open(size_t set, const std::string& path) override { return app.docset_pages().open(set, path); }
+    bool docset_lookup(const std::string& name) override { return app.docset_pages().lookup(name); }
+    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) override { app.docset_pages().entries(items, where); }
+    bool nb_help_value(Doc& d, const std::string& expr) override { return app.notebooks().help_value(d, expr); }
+    void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override {
+        app.find_live_items(prompt, std::move(typed), std::move(chose));
+    }
+    void find_close(bool chosen) override { app.find_close(chosen); }
+    void text_tab(const std::string& title, const std::string& text) override { app.text_tab(title, text); }
+    std::vector<std::pair<std::string, bool>> jobs_working() override {
+        std::vector<std::pair<std::string, bool>> out;
+        for (const App::JobItem& j : app.jobs_list()) out.emplace_back(j.what, j.cancel != nullptr);
+        return out;
+    }
+    bool lua_memory(u64* bytes) override {
+        if (!app.script_ || !app.script_->L) return false;
+        *bytes = static_cast<u64>(lua_gc(app.script_->L, LUA_GCCOUNT, 0)) * 1024;
+        return true;
+    }
+    const Lsp& language_servers() override { return *app.lsp_; }
+    std::vector<std::string> lsp_failed() override { return app.lsp_failed(); }
+    void tab_revealed(u64 id) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &where, &at)) return;
+        Pane* const keys = app.pane_;
+        app.pane_ = where;
+        app.tab_show(at);
+        app.pane_ = keys;
+    }
+    bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
 };
 
 struct App::Features {
@@ -1420,6 +1476,10 @@ struct App::Features {
     TableFeature tables{core};
     InstanceFeature instances{core};
     RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
+    DiredFeature dired{core};
+    HistoryFeature local_history{core};
+    DocsFeature docs_tab{core};
+    DiagFeature self_diag{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1550,6 +1610,10 @@ RemoteFeature& App::remote() { return features().remote; }
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
 }
+DiredFeature& App::dired() { return features().dired; }
+HistoryFeature& App::history() { return features().local_history; }
+DocsFeature& App::docs() { return features().docs_tab; }
+DiagFeature& App::diag() { return features().self_diag; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();
@@ -1582,6 +1646,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "tables") return features_->tables.busy();
     if (which == "remote") return features_->remote.busy();
     if (which == "remote listing") return features_->remote.listing_busy();
+    if (which == "dired") return features_->dired.busy();
+    if (which == "man page") return features_->docs_tab.busy();
     return false;
 }
 

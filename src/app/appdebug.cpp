@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "appdocs.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
 #include "appnotebook.hpp"
@@ -666,7 +667,7 @@ void App::debug_threads_show() {
     if (!debugui_->dbg.debug_stopped()) return notify("The threads by stack: a program paused in the debugger (pause it where it hangs)", 1);
     debugui_->dbg.debug_all_threads([this](std::vector<HungThread> threads, const std::string& why) {
         if (!why.empty()) return notify("The threads: " + why, 1);
-        docs_open("Threads", hung_markdown(threads, build_root()));
+        docs().open("Threads", hung_markdown(threads, build_root()));
         const auto cycles = hung_cycles(threads);
         size_t waiting = 0;
         for (const HungThread& t : threads) waiting += hung_waits(t.frames);

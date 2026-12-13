@@ -76,7 +76,7 @@ void RemoteFeature::room_check(const std::string& host) {
     const char* fake = SDL_getenv("BLIT_FAKE_DF");  // (the tests': what df says, as a file here)
     // (A thread of its own, not an errand: nothing waits for it, and what
     // else is asked of the machine as it connects is not held up by it.)
-    core_.thread_apart([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
+    core_.copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
         std::string df, quota;
         if (!fake_df.empty()) fs_read(fake_df, &df);
         else fs_run(root, "df -Pk . \"$HOME\" /tmp 2>/dev/null", &df, 15000);
@@ -127,7 +127,7 @@ bool RemoteFeature::drop(const std::string& file, float x, float y) {
 void RemoteFeature::upload(const std::string& from, const std::string& dir) {
     ++copies_;
     core_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
-    core_.thread_apart([this, from, dir](std::stop_token stop) {
+    core_.copy_thread([this, from, dir](std::stop_token stop) {
         std::string why;
         size_t files = 0;
         bool ok = true;
@@ -173,7 +173,7 @@ void RemoteFeature::download() {
         std::string to = typed;
         if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
         ++copies_;
-        core_.thread_apart([this, from, to](std::stop_token stop) {
+        core_.copy_thread([this, from, to](std::stop_token stop) {
             std::string why;
             size_t files = 0;
             bool ok = true;

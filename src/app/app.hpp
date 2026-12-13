@@ -47,7 +47,6 @@
 
 namespace blit {
 
-std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
@@ -170,6 +169,10 @@ class TableFeature;
 class InstanceFeature;
 class ShareFeature;
 class RemoteFeature;
+class DiredFeature;
+class HistoryFeature;
+class DocsFeature;
+class DiagFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -319,9 +322,6 @@ class Value;
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
-u64 resident_bytes();       // this process's resident memory now, and the most it has been (appdiag.cpp; 0: not known here)
-u64 peak_resident_bytes();
-u64 own_memory_bytes();     // resident, without files' pages mapped (a Mac's footprint)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
@@ -765,7 +765,7 @@ private:
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
     void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
-    void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
+    void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
     void request_quit();
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
@@ -1047,41 +1047,8 @@ private:
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
-    // The Docs tab (appdocs.cpp): hover and man pages, a history of pages.
-    // (docs_markdown, a free function: Markdown made easy to read as text.)
-    Doc* docs_tab(bool make);
-    void docs_show(Doc& d);
-    void docs_replace(const std::string& title, std::string markdown);  // (an open page made again, unfocused)
-    void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
-    bool docs_key(const SDL_KeyboardEvent& k);
-    void docs_from_hover(const std::string& word);
-    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
-    bool docs_k();
-    bool hover_to_docs();
+    bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
-    void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
-    void pydoc_open(const std::string& name);
-    void docs_search();
-    void docs_url(const std::string& url, bool known_host = false);
-    bool sphinx_lookup(const std::string& name);
-    std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
-    void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
-    bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
-    void man_done();  // (Wake::kDocs)
-    bool man_busy() const;
-    bool markdown_outline();
-    struct ManJob;
-    void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
-    std::vector<std::shared_ptr<ManJob>> man_jobs_;
-    // "Search the documentation": what each row of its list opens (the
-    // DevDocs sets', the docsets' entries, then the man pages), once read.
-    struct DocsChoice {
-        std::vector<std::string> names;
-        std::vector<std::pair<std::string, std::string>> sets;
-        std::vector<std::pair<size_t, std::string>> docsets;
-    };
-    std::shared_ptr<DocsChoice> docs_choice_;
-    std::string man_host_;  // (where the Docs tab's last man page came from)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();
@@ -1292,15 +1259,6 @@ private:
     u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
-    // Local history (apphistory.cpp).
-    std::string history_folder(const Doc& d) const;
-    bool history_wanted(const Doc& d) const;
-    u64 history_written() const;  // versions written to the local history so far, this session
-    void history_keep_doc(Doc& d, bool saved, std::string text);
-    void history_before_save(Doc& d);
-    void history_saved(Doc& d);
-    void history_tick();
-    void history_show();
     // The clipboard (appclip.cpp): what is copied is kept in its history
     // (a list to paste from), on Linux the PRIMARY selection follows what is
     // selected and the middle button pastes it, and at quit the clipboard is
@@ -1344,12 +1302,6 @@ private:
     void undo_restore(Doc& d);
     void undo_tree_show();
     void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
-    void history_try(int i);
-    void history_close_tab();
-    void history_put_back(int i);
-    std::string history_dump();
-    std::shared_ptr<struct HistoryWork> history_work_;
-    std::shared_ptr<struct HistoryView> history_view_;
     // Peek (apppeek.cpp).
     void peek_open();
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
@@ -1612,16 +1564,6 @@ private:
     struct SessionUi;
     struct Session;
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
-    // "Edit the folder as text" (appdired.cpp): a folder's entries a line
-    // each, saving the tab doing what the edit asks (renames, moves, the
-    // Trash, new files and folders), once asked.
-    void dired_here();
-    void dired_open(const std::string& dir);
-    void dired_read(Doc& d);
-    bool dired_apply(Doc& d);
-    bool dired_key(const SDL_KeyboardEvent& k);
-    void dired_forget(const Doc& d);  // (the tab going)
-    std::atomic<int> dired_busy_{0};  // folders being read or changed
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes
@@ -1979,8 +1921,6 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
-    void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
@@ -2087,11 +2027,11 @@ private:
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
     std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
     std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
-    // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
+    // The keys' conflicts (appcommands.cpp).
     std::string keys_conflict_text();
     void keys_conflicts();
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
-    // Messages muted by kind (notify.muted): a kind is the message's first
+    // Messages muted by kind (notify.muted, applua.cpp): a kind is the message's first
     // line with its numbers, paths and quoted words made general.
     static std::string notify_kind(const std::string& text);
     bool notify_muted(const std::string& text) const;
@@ -2099,7 +2039,7 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // A folder's own files wait for trust (trust.hpp, appsession.cpp): offered once a run,
     // without stopping anything, in a message whose button opens a box with
     // Trust and Not now; trusted, they are read again.
     void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
@@ -2109,7 +2049,7 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
-    // Layouts by name (appdiag.cpp): the splits, their tabs, the side panel
+    // Layouts by name (appsession.cpp): the splits, their tabs, the side panel
     // and the dock, kept per project folder in blit's cache (not in the
     // project); "debug" switched in while a debug session runs (layout.debug).
     std::vector<std::string> layout_names();
@@ -2125,34 +2065,18 @@ private:
     bool layout_applying_ = false;        // (session_apply: the files not in the layout stay, in the split with the keyboard)
     bool layout_debugging_ = false;       // (the debug layout is in, since a session began)
     std::string layout_before_debug_;     // (what to go back to when it ends)
-    // The self-diagnostics view, the background jobs, the slow-operation log.
-    struct SlowOp {
-        i64 when_ms = 0;
-        double ms = 0;
-        std::string what;
-    };
-    std::vector<SlowOp> slow_ops_;  // (the last 200)
-    void slow_note(const std::string& what, u64 ns);
+    // The background jobs; an event taken in, timed (app.cpp: the slow ones
+    // logged by DiagFeature, appdiag.hpp).
     void handle_timed(const SDL_Event& e);
-    std::string diag_text();
-    void diag_show();
     struct JobItem {
         std::string what;
         std::function<void()> cancel;  // (null: cannot be stopped from here)
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
-    std::string net_log_text();
-    void net_log_show();
-    // The language servers: all of them, each with its state, log and restart; the files they could not read.
-    std::string lsp_servers_text();
-    void lsp_servers_show();
-    void lsp_servers_choose();
-    std::string index_failures_text();
-    void index_failures_show();
-    // The file (or folder) shown in the system's file manager.
+    // The file (or folder) shown in the system's file manager (appdesktop.cpp).
     void reveal_in_file_manager(const std::string& path);
-    // The instance socket's scripts (blit --remote-*): a command run, Lua
+    // The instance socket's scripts (blit --remote-*, appinstance.cpp): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
@@ -2298,6 +2222,10 @@ private:
     InstanceFeature& instances();
     ShareFeature& sharing();
     RemoteFeature& remote();
+    DiredFeature& dired();
+    HistoryFeature& history();
+    DocsFeature& docs();
+    DiagFeature& diag();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2811,8 +2739,6 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
     void dock_terminal();
     int dock_tool();
-    void history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);  // (apphistory.cpp)
-    void history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
     bool lab_ready(int kind) const;
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
     bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
@@ -3424,7 +3350,7 @@ private:
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved
     bool saving_all_ = false;        // (Save all: a second file to ask about waits for the first's answer)
-    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (apphistory.cpp)
+    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (appdesktop.cpp)
     u64 close_after_ask_ = 0;        // the tab that closes once its save's question is answered "Save over it"
     bool quit_after_ask_ = false;    // and quitting, once each file asked about is
     bool lsp_pending_ = false;  // start a language server after the next frame
