@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appslurm.hpp"
+#include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -1999,7 +2001,7 @@ void App::run_script(const char* script) {
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
-            std::fprintf(stderr, "%s\n", gitlab_dump().c_str());
+            std::fprintf(stderr, "%s\n", gitlab().dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
             if (!settle_until([&] { return folder_cmp().dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
         } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
@@ -2338,10 +2340,10 @@ void App::run_script(const char* script) {
             if (split_remote(build_root(), &host, &there)) forward_open(host, arg);
             else std::fprintf(stderr, "forward: the project is on this machine\n");
         } else if (verb == "jobswait") {  // jobswait[:TEXT], the batch jobs' asks answered (and their rows with TEXT in them)
-            settle_until([&] { return !jobs_busy() && (arg.empty() || jobs_dump().find(arg) != std::string::npos); }, 30'000);
-            jobs_sync();
+            settle_until([&] { return !slurm().jobs_busy() && (arg.empty() || slurm().jobs_dump().find(arg) != std::string::npos); }, 30'000);
+            slurm().jobs_sync();
         } else if (verb == "jobsdump") {  // the Jobs section's rows, and the status bar's word
-            std::fprintf(stderr, "%s\n", jobs_dump().c_str());
+            std::fprintf(stderr, "%s\n", slurm().jobs_dump().c_str());
         } else if (verb == "editwait") {  // files asked for by an EDITOR (blit -w, or blit-agent --edit there) opened, and waited on
             settle_until(
                 [&] {

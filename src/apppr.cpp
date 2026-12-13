@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appgitlab.hpp"
 #include "appci.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
@@ -105,7 +106,7 @@ bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
 void App::pr_list() {
-    if (gitlab_origin()) return gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
+    if (gitlab().origin()) return gitlab().mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
     if (const std::string f = git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
         return notify("Pull requests in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
     if (!pr_) pr_ = std::make_shared<PrUi>();

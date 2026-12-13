@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appslurm.hpp"
+#include "appgitlab.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appila.hpp"
@@ -2837,7 +2839,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kJobs)) {  // a batch job submitted, or the queue looked at
-                jobs_sync();
+                slurm().jobs_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kUpdate)) {  // an hour has passed: a newer release, if a day has
@@ -2980,7 +2982,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
-        if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
+        if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)

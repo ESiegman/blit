@@ -186,7 +186,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp`: Git in the editor: the Git tab of the side panel (what has changed, a commit message, push and pull, stashes, branches, tags, history), the marks in the line...
-- `appgitlab.cpp`: GitLab, through its own command, glab (its sign-in, its idea of which project this is; a self-hosted GitLab as glab is set up for it)
+- `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
 - `appgitmore.cpp`: More of git in the editor (appgit.cpp has the Git tab's, the diff tabs' and the rebase's)
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
@@ -277,7 +277,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appshare.cpp`: Two blits editing the same files (share.hpp has the parts that know nothing of windows)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
 - `appsize.cpp`: "Show where the bytes are" (milestone 18, the embedded design's E11)
-- `appslurm.cpp`: Batch jobs (slurm.hpp)
+- `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp`: Snippets (snippet.hpp reads them)
 - `appspell.cpp`: Spelling (spell.hpp), in English

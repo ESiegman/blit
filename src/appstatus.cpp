@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appslurm.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appencoding.hpp"
@@ -268,7 +269,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
     mix(py_gen_);  // (the project's Python, named for a Python file)
-    const std::string job = jobs_word();  // (the latest batch job still in the queue)
+    const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
     const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));

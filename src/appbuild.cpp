@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appslurm.hpp"
 #include "appsim.hpp"
 #include "appfuzz.hpp"
 #include "appfpgamsg.hpp"
@@ -125,9 +126,9 @@ struct App::BuildUi final : Builds::Host {
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void git_look() override { app.git_command("look", {}); }
-    std::vector<Job> jobs() override { return app.jobs_rows(); }
-    void job_follow(size_t i) override { app.job_follow(i); }
-    void job_cancel(size_t i) override { app.job_cancel(i); }
+    std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
+    void job_follow(size_t i) override { app.slurm().job_follow(i); }
+    void job_cancel(size_t i) override { app.slurm().job_cancel(i); }
 };
 
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }

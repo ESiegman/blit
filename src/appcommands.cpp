@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appslurm.hpp"
+#include "appgitlab.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appila.hpp"
@@ -589,7 +591,7 @@ void App::commands_create() {
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
     own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
     own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
-    own("Slurm: Submit the file as a job", {}, [this] { job_submit(); });
+    own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
     own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
     own("Save with sudo", {}, [this] { save_sudo(); });
@@ -1348,7 +1350,7 @@ void App::commands_create() {
     own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
     own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); });
     own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); });
-    own("Dump a batch job's GPU waves", {}, [this] { job_dump_waves(); });
+    own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); });
     own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); });
     own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
@@ -1362,7 +1364,7 @@ void App::commands_create() {
     own("Show the TODOs", {}, [this] { todos().show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
     own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
-    own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
+    own("Show the merge requests (GitLab)", {}, [this] { gitlab().mrs(); });
     own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp().nvs_pick(); });
@@ -1393,7 +1395,7 @@ void App::commands_create() {
     own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
     own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
-    own("Show the pipelines (GitLab)", {}, [this] { gitlab_pipelines(); });
+    own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
     own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });

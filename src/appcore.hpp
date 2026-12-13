@@ -453,6 +453,16 @@ public:
     // Vivado's Tcl session, started if it is not running (false: it could not
     // be).
     virtual bool tcl_vivado() = 0;
+    // A web address opened with the system's opener (a test run says it
+    // instead); the URL of the repository's origin ("": none); the Git tab's
+    // state read again (where git is on).
+    virtual void open_url(const std::string& url) = 0;
+    virtual std::string git_origin() = 0;
+    virtual void git_refresh() = 0;
+    // The Build tab drawn again (what it lists has changed).
+    virtual void build_tab_changed() = 0;
+    // A GPU dump rocr-debug-agent wrote opened in a tab of its waves.
+    virtual void gpu_dump_open(const std::string& path) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

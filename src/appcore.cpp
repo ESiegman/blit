@@ -79,8 +79,11 @@
 #include "appila.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
+#include "appgitlab.hpp"
+#include "appslurm.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
+#include "git.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
 #include "table.hpp"
@@ -441,11 +444,16 @@ struct App::Lent final : AppCore {
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
     void flash_forget() override { app.flash_forget(); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiff_files(a, b, std::move(name_a), std::move(name_b)); }
-    bool gitlab_origin() override { return app.gitlab_origin(); }
-    void gitlab_pipelines(i64 mr) override { app.gitlab_pipelines(mr); }
+    bool gitlab_origin() override { return app.gitlab().origin(); }
+    void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git_forge(); }
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.test_take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl_vivado(); }
+    void open_url(const std::string& url) override { app.open_url(url); }
+    std::string git_origin() override { return app.git_origin(); }
+    void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
+    void build_tab_changed() override { ++app.build_counts_.gen; }
+    void gpu_dump_open(const std::string& path) override { app.gpu_dumps().dump_open(path); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -464,6 +472,8 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    SlurmFeature slurm{core};
+    GitLabFeature gitlab{core};
     GpuDumpFeature gpu_dumps{core};
     JsonTreeFeature json_trees{core};
     IlaFeature ila{core};
@@ -550,6 +560,8 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+SlurmFeature& App::slurm() { return features().slurm; }
+GitLabFeature& App::gitlab() { return features().gitlab; }
 GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
 JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }

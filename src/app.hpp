@@ -59,6 +59,8 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class SlurmFeature;
+class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
@@ -233,7 +235,6 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
-struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
 enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
 struct EspPart;        // an ESP32 partition (espparts.hpp)
 struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
@@ -1379,19 +1380,6 @@ private:
     void hexdiff_pick(bool bytes);
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
-    bool gitlab_origin() const;
-    void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
-    void gitlab_mrs();
-    void gitlab_mr_diff(i64 iid, const std::string& title);
-    void gitlab_mr_comments(i64 iid);
-    void gitlab_pipelines(i64 mr = 0);
-    void gitlab_pipeline(i64 id, const std::string& title);
-    bool gitlab_key(const SDL_KeyboardEvent& k);
-    void gitlab_log(i64 job, const std::string& title);
-    std::string gitlab_dump();
-    std::map<i64, u64> gitlab_tabs_;                          // (a pipeline's tab, by its id)
-    std::map<u64, std::shared_ptr<GitlabPipeline>> gitlab_pipes_;  // (by the tab's document)
-    std::map<std::string, u64> gitlab_logs_;
     // LaTeX and Typst (apptex.cpp).
     std::string tex_root_of(const std::string& full, std::string* program);
     void tex_build();
@@ -2058,17 +2046,6 @@ private:
     // A copy of a file saved on another machine, or on this one from another
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
-    struct JobsUi;
-    std::shared_ptr<JobsUi> jobs_;
-    void jobs_start();
-    void job_submit();
-    void jobs_sync();
-    bool jobs_busy();
-    std::vector<BuildJobRow> jobs_rows();
-    std::string jobs_word();
-    std::string jobs_dump();
-    void job_follow(size_t i);
-    void job_cancel(size_t i);
     void copy_pick(bool here);
     void copy_file(const std::string& from, const std::string& to);
     void copy_sync();
@@ -2352,7 +2329,6 @@ private:
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
-    void job_dump_waves();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
@@ -3105,6 +3081,8 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    SlurmFeature& slurm();
+    GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();
     JsonTreeFeature& json_trees();
     IlaFeature& ila();
