@@ -59,6 +59,9 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class CmakeFeature;
+class ProjFeature;
+class SpellFeature;
 class LibraryFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -1275,14 +1278,6 @@ private:
     bool lsp_waiting() const;  // a file waits for its server (its project's environment)
     std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
-    void spell_marks(FrameDesc& fd);
-    void spell_take();
-    int spell_wait_ms() const;
-    bool spell_fix();
-    std::string spell_not_checked();  // why nothing checks spelling here ("": it is checked, or not known yet)
-    std::string spell_dump();
-    std::shared_ptr<struct SpellWork> spell_work_;
-    std::shared_ptr<struct SpellUi> spell_;
     // Pull requests, through gh (apppr.cpp).
     std::string git_root() const;
     std::string git_folder() const;
@@ -1919,8 +1914,6 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     bool build_chosen_auto() const;    // (appbuild.cpp) it is blit's default, not one chosen
-    void cmake_new_config(const std::string& root);  // (appcmake.cpp) a build folder with a compiler and build type chosen, configured
-    std::vector<std::string> build_programs();  // (appcmake.cpp) every program the build makes that is there: the one it made, CMake's executables
     std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
@@ -2781,16 +2774,6 @@ private:
     std::vector<GridNote> nb_notes_[kMaxViews];
     // Projection boxes (appproj.cpp): a Python function's example call run
     // as typing pauses, the values each line set beside it.
-    struct ProjUi;
-    std::shared_ptr<ProjUi> proj_;
-    ProjUi& proj();
-    void proj_toggle();
-    void proj_run();
-    void proj_tick();
-    int proj_wait_ms() const;
-    void proj_marks(FrameDesc& fd);
-    std::string proj_dump();
-    std::vector<GridNote> proj_notes_[kMaxViews];
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
     // from: each run kept with what it read and wrote (appprov.cpp).
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
@@ -2982,6 +2965,9 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    CmakeFeature& cmake();
+    ProjFeature& proj_boxes();
+    SpellFeature& spelling();
     LibraryFeature& doc_library();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
@@ -3209,9 +3195,6 @@ private:
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
     bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
-    void cmake_choose();
-    void cmake_server_args(LspServer* s);
-    std::string cmake_dump(const std::string& what = {});
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure

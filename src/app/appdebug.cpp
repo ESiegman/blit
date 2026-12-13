@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "appcmake.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "apprtos.hpp"
@@ -165,7 +166,7 @@ struct App::DebugUi final : Debugger::Host {
     std::string term_tty(u64 doc) override { return app.term_tty(doc); }
     const BuildTask* run_config() override { return app.run_config(); }
     std::string build_program() override { return app.build_program(); }
-    std::vector<std::string> build_programs() override { return app.build_programs(); }
+    std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     const BuildTask* board_config() override { return app.builds().board_config(); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
     bool build_first_busy() override { return app.build_first_busy(); }

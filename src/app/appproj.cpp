@@ -8,13 +8,17 @@
 // `if __name__ == "__main__":` part not), with a five-second limit.
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <regex>
 #include <unistd.h>
 
-#include "app.hpp"
+#include "appprojbox.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "look.hpp"
+#include "remote.hpp"
+#include "shell.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -161,7 +165,7 @@ std::string trim(std::string s) {
 
 }  // namespace
 
-struct App::ProjUi {
+struct ProjFeature::ProjUi {
     u64 doc = 0;
     std::string func, example, path;
     u64 def = 0;
@@ -179,25 +183,25 @@ struct App::ProjUi {
     std::vector<std::string> texts;
 };
 
-App::ProjUi& App::proj() {
+ProjFeature::ProjUi& ProjFeature::ui() {
     if (!proj_) proj_ = std::make_shared<ProjUi>();
     return *proj_;
 }
 
 // "Show the values beside the function (projection boxes)": on for the
 // function at the cursor, off if it is on for it already.
-void App::proj_toggle() {
-    Doc& d = *pane_->doc;
-    ProjUi& p = proj();
-    if (d.ed.path.empty() || !d.ed.path.ends_with(".py") || d.nb) return notify("Projection boxes: a function in a Python file");
-    if (is_remote(d.ed.path)) return notify("Projection boxes run a Python file on this machine");
+void ProjFeature::toggle() {
+    Doc& d = *core_.front_doc();
+    ProjUi& p = ui();
+    if (d.ed.path.empty() || !d.ed.path.ends_with(".py") || d.nb) return core_.notify("Projection boxes: a function in a Python file");
+    if (is_remote(d.ed.path)) return core_.notify("Projection boxes run a Python file on this machine");
     u64 def = 0, last = 0;
     std::string name;
-    if (!function_at(d, d.ed.buf.line_of(d.ed.cursor()), &def, &name, &last)) return notify("Put the cursor in a function (def)");
+    if (!function_at(d, d.ed.buf.line_of(d.ed.cursor()), &def, &name, &last)) return core_.notify("Put the cursor in a function (def)");
     if (p.doc == d.id && p.func == name) {
         proj_ = nullptr;
-        dirty_ = true;
-        return notify("Projection boxes off");
+        core_.redraw();
+        return core_.notify("Projection boxes off");
     }
     // Its example: "# example: CALL" in it or just above it, else the project's examples.json.
     std::string example;
@@ -208,7 +212,7 @@ void App::proj_toggle() {
         if (std::regex_search(t, m, kEx)) example = trim(m[1]);
     }
     const std::string full = full_path(d.ed.path);
-    const std::string* root = panel_root();
+    const std::string* root = core_.open_folder();
     const std::string top = root && full.starts_with(*root + "/") ? *root : full.substr(0, full.rfind('/'));
     const std::string store = top + "/.blit/examples.json", key = full.substr(top.size() + 1) + ":" + name;
     if (example.empty()) {
@@ -217,14 +221,14 @@ void App::proj_toggle() {
         if (fs_read(store, &text) && j.parse(text)) example = std::string(j.root()[key].str());
     }
     auto start = [this, id = d.id, name, def, full](const std::string& ex) {
-        ProjUi& q = proj();
+        ProjUi& q = ui();
         q = ProjUi{};
         q.doc = id, q.func = name, q.def = def, q.example = ex, q.path = full;
-        notify("Projection boxes on for " + name + ": " + ex + " (run as you pause typing, five seconds at most)");
-        proj_run();
+        core_.notify("Projection boxes on for " + name + ": " + ex + " (run as you pause typing, five seconds at most)");
+        run();
     };
     if (!example.empty()) return start(example);
-    find_choose(kFindInput, "An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
+    core_.ask("An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
         if (trim(ex).empty()) return;
         std::string text, err;
         fs_read(store, &text);
@@ -243,10 +247,10 @@ void App::proj_toggle() {
 }
 
 // The function's example run on the text as it is now, on a thread.
-void App::proj_run() {
+void ProjFeature::run() {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = find_doc(p.doc);
+    Doc* d = core_.find_doc(p.doc);
     if (!d) {
         proj_ = nullptr;
         return;
@@ -256,18 +260,18 @@ void App::proj_run() {
     p.rev = d->ed.revision();
     const std::string text = d->ed.buf.text(0, d->ed.buf.size());
     const std::string dir = p.path.substr(0, p.path.rfind('/'));
-    const std::optional<PyFound> py = py_known(dir);
-    const std::string python = py ? py->command : std::string("python3");
+    std::string python = core_.python_for(dir);
+    if (python.empty()) python = "python3";
     std::error_code ec;
     const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-    cpp_job([text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void(App&)> {
+    core_.job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
         std::string err, out;
         if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
             out = "{\"error\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}";
         else fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(func) + " " + sh_word(example), &out, 8000);
-        return [out, path, func](App& app) {
-            if (!app.proj_ || app.proj_->path != path || app.proj_->func != func) return;
-            ProjUi& q = *app.proj_;
+        return [this, out, path, func] {
+            if (!proj_ || proj_->path != path || proj_->func != func) return;
+            ProjUi& q = *proj_;
             q.running = false;
             q.values.clear();
             q.error.clear();
@@ -295,17 +299,17 @@ void App::proj_run() {
                 }
             }
             ++q.gen;
-            app.dirty_ = true;
-            if (Doc* now = app.find_doc(q.doc); now && now->ed.revision() != q.rev) q.seen_ns = 0;  // (changed while it ran: again after a pause)
+            core_.redraw();
+            if (Doc* now = core_.find_doc(q.doc); now && now->ed.revision() != q.rev) q.seen_ns = 0;  // (changed while it ran: again after a pause)
         };
     });
 }
 
 // After each frame's events: the text changed, and typing paused a while since, run again.
-void App::proj_tick() {
+void ProjFeature::tick() {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = find_doc(p.doc);
+    Doc* d = core_.find_doc(p.doc);
     if (!d) {
         proj_ = nullptr;
         return;
@@ -313,28 +317,28 @@ void App::proj_tick() {
     const u64 rev = d->ed.revision(), now = now_ns();
     if (rev == p.rev) return;
     if (rev != p.seen_rev) p.seen_rev = rev, p.seen_ns = now;
-    if (!p.running && p.seen_ns && now - p.seen_ns >= 600'000'000ull) proj_run();
+    if (!p.running && p.seen_ns && now - p.seen_ns >= 600'000'000ull) run();
 }
 
-int App::proj_wait_ms() const {
+int ProjFeature::wait_ms() const {
     if (!proj_ || proj_->running || proj_->seen_rev == proj_->rev || !proj_->seen_ns) return -1;
     const u64 due = proj_->seen_ns + 600'000'000ull, now = now_ns();
     return due <= now ? 0 : static_cast<int>((due - now) / 1'000'000 + 1);
 }
 
 // The values beside their lines, in the views of the file.
-void App::proj_marks(FrameDesc& fd) {
+void ProjFeature::marks(FrameDesc& fd) {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = find_doc(p.doc);
+    Doc* d = core_.find_doc(p.doc);
     if (!d) return;
-    if (p.noted_gen != p.gen || p.noted_font != font_->generation()) {
+    if (p.noted_gen != p.gen || p.noted_font != core_.font().generation()) {
         p.noted_gen = p.gen;
-        p.noted_font = font_->generation();
+        p.noted_font = core_.font().generation();
         p.notes.clear();
         p.cells.clear();
         p.texts.clear();
-        Font& font = *font_;
+        Font& font = core_.font();
         auto add = [&](u64 line, const std::string& said, Ink ink) {
             if (line >= d->ed.buf.line_count()) return;
             TextBox box;
@@ -354,7 +358,7 @@ void App::proj_marks(FrameDesc& fd) {
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         if (g.doc != p.doc) continue;
-        std::vector<GridNote>& notes = proj_notes_[vi];
+        std::vector<GridNote>& notes = notes_[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : p.notes)
             if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
@@ -363,11 +367,11 @@ void App::proj_marks(FrameDesc& fd) {
 }
 
 // For the tests: the values shown, once the run under way has ended.
-std::string App::proj_dump() {
+std::string ProjFeature::dump() {
     if (!proj_) return "off";
-    settle_until([&] { return !proj_ || (!proj_->running && proj_->seen_rev == proj_->rev) || proj_wait_ms() == 0; }, 10'000);
-    if (proj_ && proj_wait_ms() == 0) proj_tick();
-    settle_until([&] { return !proj_ || !proj_->running; }, 10'000);
+    core_.settle_until([&] { return !proj_ || (!proj_->running && proj_->seen_rev == proj_->rev) || wait_ms() == 0; }, 10'000);
+    if (proj_ && wait_ms() == 0) tick();
+    core_.settle_until([&] { return !proj_ || !proj_->running; }, 10'000);
     if (!proj_) return "off";
     std::string out;
     std::map<u64, std::string> by;

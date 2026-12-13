@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appcmake.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
@@ -898,7 +899,7 @@ std::string App::gpukit_dump(const std::string& what) {
         LspServer s;
         s.name = "clangd";
         s.command = {"clangd"};
-        cmake_server_args(&s);
+        cmake().server_args(&s);
         std::string out;
         for (const std::string& w : s.command) out += (out.empty() ? "" : " ") + w;
         for (const std::string& w : s.command)

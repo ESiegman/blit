@@ -25,6 +25,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcmake.hpp"
+#include "appspell.hpp"
 #include "applibrary.hpp"
 #include "appreport.hpp"
 #include "appfwlibs.hpp"
@@ -715,7 +717,7 @@ void App::lsp_reconcile() {
         if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
             here.push_back(s);
             hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
-            cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
+            cmake().server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
             clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
         }
     lsp_->start_commands(here);
@@ -2507,7 +2509,7 @@ bool App::format_only_changed(Doc& d, const std::string& formatted) {
 
 void App::lsp_actions() {
     Assist& a = *assist_;
-    if (spell_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
+    if (spelling().fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
         if (server_text(*pane_->doc))
             notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(cfg_, *lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));

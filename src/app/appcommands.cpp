@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appcmake.hpp"
+#include "appprojbox.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -881,7 +883,7 @@ void App::commands_create() {
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
-    own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
+    own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake().choose(); });
     own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().list();
@@ -1207,7 +1209,7 @@ void App::commands_create() {
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
     own("Run the stale cells", {}, [this] { nb_run_stale(); });
     own("Gather the code for this output", {}, [this] { nb_gather(); });
-    own("Show the values beside the function (projection boxes)", {}, [this] { proj_toggle(); });
+    own("Show the values beside the function (projection boxes)", {}, [this] { proj_boxes().toggle(); });
     own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
     own("Where did this file come from?", {}, [this] { variants().prov_where(); });

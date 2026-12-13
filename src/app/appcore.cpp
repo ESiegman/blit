@@ -89,6 +89,9 @@
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
 #include "builds.hpp"
+#include "appspell.hpp"
+#include "appprojbox.hpp"
+#include "appcmake.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -442,7 +445,7 @@ struct App::Lent final : AppCore {
     }
     void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
-    std::vector<std::string> build_programs() override { return app.build_programs(); }
+    std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
     void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl_go_path(path, file, line); }
@@ -529,6 +532,16 @@ struct App::Lent final : AppCore {
         if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
         app.pdf_show(page, find);
     }
+    u32 front_view() override { return app.focus_view_; }
+    void frame_now() override { app.frame(); }
+    void popups_close() override { app.lsp_close(App::kPopAll); }
+    bool redraw_due() override { return app.dirty_; }
+    Font& font() override { return *app.font_; }
+    void find_wait(const std::string& what) override { app.find_wait(what); }
+    bool find_waiting(const std::string& prompt) override { return app.find_waiting(prompt); }
+    std::string gpu_hip_pass(std::string* arch) override { return app.gpu_hip_pass(std::move(arch)); }
+    void tests_find() override { app.test_find(); }
+    bool run_task_named(const std::string& name) override { return app.builds().build_run_named(name); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -547,6 +560,9 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    CmakeFeature cmake{core};
+    ProjFeature proj_boxes{core};
+    SpellFeature spelling{core};
     LibraryFeature doc_library{core};
     HexDiffFeature hexdiffs{core};
     ForwardFeature forwards{core};
@@ -642,6 +658,9 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+CmakeFeature& App::cmake() { return features().cmake; }
+ProjFeature& App::proj_boxes() { return features().proj_boxes; }
+SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }

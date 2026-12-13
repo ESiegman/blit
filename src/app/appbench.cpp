@@ -18,6 +18,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcmake.hpp"
+#include "appprojbox.hpp"
+#include "appspell.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -1034,7 +1037,7 @@ void App::run_script(const char* script) {
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
-            std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", cmake().dump(arg).c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
             std::fprintf(stderr, "%s\n", project_env_dump(arg).c_str());
         } else if (verb == "texdump") {  // texdump:PATH[,X,Y]...: the file read as data (texdata.hpp): format, size, range, NaN and Inf, the finite values' sum, and at each X,Y its values and the display transform's colour
@@ -1952,7 +1955,7 @@ void App::run_script(const char* script) {
             for (const auto& [at, n] : spell_words(arg)) words += (words.empty() ? "" : " ") + arg.substr(at, n);
             std::fprintf(stderr, "%s\n", words.empty() ? "none" : words.c_str());
         } else if (verb == "spelldump") {  // the words underlined as wrong in the split in front, once checked
-            std::fprintf(stderr, "%s\n", spell_dump().c_str());
+            std::fprintf(stderr, "%s\n", spelling().dump().c_str());
         } else if (verb == "wrapdump") {  // the split in front's soft wrap: its width and rows, and each row on show (line@column), or off
             frame();
             std::fprintf(stderr, "%s\n", wrap_dump().c_str());
@@ -2243,7 +2246,7 @@ void App::run_script(const char* script) {
             if (!panel_px()) panel_toggle();
             panel_show_build();
         } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
-            std::fprintf(stderr, "%s\n", proj_dump().c_str());
+            std::fprintf(stderr, "%s\n", proj_boxes().dump().c_str());
         } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))
             test_dump();
             std::fprintf(stderr, "%s\n", test_located_dump().c_str());

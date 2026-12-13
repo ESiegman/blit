@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appcmake.hpp"
 #include "appfpgaresults.hpp"
 #include "appslurm.hpp"
 #include "appsim.hpp"
@@ -232,7 +233,7 @@ void App::run_args_pick() {
     if (!rc) {
         // (None chosen, and the build made one program: a configuration for
         // it, chosen, then its arguments asked.)
-        std::vector<std::string> progs = build_programs();
+        std::vector<std::string> progs = cmake().programs();
         if (progs.empty() && !build_program().empty()) progs.push_back(build_program());
         const std::string root = build_root();
         if (progs.size() != 1 || root.empty()) return notify(progs.empty() ? "Nothing to run yet: build the project first" : "Choose the program to run first: the Build tab's Run button lists them", 1);

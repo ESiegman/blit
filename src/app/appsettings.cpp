@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appspell.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -579,7 +580,7 @@ void App::settings_lay(Doc& d) {
         // (Where it was set, when a file sets it: init.lua's line, or the project's .blit/init.lua's.)
         if (const std::string from = setting_from(it.key); !from.empty()) w.about = from + (w.about.empty() ? "" : " \xC2\xB7 " + w.about);
         if (it.key == "editor.spell_check")  // (on, but nothing to check with here: why, as a warning)
-            if (const std::string why = spell_not_checked(); !why.empty()) w.about = "not checked here: " + why, w.about_style = 5;
+            if (const std::string why = spelling().not_checked(); !why.empty()) w.about = "not checked here: " + why, w.about_style = 5;
     }
     auto gap_of = [](const std::string& now) -> size_t { return now.size() < 14 ? 14 - now.size() : 2; };
     // A section's names' column: as wide as its longest name. Its settings

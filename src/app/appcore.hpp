@@ -34,6 +34,7 @@
 namespace blit {
 
 class MainQueue;
+class Font;
 class TableSource;
 struct Config;
 struct FileCoverage;
@@ -523,6 +524,27 @@ public:
     // it has one, else in a split to the right of a file being edited (where
     // the Docs tab is, if there is one), as K's pages go.
     virtual void pdf_open_beside(const std::string& path, int page, const std::string& find) = 0;
+    // Which of the frame's text views is the one in front's (a feature's
+    // marks drawn in it); a frame drawn now (the tests: what is drawn asked
+    // for); the popups over the text (completions, hover, signature) closed.
+    virtual u32 front_view() = 0;
+    virtual void frame_now() = 0;
+    virtual void popups_close() = 0;
+    // Whether the window is still to be drawn again (the tests: settled).
+    virtual bool redraw_due() = 0;
+    // The font text is drawn in (marks a feature makes in the text, as cells).
+    virtual Font& font() = 0;
+    // The box at the top saying what it waits for (a list still to come), and
+    // whether it is still open, waiting, under that prompt.
+    virtual void find_wait(const std::string& what) = 0;
+    virtual bool find_waiting(const std::string& prompt) = 0;
+    // How the project's HIP files are read (the host's compile or a GPU's:
+    // appgpukit.cpp), *arch the GPU's.
+    virtual std::string gpu_hip_pass(std::string* arch) = 0;
+    // The folder's tests looked for again (the Tests tab's).
+    virtual void tests_find() = 0;
+    // A build task of the folder's run by its name (false: there is none).
+    virtual bool run_task_named(const std::string& name) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.
