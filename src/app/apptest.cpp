@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appfpgagen.hpp"
 #include "appsv.hpp"
 #include "strutil.hpp"
@@ -389,7 +390,7 @@ void App::test_find() {
         if (!t.config && t.system != "CMake" && t.system != "Python" && (n.ends_with(" test") || n.ends_with(" tests") || n.ends_with(" check")))
             task_tests.emplace_back(t.name, t.system + "\t" + t.name);  // (task_key's form)
     }
-    u.worker = std::jthread([&u, root, py = py_ui(), runners = test_runners(), task_tests] {
+    u.worker = std::jthread([&u, root, py = python().ui(), runners = test_runners(), task_tests] {
         TestUi::Found f;
         f.root = root;
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
@@ -494,7 +495,7 @@ void App::test_find() {
         }
         std::string said;  // (pytest's last line, or its Python's: why none were found)
         if (python) {
-            f.python = App::py_wait(py, root, root);  // (the project's, waited for on this worker thread: another machine's, as it names it)
+            f.python = PythonFeature::wait_for(py, root, root);  // (the project's, waited for on this worker thread: another machine's, as it names it)
             if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: tests in %s by %s\n", root.c_str(), f.python.c_str());
             std::string out;
             fs_run(root, exports + python_module(f.python, "pytest") + " --collect-only -q 2>&1", &out, 60000);
@@ -542,7 +543,7 @@ void App::test_find() {
                     std::string text;
                     if (!fs_read(d + "/" + hit->name, &text, 1u << 20) || text.find(r.contains) == std::string::npos) continue;
                 }
-                if (f.python.empty() && (r.list.find("{python}") != std::string::npos || r.run.find("{python}") != std::string::npos)) f.python = App::py_wait(py, root, root);
+                if (f.python.empty() && (r.list.find("{python}") != std::string::npos || r.run.find("{python}") != std::string::npos)) f.python = PythonFeature::wait_for(py, root, root);
                 TestRunner as_list = r;
                 as_list.run = r.list, as_list.some.clear();
                 std::string out;

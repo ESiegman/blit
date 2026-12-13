@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "apprtos.hpp"
@@ -178,11 +179,11 @@ struct App::DebugUi final : Debugger::Host {
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
     bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt_session_ready(c, elf, preset, std::move(go)); }
-    std::string py_adapter(const std::string& dir, std::string* python) override { return app.py_adapter(dir, python); }
-    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.py_debug_ready(dir, std::move(then)); }
-    std::string py_debugpy_why(const std::string& remote) override { return app.py_debugpy_why(remote); }
+    std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
+    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
+    std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
     std::string python_exe(const std::string& root) override {
-        const std::optional<PyFound> py = app.py_known(root);
+        const std::optional<PyFound> py = app.python().known(root);
         return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string();
     }
     std::vector<std::string> pytest_args() override { return command_words(app.cfg_.python_pytest_args); }

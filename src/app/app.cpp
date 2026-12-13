@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apppython.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
@@ -909,7 +910,7 @@ void App::apply_config(Config next) {
     cfg_ = std::move(next);
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) own_crashes().start();
-    if (python_changed) py_pin();  // (every folder's Python looked for again)
+    if (python_changed) python().pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
     vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
@@ -2517,7 +2518,7 @@ void App::handle_event(const SDL_Event& e) {
             panel_refresh();  // files that came or went
             find_stale();
             reload_changed(); // and open files that were written
-            py_again(false);  // and the projects' Pythons (a venv made or taken away)
+            python().again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_->refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
@@ -2874,7 +2875,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
-                py_sync();
+                python().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
@@ -3576,7 +3577,7 @@ std::vector<std::string> App::busy_now() const {
     add(find_busy(), "find");
     add(remote_busy() || remote_listing_busy(), "remote");
     add(!git_->idle() || git_due_ns_ != 0, "git");
-    add(py_busy(), "python");
+    add(feature_busy("python"), "python");
     add(project_busy(), "project");
     add(prof_busy(), "profile");
     add(feature_busy("design there"), "design there");

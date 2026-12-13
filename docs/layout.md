@@ -375,7 +375,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
-- `apparch.cpp`: The project's shape (archmodel.hpp reads it)
+- `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp`: A file's assembly in a tab beside it ("Show the assembly")
@@ -503,8 +503,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
 - `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
-- `apppython.cpp`: The project's Python
-- `apppytools.cpp`: The Python project's tools (its packages, its builds, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit hook stopped
+- `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
+- `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `appremote.cpp`: Files on other machines, in the editor (remote.hpp has the connections).
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)

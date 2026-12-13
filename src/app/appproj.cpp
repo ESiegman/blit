@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "look.hpp"
@@ -256,7 +257,7 @@ void App::proj_run() {
     p.rev = d->ed.revision();
     const std::string text = d->ed.buf.text(0, d->ed.buf.size());
     const std::string dir = p.path.substr(0, p.path.rfind('/'));
-    const std::optional<PyFound> py = py_known(dir);
+    const std::optional<PyFound> py = python().known(dir);
     const std::string python = py ? py->command : std::string("python3");
     std::error_code ec;
     const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());

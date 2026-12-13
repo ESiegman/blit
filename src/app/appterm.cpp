@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "apptcl.hpp"
 #include "appforward.hpp"
 #include "buildscan.hpp"
@@ -183,7 +184,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).
     if (command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -193,7 +194,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     // there first) builds a pybind11 module for the project's Python, not
     // the system's (its .so then not one the project's Python can load).
     if (!command.empty() && !console && cfg_.python_activate)
-        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+        if (const std::optional<PyFound> py = python().known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
             const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
             std::string host, there;
             if (!is_remote(venv) ? fs_kind(venv + "/bin") == 2 : true) s.env.push_back("VIRTUAL_ENV=" + (split_remote(venv, &host, &there) ? there : venv));
@@ -730,9 +731,9 @@ TermView* App::py_console(bool keyboard) {
     std::string dir = root ? *root : default_workdir();
     if (const std::string& p = editing->doc->ed.path; !editing->doc->term && (p.ends_with(".py") || p.ends_with(".pyi")))
         if (const std::string near = parent_of(is_remote(p) ? p : full_path(p)); near.starts_with(dir + "/")) dir = near;
-    const std::optional<PyFound> py = py_known(dir);
+    const std::optional<PyFound> py = python().known(dir);
     if (!py) {
-        py_when(dir, [this, keyboard] {
+        python().when(dir, [this, keyboard] {
             TermView* v = py_console(keyboard);
             if (!v || py_code_.empty()) return;
             terms().tabs.python_code(*v, std::exchange(py_code_, {}));

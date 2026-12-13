@@ -30,6 +30,7 @@
 // then run with the project's Python and PYTHONPATH naming the copy.
 #include <SDL3/SDL.h>
 #include <fcntl.h>
+#include <memory>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -46,7 +47,8 @@
 #include <random>
 #include <set>
 
-#include "app.hpp"
+#include "apppython.hpp"
+#include "doc.hpp"
 #include "grammars.hpp"
 #include "lsp.hpp"
 #include "netlog.hpp"
@@ -54,6 +56,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "process.hpp"
+#include "shell.hpp"
 #include "trust.hpp"
 #include "wake.hpp"
 
@@ -267,7 +270,7 @@ struct Candidate {
 
 }  // namespace
 
-struct App::PyUi {
+struct PythonFeature::PyUi {
     std::mutex mu;
     std::condition_variable_any cv;  // (work for the workers; and a Python found, for threads waiting for one)
     struct Job {
@@ -312,7 +315,7 @@ struct App::PyUi {
     void fetch(const Job& j);
 };
 
-void App::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
+void PythonFeature::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
     for (;;) {
         Job j;
         {
@@ -329,7 +332,7 @@ void App::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
     }
 }
 
-void App::PyUi::find(const Job& j) {
+void PythonFeature::PyUi::find(const Job& j) {
     std::vector<std::string> args = {there_of(j.dir), there_of(j.top), {}, {}, kProbe, folder_held_back(j.dir) ? "0" : "1"};
     {
         std::lock_guard lock(mu);
@@ -378,7 +381,7 @@ void App::PyUi::find(const Job& j) {
     news.push_back(j.dir);
 }
 
-void App::PyUi::list(const Job& j) {
+void PythonFeature::PyUi::list(const Job& j) {
     std::string out;
     run_in(j.dir, kList, {there_of(j.dir), kProbe, folder_held_back(j.dir) ? "0" : "1"}, &out, 60000);
     std::vector<Candidate> all;
@@ -405,7 +408,7 @@ void App::PyUi::list(const Job& j) {
 // blit's copy of debugpy for the folder's machine: here, fetched (once) and
 // unpacked in blit's data folder; there, that wheel copied there and
 // unpacked in blit's cache there.
-void App::PyUi::fetch(const Job& j) {
+void PythonFeature::PyUi::fetch(const Job& j) {
     std::string host, there;
     const bool remote = split_remote(j.dir, &host, &there);
     const std::string python = j.top.empty() ? std::string("python3") : j.top;
@@ -484,11 +487,11 @@ void App::PyUi::fetch(const Job& j) {
     }
 }
 
-std::shared_ptr<App::PyUi>& App::py_ui() {
+std::shared_ptr<PythonFeature::PyUi>& PythonFeature::ui() {
     if (!pyui_) {
         pyui_ = std::make_shared<PyUi>();
         PyUi* u = pyui_.get();  // (alive until its workers have been joined)
-        u->pin = cfg_.python_interpreter;
+        u->pin = core_.config().python_interpreter;
         u->here_worker = std::jthread([u](std::stop_token stop) { u->work(u->local, stop); });
         u->there_worker = std::jthread([u](std::stop_token stop) { u->work(u->others, stop); });
     }
@@ -497,17 +500,17 @@ std::shared_ptr<App::PyUi>& App::py_ui() {
 
 // The folder a subproject is looked for up to: the project's, for a folder
 // in it; else the folder itself.
-std::string App::py_top(const std::string& dir) const {
-    const std::string root = build_root();
+std::string PythonFeature::top_of(const std::string& dir) const {
+    const std::string root = core_.build_root();
     return !root.empty() && under(dir, root) ? root : dir;
 }
 
-std::optional<PyFound> App::py_known(const std::string& dir) {
-    PyUi& u = *py_ui();
+std::optional<PyFound> PythonFeature::known(const std::string& dir) {
+    PyUi& u = *ui();
     std::lock_guard lock(u.mu);
     // (Looked for up to another folder than the project's now, as before the
     // project's folder was chosen: looked for again.)
-    const std::string top = py_top(dir);
+    const std::string top = top_of(dir);
     if (const auto t = u.tops.find(dir); t != u.tops.end() && t->second != top) {
         if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
         return std::nullopt;
@@ -525,12 +528,12 @@ std::optional<PyFound> App::py_known(const std::string& dir) {
     return std::nullopt;
 }
 
-void App::py_when(const std::string& dir, std::function<void()> then) {
-    if (py_known(dir)) return then();
+void PythonFeature::when(const std::string& dir, std::function<void()> then) {
+    if (known(dir)) return then();
     pyui_->waiting.emplace_back(dir, std::move(then));
 }
 
-std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found) {
+std::string PythonFeature::wait_for(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found) {
     PyUi& u = *py;
     std::unique_lock lock(u.mu);
     auto known = [&]() -> const PyFound* {
@@ -562,7 +565,7 @@ std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir
 
 // What the workers have found: the status bar shows it, the language
 // servers are told it, and what waited for it goes on.
-void App::py_sync() {
+void PythonFeature::sync() {
     if (!pyui_) return;
     PyUi& u = *pyui_;
     std::vector<std::string> news, fetched, said;
@@ -575,15 +578,15 @@ void App::py_sync() {
         listed.swap(u.listed);
     }
     if (!news.empty()) {
-        ++py_gen_;
-        dirty_ = true;
+        ++gen_;
+        core_.redraw();
     }
-    for (const std::string& s : said) notify(s);
+    for (const std::string& s : said) core_.notify(s);
     for (const std::string& dir : news)
-        if (const std::optional<PyFound> f = py_known(dir); f && !f->exe.empty()) lsp_->set_python(dir, f->exe);
+        if (const std::optional<PyFound> f = known(dir); f && !f->exe.empty()) core_.lsp_set_python(dir, f->exe);
     std::vector<std::function<void()>> go;
     for (size_t i = 0; i < u.waiting.size();) {
-        if (py_known(u.waiting[i].first)) {
+        if (known(u.waiting[i].first)) {
             go.push_back(std::move(u.waiting[i].second));
             u.waiting.erase(u.waiting.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
@@ -623,7 +626,7 @@ void App::py_sync() {
         const std::string mark = c.path == now ? "\xE2\x9C\x93 " : "";
         items.push_back(mark + "Python " + c.version + " \xC2\xB7 " + (c.path == "uv run python" ? std::string("uv run python") : c.name + (c.path == c.name ? std::string() : " \xC2\xB7 " + path)));
     }
-    find_preview_item("Python for " + root.substr(root.find_last_of('/') + 1), std::move(items), at, nullptr, [this, root, all](int i) {
+    core_.find_preview_item("Python for " + root.substr(root.find_last_of('/') + 1), std::move(items), at, nullptr, [this, root, all](int i) {
         if (i < 0) return;
         PyUi& v = *pyui_;
         {
@@ -632,27 +635,27 @@ void App::py_sync() {
             else v.chosen[root] = all[static_cast<size_t>(i - 1)].path;
             // (Every folder that takes it looked at again.)
             for (const auto& [dir, r] : v.roots)
-                if (r == root && v.asked.insert(dir).second) v.queue({PyUi::Job::kFind, dir, py_top(dir), true});
+                if (r == root && v.asked.insert(dir).second) v.queue({PyUi::Job::kFind, dir, top_of(dir), true});
         }
-        dirty_ = true;
+        core_.redraw();
     }, nullptr);
 }
 
 // Something changed on disk in a folder: the folders whose Python it may
 // change are looked at again (a venv made or taken away, a subproject
 // made); what is in a venv, with its interpreter asked again.
-void App::py_heard(const std::string& dir) {
+void PythonFeature::heard(const std::string& dir) {
     if (!pyui_) return;
     PyUi& u = *pyui_;
     std::lock_guard lock(u.mu);
     for (const auto& [k, root] : u.roots) {
         const bool venv = under(dir, root + "/.venv") || under(dir, root + "/venv");
         if (!venv && dir != root && !(under(k, dir) && under(dir, root))) continue;
-        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, py_top(k), venv});
+        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, top_of(k), venv});
     }
 }
 
-void App::py_again(bool full) {
+void PythonFeature::again(bool full) {
     if (!pyui_) return;
     PyUi& u = *pyui_;
     std::lock_guard lock(u.mu);
@@ -661,16 +664,16 @@ void App::py_again(bool full) {
     u.failed.clear();
     if (full) u.debugpy_why.clear();
     for (const std::string& k : dirs)
-        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, py_top(k), full});
+        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, top_of(k), full});
 }
 
-void App::py_pin() {
+void PythonFeature::pin() {
     if (!pyui_) return;
     {
         std::lock_guard lock(pyui_->mu);
-        pyui_->pin = cfg_.python_interpreter;
+        pyui_->pin = core_.config().python_interpreter;
     }
-    py_again(true);
+    again(true);
 }
 
 // The folder whose Python the status bar names: the Python file's in front's.
@@ -680,10 +683,10 @@ static std::string python_file_dir(const Doc& d, bool py) {
     return parent_of(is_remote(p) ? p : full_path(p));
 }
 
-std::string App::py_status(const Doc& d, bool* missing) {
-    const std::string dir = python_file_dir(d, (!d.nb || nb_script(d)) && (d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi")))));
+std::string PythonFeature::status_text(const Doc& d, bool* missing) {
+    const std::string dir = python_file_dir(d, (!d.nb || core_.nb_script(d)) && (d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi")))));
     if (dir.empty()) return {};
-    const std::optional<PyFound> f = py_known(dir);
+    const std::optional<PyFound> f = known(dir);
     if (f && !f->missing.empty()) {  // (what would run it is not installed: said, in its place)
         if (missing) *missing = true;
         return f->missing;
@@ -697,24 +700,24 @@ std::string App::py_status(const Doc& d, bool* missing) {
 // The status bar's list (and the command's): the Pythons there are for the
 // project of the file in front, to choose from; the one chosen is kept for
 // it (in its session).
-void App::py_choose() {
-    const Doc& d = *pane_->doc;
-    std::string dir = python_file_dir(d, (!d.nb || nb_script(d)) && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python"));
-    if (dir.empty()) dir = build_root();
+void PythonFeature::choose() {
+    const Doc& d = *core_.front_doc();
+    std::string dir = python_file_dir(d, (!d.nb || core_.nb_script(d)) && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python"));
+    if (dir.empty()) dir = core_.build_root();
     if (dir.empty()) return;
-    py_when(dir, [this, dir] {
-        const std::optional<PyFound> f = py_known(dir);
+    when(dir, [this, dir] {
+        const std::optional<PyFound> f = known(dir);
         PyUi& u = *pyui_;
         std::lock_guard lock(u.mu);
         if (u.listing) return;
         u.listing = true;
         u.queue({PyUi::Job::kList, f ? f->root : dir, {}, true});
     });
-    notify("Looking for Pythons\xE2\x80\xA6");
+    core_.notify("Looking for Pythons\xE2\x80\xA6");
 }
 
 // The Pythons chosen for the folder's projects, in its session.
-std::string App::py_session_text(const std::string& folder) {
+std::string PythonFeature::session_text(const std::string& folder) {
     if (!pyui_) return {};
     std::lock_guard lock(pyui_->mu);
     std::string out;
@@ -723,22 +726,22 @@ std::string App::py_session_text(const std::string& folder) {
     return out;
 }
 
-void App::py_session_take(const std::vector<std::pair<std::string, std::string>>& chosen) {
+void PythonFeature::session_take(const std::vector<std::pair<std::string, std::string>>& chosen) {
     if (chosen.empty()) return;
-    PyUi& u = *py_ui();
+    PyUi& u = *ui();
     {
         std::lock_guard lock(u.mu);
         for (const auto& [root, command] : chosen) u.chosen[root] = command;
     }
-    py_again(true);
+    again(true);
 }
 
 // ---------------------------------------------------------------- debugpy
 
-bool App::py_debug_ready(const std::string& dir, std::function<void()> then) {
-    const std::optional<PyFound> f = py_known(dir);
+bool PythonFeature::debug_ready(const std::string& dir, std::function<void()> then) {
+    const std::optional<PyFound> f = known(dir);
     if (!f) {
-        py_when(dir, std::move(then));
+        when(dir, std::move(then));
         return false;
     }
     if (f->debugpy) return true;
@@ -759,8 +762,8 @@ bool App::py_debug_ready(const std::string& dir, std::function<void()> then) {
     return false;
 }
 
-std::string App::py_adapter(const std::string& dir, std::string* python) {
-    const std::optional<PyFound> f = py_known(dir);
+std::string PythonFeature::adapter(const std::string& dir, std::string* python) {
+    const std::optional<PyFound> f = known(dir);
     if (!f) {
         // (Not known yet: chosen by the shell, in the folder, as it would be.)
         *python = "py=$(cd " + sh_word(there_of(dir)) +
@@ -782,7 +785,7 @@ std::string App::py_adapter(const std::string& dir, std::string* python) {
 
 // Why blit's copy of debugpy could not be had for a machine ("ssh://host";
 // "" here), as the end of a message ("" if it was had, or not wanted).
-std::string App::py_debugpy_why(const std::string& remote) {
+std::string PythonFeature::debugpy_why(const std::string& remote) {
     if (!pyui_) return {};
     std::lock_guard lock(pyui_->mu);
     const auto why = pyui_->debugpy_why.find(remote.empty() ? std::string() : host_of(remote + "/"));
@@ -794,7 +797,7 @@ std::string App::py_debugpy_why(const std::string& remote) {
 // Each folder asked about: the root it takes and its Python (from, the
 // words that run it, the console's where they differ, its version, and
 // "debugpy" where it has its own); then blit's copies of debugpy.
-std::string App::py_dump() {
+std::string PythonFeature::dump() {
     if (!pyui_) return "none";
     PyUi& u = *pyui_;
     std::lock_guard lock(u.mu);
@@ -816,11 +819,11 @@ std::string App::py_dump() {
 }
 
 // Until the workers have nothing left to do, and what they found is taken in (a minute at most).
-void App::py_settle() {
-    settle_until([&] { return !py_busy(); }, 60'000);
+void PythonFeature::settle() {
+    core_.settle_until([&] { return !busy(); }, 60'000);
 }
 
-bool App::py_busy() const {
+bool PythonFeature::busy() const {
     if (!pyui_) return false;
     std::lock_guard lock(pyui_->mu);
     return pyui_->busy();

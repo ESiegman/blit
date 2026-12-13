@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "applibrary.hpp"
 #include "appdocsets.hpp"
 #include "appdevdocs.hpp"
@@ -810,7 +811,7 @@ void App::pydoc_open(const std::string& name) {
     std::string where = pane_ && pane_->doc && !pane_->doc->docs ? pane_->doc->ed.path : std::string();
     if (where.empty() && panel_root()) where = *panel_root();
     const std::string folder = where.empty() ? default_workdir() : parent_of(where);
-    const std::optional<PyFound> py = py_known(folder);
+    const std::optional<PyFound> py = python().known(folder);
     auto job = std::make_shared<ManJob>();
     job->title = job->name = name;
     job->what = "Python documentation";

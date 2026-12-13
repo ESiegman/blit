@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apppytools.hpp"
 #include "apphdl.hpp"
 #include "appcompare.hpp"
 #include "apphexdiff.hpp"
@@ -409,7 +410,7 @@ void App::sync_git() {
                     std::vector<std::string> files;
                     for (const GitEntry& e : st.entries)
                         if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
-                    git_hook_failed(r.text, files, st.root);
+                    py_tools().git_hook_failed(r.text, files, st.root);
                 }
                 if (!r.ok) g.m().switching_ns = 0;  // (a change of branch that did not happen: the next one seen is not taken for it)
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) worktree_open(tree, std::string(g.m().status.root));

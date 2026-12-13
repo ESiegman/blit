@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appcoz.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
@@ -577,7 +578,7 @@ void App::prof_record(bool built) {
     // (A Python program: its Python's profilers, with the project's Python.)
     if (python_program(program)) {
         const std::string dir = !u.cwd.empty() ? u.cwd : !build_root().empty() ? build_root() : program.starts_with("-m ") ? build_root() : parent_of(program);
-        const std::optional<PyFound> py = py_known(dir);
+        const std::optional<PyFound> py = python().known(dir);
         r.python = py && !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
     }

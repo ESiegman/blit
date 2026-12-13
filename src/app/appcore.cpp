@@ -3,6 +3,9 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "apparch.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
@@ -265,7 +268,7 @@ struct App::Lent final : AppCore {
         app.md_open();
         return true;
     }
-    void arch_report(const std::string& name, const std::string& text) override { app.arch_report(name, text); }
+    void arch_report(const std::string& name, const std::string& text) override { app.arch().report(name, text); }
     std::string front_chosen(u64 most, u64* first_line, bool* selected) override {
         *first_line = 0, *selected = false;
         if (!app.pane_ || !app.pane_->doc) return {};
@@ -281,7 +284,7 @@ struct App::Lent final : AppCore {
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
     std::string python_for(const std::string& dir) override {
-        if (const auto f = app.py_known(dir); f && !f->command.empty() && f->missing.empty()) return f->command;
+        if (const auto f = app.python().known(dir); f && !f->command.empty() && f->missing.empty()) return f->command;
         return {};
     }
     void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab_command(line, shown, std::move(ended)); }
@@ -667,6 +670,20 @@ struct App::Lent final : AppCore {
             if (p->doc) out.push_back(p->doc);
         return out;
     }
+    void lsp_set_python(const std::string& dir, const std::string& exe) override { app.lsp_->set_python(dir, exe); }
+    bool nb_script(const Doc& d) override { return App::nb_script(d); }
+    std::optional<PyFound> python_known(const std::string& dir) override { return app.python().known(dir); }
+    void python_when(const std::string& dir, std::function<void()> then) override { app.python().when(dir, std::move(then)); }
+    void python_again(bool full) override { app.python().again(full); }
+    std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
+    void git_commit() override { app.git_command("commit", {}); }
+    void git_busy(bool more) override {
+        if (more) ++app.git_jobs_;
+        else --app.git_jobs_;
+    }
+    u64 git_gen() override { return app.git_gen_; }
+    void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
+    void hdl_blocks_show(const std::string& module) override { app.hdl().hdl_blocks_show(module); }
 };
 
 struct App::Features {
@@ -761,6 +778,9 @@ struct App::Features {
     TclFeature tcl{core};
     SvFeature sv{core};
     HdlFeature hdl{core};
+    PythonFeature python{core};
+    PyToolsFeature py_tools{core};
+    ArchFeature arch{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -861,6 +881,9 @@ PinsFeature& App::pins() { return features().pins; }
 TclFeature& App::tcl() { return features().tcl; }
 SvFeature& App::sv() { return features().sv; }
 HdlFeature& App::hdl() { return features().hdl; }
+PythonFeature& App::python() { return features().python; }
+PyToolsFeature& App::py_tools() { return features().py_tools; }
+ArchFeature& App::arch() { return features().arch; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
@@ -881,6 +904,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "tcl") return features_->tcl.busy();
     if (which == "design there") return features_->hdl.hdl_far_busy();
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
+    if (which == "python") return features_->python.busy();
     return false;
 }
 

@@ -25,6 +25,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
 #include "apphdl.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
@@ -816,7 +818,7 @@ void App::start_lsp() {
             return dir;
         });
         lsp_->set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
-            const std::optional<PyFound> f = py_known(root);
+            const std::optional<PyFound> f = python().known(root);
             return f ? f->exe : std::string();
         });
     }
@@ -4939,7 +4941,7 @@ bool App::client_command(const std::string& command, u32 server) {
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
-        py_add_dependency(std::string(args.at(0).str()));
+        py_tools().py_add_dependency(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)

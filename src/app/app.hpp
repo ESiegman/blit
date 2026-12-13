@@ -144,6 +144,9 @@ class PinsFeature;
 class TclFeature;
 class SvFeature;
 class HdlFeature;
+class PythonFeature;
+class PyToolsFeature;
+class ArchFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -200,21 +203,6 @@ struct Options {
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
 std::string language_name(const std::string& id, std::span<const GrammarSource> own = {});
-
-// A project's Python, as found (apppython.cpp). For a folder on another
-// machine, the root is its whole path (ssh://host/...) and the rest are as
-// that machine names them.
-struct PyFound {
-    std::string root;      // the folder it is the Python of: the project's, or a subproject's in it
-    std::string from;      // what chose it: "chosen", "pinned", ".venv", "venv", "uv", "conda NAME", "PATH" ("": nothing, the folder not reached)
-    std::string command;   // the words that run it, for a shell (a path quoted)
-    std::string console;   // the Python console's: IPython where its environment has it, else the same
-    std::string exe;       // the interpreter itself (sys.executable): what language servers are told
-    std::string version;   // "3.12.4" ("" when it would not say)
-    bool debugpy = false;  // it has debugpy of its own
-    std::string missing;   // what would run it is not installed: "python3 is not installed on this Mac" ("": it is)
-    bool operator==(const PyFound&) const = default;
-};
 
 // One open file: its text, its colours, and where its view was left.
 struct Profile;      // (profile.hpp)
@@ -471,7 +459,6 @@ private:
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
     bool md_busy() const;
-    bool py_busy() const;
     bool project_busy() const;
     void handle(const SDL_Event& e);
     void handle_event(const SDL_Event& e);
@@ -1974,22 +1961,6 @@ private:
     // folders' dependency matrix, the code against a sketch of its
     // architecture, the hotspot map, docs' code references that went stale,
     // and decision records with the code that cites them.
-    struct ArchUi;
-    ArchUi& arch_ui();
-    std::shared_ptr<ArchUi> arch_;
-    u64 arch_gen_ = 0;
-    void arch_history(std::function<void(App&)> then);
-    std::string arch_note(const std::string& path);
-    void arch_report(const std::string& name, const std::string& text);
-    void arch_coupling_show();
-    void arch_dsm_show();
-    void arch_reflexion_show();
-    void arch_link(const std::string& link);
-    void arch_hotspots_show();
-    void arch_hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
-    void arch_docs_check();
-    void arch_adr_go();
-    void arch_adr_cited();
     // C and C++: a file compiled on its own, its command, a header's context,
     // define sets, a macro expanded, a struct's layout, the include graph,
     // the build's problems taken apart (appclang.cpp).
@@ -2479,35 +2450,6 @@ private:
     std::optional<BuildTask> rtt_config(const std::string& name);
     std::shared_ptr<StreamTab> stream_here(Doc** doc = nullptr, bool say = true);
     std::string rtt_dump();
-    // The project's Python (apppython.cpp): one for each project folder and
-    // subproject, found on a worker and kept; everything that runs Python
-    // takes it. py_known: a folder's, if it is known (else it is looked for,
-    // and py_gen_ counts up when it comes); py_when: `then` run once it is
-    // known (at once, if it is). py_wait: the same from a worker thread,
-    // which waits for it: the words that run it there.
-    struct PyUi;
-    std::optional<PyFound> py_known(const std::string& dir);
-    void py_when(const std::string& dir, std::function<void()> then);
-    static std::string py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found = nullptr);
-    std::string py_top(const std::string& dir) const;
-    std::shared_ptr<PyUi>& py_ui();
-    void py_sync();
-    void py_heard(const std::string& dir);  // (something changed on disk in it)
-    void py_again(bool full);                // every folder's looked at again (full: its interpreter asked again too)
-    void py_pin();                           // (blit.opt.python.interpreter changed)
-    void py_choose();
-    std::string py_status(const Doc& d, bool* missing = nullptr);  // (missing: what would run it is not installed, and that is what it says)
-    std::string py_session_text(const std::string& folder);
-    void py_session_take(const std::vector<std::pair<std::string, std::string>>& chosen);
-    // debugpy for a program's folder: the project's Python's own, or blit's
-    // copy fetched for that machine; false while that is being had (then
-    // `then` runs). py_adapter: the command that starts debugpy's adapter.
-    bool py_debug_ready(const std::string& dir, std::function<void()> then);
-    std::string py_adapter(const std::string& dir, std::string* python);
-    std::string py_debugpy_why(const std::string& remote);
-    std::string py_dump();
-    void py_settle();
-    u64 py_gen_ = 1;  // counts up whenever a folder's Python has been found (or found to be another)
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
@@ -2943,6 +2885,9 @@ private:
     TclFeature& tcl();
     SvFeature& sv();
     HdlFeature& hdl();
+    PythonFeature& python();
+    PyToolsFeature& py_tools();
+    ArchFeature& arch();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3206,26 +3151,8 @@ private:
     // listed, a pytest fixture's definition, a notebook's outputs kept out of
     // commits, a program run under Valgrind's memcheck, a commit stopped by
     // its pre-commit hook done again with the hook's fixes.
-    struct PyTools;
-    std::shared_ptr<PyTools> pytools_;
-    PyTools& pytools();
-    void py_packages();
-    void py_packages_fill(u64 doc, const std::string& root, const std::string& said, bool ok);
-    void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
-    void py_build_dist();
-    void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
-    static bool py_wheel_list(const std::string& dir, const std::string& path, std::string* out);  // (on a worker)
-    void py_wheel_show(const std::string& path, bool ok, const std::string& listed);
-    void py_fixture_goto();
-    void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
-    void valgrind_run();
-    void valgrind_take(const std::string& xml, const std::string& dir);
-    void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
-    void git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root);  // (there is a hook: what it said, in a tab)
-    void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
     // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
-    std::string pytools_dump(const std::string& what);
     void panel_show_tests();
     std::string build_root() const;
     void build_follow();   // after each frame: the folder looked at, when it changed
@@ -4166,7 +4093,6 @@ private:
     std::shared_ptr<DebugUi> debugui_;
     std::shared_ptr<BuildUi> buildui_;
     std::shared_ptr<TestUi> testui_;
-    std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one

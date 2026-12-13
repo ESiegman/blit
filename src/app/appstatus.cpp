@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "app.hpp"
+#include "apparch.hpp"
+#include "apppython.hpp"
 #include "appslurm.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
@@ -251,7 +253,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(colours);
     mix(ed.crlf() ? 1 : 0);
     mix(git_gen_);
-    mix(arch_gen_);
+    mix(arch().gen());
     mix(d.hunks_gen);
     mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
     mix(build_counts_.prob_gen);
@@ -268,7 +270,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     bool kernel_lost = false;
     const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
-    mix(py_gen_);  // (the project's Python, named for a Python file)
+    mix(python().gen());  // (the project's Python, named for a Python file)
     const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
     const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
@@ -523,7 +525,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
                 if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.wave)
-                    if (const std::string n = arch_note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
+                    if (const std::string n = arch().note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
             }
 
             // On the right, what is least needed first to go.
@@ -580,7 +582,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             }
             if (!kernel.empty()) u.right.push_back({kernel, kernel_lost ? ink::kError : ink::kMuted, kNone, 2, 3});
             bool py_missing = false;
-            if (const std::string py = start ? std::string() : py_status(d, &py_missing); !py.empty())
+            if (const std::string py = start ? std::string() : python().status_text(d, &py_missing); !py.empty())
                 u.right.push_back({py, py_missing ? ink::kWarning : ink::kMuted, kPython, 2, 3});  // (a click: another chosen)
             if (text && !page) {
                 // (Room kept for the file's longest line number and a column of
@@ -814,7 +816,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kEncoding) encodings().pick();
                 else if (s.action == kLanguage) status_pick(2);
                 else if (s.action == kGrammar) grammar_install();
-                else if (s.action == kPython) py_choose();
+                else if (s.action == kPython) python().choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 else if (s.action == kScript) script_status_click(std::string(s.script));
                 else if (s.action == kServers) lsp_servers_show();

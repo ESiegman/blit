@@ -28,6 +28,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
 #include "fsio.hpp"
@@ -1044,7 +1045,7 @@ void App::nb_choose_kernel() {
     Doc* d = nb_of(*pane_->doc);
     if (!d || d->nb->lang == "matlab") return notify("Not a Python or Jupyter notebook", 1);
     const std::string folder = nb_folder(*d, default_workdir());
-    const std::optional<PyFound> py = py_known(folder);
+    const std::optional<PyFound> py = python().known(folder);
     const std::string python = py ? py->command : std::string("python3");
     notify("Looking for the Jupyter kernels\xE2\x80\xA6");
     const u64 id = d->id;
@@ -1102,7 +1103,7 @@ bool App::nb_start(Doc& d) {
     const std::string folder = nb_folder(d, default_workdir());
     const std::string* root = panel_root();
     const std::string dir = root && folder.starts_with(*root + "/") ? *root : folder;
-    const std::optional<PyFound> py = py_known(folder);
+    const std::optional<PyFound> py = python().known(folder);
     auto k = std::make_unique<Kernel>();
     std::string err;
     nb_jupyter_read(d);
@@ -1137,8 +1138,8 @@ void App::nb_next(Doc& d) {
     }
     if (!nb.kernel) {
         // (The project's Python first: the cells wait, said to be busy, until it is known.)
-        if (const std::string folder = nb_folder(d, default_workdir()); !py_known(folder)) {
-            py_when(folder, [this, id = d.id] {
+        if (const std::string folder = nb_folder(d, default_workdir()); !python().known(folder)) {
+            python().when(folder, [this, id = d.id] {
                 if (Doc* x = find_doc(id); x && x->nb) nb_next(*x);
             });
             return;

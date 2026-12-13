@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
@@ -1757,7 +1759,7 @@ void App::run_script(const char* script) {
             frame();
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
-            py_settle();  // (the Python console starts once its Python is known)
+            python().settle();  // (the Python console starts once its Python is known)
             if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
             term_sync();
         } else if (verb == "debugattach") {  // debugattach:PID, the debugger attached to that process
@@ -1797,7 +1799,7 @@ void App::run_script(const char* script) {
             if (!debug_pick(arg.substr(0, sep), named ? 0 : static_cast<u32>(std::atoi(which.c_str())), named ? which : std::string()))
                 std::fprintf(stderr, "debugpick: no %s\n", arg.c_str());
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
-            py_settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
+            python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug_wait(arg);
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", debug_dump().c_str());
@@ -1806,7 +1808,7 @@ void App::run_script(const char* script) {
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
-            std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", py_tools().pytools_dump(arg).c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
             std::fprintf(stderr, "%s\n", test_failure_dump().c_str());
         } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
@@ -1881,7 +1883,7 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output;
                                         // nbwait:ended, until no notebook has a kernel (one that ended heard of, and said)
-            py_settle();  // (a kernel starts once its Python is known)
+            python().settle();  // (a kernel starts once its Python is known)
             if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
             const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
@@ -1904,10 +1906,10 @@ void App::run_script(const char* script) {
         } else if (verb == "matlabconsole") {  // MATLAB's command window
             std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
-            py_settle();
+            python().settle();
             dirty_ = true;
         } else if (verb == "pydump") {  // each folder asked about: the root it takes and its Python; then blit's copies of debugpy
-            std::fprintf(stderr, "%s\n", py_dump().c_str());
+            std::fprintf(stderr, "%s\n", python().dump().c_str());
         } else if (verb == "nbclick") {  // nbclick:ROW, a click on that row of the notebook's view (as nbview counts them, from 0)
             md_wait();
             float x = 0, y = 0;

@@ -18,6 +18,9 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apparch.hpp"
+#include "apppytools.hpp"
+#include "apppython.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
@@ -848,13 +851,13 @@ void App::commands_create() {
     own("Trace the X at the waves' cursor back", {}, [this] { sv().xtrace(); });
     own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv().why_failed(); });
     own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv().flow(); });
-    own("Show the files that change together", {}, [this] { arch_coupling_show(); });
-    own("Show the dependency structure matrix", {}, [this] { arch_dsm_show(); });
-    own("Check the architecture against its sketch", {}, [this] { arch_reflexion_show(); });
-    own("Show the hotspot map", {}, [this] { arch_hotspots_show(); });
-    own("Check the docs' code references", {}, [this] { arch_docs_check(); });
-    own("Go to the decision record named here", {}, [this] { arch_adr_go(); });
-    own("Show the code that cites this decision", {}, [this] { arch_adr_cited(); });
+    own("Show the files that change together", {}, [this] { arch().coupling_show(); });
+    own("Show the dependency structure matrix", {}, [this] { arch().dsm_show(); });
+    own("Check the architecture against its sketch", {}, [this] { arch().reflexion_show(); });
+    own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
+    own("Check the docs' code references", {}, [this] { arch().docs_check(); });
+    own("Go to the decision record named here", {}, [this] { arch().adr_go(); });
+    own("Show the code that cites this decision", {}, [this] { arch().adr_cited(); });
     own("Show the pipeline diagram from the waves", {}, [this] { sv().pipeline(); });
     own("Explain the failed assertion in the waves", {}, [this] { sv().explain(); });
     own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl().hdl_insert_instance(); });
@@ -886,7 +889,7 @@ void App::commands_create() {
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
-    own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
+    own("Git: Re-stage the hook's fixes and commit again", {}, [this] { py_tools().git_hook_again(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().list();
     });
@@ -1028,15 +1031,15 @@ void App::commands_create() {
     own("New terminal on this machine", {}, [this] { term_new_here(); });
     own("Open the Python console", {}, [this] { py_console(true); });
     own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
-    own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
-    own("Find the project's Python again", {}, [this] { py_again(true); });
-    own("Show the Python packages", {}, [this] { py_packages(); });
-    own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Choose the project's Python\xE2\x80\xA6", {}, [this] { python().choose(); });
+    own("Find the project's Python again", {}, [this] { python().again(true); });
+    own("Show the Python packages", {}, [this] { py_tools().py_packages(); });
+    own("Add the import's package to the project", {}, [this] { py_tools().py_add_dependency(); });
     own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
-    own("Build the Python package", {}, [this] { py_build_dist(); });
-    own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
-    own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
-    own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
+    own("Build the Python package", {}, [this] { py_tools().py_build_dist(); });
+    own("Show what is in the wheel", {}, [this] { py_tools().py_wheel_contents(); });
+    own("Go to the pytest fixture", {}, [this] { py_tools().py_fixture_goto(); });
+    own("Strip notebook outputs in commits", {}, [this] { py_tools().nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
     own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
@@ -1300,7 +1303,7 @@ void App::commands_create() {
     own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
     own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
-    own("Run the program under Valgrind's memcheck", {}, [this] { valgrind_run(); });
+    own("Run the program under Valgrind's memcheck", {}, [this] { py_tools().valgrind_run(); });
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });

@@ -23,6 +23,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -57,6 +58,7 @@ struct TabLooks;
 struct SimConfigs;
 struct TimingPath;
 struct TextPlace;
+struct PyFound;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -657,6 +659,42 @@ public:
     // Pixels per window coordinate; each split's tab in front.
     virtual float density() = 0;
     virtual std::vector<Doc*> front_docs() = 0;
+
+    // The language servers told a folder's Python (its interpreter, as found).
+    virtual void lsp_set_python(const std::string& dir, const std::string& exe) = 0;
+
+    // Whether a notebook tab is a script's (its # %% cells run so, saved as
+    // its text).
+    virtual bool nb_script(const Doc& d) = 0;
+
+    // The project's Python (apppython.hpp): a folder's, if it is known (else
+    // it is looked for); `then` run once it is known; every folder's looked at
+    // again (full: its interpreter asked again too); how a message names one.
+    virtual std::optional<PyFound> python_known(const std::string& dir) = 0;
+
+    virtual void python_when(const std::string& dir, std::function<void()> then) = 0;
+
+    virtual void python_again(bool full) = 0;
+
+    virtual std::string python_named(const std::string& python, const std::string& root) = 0;
+
+    // A commit made as the Git tab makes one (its message asked for); git's
+    // work under way counted up or down (more: one more), for whether git is
+    // busy.
+    virtual void git_commit() = 0;
+
+    virtual void git_busy(bool more) = 0;
+
+    // A count git's state is at (counts up whenever the repository changes:
+    // what was read of it is stale).
+    virtual u64 git_gen() = 0;
+
+    // Hits listed in a results tab of their own under `title`.
+    virtual void results_show(const std::string& title, std::vector<ResultHit> hits) = 0;
+
+    // A block diagram of the HDL design (a module's, "": the one at the
+    // cursor, else the top).
+    virtual void hdl_blocks_show(const std::string& module) = 0;
 };
 
 }  // namespace blit

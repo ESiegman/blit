@@ -42,6 +42,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "apparch.hpp"
 #include "grammars.hpp"
 #include "picturestore.hpp"
 #include "uipaint.hpp"
@@ -1229,7 +1230,7 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
             nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (link.starts_with("blit-arch:")) {
-            arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
+            arch().link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;

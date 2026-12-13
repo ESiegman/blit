@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "apppython.hpp"
 #include "appfpgaresults.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
@@ -429,7 +430,7 @@ void App::trust_folder(const std::string& dir) {
         if (script_) project_script(*root);
     }
     build_changed();
-    py_again(true);              // (its .venv's Python, now that it may be run)
+    python().again(true);              // (its .venv's Python, now that it may be run)
     if (cfg_.git) git_->refresh();  // (git with the folder's own settings and hooks)
     notify("Trusted " + top + ": its own files run from now on");
 }
