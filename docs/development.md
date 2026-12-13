@@ -146,7 +146,7 @@ src/app/appimage.cpp        pictures: read on threads of their own and put on th
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
                             src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker), the builds
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker) and its check; the builds are in agents/bin
 src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
 src/core/job.*              programs run in the background for scripts, on threads of their own
 src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
