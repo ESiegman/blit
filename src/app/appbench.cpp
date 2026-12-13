@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
@@ -2633,7 +2634,7 @@ void App::run_script(const char* script) {
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
             else answer_save_ = arg == "save";
         } else if (verb == "clangwait") {  // clangwait:TEXT, what the last C and C++ command said (appclang.cpp, appcxxtools.cpp) has TEXT in it (20 s at most), then it
-            const auto said = [&] { return clang_dump() + " | " + cxxtools_dump(); };
+            const auto said = [&] { return clang_tools().dump() + " | " + cxxtools_dump(); };
             if (!settle_until([&] { return said().find(arg) != std::string::npos; }, 20'000)) std::fprintf(stderr, "clangwait: nothing said with \"%s\" in it\n", arg.c_str());
             std::fprintf(stderr, "clang: %s\n", said().c_str());
         } else if (verb == "cppwait") {  // the jobs cpp_job ran (a C and C++ tool's, the Python console's asks) done and heard (25 s at most)

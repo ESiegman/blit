@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appclang.hpp"
 #include "appsize.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
@@ -2651,7 +2652,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                         u.layouts.clear();
                         u.layout_why.clear();
                         std::string why;
-                        u.layout_busy = struct_layout_ask(d, names, types, "-inspector", [this, lk](std::vector<RecordLayout> all, std::string first) {
+                        u.layout_busy = clang_tools().struct_layout_ask(d, names, types, "-inspector", [this, lk](std::vector<RecordLayout> all, std::string first) {
                             if (!lab_) return;
                             LabUi& v = *lab_;
                             v.layout_busy = false;
@@ -3218,7 +3219,7 @@ bool App::lab_mouse_down(int px, int py) {
             break;
         }
         if (s.command == "\x06layout") {  // the record's every row: the command's table
-            struct_layout_show();
+            clang_tools().struct_layout_show();
             break;
         }
         if (s.command.starts_with("\x06")) {  // the other sections' things to do: "\x06NAME[:ARG]"
@@ -3237,8 +3238,8 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "test") test_run({std::strtoul(arg.c_str(), nullptr, 10)});
             else if (what == "commit") git_open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
             else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
-            else if (what == "includers") includers_show();
-            else if (what == "compile") compile_command_show();
+            else if (what == "includers") clang_tools().includers_show();
+            else if (what == "compile") clang_tools().compile_command_show();
             else if (what == "imports") py_imports().show();
             break;
         }
@@ -3327,9 +3328,9 @@ const App::CompileFacts* App::compile_facts(const std::string& path) {
     if (kept.path == path) return kept.ok ? &kept : nullptr;
     kept = {};
     kept.path = path;
-    CppCommand c;
+    ClangFeature::CppCommand c;
     std::string why;
-    if (!cpp_command(path, &c, &why, false)) {
+    if (!clang_tools().cpp_command(path, &c, &why, false)) {
         kept.why = why;
         return nullptr;
     }

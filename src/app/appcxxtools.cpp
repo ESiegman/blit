@@ -22,6 +22,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appclang.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "asmtab.hpp"
@@ -544,7 +545,7 @@ void App::elf_compare(const std::string& a, const std::string& b) {
 void App::link_symbol_find() {
     std::string symbol;
     std::string from;  // the file whose link failed (its target is the one to link the library to)
-    if (const i64 i = build_problem_here(); i >= 0) {
+    if (const i64 i = clang_tools().build_problem_here(); i >= 0) {
         const BuildProblem& p = builds().build_problems()[static_cast<size_t>(i)];
         symbol = undefined_symbol(p.message);
         from = p.path;

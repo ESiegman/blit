@@ -92,11 +92,14 @@
 #include "appspell.hpp"
 #include "appprojbox.hpp"
 #include "appcmake.hpp"
+#include "appclang.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
+#include "editor.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
+#include "scripthooks.hpp"
 #include "table.hpp"
 #include "tests.hpp"
 #include "vim.hpp"
@@ -542,6 +545,30 @@ struct App::Lent final : AppCore {
     std::string gpu_hip_pass(std::string* arch) override { return app.gpu_hip_pass(std::move(arch)); }
     void tests_find() override { app.test_find(); }
     bool run_task_named(const std::string& name) override { return app.builds().build_run_named(name); }
+    void results(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
+    void lsp_notify(const std::string& server, const std::string& method, const std::string& params) override { app.lsp_->notify_named(server, method, params); }
+    bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) override {
+        if (app.lsp_->front() != doc) return false;
+        *out = app.lsp_->diagnostics();
+        return true;
+    }
+    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) override { return app.lsp_apply(e, std::move(said)); }
+    i64 problem_picked() override { return app.problem_picked(); }
+    void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) override {
+        if (!at_cursor) return app.vim_float(std::move(title), std::move(lines));
+        if (!app.script_ensure()) return;
+        App::ScriptUi& s = *app.script_;
+        App::ScriptUi::Float f;
+        f.id = s.next_float++;
+        f.lines = std::move(lines);
+        f.title = std::move(title);
+        f.at = kAtCursor;
+        f.doc = app.pane_->doc->id;
+        f.cursor = app.pane_->doc->ed.cursor();
+        s.floats.push_back(std::move(f));
+        app.dirty_ = true;
+    }
+    u64 build_problem_doc(size_t i) override { return app.builds().build_problem_doc(i); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -560,6 +587,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    ClangFeature clang_tools{core};
     CmakeFeature cmake{core};
     ProjFeature proj_boxes{core};
     SpellFeature spelling{core};
@@ -658,6 +686,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }

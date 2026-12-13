@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
 #include "applibrary.hpp"
@@ -968,7 +969,7 @@ void App::commands_create() {
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
-    own("Compile this file", {}, [this] { compile_this_file(); });
+    own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
     own("Show CMake's cache", {}, [this] { cmake_cache_show(); });
     own("Debug the CMake configure", {}, [this] { cmake_debug(); });
     own("Show the CMake variable's value", {}, [this] { cmake_variable_show(); });
@@ -983,18 +984,18 @@ void App::commands_create() {
     own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
     own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });
     own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
-    own("Show this file's compile command", {}, [this] { compile_command_show(); });
-    own("Choose the header's context\xE2\x80\xA6", {}, [this] { header_context_pick(); });
-    own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { define_set_pick(); });
-    own("Expand the macro here", {}, [this] { macro_expand_here(); });
-    own("Show the struct's layout", {}, [this] { struct_layout_show(); });
-    own("Show who includes this file", {}, [this] { includers_show(); });
-    own("Show the file's include tree", {}, [this] { include_tree_show(); });
-    own("Show the overload's candidates", {}, [this] { overload_table_show(); });
-    own("Apply the compiler's fix", {}, [this] { build_fix_apply(); });
-    own("Show the problem's line in the build output", {}, [this] { build_output_show(); });
+    own("Show this file's compile command", {}, [this] { clang_tools().compile_command_show(); });
+    own("Choose the header's context\xE2\x80\xA6", {}, [this] { clang_tools().header_context_pick(); });
+    own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { clang_tools().define_set_pick(); });
+    own("Expand the macro here", {}, [this] { clang_tools().macro_expand_here(); });
+    own("Show the struct's layout", {}, [this] { clang_tools().struct_layout_show(); });
+    own("Show who includes this file", {}, [this] { clang_tools().includers_show(); });
+    own("Show the file's include tree", {}, [this] { clang_tools().include_tree_show(); });
+    own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
+    own("Apply the compiler's fix", {}, [this] { clang_tools().build_fix_apply(); });
+    own("Show the problem's line in the build output", {}, [this] { clang_tools().build_output_show(); });
     own("Add the missing #include", {}, [this] { lsp_actions_only(2); });
-    own("Remove the unused #includes", {}, [this] { include_unused_remove(); });
+    own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
     own("Refactor\xE2\x80\xA6", {}, [this] { lsp_actions_only(1); });
     own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp_rename_preview(); });
     own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });

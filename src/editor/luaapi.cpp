@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "appclang.hpp"
 #include "builds.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
@@ -2013,9 +2014,9 @@ struct ScriptApi {
     // header; nil and why for none.
     static int build_compile_command(lua_State* L) {
         App& a = app(L);
-        App::CppCommand c;
+        ClangFeature::CppCommand c;
         std::string why;
-        if (!a.cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
+        if (!a.clang_tools().cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;

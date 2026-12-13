@@ -17,6 +17,11 @@
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
+// It also offers the font and the frame's view in front (marks a feature
+// draws in the text), a box floated over it, a results tab, the language
+// servers (told something, their problems, their edits made), the build's
+// tasks by name and the tabs its problems came from, the tests found again.
+//
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
 // posts to main_queue().
@@ -34,6 +39,8 @@
 namespace blit {
 
 class MainQueue;
+struct Diagnostic;
+struct LspWorkspaceEdit;
 class Font;
 class TableSource;
 struct Config;
@@ -545,6 +552,23 @@ public:
     virtual void tests_find() = 0;
     // A build task of the folder's run by its name (false: there is none).
     virtual bool run_task_named(const std::string& name) = 0;
+    // Hits shown in a results tab of their own under `title`.
+    virtual void results(const std::string& title, std::vector<ResultHit> hits) = 0;
+    // A notification sent to a language server by its name ("clangd"), its
+    // params JSON; the problems it gives for a tab (false: it is not the tab
+    // the servers follow); a workspace edit made, as Replace in files makes one
+    // (*said: what was changed).
+    virtual void lsp_notify(const std::string& server, const std::string& method, const std::string& params) = 0;
+    virtual bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) = 0;
+    virtual bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) = 0;
+    // The build's problem picked in the Problems tab while it has the keyboard
+    // (-1: none).
+    virtual i64 problem_picked() = 0;
+    // Lines in a box floated over the text in front (at its cursor, else in
+    // the middle), titled, until Esc.
+    virtual void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) = 0;
+    // The tab the build's problem `i` was read from (its number; 0: none).
+    virtual u64 build_problem_doc(size_t i) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

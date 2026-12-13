@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appspell.hpp"
 #include "applibrary.hpp"
@@ -718,7 +719,7 @@ void App::lsp_reconcile() {
             here.push_back(s);
             hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
             cmake().server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
-            clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
+            clang_tools().clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
         }
     lsp_->start_commands(here);
     const double most = static_cast<double>(cfg_.lsp_max_mb) * 1048576.0;

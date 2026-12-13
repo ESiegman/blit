@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class ClangFeature;
 class CmakeFeature;
 class ProjFeature;
 class SpellFeature;
@@ -2108,41 +2109,9 @@ private:
     void arch_docs_check();
     void arch_adr_go();
     void arch_adr_cited();
-    // C and C++: a file compiled on its own, its command, a header's context,
-    // define sets, a macro expanded, a struct's layout, the include graph,
-    // the build's problems taken apart (appclang.cpp).
-    struct ClangUi;
-    ClangUi& clang_ui();
-    std::shared_ptr<ClangUi> clang_;
-    struct CppCommand {
-        std::vector<std::string> words;
-        std::string dir, source, db;  // source: the file the command compiles (a header's context)
-        bool header = false;
-    };
-    bool cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header);
-    std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
-    void compile_this_file();
-    void compile_command_show();
-    void include_index_then(std::function<void(App&)> then);
-    void includers_show();
-    void include_tree_show();
-    void header_context_pick();
-    void header_context_tell(const std::string& header);
-    void clangd_overrides(LspServer* s);
-    void define_set_pick();
-    void macro_expand_here();
-    void struct_layout_show();
-    bool struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
-                           std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why);
-    i64 build_problem_here();
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
-    void overload_table_show();
-    void build_fix_apply();
-    void build_output_show();
-    void include_unused_remove();
     void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
     void lsp_rename_preview();       // a rename whose edits are a results tab first
-    std::string clang_dump();
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits; ELF files;
     // undefined references; two compilers' assembly.
@@ -2965,6 +2934,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    ClangFeature& clang_tools();
     CmakeFeature& cmake();
     ProjFeature& proj_boxes();
     SpellFeature& spelling();
