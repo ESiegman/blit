@@ -1,7 +1,7 @@
 # Driven tests
 
 The suites in this folder drive a headless blit through `blit --offscreen
-WxH --drive` (src/appdrive.cpp): JSON commands on its stdin, an answer for
+WxH --drive` (src/app/appdrive.cpp): JSON commands on its stdin, an answer for
 each on its stdout. They are all of blit's suites (the shell suites they
 replaced are gone); the fakes in tests/ (fake-ssh.sh, fake-serial.py,
 fake-rtt.py, replay.sh, without.sh, ...) are used from here as they are.
@@ -35,7 +35,7 @@ written, each with a folder of its own (`t.dir`) and blits of its own.
 
 - `t.blit(*files, size="1200x700", env=None, cwd=None, args=())`: a blit,
   ended with the test. `b("verb:arg;verb:arg")` runs a script of
-  run_script's verbs (src/appbench.cpp lists them) and gives the lines blit
+  run_script's verbs (src/app/appbench.cpp lists them) and gives the lines blit
   printed while it ran (dumps, "blit: ..." notifications, warnings);
   `b.one(script)` joins them with "|", `b.last(script)` the last one;
   `b.state()` is panes, tabs and what is busy as fields.

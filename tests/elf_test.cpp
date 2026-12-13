@@ -1,4 +1,4 @@
-// The ELF reader and address to source (src/elf.hpp, src/addrsrc.hpp), for
+// The ELF reader and address to source (src/core/elf.hpp, src/core/addrsrc.hpp), for
 // tests/drive/elf.py and the benchmarks:
 //
 //   blit_elf_test lookup ELF [ADDR...]   each address (none: a line each on stdin)

@@ -1,4 +1,4 @@
-"""A split's own text size (src/appzoom.cpp): the split with the keyboard
+"""A split's own text size (src/app/appzoom.cpp): the split with the keyboard
 zoomed in or out draws larger or smaller cells (layoutdump's cell for each
 split), a click in it lands on the row and column under the mouse, its line
 numbers keep to its rows, the folder's session keeps its size, it goes back

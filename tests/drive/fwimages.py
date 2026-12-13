@@ -1,4 +1,4 @@
-"""Firmware images (src/fwimage.*, src/appfwimage.cpp): an ELF, Intel HEX,
+"""Firmware images (src/core/fwimage.*, src/app/appfwimage.cpp): an ELF, Intel HEX,
 S-records, UF2 and an ESP32 app image opened as their address ranges (an
 ELF's segments, sections and symbols too); Enter on one shows its bytes;
 "Compare with another image..." lists where two differ. The flash read

@@ -5,7 +5,7 @@
 // commands (blit.command), events (blit.on), the open files (blit.lines and
 // the like), floating boxes, pickers and messages (blit.ui, blit.notify),
 // timers (blit.defer) and programs run in the background (blit.system).
-// docs/plugins.md lists it all. All of it is C++ (src/luaapi.cpp): the Lua is
+// docs/plugins.md lists it all. All of it is C++ (src/editor/luaapi.cpp): the Lua is
 // the user's alone.
 //
 // None of this exists until there is a script to run: without init.lua and
@@ -22,7 +22,7 @@
 // stopped by the count hook, and a handler, timer or source that keeps
 // failing is turned off (script_strike). blit --clean runs no Lua at all.
 //
-// The functions scripts call are in src/luaapi.cpp.
+// The functions scripts call are in src/editor/luaapi.cpp.
 #include "applibrary.hpp"
 #include "applua.hpp"
 #include "git.hpp"

@@ -1,4 +1,4 @@
-"""The Trace tab (src/traceview.hpp, src/apptrace.cpp): a rocpd database
+"""The Trace tab (src/editor/traceview.hpp, src/app/apptrace.cpp): a rocpd database
 (written by hand with the views and columns rocprofiler-sdk's
 data_views.sql gives, as rocprofv3 writes them) and a Chrome trace (clang's
 -ftime-trace) opened with "Open a trace…": the tracks in their tree, the

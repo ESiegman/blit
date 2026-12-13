@@ -12,7 +12,7 @@ import sys
 
 RULES = [
     # Quoting for sh: shell.hpp's sh_quote, sh_word, sh_join.
-    (re.compile(r"\"'\\\\''\""), {"src/shell.cpp"}, "quotes for sh by hand: use sh_quote, sh_word or sh_join (shell.hpp)"),
+    (re.compile(r"\"'\\\\''\""), {"src/base/shell.cpp"}, "quotes for sh by hand: use sh_quote, sh_word or sh_join (shell.hpp)"),
     # Starting a program: process.hpp's process_start, process_run,
     # process_start_apart (close-on-exec pipes, default signals, nothing else
     # of blit's handed over, waiting and killing done once). Besides it: a
@@ -21,17 +21,17 @@ RULES = [
     # apart from blit, and loginpath.cpp's fork that runs blit's own code
     # before any thread has started.
     (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
-     {"src/process.cpp", "src/pty.cpp", "src/agent/blit-agent.cpp", "src/loginpath.cpp"},
+     {"src/base/process.cpp", "src/core/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp"},
      "starts a program by hand: use process_start, process_run or process_start_apart (process.hpp)"),
     # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start.
     (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
-     {"src/process.cpp", "src/pty.cpp", "src/agent/blit-agent.cpp", "src/pump.cpp"},
+     {"src/base/process.cpp", "src/core/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/pump.cpp"},
      "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at
     # each place (lists that each left out a different one).
     (re.compile(r"(?:(?:\|\||&&)\s*!?\s*(?:\w+(?:\.|->))+(?:term|prof|trace|md|image|pdf|table|wave)\b(?!\s*(?:\.|->|\())[^\n;]*?){3}"),
-     {"src/app.hpp"},
+     {"src/app/app.hpp"},
      "a list of the tab views: ask Doc::kind, drawn_over or has_own_text (app.hpp)"),
 ]
 

@@ -1,4 +1,4 @@
-// The trace index and its readers (src/traceindex.hpp, src/tracereaders.hpp),
+// The trace index and its readers (src/editor/traceindex.hpp, src/editor/tracereaders.hpp),
 // for tests/drive/trace.py:
 //   trace_test chrome FILE COLUMNS   its tracks, rows and a window of each row
 //   trace_test sysview FILE COLUMNS  a SystemView recording's tracks, as chrome's

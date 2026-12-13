@@ -16,7 +16,7 @@
 # writes.
 #
 # Kept running by blit (`-r "blit_session('start', 'FOLDER', OWNER)"`, as
-# src/appmatlab.cpp starts it): $FAKE_MATLAB_PY (tests/fake-matlab-session.py)
+# src/app/appmatlab.cpp starts it): $FAKE_MATLAB_PY (tests/fake-matlab-session.py)
 # stands in for MATLAB at its prompt; each run of `matlab -batch` asked of
 # it is run as above, written down with "kept " before its folder.
 statement=

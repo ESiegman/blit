@@ -1,4 +1,4 @@
-"""SystemVerilog verification (src/appsv.cpp; the parsers' own tests are
+"""SystemVerilog verification (src/app/appsv.cpp; the parsers' own tests are
 tests/sv_test.cpp): the simulation configurations of .blit/sim.json (the
 active one's file lists, put together, the project's list; choosing
 another; a run of it with a test and a seed, its command line as the

@@ -1,4 +1,4 @@
-"""Crash dumps in a run's output decoded in place (src/crashscan.*): a
+"""Crash dumps in a run's output decoded in place (src/core/crashscan.*): a
 firmware built here from tests/elf's sources (Arm's GNU toolchain for a
 Cortex-M0+, else this machine's cc where it makes ELFs), and dumps printed
 by tasks in the shapes ESP-IDF v6.1.1 prints them (their sources are cited

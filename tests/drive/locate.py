@@ -1,4 +1,4 @@
-"""Tests that say where a fault is (src/apptest.cpp): each test run alone
+"""Tests that say where a fault is (src/app/apptest.cpp): each test run alone
 with coverage, then the lines the failing tests ran and the passing ones
 did not, scored with Ochiai, as a heat on the line numbers and the most
 suspect first; the lines one test runs and another does not; a

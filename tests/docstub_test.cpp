@@ -1,8 +1,8 @@
-// Documentation comments from signatures (src/docstub.cpp).
+// Documentation comments from signatures (src/editor/docstub.cpp).
 #include <cstdio>
 #include <string>
 
-#include "../src/docstub.hpp"
+#include "../src/editor/docstub.hpp"
 
 using namespace blit;
 

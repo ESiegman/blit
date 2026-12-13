@@ -1225,7 +1225,7 @@ print(got.decode() or "(nothing)")
 
 
 def test_a_tcp_port_there(t):
-    # A TCP port there reached as one here (blit-agent --connect, src/forward.cpp):
+    # A TCP port there reached as one here (blit-agent --connect, src/editor/forward.cpp):
     # a server there that gives back what it is sent in capitals; a client here
     # that sends a word, ends its side, and prints what came back.
     there = There(t)

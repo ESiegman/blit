@@ -6,9 +6,9 @@
 # no riscv64 image: that one is Debian sid's g++, in an image made once,
 # blit-gcc:riscv64, below), and linked
 # statically so that it runs on any Linux whatever its C library. The
-# binaries go in bin/ beside this script and are kept with the sources (as
-# the compiled shaders are), so Docker is needed only when the agent
-# changes; blit embeds them.
+# binaries go in agents/bin (at the top of the sources) and are kept with
+# them (as the compiled shaders are), so Docker is needed only when the
+# agent changes; blit embeds them.
 #
 #   src/agent/build.sh                 every kind
 #   src/agent/build.sh armv7 riscv64   those named
@@ -23,7 +23,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/.." && pwd)
-mkdir -p "$here/bin"
+bin=$(cd "$src/.." && pwd)/agents/bin
+mkdir -p "$bin"
 # libfst (third_party/libfst), for the waves read where they are: compiled
 # as C, as CMake compiles it for blit, and linked with the image's own
 # static zlib (libz.a, zlib 1.3.1 in gcc:16's Debian, Nov 2026).
@@ -49,17 +50,17 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
     docker run --rm --platform "linux/$platform" -v "$sql:/sql:ro" -v "$obj:/obj" "$image" \
         gcc -O2 -w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_DEPRECATED \
             -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
-    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$here/bin:/out" "$image" \
-        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
-            /src/agent/blit-agent.cpp /src/finder.cpp /src/fuzzy.cpp /src/pty.cpp /src/usb.cpp \
-            /src/serial.cpp /src/serial_linux.cpp /src/pump.cpp /src/sample.cpp \
-            /src/table.cpp /src/regex.cpp /src/buffer.cpp /src/safewrite.cpp \
-            /src/timeline.cpp /src/wave.cpp /src/waveila.cpp /src/wavefst.cpp /src/wavewire.cpp \
+    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$bin:/out" "$image" \
+        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src/agent -I/src/base -I/src/core -I/src/editor -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
+            /src/agent/blit-agent.cpp /src/core/finder.cpp /src/core/fuzzy.cpp /src/core/pty.cpp /src/core/usb.cpp \
+            /src/editor/serial.cpp /src/editor/serial_linux.cpp /src/editor/pump.cpp /src/core/sample.cpp \
+            /src/editor/table.cpp /src/core/regex.cpp /src/core/buffer.cpp /src/core/safewrite.cpp \
+            /src/core/timeline.cpp /src/core/wave.cpp /src/core/waveila.cpp /src/core/wavefst.cpp /src/core/wavewire.cpp \
             /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
 done
-ls -l "$here/bin"
+ls -l "$bin"
 # (Each is checked for size: blit carries them all inside itself.)
-for f in "$here"/bin/blit-agent-linux-*; do
+for f in "$bin"/blit-agent-linux-*; do
     size=$(wc -c <"$f")
     [ "$size" -lt 8000000 ] || { echo "$f is $size bytes: more than 8 MB" >&2; exit 1; }
 done

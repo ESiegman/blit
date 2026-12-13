@@ -1,4 +1,4 @@
-"""An STM32CubeMX project (src/appioc.cpp): a .ioc opened is its pins, in
+"""An STM32CubeMX project (src/app/appioc.cpp): a .ioc opened is its pins, in
 their package's places from ST's pin data, what each is assigned and its
 label, its peripherals and the clocks CubeMX stored, and beside it the
 package drawn; a pin assigned, labelled or freed writes the .ioc; g runs

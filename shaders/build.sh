@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles the GLSL sources for each GPU backend (src/gpu.h):
+# Compiles the GLSL sources for each GPU backend (src/gpu/gpu.h):
 #   SPIR-V for Vulkan, MSL source for Metal, and compiled Metal libraries
 #   (.metallib) when Xcode's Metal compiler is there.
 # Results land in shaders/gen and are checked in, so a normal build of blit

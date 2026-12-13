@@ -1,4 +1,4 @@
-"""The GPU's figures (src/gpusample.hpp, src/appgpu.cpp): amd-smi 27.x's
+"""The GPU's figures (src/editor/gpusample.hpp, src/app/appgpu.cpp): amd-smi 27.x's
 JSON read (tests/gpu/smi: an RX 7900 XT beside an APU that says "N/A" of its
 usage), the driver's own sysfs files, and the status bar's GPU word with
 blit.opt.gpu.status, asked for only while a run is live. And a rocr-debug-agent

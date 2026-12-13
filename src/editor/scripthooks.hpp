@@ -2,8 +2,8 @@
 // The scripting state as the rest of App sees it: the events plugins can
 // handle, the floating boxes, toasts, commands and panels they make, and
 // App::ScriptUi that holds them. No Lua here: the scripting itself
-// (src/applua.cpp and src/luaapi.cpp, and the few app files that read Lua
-// values) includes src/applua.hpp, which adds <lua.hpp> and the helpers.
+// (src/app/applua.cpp and src/editor/luaapi.cpp, and the few app files that read Lua
+// values) includes src/app/applua.hpp, which adds <lua.hpp> and the helpers.
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -32,7 +32,7 @@ std::string plugins_dir(const std::string& data_dir);
 
 namespace script {
 
-// No reference (Lua's LUA_NOREF; src/applua.hpp checks they agree).
+// No reference (Lua's LUA_NOREF; src/app/applua.hpp checks they agree).
 constexpr int kNoRef = -2;
 
 
@@ -608,7 +608,7 @@ struct App::ScriptUi {
     std::unordered_map<std::string, ScriptTreeDeco> tree_decos;  // by path (blit.tree.decorate)
     u64 tree_gen = 1;
 
-    // (src/applua.cpp: they need Lua.)
+    // (src/app/applua.cpp: they need Lua.)
     void unref(int& r);
     ~ScriptUi();
 };

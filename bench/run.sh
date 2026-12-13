@@ -53,7 +53,9 @@ fi
 
 # Syntax highlighting, on real C++ (blit's own source, repeated). Needs a C++
 # tree-sitter grammar; without one these lines are simply absent.
-cat src/*.cpp src/*.hpp >$data/real-200k.cpp
+# (Each library's .cpp files, then their .hpp, by their names, as
+# bench/scenarios.py puts them together.)
+(cd src && for ext in cpp hpp; do ls ./*/*.$ext | grep -v '^\./agent/' | LC_ALL=C sort -t/ -k3; done) | (cd src && xargs cat) >$data/real-200k.cpp
 for i in 1 2 3 4 5 6 7 8 9 10; do cat $data/real-200k.cpp; done >$data/real-2m.cpp
 for f in real-200k real-2m; do
     $bench run $data/$f.cpp syntax >>"$out"

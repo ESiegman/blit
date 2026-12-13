@@ -1,4 +1,4 @@
-// The ISA tab's readers (src/isa.hpp), for tests/drive/isa.py:
+// The ISA tab's readers (src/editor/isa.hpp), for tests/drive/isa.py:
 //
 //   blit_isa_test remarks FILE        clang's resource remarks in a compiler's output, a kernel a line
 //   blit_isa_test metadata FILE       a code object's AMDGPU metadata (llvm-readelf --notes, or a .s)

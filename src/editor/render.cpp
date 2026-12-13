@@ -141,97 +141,97 @@ namespace {
     __has_embed("../shaders/gen/image.frag.metallib")
 #define BLIT_SHADERS_COMPILED 1
 const u8 kVert[] = {
-#embed "../shaders/gen/grid.vert.metallib"
+#embed "../../shaders/gen/grid.vert.metallib"
 };
 const u8 kText[] = {
-#embed "../shaders/gen/grid.frag.metallib"
+#embed "../../shaders/gen/grid.frag.metallib"
 };
 const u8 kTextFx[] = {
-#embed "../shaders/gen/grid_fx.frag.metallib"
+#embed "../../shaders/gen/grid_fx.frag.metallib"
 };
 const u8 kTextDim[] = {
-#embed "../shaders/gen/grid_dim.frag.metallib"
+#embed "../../shaders/gen/grid_dim.frag.metallib"
 };
 const u8 kPopup[] = {
-#embed "../shaders/gen/popup.frag.metallib"
+#embed "../../shaders/gen/popup.frag.metallib"
 };
 const u8 kPopupFx[] = {
-#embed "../shaders/gen/popup_fx.frag.metallib"
+#embed "../../shaders/gen/popup_fx.frag.metallib"
 };
 const u8 kImage[] = {
-#embed "../shaders/gen/image.frag.metallib"
+#embed "../../shaders/gen/image.frag.metallib"
 };
 #else
 #define BLIT_SHADERS_COMPILED 0
 const u8 kVert[] = {
-#embed "../shaders/gen/grid.vert.msl"
+#embed "../../shaders/gen/grid.vert.msl"
 };
 const u8 kText[] = {
-#embed "../shaders/gen/grid.frag.msl"
+#embed "../../shaders/gen/grid.frag.msl"
 };
 const u8 kTextFx[] = {
-#embed "../shaders/gen/grid_fx.frag.msl"
+#embed "../../shaders/gen/grid_fx.frag.msl"
 };
 const u8 kTextDim[] = {
-#embed "../shaders/gen/grid_dim.frag.msl"
+#embed "../../shaders/gen/grid_dim.frag.msl"
 };
 const u8 kPopup[] = {
-#embed "../shaders/gen/popup.frag.msl"
+#embed "../../shaders/gen/popup.frag.msl"
 };
 const u8 kPopupFx[] = {
-#embed "../shaders/gen/popup_fx.frag.msl"
+#embed "../../shaders/gen/popup_fx.frag.msl"
 };
 const u8 kImage[] = {
-#embed "../shaders/gen/image.frag.msl"
+#embed "../../shaders/gen/image.frag.msl"
 };
 #endif
 #else
 #define BLIT_SHADERS_COMPILED 1
 const u8 kVert[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/grid.vert.spv"
+#embed "../../shaders/gen/grid.vert.spv"
 #else
 #include "embed/grid.vert.spv.inc"
 #endif
 };
 const u8 kText[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/grid.frag.spv"
+#embed "../../shaders/gen/grid.frag.spv"
 #else
 #include "embed/grid.frag.spv.inc"
 #endif
 };
 const u8 kTextFx[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/grid_fx.frag.spv"
+#embed "../../shaders/gen/grid_fx.frag.spv"
 #else
 #include "embed/grid_fx.frag.spv.inc"
 #endif
 };
 const u8 kTextDim[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/grid_dim.frag.spv"
+#embed "../../shaders/gen/grid_dim.frag.spv"
 #else
 #include "embed/grid_dim.frag.spv.inc"
 #endif
 };
 const u8 kPopup[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/popup.frag.spv"
+#embed "../../shaders/gen/popup.frag.spv"
 #else
 #include "embed/popup.frag.spv.inc"
 #endif
 };
 const u8 kPopupFx[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/popup_fx.frag.spv"
+#embed "../../shaders/gen/popup_fx.frag.spv"
 #else
 #include "embed/popup_fx.frag.spv.inc"
 #endif
 };
 const u8 kImage[] = {
 #if BLIT_HAS_EMBED
-#embed "../shaders/gen/image.frag.spv"
+#embed "../../shaders/gen/image.frag.spv"
 #else
 #include "embed/image.frag.spv.inc"
 #endif

@@ -23,7 +23,7 @@
 #include <sys/sysctl.h>
 #endif
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 
 namespace blit {
 

@@ -1,4 +1,4 @@
-"""Simulation runs and their waves (src/simrun.cpp, src/appsim.cpp): a task
+"""Simulation runs and their waves (src/editor/simrun.cpp, src/app/appsim.cpp): a task
 that runs Verilator, Icarus or SymbiYosys is a simulation (its row says
 so); as a run of one ends, the dump it wrote opens in the wave tab beside
 the run's terminal, or is read again if it is open (the view kept); which

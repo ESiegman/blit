@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include "agent/protocol.hpp"
+#include "protocol.hpp"
 #include "remote.hpp"
 
 namespace blit {

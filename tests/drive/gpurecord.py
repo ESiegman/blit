@@ -35,7 +35,7 @@ def setup(t, tools=("rocprofv3", "rocprof-compute"), init=INIT):
 
 def at(t, line):
     """A line with this test's folder as @, and the folder blit keeps the
-    project's profiles in (src/fsio.cpp's project_state) as @KEPT."""
+    project's profiles in (src/core/fsio.cpp's project_state) as @KEPT."""
     return line.replace(t.state(t.dir, "profiles"), "@KEPT").replace(t.dir, "@")
 
 

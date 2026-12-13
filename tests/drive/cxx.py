@@ -1,4 +1,4 @@
-"""C and C++ around the build (src/appclang.cpp, src/appcxxtools.cpp): a
+"""C and C++ around the build (src/app/appclang.cpp, src/app/appcxxtools.cpp): a
 file compiled on its own with its own command, the command shown, a
 header's context, the compiler's fixes made, an overload's candidates, the
 chains of "required from" shut, the problems merged, define sets, a macro

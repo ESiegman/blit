@@ -10,7 +10,7 @@ a test would find the most that nothing checks.
 import json
 import sys
 
-FIRST = ("src/debugger.cpp", "src/vim.cpp")
+FIRST = ("src/editor/debugger.cpp", "src/core/vim.cpp")
 
 
 def main(argv):

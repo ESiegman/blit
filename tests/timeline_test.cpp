@@ -1,5 +1,5 @@
-// The timeline model and the VCD, FST and ILA CSV readers (src/timeline.hpp,
-// src/wave.hpp), checked against real dumps and captures (tests/wave: what
+// The timeline model and the VCD, FST and ILA CSV readers (src/core/timeline.hpp,
+// src/core/wave.hpp), checked against real dumps and captures (tests/wave: what
 // each was made with is beside it) and against slow answers worked out from
 // the same text by brute force. tests/drive/wave.py runs it.
 //

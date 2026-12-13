@@ -1,4 +1,4 @@
-"""blit driven by the tests: `blit --offscreen WxH --drive` (src/appdrive.cpp).
+"""blit driven by the tests: `blit --offscreen WxH --drive` (src/app/appdrive.cpp).
 
 A test is a function `test_NAME(t)` in a suite (tests/drive/SUITE.py); t is a
 Test: a folder of its own, blit's environment for it, the blits it starts
@@ -206,19 +206,19 @@ class Test:
                 "BLIT_RECENT_FILE": self.path("recent"),
                 "BLIT_CACHE_DIR": self.path("cache"),
                 "BLIT_SYSTEM_INIT": "",  # (no system-wide init.lua: not /etc/xdg/blit's, if this machine has one)
-                "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/fsio.cpp's project_state, state())
+                "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/core/fsio.cpp's project_state, state())
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_DEVDOCS_URL": "file://" + self.path("devdocs"),  # (never devdocs.io: a command the tests run (keys' every_command) fetches nothing)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_REDUCE_MOTION": "0",  # (the desktop not asking for less motion, whatever this machine's accessibility settings say: a Mac's CI runner asks)
                 "BLIT_CELL": "16x31",
-                "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app.cpp)
+                "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app/app.cpp)
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
                 "BLIT_PLUGIN_DIR": self.path("data", "blit", "plugins"),  # (the plugins of this test's own, none but where it writes them: not those installed here)
                 "BLIT_LOGIN_ENV": "0",  # (no login shell's environment taken, as a desktop's launch would: the test's own, but where a test asks)
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
-                "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/trust.hpp; a test of trust takes it away)
+                "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/editor/trust.hpp; a test of trust takes it away)
             }
         )
 
@@ -227,7 +227,7 @@ class Test:
 
     def state(self, project, what, *parts):
         """Where blit keeps `what` ("bench", "sizes", "waves", ...) of the
-        project at `project` (src/fsio.cpp's project_state): under this
+        project at `project` (src/core/fsio.cpp's project_state): under this
         test's state folder, projects/<name>-<hash of its path>/what."""
         root = project.rstrip("/") or "/"
         h = 0xCBF29CE484222325

@@ -1,4 +1,4 @@
-"""The ELF reader and address to source (src/elf.*, src/addrsrc.*), through
+"""The ELF reader and address to source (src/core/elf.*, src/core/addrsrc.*), through
 blit_elf_test beside blit, against binutils' addr2line:
 - the two fixtures in tests/elf, built from its sources by Arm GNU 15.2
   (motor-m0.elf: Cortex-M0+, little-endian, DWARF 5, a build id;

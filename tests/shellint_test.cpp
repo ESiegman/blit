@@ -1,5 +1,5 @@
 // The shell integration's files (shellint.hpp): built in byte for byte
-// from src/shell/ (shell_integration_file), and written by the command a
+// from src/editor/shell/ (shell_integration_file), and written by the command a
 // terminal tab starts with (shell_integration_argv) as they are built in,
 // into a folder named for what is in them, before it starts the shell.
 #include <sys/stat.h>
@@ -34,11 +34,11 @@ static std::string read(const std::string& path) {
 }
 
 int main() {
-    const std::string src = BLIT_SOURCE_DIR "/src/shell/";
+    const std::string src = BLIT_SOURCE_DIR "/src/editor/shell/";
     const std::pair<const char*, const char*> files[] = {{"zsh/.zshenv", "zshenv.zsh"}, {"blit.bash", "bash.bash"}, {"fish/fish/vendor_conf.d/blit.fish", "blit.fish"}};
     for (const auto& [name, file] : files) {
         const std::string want = read(src + file);
-        check(name, want.empty() ? "src/shell missing" : shell_integration_file(name), want);
+        check(name, want.empty() ? "src/editor/shell missing" : shell_integration_file(name), want);
     }
     check("another name: nothing", shell_integration_file("blit.tcsh"), "");
 

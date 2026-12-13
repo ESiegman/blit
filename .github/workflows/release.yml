@@ -11,7 +11,7 @@ name: release
 # With packaging/release-key.pub in the sources, the release is left a
 # draft for packaging/sign.sh to sign with minisign (the secret key never
 # here) and publish; a blit built with that key updates only to files
-# signed by it (src/sign.hpp).
+# signed by it (src/sign/sign.hpp).
 #
 # macOS: blit.app for macOS 14 and later, with SDL3 and FreeType built from
 # their sources for that macOS and copied inside, so it runs on a Mac without
@@ -22,7 +22,7 @@ name: release
 # for any Linux with glibc 2.35 or later, and RHEL 9 (started on Ubuntu,
 # Debian and Fedora before release).
 # Both carry the grammars for syntax colours, built at the revisions
-# src/grammars.cpp pins (share/blit/parsers, Contents/Resources/parsers), so
+# src/syntax/grammars.cpp pins (share/blit/parsers, Contents/Resources/parsers), so
 # a fresh install has colours without a C compiler.
 #
 # Each file is attested (actions/attest-build-provenance: this workflow, this
@@ -118,7 +118,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="$BLIT_DEPS" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
           cmake --build build -j 3
 
-      # The grammars, built here at the commits src/grammars.cpp pins, carried
+      # The grammars, built here at the commits src/syntax/grammars.cpp pins, carried
       # in the app (Contents/Resources/parsers and queries).
       - name: Grammars inside the app
         run: |

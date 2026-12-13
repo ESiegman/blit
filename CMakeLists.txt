@@ -18,6 +18,11 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Every program and shared library the build makes is put in the build folder
+# itself (build-debug/blit, build-debug/blit-agent...), whichever folder's
+# CMakeLists.txt makes it.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 if(NOT CMAKE_BUILD_TYPE)
@@ -31,7 +36,7 @@ option(BLIT_OPTIMIZE_DEBUG "Compile a Debug build with Release's optimization, f
 option(BLIT_SANITIZE "Compile a Debug build with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s checks, for the tests" OFF)
 option(BLIT_TSAN "Compile a Debug build with ThreadSanitizer, for the tests (not with BLIT_SANITIZE)" OFF)
 option(BLIT_COVERAGE "Compile a Debug build that counts the lines it runs (gcov), for a coverage report" OFF)
-option(BLIT_PCH "Precompile src/app.hpp for the editor's App files (a faster full build)" OFF)
+option(BLIT_PCH "Precompile src/app/app.hpp for the editor's App files (a faster full build)" OFF)
 option(BLIT_WERROR "Make the compiler's warnings errors in blit's own sources (CI)" OFF)
 
 # Tests and benchmarks are development tools, and only a Debug build has
@@ -138,15 +143,10 @@ if(BLIT_DEV AND BLIT_OPTIMIZE_DEBUG)
   endif()
 endif()
 
-# The GPU: Metal on Apple's systems, Vulkan elsewhere (src/gpu.h). The
-# Metal side is Objective-C, which needs Apple's compiler (GCC cannot read
-# Apple's framework headers); it talks to the rest through a C interface,
-# so the two compilers' C++ libraries never meet. It is left out of
-# link-time optimization: the two compilers' LTO objects do not mix.
-# Image files are read there too, by the system's ImageIO (src/picture.h),
-# SVG by AppKit, PDFs' text, links and outline by PDFKit. Elsewhere the
-# Vulkan side is C++ like the rest, makes the window's surface through SDL,
-# and links the Vulkan loader.
+# SDL has the window, the keyboard, the mouse and input methods. The GPU
+# is blit_gpu's (src/gpu): Metal on Apple's systems, whose side is
+# Objective-C, built by Apple's compiler (as blit_emoji, src/view);
+# Vulkan elsewhere.
 find_package(SDL3 REQUIRED CONFIG)
 if(APPLE)
   if(NOT CMAKE_OBJC_COMPILER)
@@ -156,51 +156,7 @@ if(APPLE)
   if(BLIT_DEV AND BLIT_OPTIMIZE_DEBUG)
     set(CMAKE_OBJC_FLAGS_DEBUG "${CMAKE_OBJC_FLAGS_RELEASE}")
   endif()
-  # (Objective-C whatever C's compiler is: once C is on too, CMake would
-  # give the .m files to it, and GCC, which a Homebrew build sets, cannot
-  # read the SDK's headers.)
-  set_source_files_properties(src/gpu_metal.m src/picture_mac.m src/macapp.m src/emoji_mac.m src/spell_mac.m src/watch_mac.m PROPERTIES LANGUAGE OBJC)
-  add_library(blit_gpu STATIC src/gpu_metal.m src/picture_mac.m src/macapp.m src/spell_mac.m src/watch_mac.m)
-  target_compile_options(blit_gpu PRIVATE -fobjc-arc -Wall -Wextra)
-  target_link_libraries(blit_gpu PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation" "-framework CoreGraphics" "-framework ImageIO" "-framework AppKit" "-framework PDFKit" "-framework CoreServices")
-  # (blit.app's notifications, src/macapp.m: a task that ended behind another window.)
-  target_link_libraries(blit_gpu PUBLIC "-framework UserNotifications")
-  set_target_properties(blit_gpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
-else()
-  # Vulkan's C headers are vendored (third_party/vulkan-headers: 1.4.363,
-  # Apache-2.0 or MIT), as new as the backend asks for whatever the system
-  # has; the loader is the system's.
-  find_library(BLIT_VULKAN_LOADER NAMES vulkan libvulkan.so.1 REQUIRED)
-  add_library(blit_gpu STATIC src/gpu_vulkan.cpp src/picture_linux.cpp)
-  target_include_directories(blit_gpu SYSTEM PUBLIC third_party/vulkan-headers/include)
-  target_link_libraries(blit_gpu PUBLIC ${BLIT_VULKAN_LOADER} SDL3::SDL3 blit_base)
-  # Without link-time optimization here too, as on a Mac: GCC 16.2's got a
-  # test in picture_linux.cpp wrong (Nov 2026: `w <= 0` with w = 240 came out
-  # true, and an SVG asked for at 240 x 180 was drawn 1 x 1), and nothing in
-  # these two files gains from it. (The build type's own setting, which a
-  # Debug build compiled like a release has on, wins over the plain one.)
-  set_target_properties(blit_gpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-  # Pictures (src/picture_linux.cpp): PNG, JPEG, GIF and WebP by their own
-  # libraries, linked in (small, and nothing at startup); SVG by librsvg,
-  # drawing through cairo, loaded when first wanted (they bring GLib and
-  # much more): only its headers are needed to build, and without them
-  # blit builds without SVG. PDFs are read by poppler's programs (pdfinfo,
-  # pdftoppm, pdftotext, pdftohtml), run apart: poppler is GPL, and is not
-  # loaded into blit (the owner's answer 40).
-  find_package(PNG REQUIRED)
-  find_package(GIF REQUIRED)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(BLIT_PICTURES REQUIRED IMPORTED_TARGET libturbojpeg libwebp libwebpdemux)
-  target_link_libraries(blit_gpu PUBLIC PNG::PNG GIF::GIF PkgConfig::BLIT_PICTURES ${CMAKE_DL_LIBS})
-  pkg_check_modules(BLIT_RSVG librsvg-2.0 cairo)
-  if(BLIT_RSVG_FOUND)
-    target_include_directories(blit_gpu SYSTEM PRIVATE ${BLIT_RSVG_INCLUDE_DIRS})
-    target_compile_definitions(blit_gpu PRIVATE BLIT_HAVE_RSVG=1)
-  else()
-    message(STATUS "librsvg's headers not found: building without SVG")
-  endif()
 endif()
-target_include_directories(blit_gpu PUBLIC src)
 
 find_package(Freetype REQUIRED)
 find_package(Threads REQUIRED)
@@ -226,27 +182,6 @@ target_compile_options(blit_harfbuzz PRIVATE -O2 -w)
 target_link_libraries(blit_harfbuzz PRIVATE Threads::Threads)
 set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
-# What every other library may use, and which uses none of them: JSON, the
-# patterns of tree-sitter's predicates, shell quoting, string, path and CSV
-# helpers, starting programs. The libraries above it form layers, each using
-# only those below it (CMakeLists.txt's links; .github/ci/layers.py checks
-# the includes of each library's sources against them).
-add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp src/process.cpp src/mainqueue.cpp)
-target_include_directories(blit_base PUBLIC src)
-target_link_libraries(blit_base PUBLIC Threads::Threads)
-
-# Text storage, editing and settings: no SDL, no GPU.
-add_library(blit_core STATIC src/cxxtext.cpp src/buffer.cpp src/safewrite.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
-# MATLAB (milestone 25): its .m files, the MATLAB here, its errors in a run's output.
-target_sources(blit_core PRIVATE src/matlab.cpp src/buildmatlab.cpp)
-target_include_directories(blit_core PUBLIC src)
-target_link_libraries(blit_core PUBLIC blit_base Threads::Threads)
-# Timelines and waveforms: lanes of changes, and dumps read into them
-# (knowing no window, so that the agent can carry them later).
-target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/waveanalog.cpp src/wavewire.cpp)
-# ELF files and address to source from their DWARF, and the fault report's
-# tables (also knowing no window).
-target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp src/itm.cpp src/ioc.cpp src/stackdepth.cpp src/boardactions.cpp src/rtos.cpp src/pio.cpp src/mca.cpp)
 # FST dumps are read through libfst (third_party/libfst, at the commit its
 # config.h names), compiled as C, as src/agent/build.sh compiles it for the
 # Linux agents, with zlib. Optimized in every build, and kept out of
@@ -265,8 +200,7 @@ target_include_directories(blit_fst SYSTEM INTERFACE third_party/libfst)
 target_compile_options(blit_fst PRIVATE -O2 $<$<C_COMPILER_ID:AppleClang,Clang>:-Wno-gnu-folding-constant>)
 set_target_properties(blit_fst PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 target_link_libraries(blit_fst PUBLIC ZLIB::ZLIB)
-target_link_libraries(blit_core PUBLIC blit_fst)
-target_sources(blit_core PRIVATE src/wavefst.cpp)
+
 # SQLite (third_party/sqlite: the 3.54.1 amalgamation, as sqlite.org gives
 # it), compiled as C, optimized in every build and out of link-time
 # optimization as libfst is. Read only and from worker threads: no loadable
@@ -274,33 +208,16 @@ target_sources(blit_core PRIVATE src/wavefst.cpp)
 # FTS5 for the document library's full-text index (doclib.cpp).
 # Monocypher (third_party/monocypher: 4.0.3, BSD 2-Clause or CC0): the
 # Ed25519 arithmetic and BLAKE2b that check a release's signature
-# (src/sign.cpp), compiled in.
+# (src/sign/sign.cpp), compiled in.
 add_library(blit_monocypher STATIC third_party/monocypher/monocypher.c)
 target_include_directories(blit_monocypher SYSTEM PUBLIC third_party/monocypher)
 target_compile_options(blit_monocypher PRIVATE -O2 -w)
 # slh-dsa.h (third_party/slh-dsa: Frank Denis's, ISC, as minisign 2.0 has
 # it): SLH-DSA-SHA2-128s (FIPS 205), the post-quantum signatures minisign
-# 2.0 makes by default, which the release key's are (src/sign.cpp).
+# 2.0 makes by default, which the release key's are (src/sign/sign.cpp).
 add_library(blit_slhdsa STATIC third_party/slh-dsa/slh-dsa.c)
 target_include_directories(blit_slhdsa SYSTEM PUBLIC third_party/slh-dsa)
 target_compile_options(blit_slhdsa PRIVATE -O2 -w)
-
-# Release signatures (src/sign.hpp): packaging/release-key.pub, the
-# release key's public half, built in when it is there, with any backup
-# keys after it in the same file (each its comment line and its base64
-# line: a release signed by any is taken). A build without it checks
-# updates by their SHA-256 alone, as before there were signatures.
-add_library(blit_sign STATIC src/sign.cpp)
-target_link_libraries(blit_sign PUBLIC blit_monocypher blit_slhdsa)
-target_include_directories(blit_sign PUBLIC src)
-target_compile_definitions(blit_sign PRIVATE BLIT_DEV=$<BOOL:${BLIT_DEV}>)
-set(BLIT_RELEASE_KEY_FILE ${CMAKE_SOURCE_DIR}/packaging/release-key.pub)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BLIT_RELEASE_KEY_FILE})
-if(EXISTS ${BLIT_RELEASE_KEY_FILE})
-  file(STRINGS ${BLIT_RELEASE_KEY_FILE} blit_key_lines REGEX "^[A-Za-z0-9+/=]+$")
-  list(JOIN blit_key_lines "," blit_key)
-  target_compile_definitions(blit_sign PRIVATE BLIT_RELEASE_KEY="${blit_key}")
-endif()
 
 add_library(blit_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_compile_definitions(blit_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
@@ -365,113 +282,16 @@ target_include_directories(blit_openexr SYSTEM PRIVATE third_party/openexr/exter
 target_compile_options(blit_openexr PRIVATE -O2 -w $<$<COMPILE_LANGUAGE:CXX>:-fexceptions -frtti>)
 target_link_libraries(blit_openexr PRIVATE Threads::Threads)  # (OpenJPH's std::call_once)
 set_target_properties(blit_openexr PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-# Archives read as folders (src/archive.cpp): zip's deflate through zlib,
-# a .tar.zst through the zstd blit_openexr already carries.
-find_package(ZLIB REQUIRED)
-add_library(blit_archive STATIC src/archive.cpp)
-target_include_directories(blit_archive PUBLIC src)
-target_include_directories(blit_archive SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
-target_link_libraries(blit_archive PUBLIC blit_core blit_openexr ZLIB::ZLIB)
-
-# Working on another machine's files (src/remote.*): blit's agent runs there.
-# This machine's kind of agent is built here (for any Mac of its kind, not
-# just this one's processor) and carried inside blit, as are Linux's, which
-# src/agent/build.sh builds (GCC 16 in a container) and which are kept with
-# the sources.
-if(NOT WIN32)
-  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp src/safewrite.cpp)
-  target_include_directories(blit-agent PRIVATE src)
-  target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
-  # (kWave: another machine's dumps read there, as blit reads them, and only their lanes sent.)
-  target_sources(blit-agent PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/wavefst.cpp src/wavewire.cpp)
-  target_link_libraries(blit-agent PRIVATE blit_fst ZLIB::ZLIB)
-  # (USB devices, for the probe picker: src/usb.cpp reads them through IOKit.)
-  target_sources(blit_core PRIVATE src/usb.cpp)
-  if(APPLE)
-    target_link_libraries(blit-agent PRIVATE "-framework IOKit" "-framework CoreFoundation")
-    target_link_libraries(blit_core PUBLIC "-framework IOKit" "-framework CoreFoundation")
-  endif()
-  target_compile_definitions(blit-agent PRIVATE BLIT_AGENT=1)
-  if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
-    target_compile_options(blit-agent PRIVATE -mcpu=apple-m1)
-  endif()
-  blit_static_runtime(blit-agent)
-  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/sample.cpp src/profile.cpp src/openmp.cpp src/topology.cpp)
-  target_sources(blit_core PRIVATE src/term.cpp src/pty.cpp src/history.cpp)
-  # (Files here or on another machine, alike: fs_read, fs_write, fs_run.)
-  target_sources(blit_core PRIVATE src/fsio.cpp)
-  # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
-  find_package(ZLIB REQUIRED)
-  target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
-  add_dependencies(blit_core blit-agent)
-  set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
-  if(BLIT_DEV AND NOT APPLE)
-    # (The tests' builds use the Linux agent built here, from these sources,
-    # rather than the one kept in src/agent/bin: src/remote.cpp.)
-    set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
-  endif()
-  set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
-  # (The agents' sums, in a header remote.cpp includes: ccache does not
-  # know of the files #embed reads, and would give back a remote.cpp
-  # carrying the agents as they were. src/agent/sums.cmake.)
-  set(blit_agent_sums "${CMAKE_BINARY_DIR}/agent_sums/agent_sums.h")
-  add_custom_command(OUTPUT "${blit_agent_sums}"
-    COMMAND ${CMAKE_COMMAND} "-DOUT=${blit_agent_sums}" "-DFILES=${blit_agent_files}" -P "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
-    DEPENDS blit-agent ${blit_agent_files} "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
-    VERBATIM)
-  target_sources(blit_core PRIVATE "${blit_agent_sums}")
-  set_property(SOURCE src/remote.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/agent_sums")
-  set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS "${blit_agent_files};${blit_agent_sums}")
-  # The allocation sampler a profile of allocations puts into the program
-  # (src/alloc): a shared library built here, which blit carries
-  # (profile.cpp embeds it, and writes it out when it is wanted).
-  enable_language(C)
-  add_library(blit_alloc SHARED src/alloc/blit_alloc.c)
-  set_target_properties(blit_alloc PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-  target_compile_options(blit_alloc PRIVATE -O2 -fno-omit-frame-pointer)
-  target_link_libraries(blit_alloc PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
-  add_dependencies(blit_core blit_alloc)
-  set(blit_alloc_file "${CMAKE_BINARY_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}blit_alloc${CMAKE_SHARED_LIBRARY_SUFFIX}")
-  set_property(SOURCE src/profile.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_ALLOC_HERE="${blit_alloc_file}")
-  set_source_files_properties(src/profile.cpp PROPERTIES OBJECT_DEPENDS "${blit_alloc_file}")
-endif()
-
-# Glyph atlas, shaping and text -> cell grid: CPU only.
-add_library(blit_view STATIC src/font.cpp src/shape.cpp src/grid.cpp)
-target_link_libraries(blit_view PUBLIC blit_core Freetype::Freetype ${CMAKE_DL_LIBS})
-if(APPLE)
-  # Colour emoji through CoreText (emoji_mac.m), whose headers only Clang
-  # reads: a library of its own, without link-time optimization, as blit_gpu.
-  add_library(blit_emoji STATIC src/emoji_mac.m)
-  set_target_properties(blit_emoji PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-  target_link_libraries(blit_emoji PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
-  target_link_libraries(blit_view PUBLIC blit_emoji)
-endif()
-# Away from Apple's systems fontconfig says which font is the system's
-# monospace one, where a family is, and which fonts have a character the
-# others lack. (Public: font.hpp has what it needs only where it is used.)
-if(NOT APPLE)
-  find_package(Fontconfig)
-  if(Fontconfig_FOUND)
-    target_link_libraries(blit_view PUBLIC Fontconfig::Fontconfig)
-    target_compile_definitions(blit_view PUBLIC BLIT_FONTCONFIG=1)
-  else()
-    message(STATUS "fontconfig not found: fonts are looked for in the usual folders")
-  endif()
-endif()
-target_link_libraries(blit_view PRIVATE blit_harfbuzz)
 
 # Syntax highlighting. tree-sitter itself is linked in (third_party/tree-sitter:
 # 0.26.9, MIT; its library, built from its lib.c as its Makefile does).
 # Grammars are shared libraries loaded at run time; blit fetches and builds
-# them itself (src/grammars.cpp).
+# them itself (src/syntax/grammars.cpp).
 add_library(blit_treesitter STATIC third_party/tree-sitter/lib/src/lib.c)
 target_include_directories(blit_treesitter SYSTEM PUBLIC third_party/tree-sitter/lib/include PRIVATE third_party/tree-sitter/lib/src)
 target_compile_definitions(blit_treesitter PRIVATE _POSIX_C_SOURCE=200112L _DEFAULT_SOURCE _BSD_SOURCE _DARWIN_C_SOURCE)
 target_compile_options(blit_treesitter PRIVATE -O2 -w -fvisibility=hidden)
 set_target_properties(blit_treesitter PROPERTIES C_STANDARD 11 INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-add_library(blit_syntax STATIC src/syntax.cpp src/grammars.cpp)
-target_link_libraries(blit_syntax PUBLIC blit_core blit_treesitter ${CMAKE_DL_LIBS})
 
 # Scripts: init.lua and plugins run in Lua 5.5, linked in (third_party/lua:
 # 5.5.1, MIT; its library, without the lua and luac programs). 5.5 and no
@@ -484,126 +304,11 @@ target_compile_options(blit_lua PRIVATE -O2 -w)
 target_link_libraries(blit_lua PRIVATE ${CMAKE_DL_LIBS} $<$<NOT:$<PLATFORM_ID:Darwin>>:m>)
 set_target_properties(blit_lua PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
-# Language server client: JSON and the protocol. No SDL, no GPU.
-add_library(blit_lsp STATIC src/lsp.cpp src/kconfig.cpp src/cxxmodules.cpp)
-target_link_libraries(blit_lsp PUBLIC blit_core)
-
-# The editor. Shaders are compiled offline by shaders/build.sh and the results
-# are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/appstudio.cpp src/apptargets.cpp src/appleader.cpp
-    src/appright.cpp src/wake.cpp src/appplugin.cpp src/uipaint.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appwindows.cpp src/appgit.cpp src/appgitmore.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/appremotemore.cpp src/secret.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/corereg.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/pathmap.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/appclang.cpp src/appcxxtools.cpp src/asm.cpp src/appcpp.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/crash.cpp src/appblitcrash.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/kerneltable.cpp src/pyimports.cpp src/tfevents.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/apphdlnet.cpp src/appschematic.cpp src/appsize.cpp src/appfwimage.cpp src/appppk2.cpp src/appkconfig.cpp src/appioc.cpp src/appstack.cpp src/appactions.cpp src/apprtos.cpp src/hdlindex.cpp src/vhdlindex.cpp src/hdlyosys.cpp src/apphdlvhdl.cpp src/docstub.cpp src/appdoccomment.cpp src/netlist.cpp src/hdlnet.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/isa.cpp src/gpuwaves.cpp src/gpusample.cpp src/hipify.cpp src/appgpu.cpp src/apptrace.cpp src/traceview.cpp src/traceindex.cpp src/tracereaders.cpp src/tracerocpd.cpp src/traceperfetto.cpp src/appisa.cpp src/gpukit.cpp src/appgpukit.cpp src/wavedrom.cpp src/appundo.cpp src/appclip.cpp src/appnumber.cpp src/appencoding.cpp src/apphex.cpp src/appscratch.cpp src/apppytools.cpp src/appzoom.cpp src/apparch.cpp src/archmodel.cpp src/appproj.cpp src/appvariant.cpp src/variants.cpp src/appprov.cpp src/appqemu.cpp src/tracecsv.cpp src/energy.cpp src/irqshare.cpp src/appirqshare.cpp src/hdlblocks.cpp src/appblocks.cpp src/cdc.cpp src/fpgapareto.cpp src/workset.cpp src/appworkset.cpp src/bitfields.cpp src/appbitfields.cpp src/syntaxdiff.cpp src/appsyntaxdiff.cpp src/appdebugview.cpp src/callorder.cpp src/appcallorder.cpp src/rtlfuzz.cpp src/appfuzz.cpp src/coz.cpp src/appcoz.cpp src/omniprobe.cpp src/appomniprobe.cpp)
-# The Vulkan spec's statements of the validation layers' VUIDs.
-# MATLAB's files (milestone 25): live scripts as their script, .mat files as tables.
-target_sources(blit PRIVATE src/appmatlab.cpp src/appmatlabui.cpp src/matlabdap.cpp src/matlabsession.cpp src/mlx.cpp src/matfile.cpp)
-target_sources(blit PRIVATE src/appvalidusage.cpp)
-# Living on a desktop: saving as root, the environment report, the system's settings.
-target_sources(blit PRIVATE src/appdesktop.cpp)
-# Screen readers: AT-SPI on Linux (libdbus opened as blit starts, not linked).
-target_sources(blit PRIVATE src/atspi.cpp)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_link_libraries(blit PRIVATE ${CMAKE_DL_LIBS})
-endif()
-# The system's notifications (a task that ended behind another window).
-target_sources(blit PRIVATE src/notify.cpp)
-# What blit says about itself: the keys' conflicts, its own state, what it
-# asked of the network; layouts by name; trusting a cloned folder.
-target_sources(blit PRIVATE src/appdiag.cpp)
-target_sources(blit_core PRIVATE src/netlog.cpp)
-# The probe and port picker, and the board object on a run configuration.
-target_sources(blit PRIVATE src/probes.cpp src/appprobe.cpp)
-# The quickfix list, history search, structural search, and the test and binding files of a file.
-target_sources(blit PRIVATE src/appnav.cpp)
-# Serial monitors: a terminal tab whose program is the device on a port,
-# through termios (serial.cpp: plain POSIX, for the agent too).
-# A port on another machine is opened there by blit's agent, run as a pump
-# (src/pump.cpp: built into both).
-target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
-# Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
-# rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp src/appble.cpp src/fsimage.cpp src/appfsimage.cpp src/heaptrace.cpp src/appheaptrace.cpp src/secboot.cpp src/appsecboot.cpp src/misra.cpp src/appmisra.cpp src/trustzone.cpp src/apptrustzone.cpp src/ulp.cpp src/appulp.cpp src/appcore.cpp src/wokwi.cpp src/appwokwi.cpp src/cython.cpp src/appcython.cpp src/pyasync.cpp src/apppyasync.cpp src/pyimportgraph.cpp src/regextest.cpp src/apppyimports.cpp src/mltbx.cpp src/appmltbx.cpp src/slx.cpp src/appslx.cpp src/libfuzz.cpp src/applibfuzz.cpp src/hungstacks.cpp src/lintwaive.cpp src/applintwaive.cpp src/secretscan.cpp src/appsecrets.cpp src/ghactions.cpp src/appghactions.cpp src/vulnscan.cpp src/appvulns.cpp src/testpick.cpp src/simprof.cpp src/hdlpkg.cpp src/apphdlpkg.cpp src/appcxxmodules.cpp src/pgo.cpp src/apppgo.cpp src/spice.cpp src/appspice.cpp src/kicad.cpp src/appkicad.cpp src/rapl.cpp src/mutation.cpp src/appmutation.cpp src/fwlibs.cpp src/appfwlibs.cpp)
-# FPGA work: expressions over a design's names (a wave search, parameters' values).
-target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
-# The loopback socket module (a tool's TCP port here, connected to again as
-# it comes and goes, or listened on), and a board's RTT channels,
-# semihosting output and defmt logs as tabs of the serial tab's kind.
-target_sources(blit PRIVATE src/loopback.cpp src/linktab.cpp src/rtt.cpp src/apprtt.cpp src/livewatch.cpp)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(blit PRIVATE src/serial_linux.cpp)
-  if(TARGET blit-agent)
-    target_sources(blit-agent PRIVATE src/serial_linux.cpp)
-  endif()
-endif()
-# A TCP port on another machine reached as one here, through the agent run
-# as a pump there (src/forward.cpp, appforward.cpp).
-target_sources(blit PRIVATE src/forward.cpp src/appforward.cpp)
-# Claude Code's IDE integration: a WebSocket MCP server on 127.0.0.1 and
-# its lock file (src/ideserver.cpp, src/websocket.cpp, appide.cpp).
-target_sources(blit PRIVATE src/websocket.cpp src/ideserver.cpp src/appide.cpp src/mcpstdio.cpp)
-# Two blits editing the same files: the listener, the links and the
-# transforms of concurrent edits (src/share.cpp), and the app's side
-# (appshare.cpp).
-target_sources(blit PRIVATE src/share.cpp src/appshare.cpp)
-# Flashing the board and programming an FPGA, and the Boards view.
-target_sources(blit PRIVATE src/flash.cpp src/appflash.cpp src/boards.cpp src/boarddebug.cpp src/appcapture.cpp src/buildsdk.cpp src/appfirmware.cpp)
-# Crash dumps in a run's output, decoded against its ELF.
-target_sources(blit PRIVATE src/appcrash.cpp)
-# The wave tab: its views (wavetabs.cpp; in the app, appwave.cpp), a dump's
-# rows and their values (waveview.cpp), and its lanes in tiles and the
-# workers that paint them (wavetile.cpp: the same pixels on every system, as
-# the diagrams' below).
-target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp src/wavecompare.cpp src/wavetile.cpp src/wavedecode.cpp src/wavecapture.cpp src/wavevirtual.cpp src/waveflow.cpp)
-# Simulation runs: which simulator a task runs, and the dump a run wrote,
-# opened in the wave tab as it ends.
-target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
-# What an FPGA build came to: its reports' timing and use, on its task's row
-# and as a Results page, set against the run before.
-target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
-# A tool's Tcl shell kept running, and its console.
-target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp src/ila.cpp src/appila.cpp)
-# The workbench (milestone 24): data files read natively or through engines
-# (NumPy, Parquet, spreadsheets, HDF5) into the table view.
-# SystemVerilog verification (appsv.cpp): simulation configurations,
-# regressions, logs and assertions, functional coverage, UVM's structure,
-# constraints, register maps, X traced back through the drivers.
-target_sources(blit PRIVATE src/appsv.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp)
-target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp src/apphexdiff.cpp src/hexdiff.cpp src/appdocsets.cpp)
-set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
-# The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
-# same pixels on every system: no multiply and add fused into one, which
-# rounds once where two steps round twice, and which one processor does
-# where another does not. And kept out of link-time optimization, which on
-# x86 (GCC 16) fuses them again across the files (Nov 2026: half the
-# diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
-# off). They are drawn on the preview's thread, never on a frame's path.
-set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
-# Each file blit embeds (#embed) also as a list of bytes in the build's
-# embed/ folder, for a compiler without #embed (src/compat.hpp): clang
-# before 19, as clangd and clang-tidy on an older system are.
-set(BLIT_EMBEDDED init.example.lua src/hipstub/hip/hip_runtime.h src/shell/zshenv.zsh src/shell/bash.bash src/shell/blit.fish
-    shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
-    shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
-set(BLIT_EMBED_LISTS)
-foreach(f ${BLIT_EMBEDDED})
-  get_filename_component(n ${f} NAME)
-  # (Text, for an array of char, but for the shaders.)
-  set(chars 1)
-  if(f MATCHES "[.]spv$")
-    set(chars 0)
-  endif()
-  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/embed/${n}.inc
-    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/${f} -DOUT=${CMAKE_BINARY_DIR}/embed/${n}.inc -DCHARS=${chars} -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${CMAKE_SOURCE_DIR}/${f} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
-  list(APPEND BLIT_EMBED_LISTS ${CMAKE_BINARY_DIR}/embed/${n}.inc)
-endforeach()
-add_custom_target(blit_embed_lists DEPENDS ${BLIT_EMBED_LISTS})
-add_dependencies(blit blit_embed_lists)
-target_include_directories(blit PRIVATE ${CMAKE_BINARY_DIR})
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell, linked in (third_party/hunspell: 1.7.6,
 # MPL 1.1 / GPL 2 or later / LGPL 2.1 or later, used under the GPL), and
 # SCOWL's en_US dictionary (2026.02.25), installed beside the program and
 # copied into the build folder (hunspell/), for a system without an English
-# one. A Mac's spelling is the system's (src/spell_mac.m).
+# one. A Mac's spelling is the system's (src/gpu/spell_mac.m).
 if(NOT APPLE)
   file(GLOB BLIT_HUNSPELL_SOURCES CONFIGURE_DEPENDS third_party/hunspell/src/hunspell/*.cxx)
   add_library(blit_hunspell STATIC ${BLIT_HUNSPELL_SOURCES})
@@ -611,73 +316,33 @@ if(NOT APPLE)
   target_include_directories(blit_hunspell SYSTEM PUBLIC third_party/hunspell/src)
   target_compile_options(blit_hunspell PRIVATE -O2 -w)
   set_target_properties(blit_hunspell PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-  target_link_libraries(blit PRIVATE blit_hunspell)
   foreach(f en_US.aff en_US.dic)
     configure_file(third_party/hunspell/dictionaries/${f} ${CMAKE_BINARY_DIR}/hunspell/${f} COPYONLY)
   endforeach()
 endif()
 
-blit_static_runtime(blit)
-
-target_compile_definitions(blit PRIVATE BLIT_DEV=$<BOOL:${BLIT_DEV}>)
-# The version blit says it is, which updates compare with the latest
-# release's (the release builds pass the tag's: -DBLIT_VERSION=1.2.3).
-if(NOT BLIT_VERSION)
-  set(BLIT_VERSION "${PROJECT_VERSION}")
-endif()
-set_source_files_properties(src/appupdate.cpp PROPERTIES COMPILE_DEFINITIONS "BLIT_VERSION=\"${BLIT_VERSION}\"")
-# blit's manual (docs/*.md), which Open the manual, Show the keys and :help
-# open: put beside the program (share/blit/manual; blit.app's
-# Resources/manual); a Debug build reads the sources' own.
-if(BLIT_DEV)
-  set_property(SOURCE src/appupdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BLIT_SOURCE_DOCS=\"${CMAKE_SOURCE_DIR}/docs\"")
-endif()
-# blit.app, beside the program, in a Release build: the Dock, Spotlight,
-# "Open With" for text, pictures, PDFs and folders (res/Info.plist.in), the
-# icon (res/icon.py), the license with the libraries' notices, and the
-# installer (Resources/install.sh, which `blit --uninstall` runs). Signed for this machine only (ad hoc). Put it in
-# Applications with `cmake --install build --prefix /Applications`, or drag
-# it there.
-if(APPLE AND NOT BLIT_DEV)
-  set(BLIT_APP ${CMAKE_BINARY_DIR}/blit.app)
-  configure_file(${CMAKE_SOURCE_DIR}/res/Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
-  add_custom_command(TARGET blit POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${BLIT_APP}/Contents/MacOS ${BLIT_APP}/Contents/Resources
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/Info.plist ${BLIT_APP}/Contents/Info.plist
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/blit.icns ${BLIT_APP}/Contents/Resources/blit.icns
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${BLIT_APP}/Contents/Resources
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/packaging/install.sh ${BLIT_APP}/Contents/Resources/install.sh
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/docs ${BLIT_APP}/Contents/Resources/manual
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:blit> ${BLIT_APP}/Contents/MacOS/blit
-    COMMAND codesign --force --sign - ${BLIT_APP}
-    COMMENT "blit.app"
-    VERBATIM)
-  install(DIRECTORY ${BLIT_APP} DESTINATION . USE_SOURCE_PERMISSIONS)
-endif()
-# Elsewhere, what a package puts in place: the program, its entry in the
-# desktop's list of applications (res/blit.desktop), its icon, the
-# license with the libraries' notices (share/doc/blit), and the installer
-# (share/blit/install.sh), which is what `blit --uninstall` runs.
-if(NOT APPLE AND NOT BLIT_DEV)
-  include(GNUInstallDirs)
-  install(TARGETS blit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  install(FILES ${CMAKE_SOURCE_DIR}/res/blit.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-  foreach(size 256 512)
-    install(FILES ${CMAKE_SOURCE_DIR}/res/blit-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME blit.png)
-  endforeach()
-  install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
-  install(FILES ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.aff ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.dic
-          DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/hunspell)
-  install(PROGRAMS ${CMAKE_SOURCE_DIR}/packaging/install.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/blit)
-  install(DIRECTORY ${CMAKE_SOURCE_DIR}/docs/ DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/manual)
-endif()
+# blit's own libraries, each in its folder under src/ with its
+# CMakeLists.txt, from the bottom up: each uses only those below it
+# (docs/development.md, Layout), and its folder is an include directory
+# of it and of those above it, never of those below. Then the editor:
+# App and its features (src/app), and its other files (src/editor). The
+# agent (src/agent) is a program of its own, which blit carries.
+add_subdirectory(src/base)
+add_subdirectory(src/core)
+add_subdirectory(src/view)
+add_subdirectory(src/syntax)
+add_subdirectory(src/lsp)
+add_subdirectory(src/archive)
+add_subdirectory(src/sign)
+add_subdirectory(src/gpu)
+add_subdirectory(src/alloc)
+add_subdirectory(src/agent)
+add_subdirectory(src/app)
+add_subdirectory(src/editor)
 
 if(BLIT_DEV)
-  # The editor's benchmark and screenshot modes.
-  target_sources(blit PRIVATE src/appbench.cpp src/appdrive.cpp)
-
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/tree.cpp src/git.cpp src/instance.cpp src/folds.cpp src/tests.cpp src/snippet.cpp src/asm.cpp src/notebook.cpp src/nbview.cpp src/markdown.cpp src/wrap.cpp src/dap.cpp src/look.cpp src/raster.cpp src/diagram.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -706,10 +371,10 @@ if(BLIT_DEV)
   target_link_libraries(blit_exr_fixture PRIVATE blit_openexr)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
-  # The ISA tab's readers (src/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp)
+  # The ISA tab's readers (src/editor/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
+  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
-  add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp src/sysview.cpp)
+  add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
@@ -717,7 +382,7 @@ if(BLIT_DEV)
   # The size view's map reader and treemap (tests/drive/sizes.py).
   add_executable(blit_sizemap_test tests/sizemap_test.cpp)
   target_link_libraries(blit_sizemap_test PRIVATE blit_core)
-  add_executable(blit_livewatch_test tests/livewatch_test.cpp src/livewatch.cpp src/loopback.cpp)
+  add_executable(blit_livewatch_test tests/livewatch_test.cpp src/editor/livewatch.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
   add_test(NAME livewatch COMMAND blit_livewatch_test)
   # Screen readers: the AT-SPI bridge against a D-Bus server of the test's own (tests/a11y_test.cpp).
@@ -727,18 +392,18 @@ if(BLIT_DEV)
       pkg_check_modules(BLIT_DBUS_TEST QUIET IMPORTED_TARGET dbus-1)
     endif()
     if(BLIT_DBUS_TEST_FOUND)
-      add_executable(blit_a11y_test tests/a11y_test.cpp src/atspi.cpp)
-      target_include_directories(blit_a11y_test PRIVATE src)
+      add_executable(blit_a11y_test tests/a11y_test.cpp src/editor/atspi.cpp)
+      target_include_directories(blit_a11y_test PRIVATE src/editor src/base)
       target_link_libraries(blit_a11y_test PRIVATE PkgConfig::BLIT_DBUS_TEST ${CMAKE_DL_LIBS} Threads::Threads)
       add_test(NAME a11y COMMAND blit_a11y_test)
     endif()
   endif()
   # Live sharing's transforms, join strings, tokens and listener (tests/drive/share.py drives two blits).
-  add_executable(blit_share_test tests/share_test.cpp src/share.cpp src/loopback.cpp)
+  add_executable(blit_share_test tests/share_test.cpp src/editor/share.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_share_test PRIVATE blit_core blit_lsp blit_monocypher)
   add_test(NAME share_ot COMMAND blit_share_test)
   # The WebSocket framing and handshake, and the IDE server's token check, over a real socket (tests/drive/ide.py drives Claude Code's side).
-  add_executable(blit_websocket_test tests/websocket_test.cpp src/websocket.cpp src/ideserver.cpp src/loopback.cpp)
+  add_executable(blit_websocket_test tests/websocket_test.cpp src/editor/websocket.cpp src/editor/ideserver.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_websocket_test PRIVATE blit_core blit_lsp)
   add_test(NAME websocket COMMAND blit_websocket_test)
   # Release signatures: SHA-512, SHA-256, Ed25519, SLH-DSA, minisign's files, against signatures Python and OpenSSL made (tests/sign_test.cpp).
@@ -746,7 +411,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
   # The wave tab's protocol decoders, spectrum and logic analysers' captures (tests/wavedecode_test.cpp).
-  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/wavedecode.cpp src/wavecapture.cpp)
+  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
@@ -774,7 +439,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_pio_test PRIVATE blit_core)
   add_test(NAME pio COMMAND blit_pio_test)
   # llvm-mca's input, options and report (tests/mca_test.cpp).
-  add_executable(blit_mca_test tests/mca_test.cpp src/topdown.cpp)
+  add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
   # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
@@ -782,7 +447,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
   add_test(NAME openmp COMMAND blit_openmp_test)
   # A Vivado block design as Markdown and a Mermaid chart (tests/blockdesign_test.cpp).
-  add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/blockdesign.cpp)
+  add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
   add_test(NAME blockdesign COMMAND blit_blockdesign_test ${CMAKE_SOURCE_DIR}/tests/blockdesign)
   # blit_base alone: words for sh, trimming, splitting and paths, CSV
@@ -791,9 +456,9 @@ if(BLIT_DEV)
   target_link_libraries(blit_base_test PRIVATE blit_base)
   add_test(NAME base COMMAND blit_base_test)
 
-  # The shell integration's files, built in as src/shell/ has them and
+  # The shell integration's files, built in as src/editor/shell/ has them and
   # written so by a terminal's command (tests/shellint_test.cpp).
-  add_executable(blit_shellint_test tests/shellint_test.cpp src/shellint.cpp)
+  add_executable(blit_shellint_test tests/shellint_test.cpp src/editor/shellint.cpp)
   add_dependencies(blit_shellint_test blit_embed_lists)
   target_include_directories(blit_shellint_test PRIVATE ${CMAKE_BINARY_DIR})
   target_compile_definitions(blit_shellint_test PRIVATE BLIT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -801,7 +466,7 @@ if(BLIT_DEV)
   add_test(NAME shellint COMMAND blit_shellint_test)
 
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
-  add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/syntaxdiff.cpp)
+  add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
   # A file written safely: beside itself then in its place, links, read-only
   # files, hard links, a FIFO (tests/safewrite_test.cpp).
@@ -811,122 +476,122 @@ if(BLIT_DEV)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
   endif()
   # Firmware libraries: the registries' searches read, the commands that add one (tests/fwlibs_test.cpp).
-  add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/fwlibs.cpp)
+  add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
   add_test(NAME fwlibs COMMAND blit_fwlibs_test)
   # An ESP32's partition table and NVS (tests/espparts_test.cpp).
-  add_executable(blit_espparts_test tests/espparts_test.cpp src/espparts.cpp)
+  add_executable(blit_espparts_test tests/espparts_test.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_espparts_test PRIVATE blit_core)
   add_test(NAME espparts COMMAND blit_espparts_test)
   # CAN frames and DBC files (tests/can_test.cpp).
-  add_executable(blit_can_test tests/can_test.cpp src/can.cpp)
+  add_executable(blit_can_test tests/can_test.cpp src/editor/can.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
   # A chip's SVD: registers whose read changes them, sizes too large to be real, derivedFrom chains (tests/svd_test.cpp).
-  add_executable(blit_svd_test tests/svd_test.cpp src/svd.cpp src/xmltree.cpp)
+  add_executable(blit_svd_test tests/svd_test.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_svd_test PRIVATE blit_core)
   add_test(NAME svd COMMAND blit_svd_test)
   # MCUboot's images and slots (tests/mcuboot_test.cpp).
-  add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/mcuboot.cpp)
+  add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/editor/mcuboot.cpp)
   target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)
   add_test(NAME mcuboot COMMAND blit_mcuboot_test)
   # Bench instruments over SCPI (tests/scpi_test.cpp).
-  add_executable(blit_scpi_test tests/scpi_test.cpp src/scpi.cpp src/serial.cpp $<$<PLATFORM_ID:Linux>:src/serial_linux.cpp>)
+  add_executable(blit_scpi_test tests/scpi_test.cpp src/editor/scpi.cpp src/editor/serial.cpp $<$<PLATFORM_ID:Linux>:src/editor/serial_linux.cpp>)
   target_link_libraries(blit_scpi_test PRIVATE blit_core)
   add_test(NAME scpi COMMAND blit_scpi_test)
   # A USB device's descriptors (tests/usbdesc_test.cpp).
-  add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/usbdesc.cpp)
+  add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/editor/usbdesc.cpp)
   target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
   add_test(NAME usbdesc COMMAND blit_usbdesc_test)
   # Filesystem images (tests/fsimage_test.cpp).
-  add_executable(blit_fsimage_test tests/fsimage_test.cpp src/fsimage.cpp)
+  add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)
   add_test(NAME fsimage COMMAND blit_fsimage_test)
   # ESP-IDF's heap tracing (tests/heaptrace_test.cpp).
-  add_executable(blit_heaptrace_test tests/heaptrace_test.cpp src/heaptrace.cpp)
+  add_executable(blit_heaptrace_test tests/heaptrace_test.cpp src/editor/heaptrace.cpp)
   target_link_libraries(blit_heaptrace_test PRIVATE blit_core)
   add_test(NAME heaptrace COMMAND blit_heaptrace_test)
   # MISRA C through cppcheck: the command and its findings by rule (tests/misra_test.cpp).
-  add_executable(blit_misra_test tests/misra_test.cpp src/misra.cpp)
+  add_executable(blit_misra_test tests/misra_test.cpp src/editor/misra.cpp)
   target_link_libraries(blit_misra_test PRIVATE blit_core)
   add_test(NAME misra COMMAND blit_misra_test)
   # TrustZone's images: the SAU from a CMSIS partition header, the page (tests/trustzone_test.cpp).
-  add_executable(blit_trustzone_test tests/trustzone_test.cpp src/trustzone.cpp)
+  add_executable(blit_trustzone_test tests/trustzone_test.cpp src/editor/trustzone.cpp)
   target_link_libraries(blit_trustzone_test PRIVATE blit_core)
   add_test(NAME trustzone COMMAND blit_trustzone_test)
   # ESP-IDF's ULP programs (tests/ulp_test.cpp).
-  add_executable(blit_ulp_test tests/ulp_test.cpp src/ulp.cpp)
+  add_executable(blit_ulp_test tests/ulp_test.cpp src/editor/ulp.cpp)
   target_link_libraries(blit_ulp_test PRIVATE blit_core)
   add_test(NAME ulp COMMAND blit_ulp_test)
   # Wokwi through wokwi-cli (tests/wokwi_test.cpp).
-  add_executable(blit_wokwi_test tests/wokwi_test.cpp src/wokwi.cpp)
+  add_executable(blit_wokwi_test tests/wokwi_test.cpp src/editor/wokwi.cpp)
   target_link_libraries(blit_wokwi_test PRIVATE blit_core)
   add_test(NAME wokwi COMMAND blit_wokwi_test)
   # Cython's annotation (tests/cython_test.cpp).
-  add_executable(blit_cython_test tests/cython_test.cpp src/cython.cpp)
+  add_executable(blit_cython_test tests/cython_test.cpp src/editor/cython.cpp)
   target_link_libraries(blit_cython_test PRIVATE blit_core)
   add_test(NAME cython COMMAND blit_cython_test)
   # A Python program's asyncio tasks (tests/pyasync_test.cpp).
-  add_executable(blit_pyasync_test tests/pyasync_test.cpp src/pyasync.cpp)
+  add_executable(blit_pyasync_test tests/pyasync_test.cpp src/editor/pyasync.cpp)
   target_link_libraries(blit_pyasync_test PRIVATE blit_core)
   add_test(NAME pyasync COMMAND blit_pyasync_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
-  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/pyimportgraph.cpp)
+  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
   add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
   # A regular expression tried with Python's re (tests/regextest_test.cpp).
-  add_executable(blit_regextest_test tests/regextest_test.cpp src/regextest.cpp)
+  add_executable(blit_regextest_test tests/regextest_test.cpp src/editor/regextest.cpp)
   target_link_libraries(blit_regextest_test PRIVATE blit_core)
   add_test(NAME regextest COMMAND blit_regextest_test)
   # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
-  add_executable(blit_mltbx_test tests/mltbx_test.cpp src/mltbx.cpp)
+  add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
   add_test(NAME mltbx COMMAND blit_mltbx_test)
   # A Simulink model read without Simulink (tests/slx_test.cpp).
-  add_executable(blit_slx_test tests/slx_test.cpp src/slx.cpp src/xmltree.cpp)
+  add_executable(blit_slx_test tests/slx_test.cpp src/editor/slx.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME slx COMMAND blit_slx_test)
   # Readers of files from anywhere given files made to hurt them: HTML, XML and SVD nested or sized past reason (tests/untrusted_test.cpp).
-  add_executable(blit_untrusted_test tests/untrusted_test.cpp src/htmldoc.cpp src/xmltree.cpp src/svd.cpp)
+  add_executable(blit_untrusted_test tests/untrusted_test.cpp src/editor/htmldoc.cpp src/editor/xmltree.cpp src/editor/svd.cpp)
   target_link_libraries(blit_untrusted_test PRIVATE blit_lexbor blit_core)
   add_test(NAME untrusted COMMAND blit_untrusted_test)
   # A project's fuzz targets: their kind, command, progress and crashes (tests/libfuzz_test.cpp).
-  add_executable(blit_libfuzz_test tests/libfuzz_test.cpp src/libfuzz.cpp)
+  add_executable(blit_libfuzz_test tests/libfuzz_test.cpp src/editor/libfuzz.cpp)
   target_link_libraries(blit_libfuzz_test PRIVATE blit_core)
   add_test(NAME libfuzz COMMAND blit_libfuzz_test)
   # A paused program's threads grouped by stack, its locks and their holders (tests/hungstacks_test.cpp).
-  add_executable(blit_hungstacks_test tests/hungstacks_test.cpp src/hungstacks.cpp)
+  add_executable(blit_hungstacks_test tests/hungstacks_test.cpp src/editor/hungstacks.cpp)
   target_link_libraries(blit_hungstacks_test PRIVATE blit_core)
   add_test(NAME hungstacks COMMAND blit_hungstacks_test)
   # A Verilator warning waived in the source or a .vlt (tests/lintwaive_test.cpp).
-  add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/lintwaive.cpp)
+  add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)
   add_test(NAME lintwaive COMMAND blit_lintwaive_test)
   # Keys and tokens in a diff, and gitleaks' report (tests/secretscan_test.cpp).
-  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/secretscan.cpp)
+  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp)
   target_link_libraries(blit_secretscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME secretscan COMMAND blit_secretscan_test)
   # GitHub Actions workflows' jobs, actionlint's and act's commands (tests/ghactions_test.cpp).
-  add_executable(blit_ghactions_test tests/ghactions_test.cpp src/ghactions.cpp)
+  add_executable(blit_ghactions_test tests/ghactions_test.cpp src/editor/ghactions.cpp)
   target_link_libraries(blit_ghactions_test PRIVATE blit_core)
   add_test(NAME ghactions COMMAND blit_ghactions_test)
   # osv-scanner's and pip-audit's reports, a package's line (tests/vulnscan_test.cpp).
-  add_executable(blit_vulnscan_test tests/vulnscan_test.cpp src/vulnscan.cpp)
+  add_executable(blit_vulnscan_test tests/vulnscan_test.cpp src/editor/vulnscan.cpp)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
-  add_executable(blit_testpick_test tests/testpick_test.cpp src/testpick.cpp)
+  add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
   add_test(NAME testpick COMMAND blit_testpick_test)
   # Verilator's profiles read: verilator_profcfunc's and verilator_gantt's (tests/simprof_test.cpp).
-  add_executable(blit_simprof_test tests/simprof_test.cpp src/simprof.cpp)
+  add_executable(blit_simprof_test tests/simprof_test.cpp src/editor/simprof.cpp)
   target_link_libraries(blit_simprof_test PRIVATE blit_core)
   add_test(NAME simprof COMMAND blit_simprof_test ${CMAKE_SOURCE_DIR}/tests/simprof)
   # FuseSoC's cores and Bender's packages read, a target's files (tests/hdlpkg_test.cpp).
   # Documentation comments from signatures (tests/docstub_test.cpp).
-  add_executable(blit_docstub_test tests/docstub_test.cpp src/docstub.cpp)
+  add_executable(blit_docstub_test tests/docstub_test.cpp src/editor/docstub.cpp)
   add_test(NAME docstub COMMAND blit_docstub_test)
-  add_executable(blit_hdlpkg_test tests/hdlpkg_test.cpp src/hdlpkg.cpp src/svregress.cpp)
+  add_executable(blit_hdlpkg_test tests/hdlpkg_test.cpp src/editor/hdlpkg.cpp src/editor/svregress.cpp)
   target_link_libraries(blit_hdlpkg_test PRIVATE blit_lsp blit_core)
   add_test(NAME hdlpkg COMMAND blit_hdlpkg_test ${CMAKE_SOURCE_DIR}/tests/hdlpkg)
   # C++20 module units read, the module graph (tests/cxxmodules_test.cpp).
@@ -934,54 +599,54 @@ if(BLIT_DEV)
   target_link_libraries(blit_cxxmodules_test PRIVATE blit_lsp blit_core)
   add_test(NAME cxxmodules COMMAND blit_cxxmodules_test ${CMAKE_SOURCE_DIR}/tests/cxxmodules)
   # PGO and BOLT: CMake's cache, the script, the times (tests/pgo_test.cpp).
-  add_executable(blit_pgo_test tests/pgo_test.cpp src/pgo.cpp)
+  add_executable(blit_pgo_test tests/pgo_test.cpp src/editor/pgo.cpp)
   target_link_libraries(blit_pgo_test PRIVATE blit_core)
   add_test(NAME pgo COMMAND blit_pgo_test)
   # SPICE: ngspice's raw files, the VCD, the page (tests/spice_test.cpp).
-  add_executable(blit_spice_test tests/spice_test.cpp src/spice.cpp)
+  add_executable(blit_spice_test tests/spice_test.cpp src/editor/spice.cpp)
   target_link_libraries(blit_spice_test PRIVATE blit_core)
   add_test(NAME spice COMMAND blit_spice_test ${CMAKE_SOURCE_DIR}/tests/spice)
   # KiCad: the schematic's nets as kicad-cli's, the pins against an .ioc (tests/kicad_test.cpp).
-  add_executable(blit_kicad_test tests/kicad_test.cpp src/kicad.cpp)
+  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp)
   target_link_libraries(blit_kicad_test PRIVATE blit_core)
   add_test(NAME kicad COMMAND blit_kicad_test ${CMAKE_SOURCE_DIR}/tests/kicad)
   # CPU energy (RAPL): perf stat's lines, the page (tests/rapl_test.cpp).
-  add_executable(blit_rapl_test tests/rapl_test.cpp src/rapl.cpp)
+  add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
   add_test(NAME rapl COMMAND blit_rapl_test)
   # Mutation testing: mutmut's results, mutation-testing-elements reports (tests/mutation_test.cpp).
-  add_executable(blit_mutation_test tests/mutation_test.cpp src/mutation.cpp)
+  add_executable(blit_mutation_test tests/mutation_test.cpp src/editor/mutation.cpp)
   target_link_libraries(blit_mutation_test PRIVATE blit_core blit_lsp)
   add_test(NAME mutation COMMAND blit_mutation_test ${CMAKE_SOURCE_DIR}/tests/mutation)
   # ESP32 secure boot and flash encryption (tests/secboot_test.cpp).
-  add_executable(blit_secboot_test tests/secboot_test.cpp src/secboot.cpp)
+  add_executable(blit_secboot_test tests/secboot_test.cpp src/editor/secboot.cpp)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)
   add_test(NAME secboot COMMAND blit_secboot_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
-  add_executable(blit_tex_test tests/tex_test.cpp src/tex.cpp)
+  add_executable(blit_tex_test tests/tex_test.cpp src/editor/tex.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)
   add_test(NAME tex COMMAND blit_tex_test)
   # Vitis HLS's reports, projects and steps (tests/hls_test.cpp).
-  add_executable(blit_hls_test tests/hls_test.cpp src/hls.cpp)
+  add_executable(blit_hls_test tests/hls_test.cpp src/editor/hls.cpp)
   target_link_libraries(blit_hls_test PRIVATE blit_core)
   add_test(NAME hls COMMAND blit_hls_test ${CMAKE_SOURCE_DIR}/tests/hls)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/arraycmp.cpp src/triton.cpp src/gpukit.cpp src/isa.cpp src/asm.cpp src/tracecsv.cpp src/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
   add_executable(blit_topology_test tests/topology_test.cpp)
   target_link_libraries(blit_topology_test PRIVATE blit_core blit_lsp SDL3::SDL3)
   add_test(NAME topology COMMAND blit_topology_test)
-  add_executable(blit_emb_test tests/emb_test.cpp src/embcheck.cpp)
+  add_executable(blit_emb_test tests/emb_test.cpp src/editor/embcheck.cpp)
   target_link_libraries(blit_emb_test PRIVATE blit_core blit_lsp)
   add_test(NAME emb COMMAND blit_emb_test)
   add_test(NAME ioc COMMAND blit_ioc_test ${CMAKE_SOURCE_DIR}/tests/stm32)
-  # C and C++ text: types shortened, candidates, fix-its, layouts, macros, CMake's cache and genexes (src/cxxtext.hpp).
+  # C and C++ text: types shortened, candidates, fix-its, layouts, macros, CMake's cache and genexes (src/core/cxxtext.hpp).
   add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)
   target_link_libraries(blit_cxxtext_test PRIVATE blit_core)
   add_test(NAME cxxtext COMMAND blit_cxxtext_test)
-  add_executable(blit_sv_test tests/sv_test.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp src/filelist.cpp src/hdlindex.cpp src/vhdlindex.cpp src/hdlexpr.cpp src/xmltree.cpp)
+  add_executable(blit_sv_test tests/sv_test.cpp src/editor/svconfig.cpp src/editor/svregress.cpp src/editor/svlog.cpp src/editor/svcov.cpp src/editor/svuvm.cpp src/editor/svreg.cpp src/editor/svxtrace.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_sv_test PRIVATE blit_lsp)
   add_test(NAME svparse COMMAND blit_sv_test)
 
@@ -1171,7 +836,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/git.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
@@ -1183,7 +848,7 @@ if(BLIT_DEV)
   endif()
 endif()
 
-# src/app.hpp, which about 185 of the editor's files include (each App
+# src/app/app.hpp, which about 185 of the editor's files include (each App
 # feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
 # files, app*.cpp and main.cpp, get it precompiled; the others, which do not
 # all include it, compile as before. With ccache, set
@@ -1196,7 +861,7 @@ if(BLIT_PCH)
       set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
   endforeach()
-  target_precompile_headers(blit PRIVATE src/app.hpp)
+  target_precompile_headers(blit PRIVATE src/app/app.hpp)
 endif()
 
 # Every program a test that is not driven runs (ctest -LE drive: the unit
@@ -1217,7 +882,15 @@ endif()
 # the objects it uses. The agent's are not among them: they are compiled
 # with BLIT_AGENT.
 if(BLIT_DEV)
+  # (Each compared by its full path: the editor's are named from src/app
+  # and src/editor, the others' from here.)
   get_target_property(blit_sources blit SOURCES)
+  get_target_property(blit_dir blit SOURCE_DIR)
+  set(blit_full)
+  foreach(f ${blit_sources})
+    cmake_path(ABSOLUTE_PATH f BASE_DIRECTORY ${blit_dir} NORMALIZE OUTPUT_VARIABLE full)
+    list(APPEND blit_full ${full})
+  endforeach()
   get_property(blit_users DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   list(FILTER blit_users INCLUDE REGEX "^blit_(.*_test|fuzz|bench)$")
   set(blit_shared_sources)
@@ -1225,15 +898,16 @@ if(BLIT_DEV)
     get_target_property(ts ${t} SOURCES)
     set(mine)
     foreach(f ${ts})
-      if(f IN_LIST blit_sources)
+      cmake_path(ABSOLUTE_PATH f BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE OUTPUT_VARIABLE full)
+      if(full IN_LIST blit_full)
         list(APPEND mine ${f})
+        list(APPEND blit_shared_sources ${full})
       endif()
     endforeach()
     if(mine)
       list(REMOVE_ITEM ts ${mine})
       set_property(TARGET ${t} PROPERTY SOURCES ${ts})
       target_link_libraries(${t} PRIVATE blit_shared_lib)
-      list(APPEND blit_shared_sources ${mine})
     endif()
   endforeach()
   list(REMOVE_DUPLICATES blit_shared_sources)
@@ -1244,9 +918,11 @@ if(BLIT_DEV)
     target_include_directories(blit_shared PRIVATE $<TARGET_PROPERTY:blit,INCLUDE_DIRECTORIES>)
     target_compile_options(blit_shared PRIVATE $<TARGET_PROPERTY:blit,COMPILE_OPTIONS>)
     target_link_libraries(blit_shared PRIVATE ${blit_libs})
-    list(REMOVE_ITEM blit_sources ${blit_shared_sources})
-    set_property(TARGET blit PROPERTY SOURCES ${blit_sources} $<TARGET_OBJECTS:blit_shared>)
+    list(REMOVE_ITEM blit_full ${blit_shared_sources})
+    set_property(TARGET blit PROPERTY SOURCES ${blit_full} $<TARGET_OBJECTS:blit_shared>)
     add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)
     target_link_libraries(blit_shared_lib INTERFACE ${blit_libs})
+    # (And the editor's folders, for the headers of the files it has.)
+    target_include_directories(blit_shared_lib INTERFACE ${CMAKE_SOURCE_DIR}/src/app ${CMAKE_SOURCE_DIR}/src/editor)
   endif()
 endif()

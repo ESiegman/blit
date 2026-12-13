@@ -1,4 +1,4 @@
-"""Batch jobs (src/slurm.cpp, src/appslurm.cpp), against stand-ins for
+"""Batch jobs (src/editor/slurm.cpp, src/app/appslurm.cpp), against stand-ins for
 Slurm's programs that print what each version of Slurm prints: a file
 submitted with sbatch; the queue asked (squeue --me --json, the 23.x form
 and the older one) while a job is in it, and not after; scontrol for where

@@ -1774,7 +1774,7 @@ def test_the_debug_state_saved_to_share(t):
 
 
 def test_cycles_measured_between_lines(t):
-    # "Measure cycles over the selected lines" (DWT, src/appemb.cpp): blit's
+    # "Measure cycles over the selected lines" (DWT, src/app/appemb.cpp): blit's
     # own breakpoints on the first and the last line (one the user had kept
     # as it is); the two lines chosen one at a time too. (Counting itself
     # needs a board's session; it was checked on a real H743 through

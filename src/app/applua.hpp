@@ -1,9 +1,9 @@
 #pragma once
-// What the scripting's code shares (src/applua.cpp runs the scripts,
-// src/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp,
+// What the scripting's code shares (src/app/applua.cpp runs the scripts,
+// src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appdiag.cpp,
 // appemb.cpp and appdebugview.cpp read Lua values): Lua's
 // headers and small helpers over them. The state and the events, which the
-// rest of App uses too, are in src/scripthooks.hpp, which has no Lua.
+// rest of App uses too, are in src/editor/scripthooks.hpp, which has no Lua.
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -201,7 +201,7 @@ const struct {
 using namespace script;
 
 
-// The functions Lua calls (a friend of App's; src/luaapi.cpp).
+// The functions Lua calls (a friend of App's; src/editor/luaapi.cpp).
 struct ScriptApi;
 
 // A list of rows (strings, or tables of a row's fields) as a panel's (appplugin.cpp).
@@ -223,7 +223,7 @@ inline int traceback(lua_State* L) {
 // The API, put into a Lua state: the table `blit` (and blit.opt, blit.ui,
 // blit.fs, blit.build, blit.project in it) left on the stack, print and
 // os.exit made blit's; and the hook that stops a script that runs too long
-// (src/luaapi.cpp).
+// (src/editor/luaapi.cpp).
 // What a completion or hover source's `done` is (its upvalues: the buffer,
 // where, the source's id).
 int complete_done(lua_State* L);

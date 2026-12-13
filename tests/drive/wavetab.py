@@ -1,4 +1,4 @@
-"""The wave tab (src/wavetabs.cpp, appwave.cpp, waveview.cpp, wavetile.cpp): a .vcd opened
+"""The wave tab (src/editor/wavetabs.cpp, appwave.cpp, waveview.cpp, wavetile.cpp): a .vcd opened
 shows its waves, not its text. On the real dumps in tests/wave (Icarus,
 Verilator, pyvcd; tests/wave/*.txt say what made each): the rows a dump
 starts with, values at the cursor in each radix (names given to values,
@@ -1096,7 +1096,7 @@ def uart_vcd(text, baud_ns=1000):
 
 
 def test_decoders(t):
-    # Protocol decoders (src/wavedecode.hpp; tests/wavedecode_test.cpp has
+    # Protocol decoders (src/editor/wavedecode.hpp; tests/wavedecode_test.cpp has
     # each protocol's bits): "Waves: decode a protocol…" picks one, offers a
     # line with the signals guessed (the row chosen's), and adds a row of
     # its transactions (a box a byte, a line while idle) at the end, in a
