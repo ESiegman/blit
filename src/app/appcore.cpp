@@ -2,6 +2,8 @@
 // App::Lent, the AppCore over the App, and the features themselves, made
 // together the first time one is asked for.
 #include <cmath>
+#include <mutex>
+#include <thread>
 
 #include "app.hpp"
 #include "appcore.hpp"
@@ -96,6 +98,7 @@
 #include "appcmake.hpp"
 #include "appclang.hpp"
 #include "apptest.hpp"
+#include "appcpp.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -106,8 +109,47 @@
 #include "table.hpp"
 #include "tests.hpp"
 #include "vim.hpp"
+#include "wake.hpp"
 
 namespace blit {
+
+// The jobs the C and C++ tools, and the features through AppCore, run on workers.
+struct App::CppWork {
+    std::mutex mu;
+    std::vector<std::function<void(App&)>> done;  // (mu) what the jobs finished leave for the main thread
+    size_t running = 0;                           // (the main thread's) jobs started and not yet taken
+    std::vector<std::jthread> threads;            // (last: they end before what they write to goes)
+};
+
+// A job on a worker; what it gives back is run on the main thread.
+void App::cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job) {
+    if (!cpp_) cpp_ = std::make_shared<CppWork>();
+    CppWork* w = cpp_.get();
+    ++w->running;
+    w->threads.emplace_back([w, job = std::move(job)](std::stop_token stop) {
+        std::function<void(App&)> then = job(stop);
+        {
+            std::lock_guard lock(w->mu);
+            w->done.push_back(then ? std::move(then) : [](App&) {});
+        }
+        post_wake(Wake::kCpp);
+    });
+}
+
+void App::cpp_take() {
+    if (!cpp_) return;
+    std::vector<std::function<void(App&)>> done;
+    {
+        std::lock_guard lock(cpp_->mu);
+        done.swap(cpp_->done);
+    }
+    cpp_->running -= std::min(cpp_->running, done.size());
+    if (!cpp_->running) cpp_->threads.clear();  // (each has ended, or is about to)
+    for (auto& f : done) f(*this);
+    dirty_ = true;
+}
+
+bool App::cpp_busy() const { return cpp_ && cpp_->running > 0; }
 
 struct App::Lent final : AppCore {
     App& app;
@@ -609,6 +651,11 @@ struct App::Lent final : AppCore {
     bool build_wait() override { return app.build_wait(); }
     void restyle() override { app.pick_theme(); }
     u64 run_tab(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.builds().build_command(dir, cmd, title); }
+    void build_read(const std::string& path) override { app.build_read(path); }
+    void open_table_file(const std::string& path) override { app.table_open(path); }
+    void take_profile(std::shared_ptr<Profile> p) override { app.prof_take_profile(std::move(p)); }
+    void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
+    void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -627,6 +674,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    CppDepthFeature cpp_depth{core};
     TestsFeature testing{core};
     ClangFeature clang_tools{core};
     CmakeFeature cmake{core};
@@ -727,6 +775,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }

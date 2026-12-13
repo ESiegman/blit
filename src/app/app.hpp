@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class CppDepthFeature;
 class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
@@ -2047,15 +2048,6 @@ private:
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
     void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
-    void build_times_pick();  // "Read the build's times…" (appcpp.cpp)
-    void build_times_open(const std::string& dir);
-    void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
-    void tracy_capture(int seconds);
-    void crash_pick();  // "Open a crash…" (appcpp.cpp)
-    void crash_cores(bool listed, const std::string& out);  // (Linux: coredumpctl's list, read on a worker, to choose from)
-    void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
-    void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
-    void vcpkg_chain(const std::string& root, const std::string& preset);
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();
@@ -2212,7 +2204,6 @@ private:
     void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
-    void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
@@ -2935,6 +2926,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    CppDepthFeature& cpp_depth();
     TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();
@@ -4186,10 +4178,6 @@ private:
     void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
     void cpp_take();
     bool cpp_busy() const;
-    void remarks_open(const std::string& path);  // "Read the optimisation remarks…": a file or a folder of them
-    void remarks_pick();
-    void coverage_pick();  // "Load coverage from a file…"
-    void coverage_open(const std::string& path);
     void cdb_check(const std::string& path);
     void cdb_forget();
     void cdb_done();  // (Wake::kCdb)

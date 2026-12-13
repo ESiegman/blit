@@ -23,7 +23,9 @@
 // tasks by name and the tabs its problems came from, the tests found again.
 //
 // And what the Tests tab needs: the build's runs and tasks, the debugger
-// started on a test, the project's Python, HDL testbenches, the gutter.
+// started on a test, the project's Python, HDL testbenches, the gutter;
+// and C and C++ depth: files read for problems or as tables, profiles
+// taken in, core dumps debugged.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
@@ -66,6 +68,8 @@ struct ImageView;
 struct PictureInfo;
 struct TabLooks;
 struct TestRunner;
+struct Profile;
+struct Remark;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -604,6 +608,15 @@ public:
     virtual void restyle() = 0;
     // A command run as run_command runs it, its tab's number (0: not run).
     virtual u64 run_tab(const std::string& dir, const std::string& cmd, const std::string& title) = 0;
+    // C and C++ depth's (appcpp.hpp): a file's problems read as the build's
+    // (a compiler's output, a crash report); a TSV or CSV file as a table
+    // tab; a profile shown in the Profile tab; a core dump debugged with its
+    // program; the optimisation remarks read, kept for the Inspector.
+    virtual void build_read(const std::string& path) = 0;
+    virtual void open_table_file(const std::string& path) = 0;
+    virtual void take_profile(std::shared_ptr<Profile> p) = 0;
+    virtual void debug_core(const std::string& program, const std::string& core) = 0;
+    virtual void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

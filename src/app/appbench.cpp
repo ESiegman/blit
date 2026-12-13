@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1715,12 +1716,12 @@ void App::run_script(const char* script) {
             if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
             else prof_attach(std::atoll(arg.c_str()), name);
         } else if (verb == "vcpkgstate") {  // vcpkgstate:ROOT, "Show vcpkg's state" for that folder (tablewait waits for it)
-            vcpkg_state_open(arg);
+            cpp_depth().vcpkg_state_open(arg);
         } else if (verb == "vcpkgchain") {  // vcpkgchain:ROOT:PRESET, "Chain-load a preset's toolchain through vcpkg…" with that preset chosen
             const size_t c = arg.rfind(':');
-            vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
+            cpp_depth().vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
-            build_times_open(arg);
+            cpp_depth().build_times_open(arg);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
             prof_insns();
         } else if (verb == "profstop") {
@@ -2458,9 +2459,9 @@ void App::run_script(const char* script) {
             builds().build_settle();
             if (!builds().build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
-            coverage_open(arg);
+            cpp_depth().coverage_open(arg);
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
-            remarks_open(arg);
+            cpp_depth().remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
             build_read(arg);
         } else if (verb == "settle") {  // settle[:MS], the main loop run until nothing is working off it and nothing more comes (20 s at most), else what still is

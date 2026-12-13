@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1005,7 +1006,7 @@ void App::commands_create() {
     own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
     own("Run the static analyzer on the file", {}, [this] { analyze(false); });
     own("Run the static analyzer on the project", {}, [this] { analyze(true); });
-    own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
+    own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
     own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
     own("Compare the ISA with its build before", {}, [this] { isa_compare_before(); });
     own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { isa_compare_kernels(); });
@@ -1441,7 +1442,7 @@ void App::commands_create() {
     own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { testing().feature_lines(); });
     own("Show the property-based tests' statistics", {}, [this] { testing().hypothesis_show(); });
     own("Reduce this failure\xE2\x80\xA6", {}, [this] { testing().reduce(); });
-    own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
+    own("Load coverage from a file\xE2\x80\xA6", {}, [this] { cpp_depth().coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { testing().run_here(); });
     own("Run the test until it fails", {}, [this] { testing().until_fails(); });
     own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
@@ -1480,11 +1481,11 @@ void App::commands_create() {
     own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
     own("Show the CPU topology", {}, [this] { cpu_topology(); });
     own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
-    own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
-    own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
-    own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });
-    own("Show vcpkg's state", {}, [this] { vcpkg_state_open(build_root()); });
-    own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { vcpkg_chain_pick(); });
+    own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
+    own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });
+    own("Open a crash\xE2\x80\xA6", {}, [this] { cpp_depth().crash_pick(); });
+    own("Show vcpkg's state", {}, [this] { cpp_depth().vcpkg_state_open(build_root()); });
+    own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { cpp_depth().vcpkg_chain_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

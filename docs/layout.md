@@ -399,7 +399,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
 - `appcore.cpp, appcore.hpp`: AppCore: the narrow part of the App a feature talks to.
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
-- `appcpp.cpp`: C and C++ depth (milestone 23)
+- `appcpp.cpp, appcpp.hpp`: C and C++ depth (appcpp.cpp)
 - `appcrash.cpp, appcrash.hpp`: What crash dumps in a task's or a run's output are decoded with (appcrash.cpp, over crashscan.hpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp`: C and C++ projects' tools around the build
