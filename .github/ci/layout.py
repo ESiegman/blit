@@ -73,6 +73,9 @@ def main(argv):
     owner = {}
     ninja = open(os.path.join(build, "build.ninja")).read()
     for lib, stem in OBJ.findall(ninja):
+        # (blit_shared is the editor's own files that a test also lists, and
+        # which those are depends on the tests this system builds: still blit's.)
+        lib = "blit" if lib == "blit_shared" else lib
         if lib in LAYERS or lib == "blit":
             owner.setdefault(stem, lib)
     stems = {}
