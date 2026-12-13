@@ -46,7 +46,14 @@ background, and installs only releases signed with its release key.
 has the options, the Releases page's AppImage and tarball, Homebrew, and
 building from source.
 
-Then `blit file`, `blit src/main.cpp:42`, or `blit .` for a folder. With
+The release carries the grammars for syntax colours. A blit built from
+its sources has none until `blit --install-grammar all` (which needs a C
+compiler, `cc`), or until you press **Install colours** on the message the
+first file without colours shows.
+
+[Getting started](docs/getting-started.md) takes a first project from
+here to a breakpoint. Or: `blit file`, `blit src/main.cpp:42`, or `blit .`
+for a folder. With
 a blit already running, the file opens as a tab in its window. `blit -w`
 waits for the tab to close (`git config --global core.editor "blit -w"`),
 and `make 2>&1 | blit -` reads stdin into a new tab.
@@ -113,7 +120,11 @@ own, and terminals with Vim's motions over their history.
 colours, and Search in files across a whole tree
 ([Code](docs/code.md)). Git is built in: staging hunks or lines, history
 as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
-blit as Git's difftool and mergetool ([Git](docs/git.md)).
+blit as Git's difftool and mergetool ([Git](docs/git.md)). Claude Code run
+in blit's terminal sees the open files, the selection and the problems,
+and its proposed changes open as diffs to accept or reject; `blit --mcp`
+lets an agent read the debugger, waves and timing too
+([Claude Code and other agents](docs/code.md#claude-code-and-other-agents)).
 
 <img src="docs/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
@@ -132,7 +143,7 @@ on, a Ctrl key Vim knows stays Vim's
 | Definition; references; rename | F12; Shift+F12; F2 |
 | Settings | Cmd+, |
 
-[Commands and keys](docs/commands.md) has every key.
+[Commands and keys](docs/commands.md) has the everyday keys and links to each tool's own.
 
 ## Experimental
 
@@ -152,7 +163,7 @@ the real thing.
   uncoalesced reads and LDS bank conflicts at their lines.
 - [Fuzzing a design](docs/hdl.md#fuzzing-a-design-verilator): coverage-guided
   fuzzing of RTL with Verilator.
-- [Tests that locate the fault](docs/build-and-test.md#tests), and
+- [Tests that locate the fault](docs/build-and-test.md#locate-the-fault), and
   [mutation testing](docs/build-and-test.md#mutation-testing) with mutmut,
   mull or Stryker reports.
 
@@ -184,8 +195,8 @@ its default.
 
 ## Documentation
 
-[docs/](docs/README.md) has a page for each kind of work, every feature
-and every key. [docs/media/make.sh](docs/media/make.sh) makes every
+[docs/](docs/README.md) has a page for each kind of work and every
+feature; [Getting started](docs/getting-started.md) is the place to begin. [docs/media/make.sh](docs/media/make.sh) makes every
 picture here from a Debug build.
 
 ## License

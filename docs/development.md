@@ -2,6 +2,14 @@
 
 For working on blit itself: what it keeps where, how the source is laid out, the GPU backends, and the tests and CI.
 
+On this page:
+
+- [blit's own state](#blits-own-state)
+- [Layout](#layout)
+- [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
+- [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
+- [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
+
 ## blit's own state
 
 **Show blit's own state** (`\ xs`) opens a tab of what blit is using and
@@ -10,7 +18,7 @@ hold, terminals, pictures, PDFs, tables, waves and profiles, the memory of
 Lua (init.lua and the plugins), the language servers; what is working in
 the background; and the slow operations, newest first: anything on the
 main thread (a key, a click, a worker's news, drawing a frame, a script)
-that took longer than `diag.slow_ms` (100), with what it was and when.
+that took longer than `blit.opt.diag.slow_ms` (100), with what it was and when.
 **Stop a background job…** (`\ xj`) stops one of those that can be
 stopped: a task or run, a debug session, a profile recording, or the
 programs plugins run.
@@ -206,6 +214,29 @@ normal build needs no shader tools.
 Built and tried on macOS (Apple silicon, Metal) and on Arch Linux (an AMD
 GPU on Mesa's RADV, under Wayland).
 
+### Characters and emoji
+
+A character is what Unicode says one is to the eye (Unicode 18.0's
+rules): a letter with its accents, an emoji with its skin tone or
+variation selector, a sequence joined by zero-width joiners, a flag, a
+Hangul syllable written in jamo, an Indic conjunct (consonants joined by a
+virama), or a prepended sign with what follows it. The arrows, Backspace,
+Delete and Vim's commands take it whole. It takes the cells Unicode's
+widths say: an accent none (drawn over its letter, lifted clear of a
+capital), an emoji two.
+
+Emoji come from the system's colour font: Apple Color Emoji on a Mac, the
+one fontconfig names for emoji elsewhere (such as Noto Color Emoji). Past
+U+1F000 the colour font is asked first; an older pictograph (a heart, an
+aeroplane) stays text where a font has it. The text shader draws them from
+a colour atlas of their own, the glyph atlas's last rows, so an emoji costs
+no more than a letter. A sequence (a family joined by zero-width joiners,
+an emoji with a skin tone, a flag) draws as the one picture the colour
+font has of it, in its first emoji's two cells: shaped by CoreText on a
+Mac, and by HarfBuzz with the colour font on Linux. One the font has no
+single picture of, or one that starts with a character one cell wide (as
+the rainbow flag does), draws as its first emoji.
+
 ## Testing
 
 Tests and benchmarks are development tools and exist only in a Debug build.
@@ -292,7 +323,9 @@ for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
 
-**Building and testing on any Linux.** blit needs GCC 16 and SDL3, which
+### Building and testing on any Linux
+
+blit needs GCC 16 and SDL3, which
 most distributions do not ship yet. The CI image has everything the
 suites drive (`.github/ci/linux.Dockerfile`); pull it (it is tagged with
 a hash of that file, as `.github/actions/linux-image` computes it) or
@@ -384,7 +417,9 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.
 
-**Vendored code.** Each library in `third_party/` has a `VERSION` file:
+### Vendored code
+
+Each library in `third_party/` has a `VERSION` file:
 the version or commit, where it came from, its sum, and what was kept or
 left out. To update one, copy the new release over it as that file says,
 write the new version, URL and sum there and in `THIRD_PARTY_NOTICES.md`,
@@ -394,7 +429,9 @@ The actions they use are pinned by commit (Dependabot proposes newer
 ones), and each job has only the permissions it needs: in the release,
 only the publishing job can write.
 
-**Caching.** Builds go through ccache, kept between runs (a pull request
+### Caching
+
+Builds go through ccache, kept between runs (a pull request
 starts from main's, and only main's runs save it), so a run compiles only
 what changed. The tree-sitter
 grammars are kept the same way and built again only when their list
@@ -404,7 +441,9 @@ Dockerfile and every run after pulls it
 (`.github/actions/linux-image`). To rebuild it with newer packages and
 nothing else changed, edit the Dockerfile; a comment is enough.
 
-**Signing a release.** With `packaging/release-key.pub` in the sources,
+### Signing a release
+
+With `packaging/release-key.pub` in the sources,
 the release workflow leaves the release a draft. `packaging/sign.sh` signs
 its files with minisign 2.0's SLH-DSA key, whose secret half is never on
 GitHub, and publishes it. A released blit installs only files signed by
@@ -416,7 +455,9 @@ existing signatures are not good for its files (a release workflow run
 again over it) unless told `--resign`. The release workflow will not
 upload over a published release unless run by hand with `force`.
 
-**Mac signing.** Mac releases are signed ad hoc, which is the normal path
+### Mac signing
+
+Mac releases are signed ad hoc, which is the normal path
 and needs no setup. Only for a repository with an Apple Developer account
 (this one has none), the release workflow signs blit.app with a Developer
 ID and has Apple notarize it when these secrets exist (Settings, Secrets

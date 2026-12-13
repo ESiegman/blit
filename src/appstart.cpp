@@ -925,7 +925,7 @@ void App::start_layout(FrameDesc& fd) {
             centred(r++, "blit", ink::kAccentStrong);
         }
         if (tagline) {
-            centred(r + 1, "a fast text editor", ink::kMuted);
+            centred(r + 1, "a fast IDE", ink::kMuted);
             r += 2;
         }
         r += 1;
@@ -1122,14 +1122,14 @@ void App::start_studio(FrameDesc& fd) {
             const char* title;
             const char* what;
         };
-        static constexpr Big bigs[] = {{kProject, UiIcon::kPlus, "New Project", "From a template"},
+        static constexpr Big bigs[] = {{kProject, UiIcon::kPlus, "New project", "From a template"},
 #if defined(__APPLE__)
-                                       {kFolder, UiIcon::kFolderOpen, "Open Folder", "A project on this Mac"},
+                                       {kFolder, UiIcon::kFolderOpen, "Open a folder", "A project on this Mac"},
 #else
-                                       {kFolder, UiIcon::kFolderOpen, "Open Folder", "A project on this machine"},
+                                       {kFolder, UiIcon::kFolderOpen, "Open a folder", "A project on this machine"},
 #endif
-                                       {kOpen, UiIcon::kFile, "Open File", "By its path"},
-                                       {kRemote, UiIcon::kServer, "Connect to Server", "Over SSH, or a container"}};
+                                       {kOpen, UiIcon::kFile, "Open a file", "By its path"},
+                                       {kRemote, UiIcon::kServer, "Connect to a server", "Over SSH, or a container"}};
         const int gap = pt(12), bw = (W - gap * 3) / 4, bh = pt(76);
         int x = x0;
         for (const Big& b : bigs) {
@@ -1161,7 +1161,7 @@ void App::start_studio(FrameDesc& fd) {
             UiIcon icon;
             const char* title;
         };
-        static constexpr Small smalls[] = {{kNew, UiIcon::kPlus, "New File"}, {kFind, UiIcon::kSearch, "Go to File"}, {kSearch, UiIcon::kList, "Search in Files"},
+        static constexpr Small smalls[] = {{kNew, UiIcon::kPlus, "New file"}, {kFind, UiIcon::kSearch, "Go to file"}, {kSearch, UiIcon::kList, "Search in files"},
                                            {kSettings, UiIcon::kGear, "Settings"}, {kQuit, UiIcon::kClose, "Quit"}};
         int x = x0 - pt(8);
         const int bh = pt(30);
@@ -1186,7 +1186,7 @@ void App::start_studio(FrameDesc& fd) {
     const int lw = W * 56 / 100, rx = x0 + lw + pt(36), rw = x0 + W - rx;
     {
         int ly = y;
-        ui.text(x0, ly, pt(22), "Recent Projects", 13, c.text, true);
+        ui.text(x0, ly, pt(22), "Recent projects", 13, c.text, true);
         ly += pt(34);
         if (!recents) {
             ui.frame(x0, ly, lw, pt(84), c.line, c.bg, static_cast<float>(pt(10)), std::max(1, pt(1) / 2));
@@ -1239,7 +1239,7 @@ void App::start_studio(FrameDesc& fd) {
     }
     {
         int ty = y;
-        ui.text(rx, ty, pt(22), "Start from a Template", 13, c.text, true);
+        ui.text(rx, ty, pt(22), "Start from a template", 13, c.text, true);
         ty += pt(34);
         // (Each kind's icon in one of the theme's hues.)
         struct Look1 {
