@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """docs/layout.md, the map of src/: .github/ci/layout.py BUILD_DIR [--check]
 
-Every module in src/ (a .cpp and its .hpp, or one alone), under the
-library it is compiled into (BUILD_DIR/build.ninja says which), with what
-its first comment says it is: the header's if it has one, else the
-source's. Written from the files, so it never falls behind them; with
---check, fails if docs/layout.md is not what it would write (CI), or if a
-module says nothing of what it is.
+Every module in src/ (a .cpp and its .hpp, or one alone), under the folder
+it is in, which is the library it is compiled into, with what its first
+comment says it is: the header's if it has one, else the source's. Written
+from the files, so it never falls behind them; with --check, fails if
+docs/layout.md is not what it would write (CI), if a module says nothing of
+what it is, or if one is compiled into another library than its folder's
+(BUILD_DIR/build.ninja says which).
 """
 
 import difflib
@@ -14,19 +15,23 @@ import os
 import re
 import sys
 
-from layers import LAYERS, OBJ
+from layers import FOLDERS, owners
 
-ORDER = ["blit_base", "blit_core", "blit_view", "blit_syntax", "blit_lsp", "blit_archive", "blit_sign", "blit", "other"]
+# The folders of src/, from the bottom up, and what each is.
+ORDER = ["base", "core", "view", "syntax", "lsp", "archive", "sign", "gpu", "editor", "app", "agent", "alloc"]
 ABOUT = {
-    "blit_base": "below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue",
-    "blit_core": "text storage, editing, settings, files here and on other machines: no SDL, no GPU",
-    "blit_view": "what is drawn, as cells and pictures, without a window",
-    "blit_syntax": "tree-sitter, colours, folds and the languages' own knowledge",
-    "blit_lsp": "language servers and what is read from them",
-    "blit_archive": "archives opened as folders",
-    "blit_sign": "release signatures",
-    "blit": "the editor: App's features (app*.cpp), the window, the GPU, and the engines only it uses",
-    "other": "not compiled on this system (another platform's), the agent's own, or headers alone",
+    "base": "blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue",
+    "core": "blit_core: text storage, editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU",
+    "view": "blit_view: what is drawn, as cells and pictures, without a window",
+    "syntax": "blit_syntax: tree-sitter, colours, folds and the languages' own knowledge",
+    "lsp": "blit_lsp: language servers and what is read from them",
+    "archive": "blit_archive: archives opened as folders",
+    "sign": "blit_sign: release signatures",
+    "gpu": "blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on a Mac, the editor's other Objective-C too",
+    "editor": "the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views",
+    "app": "the editor (blit): App and its features (app*.cpp, one file per feature), and main.cpp",
+    "agent": "blit-agent, the program blit runs on another machine: its own source, and what blit and it say to one another",
+    "alloc": "blit_alloc, the allocation sampler a profile of allocations puts into the program",
 }
 
 
@@ -70,40 +75,42 @@ def main(argv):
     build = args[0] if args else "build-debug"
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     src = os.path.join(top, "src")
-    owner = {}
-    ninja = open(os.path.join(build, "build.ninja")).read()
-    for lib, stem in OBJ.findall(ninja):
-        # (blit_shared is the editor's own files that a test also lists, and
-        # which those are depends on the tests this system builds: still blit's.)
-        lib = "blit" if lib == "blit_shared" else lib
-        if lib in LAYERS or lib == "blit":
-            owner.setdefault(stem, lib)
-    stems = {}
-    for name in sorted(os.listdir(src)):
-        stem, ext = os.path.splitext(name)
-        if ext in (".cpp", ".hpp", ".h", ".c", ".m", ".mm"):
-            stems.setdefault(stem, []).append(name)
+    owner = owners(build)
+    folders = sorted(d for d in os.listdir(src) if os.path.isdir(os.path.join(src, d)))
+    unknown = [d for d in folders if d not in ORDER]
     groups = {g: [] for g in ORDER}
     silent = []
-    for stem, files in sorted(stems.items()):
-        head = next((f for f in files if f.endswith((".hpp", ".h"))), None)
-        said = about(os.path.join(src, head)) if head else ""
-        if not said:
-            body = next((f for f in files if not f.endswith((".hpp", ".h"))), None)
-            said = about(os.path.join(src, body)) if body else ""
-        if not said:
-            silent.append(stem)
-        names = ", ".join(files)
-        groups[owner.get(stem, "other")].append(f"- `{names}`: {said or '(says nothing of itself)'}")
+    astray = []
+    for folder in folders:
+        stems = {}
+        for name in sorted(os.listdir(os.path.join(src, folder))):
+            stem, ext = os.path.splitext(name)
+            if ext in (".cpp", ".hpp", ".h", ".c", ".m", ".mm"):
+                stems.setdefault(stem, []).append(name)
+        for stem, files in sorted(stems.items()):
+            here = os.path.join(src, folder)
+            head = next((f for f in files if f.endswith((".hpp", ".h"))), None)
+            said = about(os.path.join(here, head)) if head else ""
+            if not said:
+                body = next((f for f in files if not f.endswith((".hpp", ".h"))), None)
+                said = about(os.path.join(here, body)) if body else ""
+            if not said:
+                silent.append(folder + "/" + stem)
+            lib = owner.get(folder + "/" + stem)
+            if lib and folder not in FOLDERS[lib]:
+                astray.append(f"src/{folder}/{stem}: compiled into {lib}, whose folder is src/{FOLDERS[lib][0]}")
+            names = ", ".join(files)
+            groups.setdefault(folder, []).append(f"- `{names}`: {said or '(says nothing of itself)'}")
     out = ["# The source's layout", "",
-           "Every module in src/, under the library it is compiled into, with what its",
-           "first comment says it is. Written by `.github/ci/layout.py build-debug`",
-           "(CI checks it is current): do not edit it by hand; change the file's first",
-           "comment instead. docs/development.md says how the parts fit together.", ""]
-    for g in ORDER:
-        if not groups[g]:
+           "Every module in src/, under its folder, which is the library it is",
+           "compiled into, with what its first comment says it is. Written by",
+           "`.github/ci/layout.py build-debug` (CI checks it is current): do not edit",
+           "it by hand; change the file's first comment instead. docs/development.md",
+           "says how the parts fit together.", ""]
+    for g in ORDER + unknown:
+        if not groups.get(g):
             continue
-        out += [f"## {g}", "", ABOUT[g] + ".", ""] + groups[g] + [""]
+        out += [f"## src/{g}", "", ABOUT.get(g, "(a folder layout.py does not know: add it to ORDER and ABOUT)") + ".", ""] + groups[g] + [""]
     text = "\n".join(out)
     path = os.path.join(top, "docs", "layout.md")
     if check:
@@ -115,7 +122,11 @@ def main(argv):
             bad = 1
         for s in silent:
             print(f"src/{s}: its first comment says nothing of what it is")
-        return 1 if bad or silent else 0
+        for d in unknown:
+            print(f"src/{d}: a folder layout.py does not know (ORDER, ABOUT)")
+        for a in astray:
+            print(a)
+        return 1 if bad or silent or unknown or astray else 0
     open(path, "w").write(text)
     print(f"docs/layout.md: {sum(len(v) for v in groups.values())} modules, {len(silent)} saying nothing of themselves")
     for s in silent:
