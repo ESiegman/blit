@@ -9,7 +9,11 @@
 // own in a tab, a choice or a question, the build's problems, the board
 // being debugged (its probe, its flash, a process attached to, QEMU's
 // recordings), MATLAB's console, the outline, the forge (GitLab's
-// pipelines, gh), work on a worker and the main thread's queue. It does
+// pipelines, gh), a terminal tab, a JSON tree, pictures it makes and their
+// tabs (left behind the one in front, or found by title), how tabs are
+// drawn, the box at the top's live lists, git show's text, a PDF beside
+// the text, the HDL design's waves and schematic, work on a worker and
+// the main thread's queue. It does
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
