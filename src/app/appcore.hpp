@@ -14,7 +14,7 @@
 // drawn, the box at the top's live lists, git show's text, a PDF beside
 // the text, the HDL design's waves and schematic, work on a worker and
 // the main thread's queue; the tabs a feature draws a view of its own in
-// (a PDF's), and the splits they are in. It does
+// (a PDF's, a table's), and the splits they are in. It does
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
@@ -34,6 +34,7 @@
 // posts to main_queue().
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -86,6 +87,7 @@ struct GitCommit;
 struct GitBranch;
 struct GitStash;
 class Renderer;
+struct ThemeColors;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -119,6 +121,9 @@ struct ScriptField {
 
 // Markdown made easy to read as text (appdocs.cpp).
 std::string docs_markdown(std::string_view md);
+
+// The Markdown preview's inks for a theme (appmarkdown.cpp).
+void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
 class AppCore {
 public:
@@ -999,7 +1004,7 @@ public:
     // file in front, else after it; each split's tab in front, with the room
     // its view has (x, y, w, h: pixels); where the mouse is (pixels).
     virtual Renderer& renderer() = 0;
-    virtual Doc* view_tab_open(const std::string& path, const std::function<void(Doc&)>& fill) = 0;
+    virtual Doc* view_tab_open(const std::string& path, const std::function<void(Doc&)>& fill, Pane* in = nullptr, size_t in_at = 0) = 0;
     virtual void each_split(const std::function<void(Pane* split, Doc& front, int x, int y, int w, int h)>& each) = 0;
     virtual void mouse_at(float* x, float* y) = 0;
     // A link opened as a click on it opens it (beside: in the split beside).
@@ -1013,6 +1018,28 @@ public:
     virtual void in_other_split(const std::function<void()>& work) = 0;
     virtual void focus_split_where(const std::function<bool(const Doc& front)>& fits) = 0;
     virtual void front_go(u64 line, u64 col) = 0;
+
+    // (A view's tab given `in` a split, in the place of its tab `in_at`.)
+    // A view's tab of no file, after the one in front; one in a new split
+    // below (the keyboard staying where it is); the split and place of the
+    // first tab that fits (false: none), and that tab shown with the keyboard;
+    // a file opened as its text (a CSV's, though its table is open); the
+    // keyboard given to the split beside (the last that is neither the dock
+    // nor floating, else a new one to the right, with an empty file).
+    virtual Doc* view_tab_add(const std::function<void(Doc&)>& fill) = 0;
+    virtual Doc* view_tab_below(const std::function<void(Doc&)>& fill) = 0;
+    virtual bool tab_where(const std::function<bool(const Doc&)>& fits, Pane** in, size_t* at) = 0;
+    virtual void tab_focus_at(Pane* in, size_t at) = 0;
+    virtual void open_as_text(const std::string& path) = 0;
+    virtual void keys_to_split_beside() = 0;
+    // A report table's cell's source gone to (gd: false, none); the program a
+    // table's reader runs Python with, asked on the reader's thread (the
+    // folder's, once it is known); a data file (an array) as a picture.
+    virtual bool report_cell_source(u64 doc, const std::string& cell) = 0;
+    virtual std::function<std::string()> python_for_reader(const std::string& dir) = 0;
+    virtual void open_data_picture(const std::string& path) = 0;
+    // init.lua's blit.gpu.engines[host] ("here": this machine).
+    virtual std::map<std::string, std::vector<std::string>> gpu_engines(const std::string& host) = 0;
 };
 
 }  // namespace blit

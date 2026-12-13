@@ -8,11 +8,13 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <memory>
 #include <mutex>
 
-#include "app.hpp"
+#include "apptable.hpp"
 #include "apppython.hpp"
 #include "appreport.hpp"
+#include "doc.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
 #include "engine.hpp"
@@ -28,109 +30,77 @@
 
 namespace blit {
 
-struct App::Tables final : TableTabs::Host {
-    App& app;
+struct TableFeature::Tables final : TableTabs::Host {
+    AppCore& core;
+    TableFeature& feature;
     TableTabs tabs;
 
-    explicit Tables(App& a) : app(a), tabs(*this, *a.gpu_) {}
+    Tables(AppCore& c, TableFeature& f) : core(c), feature(f), tabs(*this, c.renderer()) {}
 
-    TabLooks looks() override { return app.tab_looks(); }
-    float scroll_lines() override { return app.cfg_.scroll_lines; }
-    void redraw() override { app.dirty_ = true; }
+    TabLooks looks() override { return core.tab_looks(); }
+    float scroll_lines() override { return core.config().scroll_lines; }
+    void redraw() override { core.redraw(); }
     void copy(const std::string& text) override {
-        if (app.win_) SDL_SetClipboardText(text.c_str());
+        if (core.windowed()) SDL_SetClipboardText(text.c_str());
     }
     void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) override {
-        app.find_choose(kFindInput, title, "", [this, doc, answer = std::move(answer)](const std::string& s) {
-            Doc* d = app.find_doc(doc);
+        core.ask(title, "", [this, doc, answer = std::move(answer)](const std::string& s) {
+            Doc* d = core.find_doc(doc);
             if (d && d->table) answer(*d->table, s);
         });
     }
-    void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
-    bool source_of(u64 doc, const std::string& cell) override { return app.fpga_reports().cell_source(doc, cell); }
-    void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
-    std::function<std::string()> python_for(const std::string& full) override {
-        // (Waited for on the reader's thread: a first open before the
-        // folder's Python is found asks the project's, not python3.)
-        const std::string dir = parent_of(full);
-        if (const std::optional<PyFound> py = app.python().known(dir))
-            return [exe = !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3")] { return exe; };
-        return [py = app.python().ui(), dir, top = app.python().top_of(dir)] {
-            PyFound f;
-            PythonFeature::wait_for(py, dir, top, &f);
-            return !f.exe.empty() && f.from != "uv" ? f.exe : std::string("python3");
-        };
-    }
-    void open_picture(const std::string& full) override { app.image_open(full, true); }
-    void query_buffer(const std::string& db) override { app.sql_buffer_open(db); }
+    void go_to(const std::string& path, u32 line, u32 col) override { core.go_to(path, line, col); }
+    bool source_of(u64 doc, const std::string& cell) override { return core.report_cell_source(doc, cell); }
+    void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { feature.compute_compare(doc, path, std::move(m)); }
+    std::function<std::string()> python_for(const std::string& full) override { return core.python_for_reader(parent_of(full)); }
+    void open_picture(const std::string& full) override { core.open_data_picture(full); }
+    void query_buffer(const std::string& db) override { feature.sql_buffer_open(db); }
     void retitle(u64 doc, const std::string& title) override {
-        if (Doc* d = app.find_doc(doc)) d->title = title;
-        app.dirty_ = true;
+        if (Doc* d = core.find_doc(doc)) d->title = title;
+        core.redraw();
     }
     void chart_inks(float (*ink)[3]) override {
-        const TabLooks lk = app.tab_looks();
+        const TabLooks lk = core.tab_looks();
         md_ink_colours(*lk.colours, lk.theme->bg, ink);
     }
     void show_text(const std::string& title, const std::string& text) override {
-        Doc* d = app.add_doc(app.pane_->tab + 1);
+        Doc* d = core.new_doc();
         d->title = title;
         d->read_only = true;
         d->ed.open_bytes({}, text);
         d->ed.mark_saved();
-        app.tab_show(app.pane_->tab + 1);
+        core.show_doc(d->id);
     }
 };
 
+TableFeature::Tables& TableFeature::made() {
+    if (!tables_) tables_ = std::make_shared<Tables>(core_, *this);
+    return *tables_;
+}
+
+void TableFeature::gone() { tables_.reset(); }
+
 // The views open, in their tabs' order (`front`: only those in front of their splits).
-std::vector<TableView*> App::table_views(bool front) const {
+std::vector<TableView*> TableFeature::views(bool front) const {
     std::vector<TableView*> out;
-    for (const std::unique_ptr<Pane>& pane : panes_) {
-        if (front) {
-            if (pane->doc && pane->doc->table) out.push_back(pane->doc->table.get());
-            continue;
-        }
-        for (const std::shared_ptr<Doc>& d : pane->docs)
-            if (d->table) out.push_back(d->table.get());
-    }
+    core_.each_tab([&](Doc& d, bool in_front) {
+        if (d.table && (in_front || !front)) out.push_back(d.table.get());
+    });
     return out;
 }
 
 // A CSV or TSV file as a table in a tab of its own, or a database's tables
 // (open_path() sends them here; another machine's CSV comes as text first, and its bytes are given
 // here once they are there and it is not a capture: appremote.cpp).
-bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::string* bytes) {
-    if (!tables_) tables_ = std::make_shared<Tables>(*this);
-    auto fresh = std::make_shared<Doc>();
-    fresh->ed.path = full;
-    fresh->read_only = true;
-    fresh->id = next_doc_id_++;
-    if (!is_remote(full)) recent_add(full, false);
-    fresh->table = tables_->tabs.open(full, fresh->id, bytes);
-    if (in && in_at < in->docs.size()) return doc_in_place(in, in_at, std::move(fresh));
-    const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
-    size_t at = pane_->tab + 1;
-    if (reuse) {
-        stop_lsp();
-        forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
-        at = pane_->tab;
-        pane_->docs[pane_->tab] = std::move(fresh);
-        pane_->doc = pane_->docs[at].get();
-        pane_->tab = at;
-        pane_->scroll_x = pane_->scroll_y = pane_->target_x = pane_->target_y = 0;
-        pane_->cache_rev = ~0ull;
-    } else {
-        pane_->docs.insert(pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
-    }
-    tab_show(at);
-    pick_theme();
-    dirty_ = true;
-    return true;
+bool TableFeature::open(const std::string& full, Pane* in, size_t in_at, std::string* bytes) {
+    Tables& t = made();
+    return core_.view_tab_open(full, [&](Doc& d) { d.table = t.tabs.open(full, d.id, bytes); }, in, in_at) != nullptr;
 }
 
 // "Open TensorBoard's logs…": a folder asked for (the project's runs/ or
 // logs/ offered, where it has one).
-void App::tensorboard_pick() {
-    std::string root = build_root();
+void TableFeature::tensorboard_pick() {
+    std::string root = core_.build_root();
     while (root.size() > 1 && root.back() == '/') root.pop_back();
     std::string typed = root + "/";
     for (const char* d : {"runs", "logs", "lightning_logs", "tb_logs"})
@@ -138,7 +108,7 @@ void App::tensorboard_pick() {
             typed = root + "/" + d + "/";
             break;
         }
-    find_choose(kFindFolder, "TensorBoard's logs in", typed, [this](const std::string& chose) {
+    core_.ask_folder("TensorBoard's logs in", typed, [this](const std::string& chose) {
         if (!chose.empty()) tensorboard_open(chose);
     });
 }
@@ -147,12 +117,11 @@ void App::tensorboard_pick() {
 // read on a thread, their scalars written as a CSV in blit's cache and
 // opened as a table. Opened again, read again (a run still going: its
 // steps so far).
-void App::tensorboard_open(const std::string& chosen) {
+void TableFeature::tensorboard_open(const std::string& chosen) {
     std::string dir = chosen;
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    notify("Reading TensorBoard's logs in " + dir + "\xE2\x80\xA6");
-    ++copies_;  // (busy until it is opened: remote_busy())
-    copy_thread([this, dir](std::stop_token stop) {
+    core_.notify("Reading TensorBoard's logs in " + dir + "\xE2\x80\xA6");
+    core_.job([this, dir](std::stop_token stop) -> std::function<void()> {
         std::vector<TfRun> runs;
         std::string why;
         size_t files = 0;
@@ -192,90 +161,67 @@ void App::tensorboard_open(const std::string& chosen) {
             csv = tf_table_csv(runs);
             wrote = fs_mkdirs(parent_of(out), &err) && fs_write(out, csv, &err);
         }
-        main_.post([this, dir, out, files, runs = runs.size(), wrote, why, err] {
-            --copies_;
-            if (!files) return notify("No TensorBoard events files in " + dir, 1);
-            if (!runs) return notify("No scalars in TensorBoard's logs in " + dir + (why.empty() ? std::string() : " (" + why + ")"), 1);
-            if (!wrote) return notify("Cannot write the table: " + err, 2);
-            for (const std::unique_ptr<Pane>& p : panes_)  // (opened before: read again, in its place)
-                for (size_t i = 0; i < p->docs.size(); ++i)
-                    if (p->docs[i]->table && p->docs[i]->ed.path == out) return (void)table_open(out, p.get(), i);
-            table_open(out);
-            notify(std::to_string(runs) + (runs == 1 ? " run" : " runs") + " read: p plots a column, a Ctrl+V block several");
-        });
+        return [this, dir, out, files, runs = runs.size(), wrote, why, err] {
+            if (!files) return core_.notify("No TensorBoard events files in " + dir, 1);
+            if (!runs) return core_.notify("No scalars in TensorBoard's logs in " + dir + (why.empty() ? std::string() : " (" + why + ")"), 1);
+            if (!wrote) return core_.notify("Cannot write the table: " + err, 2);
+            Pane* in = nullptr;  // (opened before: read again, in its place)
+            size_t at = 0;
+            if (core_.tab_where([&](const Doc& d) { return d.table && d.ed.path == out; }, &in, &at)) return (void)open(out, in, at);
+            open(out);
+            core_.notify(std::to_string(runs) + (runs == 1 ? " run" : " runs") + " read: p plots a column, a Ctrl+V block several");
+        };
     });
 }
 
 // Rows from elsewhere (a notebook kernel's DataFrame: kerneltable.hpp) as a
 // table in a tab of its own, named `name`.
-bool App::table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter, u64 in_doc) {
-    if (!tables_) tables_ = std::make_shared<Tables>(*this);
-    if (Doc* there = in_doc ? find_doc(in_doc) : nullptr; there && there->table) {  // (that tab's rows, again)
+bool TableFeature::open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter, u64 in_doc) {
+    Tables& t = made();
+    if (Doc* there = in_doc ? core_.find_doc(in_doc) : nullptr; there && there->table) {  // (that tab's rows, again)
         there->title = name;
-        there->table = tables_->tabs.open_source(name, there->id, std::move(make), std::move(enter));
-        dirty_ = true;
+        there->table = t.tabs.open_source(name, there->id, std::move(make), std::move(enter));
+        core_.redraw();
         return true;
     }
-    auto fresh = std::make_shared<Doc>();
-    fresh->read_only = true;
-    fresh->title = name;
-    fresh->id = next_doc_id_++;
-    fresh->table = tables_->tabs.open_source(name, fresh->id, std::move(make), std::move(enter));
-    const size_t at = pane_->tab + 1;
-    pane_->docs.insert(pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
-    tab_show(at);
-    pick_theme();
-    dirty_ = true;
+    core_.view_tab_add([&](Doc& d) {
+        d.title = name;
+        d.table = t.tabs.open_source(name, d.id, std::move(make), std::move(enter));
+    });
     return true;
 }
 
 // A query buffer's statement (appsql.cpp) asked of its database: in the
 // database's table tab, wherever it is; made under the split with the
 // keyboard if it is not open. The keyboard stays where it is.
-void App::table_query(const std::string& db, const std::string& sql) {
-    if (!tables_) tables_ = std::make_shared<Tables>(*this);
-    Pane* const editing = pane_;
+void TableFeature::query(const std::string& db, const std::string& sql) {
+    Tables& t = made();
     Doc* tab = nullptr;
-    Pane* where = nullptr;
-    size_t at = 0;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size() && !tab; ++i)
-            if (p->docs[i]->table && p->docs[i]->ed.path == db) tab = p->docs[i].get(), where = p.get(), at = i;
-    if (!tab) {
-        Pane* into = split_pane(editing, kEdgeBottom);
-        if (!into) into = editing;
-        pane_ = into;
-        tab = add_doc(pane_->tab + 1);
-        tab->ed.path = db;
-        tab->read_only = true;
-        tab->table = tables_->tabs.open(db, tab->id);
-        where = pane_;
-        for (size_t i = 0; i < pane_->docs.size(); ++i)
-            if (pane_->docs[i].get() == tab) at = i;
-        pick_theme();
-    }
-    pane_ = where;
-    tab_show(at);
-    pane_ = editing;
-    focus_pane(editing);
-    tables_->tabs.query(*tab->table, sql);
-    dirty_ = true;
+    core_.each_tab([&](Doc& d, bool) {
+        if (!tab && d.table && d.ed.path == db) tab = &d;
+    });
+    if (tab) core_.tab_shown_there(tab->id);
+    else
+        tab = core_.view_tab_below([&](Doc& d) {
+            d.ed.path = db;
+            d.read_only = true;
+            d.table = t.tabs.open(db, d.id);
+        });
+    t.tabs.query(*tab->table, sql);
+    core_.redraw();
 }
 
 // Rows made here (a JSON array's: appjson.cpp) in a table tab of their own, beside the one in front.
-void App::table_show_source(const std::string& title, std::unique_ptr<TableSource> src) {
-    if (!tables_) tables_ = std::make_shared<Tables>(*this);
-    Doc* d = add_doc(pane_->tab + 1);
-    d->title = title;
-    d->read_only = true;
-    d->table = tables_->tabs.open_source(title, std::move(src), d->id);
-    tab_show(pane_->tab + 1);
-    pick_theme();
-    dirty_ = true;
+void TableFeature::show_source(const std::string& title, std::unique_ptr<TableSource> src) {
+    Tables& t = made();
+    core_.view_tab_add([&](Doc& d) {
+        d.title = title;
+        d.table = t.tabs.open_source(title, std::move(src), d.id);
+    });
 }
 
-void App::table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {
-    Doc* d = find_doc(doc);
+void TableFeature::cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {
+    Doc* d = core_.find_doc(doc);
     if (!d || !d->table || !tables_) return;
     std::vector<TableTabs::CellInk> list;
     list.reserve(inks.size());
@@ -284,106 +230,109 @@ void App::table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) 
 }
 
 // The table in front as its text, or the CSV or TSV file in front as a table.
-void App::table_toggle() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || !TableTabs::is_table_path(d.ed.path)) return notify("Not a CSV or TSV file");
+void TableFeature::toggle() {
+    Doc& d = *core_.front_doc();
+    if (d.ed.path.empty() || !TableTabs::is_table_path(d.ed.path)) return core_.notify("Not a CSV or TSV file");
     const std::string path = d.ed.path;
     const bool to_text = d.table != nullptr;
     // One open already, as the other: brought to the front.
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->ed.path == path && (p->docs[i]->table != nullptr) != to_text) {
-                focus_pane(p.get());
-                tab_show(i);
-                return;
-            }
-    if (!to_text) {
-        table_open(path);
+    Pane* in = nullptr;
+    size_t at = 0;
+    if (core_.tab_where([&](const Doc& o) { return o.ed.path == path && (o.table != nullptr) != to_text; }, &in, &at)) {
+        core_.tab_focus_at(in, at);
         return;
     }
-    text_open_ = true;  // (open_path: this once, the file's text, though its table is open)
-    open_path(path.c_str());
-    text_open_ = false;
+    if (!to_text) {
+        open(path);
+        return;
+    }
+    core_.open_as_text(path);  // (this once, the file's text, though its table is open)
 }
 
-void App::table_sync() {
-    if (tables_) tables_->tabs.sync(table_views(false));
+void TableFeature::sync() {
+    if (tables_) tables_->tabs.sync(views(false));
 }
 
-void App::table_layout(FrameDesc& fd) {
+void TableFeature::layout(FrameDesc& fd) {
     if (!tables_) return;
     std::vector<TableTabs::Placed> on_show;
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        if (pane->doc && pane->doc->table) on_show.push_back({pane->doc->table.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y});
+    core_.each_split([&](Pane*, Doc& d, int x, int y, int w, int h) {
+        if (d.table) on_show.push_back({d.table.get(), x, y, w, h});
+    });
     tables_->tabs.layout(on_show, fd);
 }
 
-bool App::table_hit(int px, int py, Pane** pane) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->table || !TableTabs::hit(*p->doc->table, px, py)) continue;
-        *pane = p.get();
-        return true;
-    }
-    return false;
+// The table tab in front of its split under a point (null: none), and its split.
+Doc* TableFeature::hit(int px, int py, Pane** split) {
+    Doc* found = nullptr;
+    core_.each_split([&](Pane* p, Doc& d, int, int, int, int) {
+        if (found || !d.table || !TableTabs::hit(*d.table, px, py)) return;
+        found = &d;
+        if (split) *split = p;
+    });
+    return found;
 }
 
-bool App::table_key(const SDL_KeyboardEvent& k) {
-    if (!pane_->doc->table || find_open_ || panel_has_keyboard()) return false;
-    if (tables_->tabs.key(*pane_->doc->table, k) == TableTabs::Key::kNotMine) return false;
-    term_drop_text_ = true;
-    dirty_ = true;
+bool TableFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* const d = core_.front_doc();
+    if (!d || !d->table || core_.keys_taken_elsewhere()) return false;
+    if (tables_->tabs.key(*d->table, k) == TableTabs::Key::kNotMine) return false;
+    core_.key_taken();
+    core_.redraw();
     return true;
 }
 
-bool App::table_wheel(const SDL_MouseWheelEvent& w) {
-    Pane* pane = nullptr;
-    const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
-    if (!table_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
-    tables_->tabs.wheel(*pane->doc->table, w, SDL_GetModState(), my);
-    dirty_ = true;
+bool TableFeature::wheel(const SDL_MouseWheelEvent& w) {
+    float mx = 0, my = 0;
+    core_.mouse_at(&mx, &my);
+    Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr);
+    if (!d) return false;
+    tables_->tabs.wheel(*d->table, w, SDL_GetModState(), my);
+    core_.redraw();
     return true;
 }
 
 // A click gives the tab the keyboard, and the tab the click.
-bool App::table_mouse_down(const SDL_MouseButtonEvent& b) {
-    Pane* pane = nullptr;
-    const float px = b.x * density_, py = b.y * density_;
-    if (!table_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
-    focus_pane(pane);
-    dirty_ = true;
-    tables_->tabs.mouse_down(*pane->doc->table, b, px, py);
+bool TableFeature::mouse_down(const SDL_MouseButtonEvent& b) {
+    const float px = b.x * core_.density(), py = b.y * core_.density();
+    Pane* split = nullptr;
+    Doc* const d = hit(static_cast<int>(px), static_cast<int>(py), &split);
+    if (!d) return false;
+    core_.keys_back(split);
+    core_.redraw();
+    tables_->tabs.mouse_down(*d->table, b, px, py);
     return true;
 }
 
 // Over a plot: what is under the pointer, read out.
-bool App::table_mouse_motion(const SDL_MouseMotionEvent& m) {
-    if (!tables_ || dragging_ || dragging_thumb_) return false;
-    Pane* pane = nullptr;
-    const float px = m.x * density_, py = m.y * density_;
-    if (!table_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
-    tables_->tabs.mouse_motion(*pane->doc->table, px, py);
+bool TableFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
+    if (!tables_) return false;
+    const float px = m.x * core_.density(), py = m.y * core_.density();
+    Doc* const d = hit(static_cast<int>(px), static_cast<int>(py), nullptr);
+    if (!d) return false;
+    tables_->tabs.mouse_motion(*d->table, px, py);
     return false;  // (the pointer's shape and the rest still follow it)
 }
 
-bool App::tables_busy() const { return tables_ && tables_->tabs.busy(table_views(false)); }
+bool TableFeature::busy() const { return tables_ && tables_->tabs.busy(views(false)); }
 
 // (The tests: the first table tab in front, else the first behind.)
-std::string App::table_dump(std::string_view what) {
-    std::vector<TableView*> front = table_views(true);
-    if (front.empty()) front = table_views(false);  // (one behind another tab: what Enter opened came to the front)
+std::string TableFeature::dump(std::string_view what) {
+    std::vector<TableView*> front = views(true);
+    if (front.empty()) front = views(false);  // (one behind another tab: what Enter opened came to the front)
     if (!tables_ || front.empty()) return "no table tab";
     return what.empty() ? tables_->tabs.dump(*front.front()) : tables_->tabs.dump_more(front.front(), what);
 }
 
 // Waits until the tables are read and their workers done (20 s at most).
-void App::table_wait() {
-    settle_until([&] { return !tables_busy(); }, 20'000);
-    frame();
+void TableFeature::wait() {
+    core_.settle_until([&] { return !busy(); }, 20'000);
+    core_.frame_now();
 }
 
 // ---------------------------------------------------------------- compared
 
-struct App::CompareUi {
+struct TableFeature::CompareUi {
     struct Done {
         u64 doc = 0;
         std::string host, prefix, dir, self;     // where the database is, and its own workload's folder
@@ -433,7 +382,7 @@ std::string workload_name(const std::string& folder) {
 
 }  // namespace
 
-void App::compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m) {
+void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m) {
     if (!m) return;
     if (!compare_) compare_ = std::make_shared<CompareUi>();
     std::string host, path = full;
@@ -475,14 +424,14 @@ void App::compute_compare(u64 doc, const std::string& full, std::shared_ptr<cons
         }));
 }
 
-bool App::compare_idle() const {
+bool TableFeature::compare_idle() const {
     if (!compare_) return true;
     std::lock_guard lock(compare_->mu);
     if (!compare_->done.empty()) return false;
     return std::ranges::none_of(compare_->runs, [](const std::shared_ptr<Engine>& e) { return e->running(); });
 }
 
-void App::compute_compare_done() {
+void TableFeature::compute_compare_done() {
     if (!compare_) return;
     CompareUi& u = *compare_;
     std::vector<CompareUi::Done> done;
@@ -494,10 +443,10 @@ void App::compute_compare_done() {
     for (CompareUi::Done& d : done) {
         if (!d.listed) {
             if (!d.why.empty()) {
-                notify(d.why, 2);
+                core_.notify(d.why, 2);
                 continue;
             }
-            table_open(d.prefix + d.db);
+            open(d.prefix + d.db);
             continue;
         }
         const ComputeModel& m = *d.m;
@@ -530,26 +479,26 @@ void App::compute_compare_done() {
             choices.push_back({-2, folder});
         }
         if (items.empty()) {
-            notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
+            core_.notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
             continue;
         }
         auto ctx = std::make_shared<CompareUi::Done>(std::move(d));
-        find_choose_item("Compare " + m.workload + " with", std::move(items), [this, ctx, choices, self_there](int i) {
+        core_.choose("Compare " + m.workload + " with", std::move(items), [this, ctx, choices, self_there](int i) {
             if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
             const Choice& c = choices[static_cast<size_t>(i)];
-            Doc* doc = find_doc(ctx->doc);
+            Doc* doc = core_.find_doc(ctx->doc);
             if (c.row != -2) {
                 if (doc && doc->table && tables_) tables_->tabs.compute_reload(*doc->table, ctx->m->shown_row, c.row);
                 return;
             }
             if (!self_there)
-                return notify("This database's own workload folder is not beside it (" + ctx->self + "), and rocprof-compute compares workload folders", 1);
+                return core_.notify("This database's own workload folder is not beside it (" + ctx->self + "), and rocprof-compute compares workload folders", 1);
             // rocprof-compute's analyze -p BASE -p THIS, there, into a database beside them.
             std::string name = ctx->m->workload + "-vs-" + workload_name(c.folder);
             for (char& ch : name)
                 if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_' && ch != '-') ch = '_';
             std::vector<std::string> argv{"/bin/sh", "-c", rocm_tool_shell(true), "sh"};
-            const auto engines = script_gpu_engines(ctx->host.empty() ? "here" : ctx->host);
+            const auto engines = core_.gpu_engines(ctx->host.empty() ? "here" : ctx->host);
             std::vector<std::string> tool{"rocprof-compute"};
             for (const char* k : {"analyze", "rocprof_compute"})
                 if (const auto it = engines.find(k); it != engines.end() && !it->second.empty()) {
@@ -562,7 +511,7 @@ void App::compute_compare_done() {
             spec.host = ctx->host;
             spec.argv = std::move(argv);
             spec.cwd = ctx->dir;
-            notify("Comparing " + ctx->m->workload + " with " + workload_name(c.folder) + ": rocprof-compute on " + machine_name(ctx->host) + "\xE2\x80\xA6");
+            core_.notify("Comparing " + ctx->m->workload + " with " + workload_name(c.folder) + ": rocprof-compute on " + machine_name(ctx->host) + "\xE2\x80\xA6");
             auto said = std::make_shared<std::string>();
             auto mu = std::make_shared<std::mutex>();
             std::shared_ptr<CompareUi> keep = compare_;
@@ -597,9 +546,9 @@ void App::compute_compare_done() {
                     post_wake(Wake::kCompare);
                 }));
         });
-        find_ask_footer(self_there || d.folders.empty() ? std::string() : "This database's own workload folder is not beside it");
+        core_.find_ask_footer(self_there || d.folders.empty() ? std::string() : "This database's own workload folder is not beside it");
     }
-    dirty_ = true;
+    core_.redraw();
 }
 
 }  // namespace blit

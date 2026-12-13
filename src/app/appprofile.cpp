@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apptable.hpp"
 #include "apppython.hpp"
 #include "appcoz.hpp"
 #include "builds.hpp"
@@ -751,7 +752,7 @@ void App::prof_stat() {
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string path = folder + "/" + name + " perf stat.tsv";
         if (!fs_write(path, tsv, &err)) return [err](App& a) { a.notify("perf stat: " + err); };
-        return [path](App& a) { a.table_open(path); };
+        return [path](App& a) { a.tables().open(path); };
     });
 }
 
@@ -1199,7 +1200,7 @@ void App::prof_sync() {
     const std::string db = u.job->database();
     u.job.reset();
     if (!p) {
-        if (!db.empty()) table_open(db);  // (the GPU's counters: the analysis, as the Compute tab)
+        if (!db.empty()) tables().open(db);  // (the GPU's counters: the analysis, as the Compute tab)
         return;
     }
     if (held) {  // (allocations: what was still held at the end too, in a tab behind)

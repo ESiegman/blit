@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apptable.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
 #include "appprojbox.hpp"
@@ -1063,19 +1064,19 @@ bool App::open_path(const char* p, bool must_exist) {
     LfsPointer lfs;
     const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
     if (!pointer) {
-    if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
-    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
+    if (!text_open_ && TableTabs::is_data_path(full)) return tables().open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
-    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
-    if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
-    if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
+    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
+    if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
+    if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
-    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
     if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
@@ -2071,7 +2072,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
-    table_layout(fd);  // (and a table's)
+    tables().layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
@@ -2587,7 +2588,7 @@ void App::handle_event(const SDL_Event& e) {
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
-            if (table_mouse_down(e.button)) break;  // a table's
+            if (tables().mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
             if (term_mouse_down(e.button)) break;  // a terminal's
             if (splits_mouse_down(e.button)) break;  // a divider
@@ -2630,7 +2631,7 @@ void App::handle_event(const SDL_Event& e) {
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (image_mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
-            table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
+            if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
@@ -2748,7 +2749,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
-                compute_compare_done();
+                tables().compute_compare_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
@@ -2842,7 +2843,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTable)) {  // a table has been read, or its rows ordered, found in or counted
-                table_sync();
+                tables().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWave)) {  // a dump has been read further, a tile of its waves painted, or its view read
@@ -3014,7 +3015,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
-        if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
+        if (tables().sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
@@ -3031,7 +3032,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
-        if (table_key(k)) return;  // a table's (apptable.cpp)
+        if (tables().key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
@@ -3308,7 +3309,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
     if (pdfs().wheel(w)) return;    // or a PDF's
-    if (table_wheel(w)) return;  // or a table's
+    if (tables().wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (term_wheel(w)) return;   // or a terminal's
     Pane* const focused = pane_;
@@ -3582,7 +3583,7 @@ std::vector<std::string> App::busy_now() const {
     add(build_first_busy(), "build first");
     add(pictures_busy(), "pictures");
     add(feature_busy("pdfs"), "pdfs");
-    add(tables_busy(), "tables");
+    add(feature_busy("tables"), "tables");
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
     add(feature_busy("fpga"), "fpga results");

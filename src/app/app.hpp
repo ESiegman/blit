@@ -164,6 +164,7 @@ class UpdateFeature;
 class InstallFeature;
 class MachineFeature;
 class PdfFeature;
+class TableFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -179,9 +180,6 @@ struct KcValue;
 struct BoardAction;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
-
-// The Markdown preview's inks for a theme (appmarkdown.cpp).
-void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
 struct Options {
     const char* file = nullptr;
@@ -574,9 +572,6 @@ private:
     // its database, or a workload folder beside it compared by
     // rocprof-compute's analyze -p BASE -p THIS on that machine, whose
     // database then opens (apptable.cpp).
-    void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
-    void compute_compare_done();  // (Wake::kCompare)
-    bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
     // A Verilog file list's own problems, in the Problems tab under its
     // name: read as it is opened and saved (apphdl.cpp).
     // The working folder's file list (files.f, rtl.f, ...), as last read
@@ -1105,11 +1100,6 @@ private:
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
     // a .sql file in the cache whose first line names the database, Cmd+Enter
     // running the statement at the cursor into its table tab (apptable.cpp).
-    static std::string sql_buffer_db(const Doc& d);
-    void sql_buffer_open(const std::string& db = {});
-    bool sql_key(const SDL_KeyboardEvent& k);
-    void table_query(const std::string& db, const std::string& sql);
-    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
     // JSON as a tree (appjson.cpp).
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
@@ -1999,29 +1989,7 @@ private:
     std::string picture_frames(int ms);  // (for the tests: frames drawn in `ms` milliseconds of the main loop)
 
 
-    // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own, read and ordered on workers.
-    struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
-    std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
-    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
-    // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
-    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
-    // TensorBoard's logs (a folder's events files, its runs its folders):
-    // their scalars by step in the table view, to plot (apptable.cpp).
-    void tensorboard_pick();
-    void tensorboard_open(const std::string& dir);
-    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter = {}, u64 in_doc = 0);  // rows from elsewhere (a kernel's frame); enter: Enter on a row, given its first cell; in_doc: in that tab, in place of what it had
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
-    void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
-    void table_sync();
-    void table_layout(FrameDesc& fd);
-    bool table_hit(int px, int py, Pane** pane);
-    bool table_key(const SDL_KeyboardEvent& k);
-    bool table_wheel(const SDL_MouseWheelEvent& w);
-    bool table_mouse_down(const SDL_MouseButtonEvent& b);
-    bool table_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool tables_busy() const;
-    void table_wait();
-    std::string table_dump(std::string_view what = {});
     bool text_open_ = false;  // (open_path, this once: a CSV or TSV file's text, not its table)
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
@@ -2566,6 +2534,7 @@ private:
     InstallFeature& installs();
     MachineFeature& machine();
     PdfFeature& pdfs();
+    TableFeature& tables();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -3463,7 +3432,6 @@ private:
         App* app;
         ~ViewsGone();
     } views_gone_{this};
-    std::shared_ptr<Tables> tables_;
     std::shared_ptr<Waves> waves_;  // (and this)
     std::shared_ptr<MdWorker> md_worker_;
     std::unique_ptr<Font> font_;
@@ -3600,8 +3568,6 @@ private:
     bool animations_on() const { return cfg_.look_animations && !motion_reduced(); }
     void ime_layout(FrameDesc& fd);
     std::string ime_dump() const;  // (tests)
-    struct CompareUi;
-    std::shared_ptr<CompareUi> compare_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)

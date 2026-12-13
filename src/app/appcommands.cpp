@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apptable.hpp"
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
@@ -891,7 +892,7 @@ void App::commands_create() {
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); });
     own("CI: Show the runs", {}, [this] { ci().runs(); });
-    own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
+    own("Query this database in a buffer", {}, [this] { tables().sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_trees().tree_open(); });
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
@@ -986,7 +987,7 @@ void App::commands_create() {
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
     own("Highlight this large file anyway", {}, [this] { syntax_force(); });
-    own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
+    own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
@@ -1159,7 +1160,7 @@ void App::commands_create() {
     own("Plot the array at the cursor", {}, [this] { value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
     own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
-    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
+    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
