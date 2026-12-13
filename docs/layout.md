@@ -496,7 +496,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
-- `appprofile.cpp`: Profiling in the editor
+- `appprofile.cpp, appprofile.hpp`: "Record a profile", the Profile tab, profiles opened and compared, and traces (appprofile.cpp, apptrace.cpp)
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
 - `appprojbox.hpp`: "Show the values beside the function (projection boxes)" (appproj.cpp)
 - `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)

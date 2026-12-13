@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
@@ -1363,8 +1364,8 @@ void App::commands_create() {
     own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
     own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
-    own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
-    own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
+    own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
+    own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
     own("Leave one caret", {}, [this] {
         if (cfg_.modal) vim_->end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
@@ -1383,8 +1384,8 @@ void App::commands_create() {
     own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); });
     own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); });
     own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); });
-    own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
-    own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
+    own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
+    own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); });
     own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { assembly().triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
     own("Fetch the Git LFS file", {}, [this] { lfs().fetch(false); });
@@ -1478,34 +1479,34 @@ void App::commands_create() {
     // Profiling.
     own("Record a profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_record();
+        profiling().prof_record();
     });
     own("Record a memory profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_set("kind", "memory");
-        prof_record();
+        profiling().prof_set("kind", "memory");
+        profiling().prof_record();
     });
     own("Record a profile of the Profile tab's program's waiting", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_set("kind", "waiting");
-        prof_record();
+        profiling().prof_set("kind", "waiting");
+        profiling().prof_record();
     });
-    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
+    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
     own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
     own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz().open_pick(); });
-    own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
-    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { prof_energy(); });
-    own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
-    own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
-    own("Show the CPU topology", {}, [this] { cpu_topology(); });
-    own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
+    own("Count the Profile tab's program's events (perf stat)", {}, [this] { profiling().prof_stat(); });
+    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { profiling().prof_energy(); });
+    own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { profiling().prof_topdown(); });
+    own("Show the profile's OpenMP regions", {}, [this] { profiling().prof_openmp(); });
+    own("Show the CPU topology", {}, [this] { profiling().cpu_topology(); });
+    own("Show the profiled function's instructions by cost", {}, [this] { profiling().prof_insns(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });
     own("Open a crash\xE2\x80\xA6", {}, [this] { cpp_depth().crash_pick(); });
     own("Show vcpkg's state", {}, [this] { cpp_depth().vcpkg_state_open(build_root()); });
     own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { cpp_depth().vcpkg_chain_pick(); });
-    own("Stop recording", {}, [this] { prof_stop(); });
-    own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
+    own("Stop recording", {}, [this] { profiling().prof_stop(); });
+    own("Show or hide inline performance labels", {}, [this] { profiling().prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});
     sent("Zoom the flame graph out", {key(SDLK_ESCAPE)});
     // The wave tab's (its keys are its own there: wavetabs.cpp).

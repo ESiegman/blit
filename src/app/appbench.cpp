@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
@@ -1634,7 +1635,7 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "prof") {  // prof:what=value (program, args, cwd, dwarf, annotate, kind: time, memory, waiting, allocations, gputrace, gpusamples, gpucounters)
             const size_t eq = arg.find('=');
-            prof_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
+            profiling().prof_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
         } else if (verb == "profpanel") {  // the side panel's Profile tab
             if (!panel_px()) panel_toggle();
             panel_show_profile();
@@ -1714,14 +1715,14 @@ void App::run_script(const char* script) {
             }
             frame();
         } else if (verb == "profkind") {  // profkind[:next], what the Record row records (next: it clicked first), once whether the program has the GPU's code is known
-            prof_gpu_check();
-            settle_until([&] { return prof_gpu_known(); }, 30'000);
-            prof_kind_default();  // (as the tab takes it when it is drawn: a HIP program's kind, the GPU's trace)
+            profiling().prof_gpu_check();
+            settle_until([&] { return profiling().prof_gpu_known(); }, 30'000);
+            profiling().prof_kind_default();  // (as the tab takes it when it is drawn: a HIP program's kind, the GPU's trace)
             frame();
-            if (arg == "next") prof_pick("kind", 1);
-            std::fprintf(stderr, "profkind: %s\n", prof_kind_word().c_str());
+            if (arg == "next") profiling().prof_pick("kind", 1);
+            std::fprintf(stderr, "profkind: %s\n", profiling().prof_kind_word().c_str());
         } else if (verb == "profrecord") {
-            prof_record();
+            profiling().prof_record();
         } else if (verb == "profattach") {  // profattach:PID, that process of the user's recorded (as "Attach the profiler to a running program…" chose it)
             std::vector<std::pair<std::string, i64>> procs;
             std::string name;
@@ -1729,7 +1730,7 @@ void App::run_script(const char* script) {
             for (const auto& [text, pid] : procs)
                 if (pid == std::atoll(arg.c_str())) name = text.substr(text.rfind("  ") + 2);
             if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
-            else prof_attach(std::atoll(arg.c_str()), name);
+            else profiling().prof_attach(std::atoll(arg.c_str()), name);
         } else if (verb == "vcpkgstate") {  // vcpkgstate:ROOT, "Show vcpkg's state" for that folder (tablewait waits for it)
             cpp_depth().vcpkg_state_open(arg);
         } else if (verb == "vcpkgchain") {  // vcpkgchain:ROOT:PRESET, "Chain-load a preset's toolchain through vcpkg…" with that preset chosen
@@ -1738,17 +1739,17 @@ void App::run_script(const char* script) {
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
             cpp_depth().build_times_open(arg);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
-            prof_insns();
+            profiling().prof_insns();
         } else if (verb == "profstop") {
-            prof_stop();
+            profiling().prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)
             build_first_settle();  // (and the build before it)
-            settle_until([&] { return !prof_busy(); }, 300'000);
-            prof_sync();
+            settle_until([&] { return !profiling().prof_busy(); }, 300'000);
+            profiling().prof_sync();
         } else if (verb == "profpick") {  // profpick:SECTION:N, Enter on the Nth row of a section of the Profile tab (profiles, threads)
             const size_t sep = arg.find(':');
             frame();  // (its rows as they are now)
-            if (!prof_pick(arg.substr(0, sep), sep == std::string::npos ? 1 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))))
+            if (!profiling().prof_pick(arg.substr(0, sep), sep == std::string::npos ? 1 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))))
                 std::fprintf(stderr, "profpick: no %s\n", arg.c_str());
         } else if (verb == "profopen") {  // profopen:FILE, a profile kept (.json), perf script's text, or what "Open a profile…" reads (profread.hpp), opened in a tab
             std::string why;
@@ -1757,18 +1758,18 @@ void App::run_script(const char* script) {
             if (!ok) std::fprintf(stderr, "profopen: %s\n", why.c_str());
             else {
                 if (p->backend.empty()) p->backend = "perf", p->when = "00:00";
-                prof_take_profile(p);
+                profiling().prof_take_profile(p);
             }
         } else if (verb == "proftime") {  // proftime:T0,T1, the profile tab in front narrowed to that stretch of seconds (proftime: all of it)
             double t0 = -1, t1 = -1;
             if (std::sscanf(arg.c_str(), "%lf,%lf", &t0, &t1) != 2) t0 = t1 = -1;
-            prof_set_stretch(t0, t1);
+            profiling().prof_set_stretch(t0, t1);
         } else if (verb == "profdump") {
-            std::fprintf(stderr, "%s\n", prof_dump().c_str());
+            std::fprintf(stderr, "%s\n", profiling().prof_dump().c_str());
         } else if (verb == "proflevels") {  // the flame graph's levels in view, of how many
-            std::fprintf(stderr, "%s\n", prof_levels().c_str());
+            std::fprintf(stderr, "%s\n", profiling().prof_levels().c_str());
         } else if (verb == "profnote") {  // the note in the heading of the profile in front; profnote:sum, the line above it (samples, seconds, threads) as last drawn
-            std::fprintf(stderr, "%s\n", prof_note(arg == "sum").c_str());
+            std::fprintf(stderr, "%s\n", profiling().prof_note(arg == "sum").c_str());
         } else if (verb == "term") {  // a terminal (term:folder, or in the folder being worked in)
             term_open(arg);
         } else if (verb == "termpredict") {  // the terminal in front's predictive echo: what is guessed, not yet echoed, and the last echo's time
@@ -2187,9 +2188,9 @@ void App::run_script(const char* script) {
         } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
             std::fprintf(stderr, "%s\n", pdf_dump_more(verb.substr(3)).c_str());
         } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
-            settle_until([&] { return !trace_loading(); }, 20'000);
+            settle_until([&] { return !profiling().trace_loading(); }, 20'000);
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
-            std::fprintf(stderr, "%s\n", trace_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             table_wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
@@ -2279,7 +2280,7 @@ void App::run_script(const char* script) {
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             builds().build_settle();
             const BuildTask* t = run_config();
-            std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), prof_target().c_str());
+            std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), profiling().prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
             std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)

@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
@@ -2237,7 +2238,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     // remarks, blame, the debugger, the tests, the lenses, the assembly, what came back.)
     {
         const Doc* asm_doc = assembly().asm_tab_of(&d);
-        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
+        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(profiling().prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
                       debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
@@ -3230,7 +3231,7 @@ bool App::lab_mouse_down(int px, int py) {
             const size_t colon = all.find(':');
             const std::string what = all.substr(0, colon), arg = colon == std::string::npos ? std::string() : all.substr(colon + 1);
             Doc* of = find_doc(u.word_doc);
-            if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
+            if (what == "prof") profiling().prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
             else if (what == "stack") stack_depth().show();
             else if (what == "asm") assembly().asm_open();
             else if (what == "watch") dbg().debug_watch_add(arg);
@@ -3488,7 +3489,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     }
 
     // Its cost in the profile whose times are in the code.
-    if (const Profile* p = prof_shown(); p && p->weight && (f.callable || f.kind.empty())) {
+    if (const Profile* p = profiling().prof_shown(); p && p->weight && (f.callable || f.kind.empty())) {
         u32 best = ~0u;
         int best_fit = 0;
         for (u32 k = 0; k < p->funcs.size(); ++k) {
@@ -3850,7 +3851,7 @@ void App::inspector_file_more(InspectorFacts& f) {
             }
             if (cf->includes) f.kv("include dirs", std::to_string(cf->includes));
             // (How long it takes to parse, by the build's times open in a tab.)
-            if (const Profile* bt = prof_build_times()) {
+            if (const Profile* bt = profiling().prof_build_times()) {
                 u64 total = 0;
                 u32 units = 0;
                 for (const ProfileFunc& pf : bt->funcs)

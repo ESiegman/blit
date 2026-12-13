@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
@@ -1724,7 +1725,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         }
     }
     if (s.tab == kTabGit) return !cmd;
-    if (s.tab == kTabProfile) return prof_panel_key(k) || !cmd;
+    if (s.tab == kTabProfile) return profiling().prof_panel_key(k) || !cmd;
     if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
     if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
@@ -2003,7 +2004,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabProfile) {
-        prof_panel_click(row, col, b);
+        profiling().prof_panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabDebug) {
@@ -2498,7 +2499,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         } else if (s.tab == kTabGit) {
             git_panel_draw(box, s.focus);
         } else if (s.tab == kTabProfile) {
-            prof_panel_draw(box, s.focus);
+            profiling().prof_panel_draw(box, s.focus);
         } else if (s.tab == kTabDebug) {
             dbg().debug_panel_draw(box, s.focus);
         } else if (s.tab == kTabBuild) {

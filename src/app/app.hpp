@@ -57,6 +57,7 @@ struct HdlIndex;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
+class ProfileFeature;
 class AsmFeature;
 class MutationFeature;
 class KicadFeature;
@@ -696,10 +697,7 @@ private:
     std::map<std::string, std::vector<std::string>> run_args_;
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
-    void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
-    std::string prof_target() const;
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a
     // character taken (true), and the closers put in, kept in step with what
     // is typed between them.
@@ -1789,56 +1787,6 @@ private:
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
-    struct ProfUi;
-    void prof_start();
-    void prof_record(bool built = false);  // (built: the folder's build first has been done)
-    void prof_stop();
-    void prof_sync();
-    void prof_open(std::shared_ptr<Profile> p);
-    std::string prof_kept_folder() const;
-    void prof_list_kept();
-    void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
-    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
-    bool prof_gpu_known() const;     // (that, for the tests: known now)
-    void prof_kind_default();         // the kind to record, as whether it has the GPU's code says
-    std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
-    void prof_keep(const std::shared_ptr<Profile>& p);
-    void prof_open_kept(const std::string& path);
-    void prof_thread(struct ProfView& v, int i);
-    void prof_take_profile(std::shared_ptr<struct Profile> p);
-    void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
-    void prof_open_pick();  // "Open a profile…"
-    void prof_attach_pick();  // "Attach the profiler to a running program…"
-    void prof_attach(i64 pid, const std::string& name);
-    void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
-    void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
-    void prof_insns();  // "Show the profiled function's instructions by cost" (I)
-    void prof_compare_pick();
-    void prof_narrow(struct ProfView& v);
-    void prof_mouse_up();
-    void prof_set_stretch(double t0, double t1);
-    void prof_view_init(struct ProfView& v);
-    void prof_flip(struct ProfView& v);
-    void prof_relations(struct ProfView& v);
-    bool prof_pick(const std::string& section, u32 n);
-    void prof_do(u32 row);
-    void prof_panel_draw(struct TextBox& box, bool focused);
-    void prof_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    bool prof_panel_key(const SDL_KeyboardEvent& k);
-    void prof_layout(FrameDesc& fd);
-    void prof_marks(FrameDesc& fd);
-    bool prof_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool prof_mouse_down(const SDL_MouseButtonEvent& b);
-    bool prof_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool prof_wheel(const SDL_MouseWheelEvent& w);
-    bool prof_key(const SDL_KeyboardEvent& k);
-    void prof_go_to(const Profile& p, u32 func);
-    u64 prof_definition(const Doc& d, const ProfileFunc& f) const;
-    void prof_set(const std::string& what, const std::string& value);
-    bool prof_busy() const;
-    std::string prof_dump();
-    std::string prof_note(bool sum = false);  // (the profile in front's note: what its heading warns of)
-    std::string prof_levels();  // (its flame graph's levels in view, of how many)
     void panel_show_profile();
 
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
@@ -1860,33 +1808,13 @@ private:
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
     void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
-    void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
-    void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
-    void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
     // its kernels' resources after their definitions, PC samples beside it.
     // The GPU's smaller tools (appgpukit.cpp): the project's ROCm, GPU
     // architectures, GPUs and clangd's view of HIP files; the occupancy
     // calculator and the architectures' figures; the ISA compared; hipify
     // shown first and the porting lint; parameter sweeps.
-    const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
-    void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
-    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
-    std::shared_ptr<struct TraceUi> traceui_;
-    void trace_pick();
-    void trace_open(const std::string& path);
-    void trace_memory();
-    bool trace_loading() const;
-    void trace_layout(FrameDesc& fd);
-    void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
-    void trace_go_source(struct TraceTab& t);
-    void trace_range_profile(struct TraceTab& t);
-    bool trace_key(const SDL_KeyboardEvent& k);
-    bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
-    bool trace_wheel(const SDL_MouseWheelEvent& w);
-    std::string trace_dump(const std::string& what);
     void md_layout(FrameDesc& fd);
     bool md_hit(int px, int py, Pane** pane, u32* row, u32* col);
     bool md_key(const SDL_KeyboardEvent& k);
@@ -2403,7 +2331,6 @@ private:
     void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
-    void prof_toggle_labels();
 
     // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
     // The features that are classes of their own (appcore.hpp), each
@@ -2419,6 +2346,7 @@ private:
     UlpFeature& ulp();
     SpiceFeature& spice();
     WokwiFeature& wokwi();
+    ProfileFeature& profiling();
     AsmFeature& assembly();
     MutationFeature& mutation();
     KicadFeature& kicad();
@@ -3512,7 +3440,6 @@ private:
     // the report in front, else of the last FPGA build.
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
-    std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
     bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)

@@ -41,6 +41,7 @@
 // posts to main_queue().
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -93,6 +94,7 @@ struct GitCommit;
 struct GitBranch;
 struct GitStash;
 struct LspServer;  // (lsp.hpp)
+class UiPaint;    // (uipaint.hpp)
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -103,6 +105,12 @@ struct ResultHit {
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
     u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
+};
+
+// Where a split is in the window, in pixels: its left and right, the top
+// of its text (below its tabs) and its bottom.
+struct SplitBox {
+    int x0 = 0, text_y = 0, x1 = 0, y1 = 0;
 };
 
 // What the status bar says of the repository (appgit.cpp).
@@ -1019,6 +1027,44 @@ public:
     // The file in front at a line and a byte of it (from 0), the line in the
     // middle of the view.
     virtual void place_shown(u64 line, u64 col) = 0;
+    // Where a split is in the window, in pixels: its left and right, the top of
+    // its text (below its tabs) and its bottom.
+    virtual SplitBox split_box(Pane* split) = 0;
+    // Each split that shows a tab, with the tab in front of it.
+    virtual std::vector<std::pair<Pane*, Doc*>> front_splits() = 0;
+    // What draws in pixels over the cells (null: nothing yet, before the font).
+    // Before drawing, ok() says whether it can.
+    virtual UiPaint* painter() = 0;
+    // Where the mouse is now, in window coordinates.
+    virtual void mouse_at(float* x, float* y) = 0;
+    // What the panel's Profile tab shows may have changed (it is drawn again).
+    virtual void profile_changed() = 0;
+    // Every split's text drawn again from the start (what is drawn in it changed).
+    virtual void views_stale() = 0;
+    // The folder worked in changed: what Debug ran in the last one forgotten.
+    virtual void debug_forget(const std::string& was, const std::string& now) = 0;
+    // init.lua's blit.gpu.engines[host] ("here": this machine).
+    virtual std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host) = 0;
+    // The panel shown (opened if it is closed) at its Profile tab.
+    virtual void panel_show_profile() = 0;
+    // A causal profile (Coz's) opened in its tab.
+    virtual void coz_open(const std::string& path) = 0;
+    // A dialog box saying `what` (level: 0 information, 1 a warning, 2 an
+    // error; a scripted run writes it to stderr instead).
+    virtual void tell(int level, const std::string& what) = 0;
+    // The system told a long job is done (a notification, if blit is behind
+    // another window and the job took longer than the settings' least; `doc`:
+    // the tab it brings to the front when clicked, started_ns: when it began).
+    virtual void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) = 0;
+    // The keyboard given to the split a file or a view opened now goes to: the
+    // one in front, unless that is the terminals' (then the one it was opened
+    // from, above it).
+    virtual void keys_to_open_target() = 0;
+    // The view in front scrolled (its target) to have a line (from 0) a third of
+    // the way down, as a function gone to is shown.
+    virtual void scroll_line_third(u64 line) = 0;
+    // The row chosen in the box at the top taken, as Return takes it.
+    virtual void find_accept() = 0;
 
     // Each split's tabs, in turn, with the split they are in.
     virtual void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) = 0;

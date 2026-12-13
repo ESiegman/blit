@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptest.hpp"
 #include "appprojbox.hpp"
@@ -359,7 +360,7 @@ bool App::init(std::string* err) {
     bool file_ok = true;
     std::jthread loader;
     remote_start();  // (a file on another machine is opened once the window is up)
-    prof_start();
+    profiling().prof_start();
     debug_create();
     build_create();
     testing().create();
@@ -1069,7 +1070,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
-    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
+    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
@@ -2065,8 +2066,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
     splits_layout(w, h, fd);
     if (first) start_layout(fd);
-    prof_layout(fd);  // (a profile's tab, over its pane's text area)
-    trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
+    profiling().prof_layout(fd);  // (a profile's tab, over its pane's text area)
+    profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
@@ -2111,7 +2112,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     }
     spelling().marks(fd);    // words not known, underlined
     if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
-    prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
+    profiling().prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
@@ -2582,8 +2583,8 @@ void App::handle_event(const SDL_Event& e) {
                 if (start_mouse_down(e.button)) break;
                 if (build_mouse_down(e.button)) break;  // the Run button
             }
-            if (prof_mouse_down(e.button)) break;  // a profile's tab
-            if (trace_mouse_down(e.button)) break;  // a trace's
+            if (profiling().prof_mouse_down(e.button)) break;  // a profile's tab
+            if (profiling().trace_mouse_down(e.button)) break;  // a trace's
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
             if (pdf_mouse_down(e.button)) break;    // a PDF's
@@ -2602,7 +2603,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             splits_mouse_up(e.button);  // lets go of whatever was being carried
-            prof_mouse_up();  // a stretch of a profile's timeline
+            profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
             tabs_mouse_up();
             term_mouse_up();
@@ -2635,7 +2636,7 @@ void App::handle_event(const SDL_Event& e) {
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || (chrome_here() && (panel_mouse_motion(e.motion) || start_mouse_motion(e.motion))) ||
-                 prof_mouse_motion(e.motion)))
+                 profiling().prof_mouse_motion(e.motion)))
                 break;
             on_mouse_motion(e.motion);
             break;
@@ -2793,7 +2794,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProfile)) {  // a recording of a program has news (or has run a while longer)
-                prof_sync();
+                profiling().prof_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTerm)) {  // a terminal's program has written something, or ended
@@ -3000,8 +3001,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
-        if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
-        if (trace_key(k)) return;  // a trace's (apptrace.cpp)
+        if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
+        if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
@@ -3303,8 +3304,8 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
     if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
     if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
-    if (prof_wheel(w)) return;   // or over a profile's tab
-    if (trace_wheel(w)) return;  // or a trace's
+    if (profiling().prof_wheel(w)) return;   // or over a profile's tab
+    if (profiling().trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
     if (pdf_wheel(w)) return;    // or a PDF's
@@ -3594,7 +3595,7 @@ std::vector<std::string> App::busy_now() const {
     add(!git_->idle() || git_due_ns_ != 0, "git");
     add(feature_busy("python"), "python");
     add(project_busy(), "project");
-    add(prof_busy(), "profile");
+    add(feature_busy("profile"), "profile");
     add(feature_busy("design there"), "design there");
     add(man_busy(), "man page");
     add(feature_busy("probes"), "probes");

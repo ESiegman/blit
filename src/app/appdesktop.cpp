@@ -379,6 +379,7 @@ std::string first_line(std::vector<std::string> argv) {
     return out;
 }
 
+#if defined(__linux__)
 // A key as GTK writes it ("<Control><Alt>Left", "<Primary>period"), as
 // SDL's key and mods; false for one this cannot say.
 bool gtk_chord(std::string_view s, SDL_Keycode* key, SDL_Keymod* mod) {
@@ -405,6 +406,7 @@ bool gtk_chord(std::string_view s, SDL_Keycode* key, SDL_Keymod* mod) {
     *mod = static_cast<SDL_Keymod>(m);
     return *key != 0;
 }
+#endif
 
 // Whether the desktop asks for less motion: 1 yes, 0 no. $BLIT_REDUCE_MOTION
 // (1 or 0) says so in its place (the tests).

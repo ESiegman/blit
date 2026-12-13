@@ -118,6 +118,7 @@
 #include "appcpp.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
+#include "appprofile.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -364,7 +365,7 @@ struct App::Lent final : AppCore {
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs_open(title, std::move(markdown), url); }
     void open_waves(const std::string& path) override { app.wave_open(path); }
-    void open_trace(const std::string& path) override { app.trace_open(path); }
+    void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
     Doc* view_open(u64* id, const char* title) override { return app.debug_tab(*id, title); }
@@ -671,7 +672,7 @@ struct App::Lent final : AppCore {
     bool build_wait() override { return app.build_wait(); }
     void build_read(const std::string& path) override { app.build_read(path); }
     void open_table_file(const std::string& path) override { app.table_open(path); }
-    void take_profile(std::shared_ptr<Profile> p) override { app.prof_take_profile(std::move(p)); }
+    void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
     void save_in_pane_of(const Doc* d) override {
@@ -981,7 +982,7 @@ struct App::Lent final : AppCore {
             app.pane_ = keep;
         }
     }
-    const Profile* profile_shown() override { return app.prof_shown(); }
+    const Profile* profile_shown() override { return app.profiling().prof_shown(); }
     bool vim_at_rest() override {const Vim::Mode m = app.vim_->mode();
         return !(m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || app.vim_->visual() || app.vim_->awaiting_char() || !app.vim_->showcmd().empty());
     }
@@ -996,6 +997,36 @@ struct App::Lent final : AppCore {
     std::string script_gpu_insn(const std::string& mnemonic) override { return app.script_gpu_insn(mnemonic); }
     void cmake_server_args(LspServer* s) override { app.cmake().server_args(s); }
     void place_shown(u64 line, u64 col) override { app.show_place(line, col); }
+    SplitBox split_box(Pane* split) override { return SplitBox{split->x0, split->text_y, split->x1, split->y1}; }
+    std::vector<std::pair<Pane*, Doc*>> front_splits() override {
+        std::vector<std::pair<Pane*, Doc*>> out;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc) out.emplace_back(p.get(), p->doc);
+        return out;
+    }
+    UiPaint* painter() override { return app.ui_; }
+    void mouse_at(float* x, float* y) override { *x = app.mouse_x_, *y = app.mouse_y_; }
+    void profile_changed() override { ++app.prof_gen_; }
+    void views_stale() override {
+        for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
+    }
+    void debug_forget(const std::string& was, const std::string& now) override { app.dbg().debug_forget(was, now); }
+    std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host) override { return app.script_gpu_engines(host); }
+    void panel_show_profile() override {
+        if (!app.panel_px()) app.panel_toggle();
+        app.panel_show_profile();
+    }
+    void coz_open(const std::string& path) override { app.coz().open(path); }
+    void tell(int level, const std::string& what) override { app.tell(level >= 2 ? SDL_MESSAGEBOX_ERROR : level == 1 ? SDL_MESSAGEBOX_WARNING : SDL_MESSAGEBOX_INFORMATION, what.c_str()); }
+    void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) override { app.job_notify(title, body, doc, started_ns); }
+    void keys_to_open_target() override {
+        if (Pane* to = app.open_target(); to != app.pane_) app.focus_pane(to);
+    }
+    void find_accept() override { app.find_accept(); }
+    void scroll_line_third(u64 line) override {
+        const double cell = app.text_ch();
+        app.pane_->target_y = std::clamp(static_cast<double>(line) * cell - (app.view_h() - cell) / 3, 0.0, std::max(app.max_scroll_y(), 0.0));
+    }
     void each_tab(const std::function<void(Doc& d, bool in_front)>& each) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& d : p->docs) each(*d, p->doc == d.get());
@@ -1010,6 +1041,7 @@ struct App::Features {
     UlpFeature ulp{core};
     SpiceFeature spice{core};
     WokwiFeature wokwi{core};
+    ProfileFeature profiling{core};
     AsmFeature assembly{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
@@ -1130,6 +1162,7 @@ App::Features& App::features() {
 UlpFeature& App::ulp() { return features().ulp; }
 SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
+ProfileFeature& App::profiling() { return features().profiling; }
 AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
@@ -1259,6 +1292,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();
+    if (which == "profile") return features_->profiling.prof_busy();
     return false;
 }
 

@@ -1,0 +1,97 @@
+#pragma once
+// "Record a profile", the Profile tab, profiles opened and compared, and
+// traces (appprofile.cpp, apptrace.cpp): a feature of its own, through
+// AppCore.
+#include <SDL3/SDL_events.h>
+
+#include "appcore.hpp"
+#include "frame.hpp"
+
+namespace blit {
+
+struct ProfileFunc;  // (profile.hpp)
+
+class ProfileFeature {
+public:
+    explicit ProfileFeature(AppCore& core) : core_(core) {}
+    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
+    void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
+    std::string prof_target() const;
+    void prof_start();
+    void prof_record(bool built = false);  // (built: the folder's build first has been done)
+    void prof_stop();
+    void prof_sync();
+    void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
+    bool prof_gpu_known() const;     // (that, for the tests: known now)
+    void prof_kind_default();         // the kind to record, as whether it has the GPU's code says
+    std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
+    void prof_take_profile(std::shared_ptr<struct Profile> p);
+    void prof_open_pick();  // "Open a profile…"
+    void prof_attach_pick();  // "Attach the profiler to a running program…"
+    void prof_attach(i64 pid, const std::string& name);
+    void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
+    void prof_insns();  // "Show the profiled function's instructions by cost" (I)
+    void prof_compare_pick();
+    void prof_mouse_up();
+    void prof_set_stretch(double t0, double t1);
+    bool prof_pick(const std::string& section, u32 n);
+    void prof_panel_draw(struct TextBox& box, bool focused);
+    void prof_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
+    bool prof_panel_key(const SDL_KeyboardEvent& k);
+    void prof_layout(FrameDesc& fd);
+    void prof_marks(FrameDesc& fd);
+    bool prof_mouse_down(const SDL_MouseButtonEvent& b);
+    bool prof_mouse_motion(const SDL_MouseMotionEvent& m);
+    bool prof_wheel(const SDL_MouseWheelEvent& w);
+    bool prof_key(const SDL_KeyboardEvent& k);
+    void prof_set(const std::string& what, const std::string& value);
+    bool prof_busy() const;
+    std::string prof_dump();
+    std::string prof_note(bool sum = false);  // (the profile in front's note: what its heading warns of)
+    std::string prof_levels();  // (its flame graph's levels in view, of how many)
+    void cpu_topology();  // "Show the CPU topology"
+    void prof_openmp();   // "Show the profile's OpenMP regions"
+    void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)"
+    const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
+    void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
+    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
+    void trace_pick();
+    void trace_open(const std::string& path);
+    void trace_memory();
+    bool trace_loading() const;
+    void trace_layout(FrameDesc& fd);
+    bool trace_key(const SDL_KeyboardEvent& k);
+    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_wheel(const SDL_MouseWheelEvent& w);
+    std::string trace_dump(const std::string& what);
+    void prof_toggle_labels();
+
+private:
+    struct ProfUi;
+    void prof_open(std::shared_ptr<Profile> p);
+    std::string prof_kept_folder() const;
+    void prof_list_kept();
+    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
+    void prof_keep(const std::shared_ptr<Profile>& p);
+    void prof_open_kept(const std::string& path);
+    void prof_thread(struct ProfView& v, int i);
+    void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
+    void prof_narrow(struct ProfView& v);
+    void prof_view_init(struct ProfView& v);
+    void prof_flip(struct ProfView& v);
+    void prof_relations(struct ProfView& v);
+    void prof_do(u32 row);
+    bool prof_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col);
+    void prof_go_to(const Profile& p, u32 func);
+    u64 prof_definition(const Doc& d, const ProfileFunc& f) const;
+    void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
+    void trace_go_source(struct TraceTab& t);
+    void trace_range_profile(struct TraceTab& t);
+    bool trace_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col);
+    AppCore& core_;
+    std::shared_ptr<struct TraceUi> traceui_;
+    std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
+};
+
+}  // namespace blit

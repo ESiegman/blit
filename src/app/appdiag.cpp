@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apppython.hpp"
 #include "appfpgaresults.hpp"
@@ -688,7 +689,7 @@ std::vector<App::JobItem> App::jobs_list() {
     std::vector<JobItem> out;
     if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
     if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
-    if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
+    if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
     if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
         out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {

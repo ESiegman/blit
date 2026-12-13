@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appprofile.hpp"
 #include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
@@ -101,9 +102,9 @@ struct App::BuildUi final : Builds::Host {
         const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
         const std::string name = t.system == "CMake" && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target)
         app.dbg().debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
-        app.prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
+        app.profiling().prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
     }
-    void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
+    void folder_left(const std::string& was, const std::string& now) override { app.profiling().folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flash_ended(doc, ok, kind); }
