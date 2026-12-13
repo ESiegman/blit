@@ -59,6 +59,7 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class FpgaResultsFeature;
 class IocFeature;
 class SizeFeature;
 class ContainersFeature;
@@ -3044,6 +3045,7 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     SizeFeature& size_view();
     ContainersFeature& container_tabs();
@@ -4388,8 +4390,6 @@ private:
     // reports and output read as it ends, on a worker; in words on its
     // task's row, and "Show the run's results" as a page of the Docs tab,
     // each set against the task's run before (kept in blit's cache).
-    struct FpgaUi;
-    std::shared_ptr<FpgaUi> fpgaui_;  // (made the first time)
     // The Tcl console (apptcl.cpp, tclsession.hpp): a tool's Tcl shell kept
     // running in the project's folder, and its tab.
     struct TclUi;
@@ -4451,24 +4451,6 @@ private:
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
-    struct TimingUi;
-    std::shared_ptr<TimingUi> timingui_;
-    void timing_show();
-    void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
-    void timing_run_ended();
-    void timing_fill(i64 line);
-    bool timing_doc(const Doc& d) const;
-    void timing_go(i32 path, i32 hop);
-    void timing_waves(i32 path, i32 hop);
-    void timing_schematic(i32 path, i32 hop);
-    bool timing_key(const SDL_KeyboardEvent& k);
-    std::string timing_dump();
-    bool fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
-    void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
-    void fpga_sync();
-    void fpga_show_results();
-    void fpga_picture(bool routed);
-    bool fpga_busy() const;
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed

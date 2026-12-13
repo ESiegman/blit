@@ -28,6 +28,7 @@
 #include <map>
 
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
@@ -360,7 +361,7 @@ void App::tcl_reports_taken(const std::string& cmd, const std::string& output) {
     TclUi& u = *tclui_;
     bool timed = false;
     if (std::vector<TimingPath> paths = timing_paths(output); !paths.empty()) {
-        timing_set(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir, false);
+        fpga_runs().timing_set(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir, false);
         u.lines.push_back({"(its paths in the Timing tab)", 4, {}, {}});
         timed = true;
     }
@@ -375,7 +376,7 @@ void App::tcl_reports_taken(const std::string& cmd, const std::string& output) {
         std::string text;
         if (!timed && f.find("timing") != std::string::npos && fs_read(f, &text, 64u << 20))
             if (std::vector<TimingPath> paths = timing_paths(text); !paths.empty()) {
-                timing_set(std::move(paths), rel, u.dir, false);
+                fpga_runs().timing_set(std::move(paths), rel, u.dir, false);
                 timed = true;
                 u.lines.push_back({"wrote " + rel + " (its paths in the Timing tab)", 4, f, "file"});
                 continue;

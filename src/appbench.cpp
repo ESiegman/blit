@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
@@ -2198,9 +2199,9 @@ void App::run_script(const char* script) {
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
-            std::fprintf(stderr, "%s\n", timing_dump().c_str());
+            std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
-            settle_until([&] { return !fpga_busy(); }, 20'000);
+            settle_until([&] { return !fpga_runs().busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
             settle_until([&] { return !sim_runs().busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels

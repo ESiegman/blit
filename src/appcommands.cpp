@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
@@ -1138,8 +1139,8 @@ void App::commands_create() {
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
-    own("Show the run's results", {}, [this] { fpga_show_results(); });
-    own("Show the timing paths", {}, [this] { timing_show(); });
+    own("Show the run's results", {}, [this] { fpga_runs().show_results(); });
+    own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); });
     own("Show the pins", {}, [this] { pins_show(); });
     own("Show the ILA", {}, [this] { ila().show(); });
     own("Show the VIO probes", {}, [this] { ila().show(true); });
@@ -1148,8 +1149,8 @@ void App::commands_create() {
     own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); });
     own("Show the HLS report", {}, [this] { hls().show(); });
     own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
-    own("Show the placed design", {}, [this] { fpga_picture(false); });
-    own("Show the routed design", {}, [this] { fpga_picture(true); });
+    own("Show the placed design", {}, [this] { fpga_runs().picture(false); });
+    own("Show the routed design", {}, [this] { fpga_runs().picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
     own("Open the MATLAB command window", {}, [this] { matlab_console(); });

@@ -486,6 +486,23 @@ public:
     virtual Doc* new_doc_behind(const std::function<void(Doc&)>& fill) = 0;
     // What the tabs drawn by classes of their own are drawn with (look.hpp).
     virtual TabLooks tab_looks() = 0;
+    // The Run button's task's name; a build's results said beside its
+    // terminal tab's title (`doc`: the tab).
+    virtual std::string build_chosen() = 0;
+    virtual void build_results(u64 doc, const std::string& words) = 0;
+    // A page of Markdown open in a tab made again (unfocused; not opened if it
+    // is not open).
+    virtual void docs_replace(const std::string& title, std::string markdown) = 0;
+    // A tab of a picture (a file, or one made) titled `title`, brought to
+    // the front if one so titled is open.
+    virtual void picture_tab(const std::string& title, const std::string& picture) = 0;
+    // Whether the HDL design is another machine's, still to come (`then`
+    // run once it has); a signal of a module added to the waves; the schematic
+    // opened (fsm: its state machines; cone: the gates back from that cell or
+    // net).
+    virtual bool hdl_wait_far(std::function<void()> then) = 0;
+    virtual void hdl_wave_add(const std::string& module, const std::string& name) = 0;
+    virtual void schematic_open(bool fsm, std::string cone) = 0;
 
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.

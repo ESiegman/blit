@@ -13,10 +13,12 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appfpgaresults.hpp"
+#include "doc.hpp"
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -118,7 +120,7 @@ FpgaRead read_results(const FpgaLook& l) {
 
 }  // namespace
 
-struct App::FpgaUi {
+struct FpgaResultsFeature::FpgaUi {
     std::mutex mu;
     std::condition_variable_any cv;
     std::deque<FpgaLook> looks;  // (mu)
@@ -175,7 +177,7 @@ struct App::FpgaUi {
 
 // An FPGA build has ended (build_ended): read once what its terminal says
 // can be taken (fpga_sync, on the loop's next turn).
-void App::fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings) {
+void FpgaResultsFeature::ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings) {
     if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
     FpgaLook l;
     l.term = term, l.key = key, l.name = name, l.dir = dir, l.started = started, l.errors = errors, l.warnings = warnings;
@@ -184,11 +186,11 @@ void App::fpga_ended(u64 term, const std::string& key, const std::string& name, 
 }
 
 // The runs that ended handed to the worker with their output; what it read put on their rows.
-void App::fpga_sync() {
+void FpgaResultsFeature::sync() {
     if (!fpgaui_) return;
     for (FpgaLook& l : std::exchange(fpgaui_->ended, {})) {
         TermLines lines;
-        if (const Doc* d = find_doc(l.term); d && d->term && term_lines(*d, &lines)) l.output = std::move(lines.text);
+        if (const Doc* d = core_.find_doc(l.term); d && d->term && core_.term_lines(*d, &lines)) l.output = std::move(lines.text);
         fpgaui_->ask(std::move(l));
     }
     std::vector<FpgaRead> got;
@@ -205,8 +207,8 @@ void App::fpga_sync() {
             fpgaui_->last = r.key;
         }
         if (r.words.empty()) continue;
-        build_results(r.term, r.words);
-        docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
+        core_.build_results(r.term, r.words);
+        core_.docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
         if (!r.paths.empty()) {
@@ -216,9 +218,9 @@ void App::fpga_sync() {
     }
 }
 
-bool App::fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const {
+bool FpgaResultsFeature::last_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const {
     if (!fpgaui_) return false;
-    auto it = fpgaui_->paths.find(build_chosen());
+    auto it = fpgaui_->paths.find(core_.build_chosen());
     if (it == fpgaui_->paths.end()) it = fpgaui_->paths.find(fpgaui_->last);
     if (it == fpgaui_->paths.end()) return false;
     *paths = it->second.paths, *name = it->second.name, *dir = it->second.dir;
@@ -226,16 +228,16 @@ bool App::fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::str
 }
 
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.
-void App::fpga_show_results() {
+void FpgaResultsFeature::show_results() {
     if (fpgaui_) {
-        auto it = fpgaui_->pages.find(build_chosen());
+        auto it = fpgaui_->pages.find(core_.build_chosen());
         if (it == fpgaui_->pages.end()) it = fpgaui_->pages.find(fpgaui_->last);
-        if (it != fpgaui_->pages.end()) return docs_open("Results: " + it->second.first, it->second.second);
+        if (it != fpgaui_->pages.end()) return core_.open_page("Results: " + it->second.first, it->second.second);
     }
     // (None blit ran: the reports a build left in the project, by make in
     // a terminal or a source at the Tcl console: build/'s, else a Vivado
     // project's runs', the newest of each kind.)
-    const std::string root = build_root();
+    const std::string root = core_.build_root();
     if (!root.empty() && !is_remote(root)) {
         std::vector<SimDump> found = files_written_here(root, 0, fpga_results_file);
         std::erase_if(found, [](const SimDump& f) { return !(f.path.ends_with(".rpt") || f.path.ends_with(".twr") || f.path.ends_with(".mrp")) || f.path.find("/.") != std::string::npos; });
@@ -248,41 +250,29 @@ void App::fpga_show_results() {
         if (!r.empty()) {
             r.when = found.front().when;
             const std::string name = root.substr(root.rfind('/') + 1);
-            return docs_open("Results: " + name, fpga_results_markdown(r, nullptr, "Results: " + name + " (from the reports in the project)"));
+            return core_.open_page("Results: " + name, fpga_results_markdown(r, nullptr, "Results: " + name + " (from the reports in the project)"));
         }
     }
-    notify("No FPGA build's results yet: run its synthesis or place and route", 1);
+    core_.notify("No FPGA build's results yet: run its synthesis or place and route", 1);
 }
 
 // "Show the placed design", "Show the routed design": nextpnr's picture of
 // it from the Run button's task's last run (else the last FPGA build's), in
 // a tab of its own (drawn again as the next run writes it).
-void App::fpga_picture(bool routed) {
+void FpgaResultsFeature::picture(bool routed) {
     const FpgaUi::Pictures* p = nullptr;
     if (fpgaui_) {
-        auto it = fpgaui_->pictures.find(build_chosen());
+        auto it = fpgaui_->pictures.find(core_.build_chosen());
         if (it == fpgaui_->pictures.end() || (routed ? it->second.routed : it->second.placed).empty()) it = fpgaui_->pictures.find(fpgaui_->last);
         if (it != fpgaui_->pictures.end() && !(routed ? it->second.routed : it->second.placed).empty()) p = &it->second;
     }
-    if (!p) return notify(routed ? "No routed design yet: run nextpnr with --routed-svg FILE" : "No placed design yet: run nextpnr with --placed-svg FILE", 1);
+    if (!p) return core_.notify(routed ? "No routed design yet: run nextpnr with --routed-svg FILE" : "No placed design yet: run nextpnr with --placed-svg FILE", 1);
     const std::string& path = routed ? p->routed : p->placed;
     const std::string title = (routed ? "Routed: " : "Placed: ") + p->name;
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        for (size_t i = 0; i < pane->docs.size(); ++i)
-            if (pane->docs[i]->image && pane->docs[i]->title == title) {
-                focus_pane(pane.get());
-                tab_show(i);
-                return;
-            }
-    Doc* d = add_doc(pane_->tab + 1);
-    d->title = title;
-    d->read_only = true;
-    d->image = picture_view(path);
-    tab_show(pane_->tab + 1);
-    dirty_ = true;
+    core_.picture_tab(title, path);
 }
 
-bool App::fpga_busy() const {
+bool FpgaResultsFeature::busy() const {
     if (!fpgaui_) return false;
     if (!fpgaui_->ended.empty()) return true;
     std::lock_guard lock(fpgaui_->mu);

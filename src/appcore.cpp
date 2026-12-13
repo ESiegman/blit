@@ -84,6 +84,7 @@
 #include "appcontainers.hpp"
 #include "appsize.hpp"
 #include "appioc.hpp"
+#include "appfpgaresults.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -472,6 +473,27 @@ struct App::Lent final : AppCore {
         return p;
     }
     TabLooks tab_looks() override { return app.tab_looks(); }
+    std::string build_chosen() override { return app.build_chosen(); }
+    void build_results(u64 doc, const std::string& words) override { app.build_results(doc, words); }
+    void docs_replace(const std::string& title, std::string markdown) override { app.docs_replace(title, std::move(markdown)); }
+    void picture_tab(const std::string& title, const std::string& picture) override {
+        for (const std::unique_ptr<Pane>& pane : app.panes_)
+            for (size_t i = 0; i < pane->docs.size(); ++i)
+                if (pane->docs[i]->image && pane->docs[i]->title == title) {
+                    app.focus_pane(pane.get());
+                    app.tab_show(i);
+                    return;
+                }
+        Doc* d = app.add_doc(app.pane_->tab + 1);
+        d->title = title;
+        d->read_only = true;
+        d->image = app.picture_view(picture);
+        app.tab_show(app.pane_->tab + 1);
+        app.dirty_ = true;
+    }
+    bool hdl_wait_far(std::function<void()> then) override { return app.hdl_wait_far(std::move(then)); }
+    void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl_wave_add(module, name); }
+    void schematic_open(bool fsm, std::string cone) override { app.schematic_open(fsm, std::move(cone)); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
             std::function<void()> then = work(stop);
@@ -490,6 +512,7 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    FpgaResultsFeature fpga_runs{core};
     IocFeature cubemx{core};
     SizeFeature size_view{core};
     ContainersFeature container_tabs{core};
@@ -581,6 +604,7 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 SizeFeature& App::size_view() { return features().size_view; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
@@ -672,6 +696,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "json") return features_->json_trees.busy();
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "sizes") return features_->size_view.busy();
+    if (which == "fpga") return features_->fpga_runs.busy();
     return false;
 }
 

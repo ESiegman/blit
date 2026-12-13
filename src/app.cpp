@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
@@ -2826,7 +2827,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
-                fpga_sync();
+                fpga_runs().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
@@ -2987,7 +2988,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
-        if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
+        if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
@@ -3561,7 +3562,7 @@ std::vector<std::string> App::busy_now() const {
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
-    add(fpga_busy(), "fpga results");
+    add(feature_busy("fpga"), "fpga results");
     add(tcl_busy(), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");

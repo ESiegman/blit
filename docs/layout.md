@@ -178,7 +178,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appforward.cpp`: Ports on another machine reached as ports here (forward.hpp)
 - `appfpgagen.cpp`: What blit writes into an FPGA design's sources for you
 - `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
-- `appfpgaresults.cpp`: What an FPGA build came to (native-fpga.md 6.2).
+- `appfpgaresults.cpp, appfpgaresults.hpp`: An FPGA build's results (appfpgaresults.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
 - `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled

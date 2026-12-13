@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "appslurm.hpp"
 #include "appsim.hpp"
 #include "appfuzz.hpp"
@@ -112,7 +113,7 @@ struct App::BuildUi final : Builds::Host {
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) override { app.run_crashed(cmd, dir, how, started_at); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_runs().ended(doc, dir, cmd, started_at); }
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
-        app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
+        app.fpga_runs().ended(doc, key, name, dir, started_at, errors, warnings);
     }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.variants().bench_task_ended(doc, dir, cmd, name, started_at); }

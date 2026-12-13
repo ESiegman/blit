@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appfpgaresults.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -617,7 +618,7 @@ std::string App::remote_answer(const InstanceAsk& ask) {
         if (name == "waves") return wave_state_json(arg);
         if (name == "timing") {
             json::Writer w;
-            w.begin_object().member("ok", true).member("paths", timing_dump()).end_object();
+            w.begin_object().member("ok", true).member("paths", fpga_runs().timing_dump()).end_object();
             return w.out;
         }
         return failed("unknown query \"" + ask.query + "\" (state, network, problems, debug, fault, peripherals, live, waves, waves:TIME, timing)");
