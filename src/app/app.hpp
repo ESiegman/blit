@@ -155,6 +155,7 @@ class GitMoreFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
+class MachineFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1126,22 +1127,9 @@ private:
     // JSON as a tree (appjson.cpp).
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
-    // The Machine tab (appmachine.cpp).
-    struct MachineUi;
-    std::shared_ptr<MachineUi> machine_ui_;
-    std::string machine_killed_;  // (the tests: the last K's pid and signal)
-    void machine_choose();
-    void machine_open(const std::string& host);
-    bool machine_busy() const;
-    void machine_done();
-    void machine_fill(Doc& d);
-    void machine_marks(FrameDesc& fd);  // (each frame) the Machine tab's meters and strips, painted over their cells
+    // Bars and sparklines of block characters, painted as the Machine tab paints its meters (app.cpp).
     void glyph_marks(FrameDesc& fd);    // (each frame) bars and sparklines of block characters in blit's own reports, painted over their cells
     void glyph_line(std::string_view text, int x0, int y, int cw, int ch);  // (one line's, from the left of its column 0)
-    bool machine_key(const SDL_KeyboardEvent& k);
-    void machine_shown();
-    std::string machine_dump(const std::string& arg);
-    void machine_wait(u64 n);
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     // LaTeX and Typst (apptex.cpp).
@@ -2687,6 +2675,7 @@ private:
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();
+    MachineFeature& machine();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

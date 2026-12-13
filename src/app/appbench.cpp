@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
@@ -2014,9 +2015,9 @@ void App::run_script(const char* script) {
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
-            machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
+            machine().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
-            std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", machine().dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name

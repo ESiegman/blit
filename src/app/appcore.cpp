@@ -3,6 +3,7 @@
 // together the first time one is asked for.
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
@@ -818,6 +819,13 @@ struct App::Lent final : AppCore {
         app.toast_room();
         app.dirty_ = true;
     }
+    void each_tab(const std::function<void(Doc& d, bool in_front)>& each) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) each(*d, p->doc == d.get());
+    }
+    std::string gpu_choice_root() override { return app.gpu_choice_root(); }
+    std::string gpu_devices_chosen() override { return app.gpu_devices_chosen(); }
+    void gpu_devices_set(const std::string& root, std::string ids) override { app.gpu_devices_set(root, std::move(ids)); }
 };
 
 struct App::Features {
@@ -923,6 +931,7 @@ struct App::Features {
     WorksetFeature workset{core};
     UpdateFeature updates{core};
     InstallFeature installs{core};
+    MachineFeature machine{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1034,6 +1043,7 @@ GitMoreFeature& App::git_more() { return features().git_more; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
+MachineFeature& App::machine() { return features().machine; }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
@@ -1055,6 +1065,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "design there") return features_->hdl.hdl_far_busy();
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
+    if (which == "machine") return features_->machine.busy();
     return false;
 }
 

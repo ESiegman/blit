@@ -2,6 +2,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
@@ -51,6 +52,7 @@
 #include "appble.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
+#include "debugger.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -70,6 +72,7 @@
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "datafile.hpp"
+#include "uipaint.hpp"
 #include "vim.hpp"
 #include "wavetabs.hpp"
 
@@ -2064,7 +2067,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
-    machine_marks(fd);  // (and a Machine tab's meters)
+    if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -3013,7 +3016,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
-        if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
+        if (machine().key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
@@ -3617,5 +3620,176 @@ std::vector<std::string> App::busy_now() const {
 // What this blit is (appupdate.cpp, where the version is known).
 std::string App::version() { return UpdateFeature::version(); }
 std::string App::build_line() { return UpdateFeature::build_line(); }
+
+// Bars and sparklines written in block characters, in a text blit wrote
+// itself (a tab of the debugger's or the timing report's, read only; a report
+// written to the cache and opened: the top-down shares, OpenMP's threads):
+// drawn over their cells as the Machine tab's meters are. A bar is █ cells and
+// an eighth (▏ to ▉) at its end, then its track (·), or what is stacked after
+// it (░: the rest of a whole, as an OpenMP thread's waiting); a sparkline is
+// three or more of ▁ to █ with heights that differ.
+void App::glyph_marks(FrameDesc& fd) {
+    if (!ui_ || !ui_->ok()) return;
+    UiPaint& ui = *ui_;
+    static const std::string cache = cache_dir();
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        const TextView& v = fd.views[vi];
+        Doc* d = find_doc(v.grid.doc);
+        if (!d || d->machine || d->drawn_over() || d->loading) continue;
+        // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
+        for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
+            if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;
+            const i64 r0 = v.grid.row_of(n.line);
+            if (r0 < 0) continue;
+            u32 r = static_cast<u32>(r0);
+            while (v.grid.row_cols && r + 1 < v.grid.rows && v.grid.line_at(r + 1) == n.line) ++r;
+            const u32 at = v.grid.col_at(r);
+            const u32 width = width_of(n.text);
+            if (n.col < at || n.col + width > at + v.grid.cols) continue;  // (moved back to be read, or cut: left as it is)
+            const Font& f = v.font ? *v.font : *font_;
+            const int cw = f.cell_w(), ch = f.cell_h();
+            ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
+            glyph_line(n.text, v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead + n.col - at) * cw, v.y - static_cast<int>(v.origin[1]) + static_cast<int>(r) * ch, cw, ch);
+            ui.unclip();
+        }
+        if (!d->read_only && (cache.empty() || !d->ed.path.starts_with(cache))) continue;
+        const Font& f = v.font ? *v.font : *font_;
+        const int cw = f.cell_w(), ch = f.cell_h();
+        const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw - static_cast<int>(v.grid.first_col) * cw;
+        const int y0 = v.y - static_cast<int>(v.origin[1]);
+        const Buffer& buf = d->ed.buf;
+        bool clipped = false;
+        for (u32 r = 0; r < v.grid.rows; ++r) {
+            const u64 line = v.grid.line_at(r);
+            if (line == ~0ull || line >= buf.line_count()) continue;
+            if (v.grid.row_cols && v.grid.row_cols[r] != v.grid.first_col) continue;  // (a wrapped line's later rows: left as they are)
+            const u64 a = buf.line_start(line), e = d->ed.line_end(line);
+            if (e - a > 4096) continue;
+            const std::string text = buf.text(a, e - a);
+            if (text.find("\xE2\x96") == std::string::npos) continue;
+            if (!clipped) ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h), clipped = true;
+            glyph_line(text, x0, y0 + static_cast<int>(r) * ch, cw, ch);
+        }
+        if (clipped) ui.unclip();
+    }
+}
+
+// A line's bars and sparklines of block characters, drawn over its cells
+// (glyph_marks; a Markdown preview's rows too): x0 the left of its column 0.
+void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
+    if (!ui_ || !ui_->ok() || text.find("\xE2\x96") == std::string_view::npos) return;
+    UiPaint& ui = *ui_;
+    const float* bg = theme_.bg;
+    const float* muted = theme_.palette[kInkMuted];
+    const float* accent = theme_.palette[kInkAccent];
+    const int px = std::max(1, static_cast<int>(std::lround(scale_)));
+    // Its characters, each with its column.
+    struct C {
+        u32 cp, col;
+    };
+    std::vector<C> cs;
+    u32 col = 0;
+    for (size_t k = 0; k < text.size();) {
+        const Decoded dc = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+        cs.push_back({dc.cp, col});
+        col += dc.cp == '\t' ? 4 : std::max<u32>(1, cp_width(dc.cp));
+        k += std::max<size_t>(1, dc.len);
+    }
+    auto lower = [](u32 c) { return c >= 0x2581 && c <= 0x2588; };
+    auto left = [](u32 c) { return c >= 0x2588 && c <= 0x258F; };  // (█, then ▉ 7/8 down to ▏ 1/8)
+    auto eighths_left = [](u32 c) { return c == 0x2588 ? 8u : 8u - (c - 0x2588); };
+    // A GPU wave's lanes ("Lanes of g/i: ████··██ ████████  lane 3 of 64"): a
+    // cell a lane, lit or not, eight to a group; a square each, the current
+    // lane ringed. A run that goes from · back to █ is lanes too, not a bar.
+    const bool lanes_line = text.starts_with("Lanes of ");
+    int lane_cur = -1;
+    if (const size_t at = text.find("  lane "); lanes_line && at != std::string_view::npos) lane_cur = std::atoi(std::string(text.substr(at + 7, 6)).c_str());
+    auto mask_end = [&](size_t k) {  // (the end of a run of █ and ·, groups a space apart; k itself if it is no mask)
+        size_t e = k;
+        bool off = false, back = false;
+        while (e < cs.size()) {
+            const u32 cp = cs[e].cp;
+            if (cp == 0x2588) back |= off, ++e;
+            else if (cp == 0xB7) off = true, ++e;
+            else if (cp == ' ' && e + 1 < cs.size() && (cs[e + 1].cp == 0x2588 || cs[e + 1].cp == 0xB7) && e > k) ++e;
+            else break;
+        }
+        while (e > k && cs[e - 1].cp == ' ') --e;
+        return lanes_line || back ? e : k;
+    };
+    int lane = 0;
+    for (size_t k = 0; k < cs.size();) {
+        const u32 c = cs[k].cp;
+        if (const size_t m = (c == 0x2588 || c == 0xB7) ? mask_end(k) : k; m > k + 1) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[m - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int side = std::max(3 * px, std::min(cw - 4 * px, ch / 2)), sy = y + (ch - side) / 2;
+            for (size_t q = k; q < m; ++q) {
+                if (cs[q].cp == ' ') continue;
+                const int sx = x0 + static_cast<int>(cs[q].col) * cw + (cw - side) / 2;
+                if (cs[q].cp == 0x2588) ui.rect(sx, sy, side, side, accent, static_cast<float>(px));
+                else ui.rect(sx, sy, side, side, muted, static_cast<float>(px), 0.28f);
+                if (lane == lane_cur) ui.frame(sx - 2 * px, sy - 2 * px, side + 4 * px, side + 4 * px, theme_.fg, bg, static_cast<float>(2 * px), px), ui.rect(sx, sy, side, side, cs[q].cp == 0x2588 ? accent : muted, static_cast<float>(px), cs[q].cp == 0x2588 ? 1.0f : 0.28f);
+                ++lane;
+            }
+            k = m;
+            continue;
+        }
+        // A sparkline: lower blocks, some not full.
+        size_t s = k;
+        bool part = false;
+        while (s < cs.size() && lower(cs[s].cp)) part |= cs[s].cp != 0x2588, ++s;
+        if (s - k >= 3 && part) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[s - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int base = y + ch - 2 * px, most = ch - 4 * px;
+            ui.rect(x, base, w, px, muted, 0, 0.3f);
+            int prev = -1;
+            for (size_t q = k; q < s; ++q) {
+                const int cx = x0 + static_cast<int>(cs[q].col) * cw;
+                const int hgt = std::max(px, static_cast<int>(std::lround(static_cast<float>(cs[q].cp - 0x2580) / 8.0f * static_cast<float>(most))));
+                ui.rect(cx, base - hgt, cw, hgt, accent, 0, 0.25f);
+                ui.rect(cx, base - hgt, cw, 2 * px, accent);
+                if (prev >= 0 && prev != hgt) ui.rect(cx, base - std::max(prev, hgt), 2 * px, std::abs(prev - hgt) + 2 * px, accent);
+                prev = hgt;
+            }
+            k = s;
+            continue;
+        }
+        // A bar: full blocks and an eighth, then its track or what is stacked after it.
+        if (!left(c)) {
+            ++k;
+            continue;
+        }
+        size_t b = k;
+        u32 eighths = 0;
+        while (b < cs.size() && cs[b].cp == 0x2588) eighths += 8, ++b;
+        if (b < cs.size() && left(cs[b].cp) && cs[b].cp != 0x2588) eighths += eighths_left(cs[b].cp), ++b;
+        size_t t = b, shade = 0;
+        while (t < cs.size() && cs[t].cp == 0x2591) ++t, ++shade;
+        while (t < cs.size() && cs[t].cp == 0xB7) ++t;
+        // (A progress bar between bars, tqdm's "|████      |": the spaces up to the closing one its track.)
+        if (t == b && k > 0 && cs[k - 1].cp == '|') {
+            size_t q = t;
+            while (q < cs.size() && cs[q].cp == ' ') ++q;
+            if (q < cs.size() && cs[q].cp == '|') t = q;
+        }
+        if (t - k < 2) {  // (one block alone: a glyph in words, not a bar)
+            k = t;
+            continue;
+        }
+        const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[t - 1].col + 1 - cs[k].col) * cw;
+        ui.rect(x, y, w, ch, bg);
+        const int bh = std::max(4 * px, ch * 2 / 5), by = y + (ch - bh) / 2;
+        const float rad = bh / 2.0f;
+        ui.rect(x, by, w, bh, muted, rad, 0.16f);
+        const int fill = static_cast<int>(std::lround(static_cast<float>(eighths) / 8.0f * static_cast<float>(cw)));
+        const int stacked = static_cast<int>(shade) * cw;
+        if (fill + stacked > 0) ui.rect(x, by, std::max(fill + stacked, bh), bh, muted, rad, 0.55f);  // (the stacked part, under the bar's own)
+        if (fill > 0) ui.rect(x, by, std::max(fill, bh), bh, accent, rad);
+        k = t;
+    }
+
+}
 
 }  // namespace blit

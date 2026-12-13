@@ -890,6 +890,18 @@ public:
     // A missing program offered in a message with Install on it (text: what it
     // says), or on the message that said it was missing already, if one did.
     virtual void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) = 0;
+
+    // Each split's tabs, in turn (in_front: the one its split shows).
+    virtual void each_tab(const std::function<void(Doc& d, bool in_front)>& each) = 0;
+
+
+    // The project's GPU choice (appgpukit.cpp): the folder it is kept for, the
+    // devices chosen ("": all), and a new choice kept.
+    virtual std::string gpu_choice_root() = 0;
+
+    virtual std::string gpu_devices_chosen() = 0;
+
+    virtual void gpu_devices_set(const std::string& root, std::string ids) = 0;
 };
 
 }  // namespace blit

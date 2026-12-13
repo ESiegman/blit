@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
@@ -887,7 +888,7 @@ void App::commands_create() {
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
     own("Show the containers", {}, [this] { container_tabs().open(); });
-    own("Show the machine", {}, [this] { machine_choose(); });
+    own("Show the machine", {}, [this] { machine().choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
