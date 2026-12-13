@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apppdf.hpp"
 #include "apptest.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
@@ -1066,7 +1067,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
-    if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
+    if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
@@ -1347,7 +1348,7 @@ bool App::save() {
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
-        tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
@@ -2069,7 +2070,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     term_layout(fd);  // (and a terminal's)
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
-    pdf_layout(fd);    // (and a PDF's)
+    pdfs().layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
@@ -2560,7 +2561,7 @@ void App::handle_event(const SDL_Event& e) {
             on_wheel(e.wheel);
             break;
         case SDL_EVENT_PINCH_UPDATE:
-            if (!image_pinch(e.pinch.scale) && !pdf_pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
+            if (!image_pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (e.button.button == SDL_BUTTON_LEFT) text_press_ = false;
@@ -2585,7 +2586,7 @@ void App::handle_event(const SDL_Event& e) {
             if (trace_mouse_down(e.button)) break;  // a trace's
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
-            if (pdf_mouse_down(e.button)) break;    // a PDF's
+            if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (table_mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
             if (term_mouse_down(e.button)) break;  // a terminal's
@@ -2606,7 +2607,7 @@ void App::handle_event(const SDL_Event& e) {
             tabs_mouse_up();
             term_mouse_up();
             image_mouse_up();
-            pdf_mouse_up();
+            pdfs().mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
@@ -2627,7 +2628,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
-            if (image_mouse_motion(e.motion) || pdf_mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
+            if (image_mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
@@ -2837,7 +2838,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPdf)) {  // a PDF has been read, or a page of one drawn
-                pdf_sync();
+                pdfs().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTable)) {  // a table has been read, or its rows ordered, found in or counted
@@ -2934,7 +2935,7 @@ void App::handle_event(const SDL_Event& e) {
 // Typed text into the document: Vim's, or typed as it is.
 void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
-    if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
+    if (pdfs().text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     if (matlab().console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
@@ -3029,7 +3030,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
-        if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
+        if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (table_key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
@@ -3306,7 +3307,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
-    if (pdf_wheel(w)) return;    // or a PDF's
+    if (pdfs().wheel(w)) return;    // or a PDF's
     if (table_wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (term_wheel(w)) return;   // or a terminal's
@@ -3580,7 +3581,7 @@ std::vector<std::string> App::busy_now() const {
     add(grammars_->busy(), "grammars");
     add(build_first_busy(), "build first");
     add(pictures_busy(), "pictures");
-    add(pdfs_busy(), "pdfs");
+    add(feature_busy("pdfs"), "pdfs");
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");

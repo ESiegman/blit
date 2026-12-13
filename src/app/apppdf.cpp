@@ -4,238 +4,226 @@
 // and the looks, the clipboard and the system's opener lent to them (Pdfs,
 // their Host).
 #include <SDL3/SDL.h>
+#include <memory>
 #include <sys/stat.h>
 
-#include "app.hpp"
+#include "apppdf.hpp"
+#include "doc.hpp"
+#include "keymods.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 
 namespace blit {
 
-struct App::Pdfs final : PdfTabs::Host {
-    App& app;
+struct PdfFeature::Pdfs final : PdfTabs::Host {
+    AppCore& core;
     PdfTabs tabs;
 
-    explicit Pdfs(App& a) : app(a), tabs(*this, *a.gpu_) {}
+    explicit Pdfs(AppCore& c) : core(c), tabs(*this, c.renderer()) {}
 
-    TabLooks looks() override { return app.tab_looks(); }
-    float scroll_lines() override { return app.cfg_.scroll_lines; }
-    void redraw() override { app.dirty_ = true; }
+    TabLooks looks() override { return core.tab_looks(); }
+    float scroll_lines() override { return core.config().scroll_lines; }
+    void redraw() override { core.redraw(); }
     void copy(const std::string& text) override {
-        if (app.win_) SDL_SetClipboardText(text.c_str());
+        if (core.windowed()) SDL_SetClipboardText(text.c_str());
     }
-    void open_url(const std::string& url) override { app.open_link(url, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
+    void open_url(const std::string& url) override { core.open_link(url, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
 };
 
 // The views open, in their tabs' order (`front`: only those in front of their splits).
-std::vector<PdfView*> App::pdf_views(bool front) const {
+std::vector<PdfView*> PdfFeature::views(bool front) const {
     std::vector<PdfView*> out;
-    for (const std::unique_ptr<Pane>& pane : panes_) {
-        if (front) {
-            if (pane->doc && pane->doc->pdf) out.push_back(pane->doc->pdf.get());
-            continue;
-        }
-        for (const std::shared_ptr<Doc>& d : pane->docs)
-            if (d->pdf) out.push_back(d->pdf.get());
-    }
+    core_.each_tab([&](Doc& d, bool in_front) {
+        if (d.pdf && (in_front || !front)) out.push_back(d.pdf.get());
+    });
     return out;
 }
 
 // A PDF in a tab of its own (open_path() sends it here).
-bool App::pdf_open(const std::string& full) {
-    if (!pdfs_) pdfs_ = std::make_shared<Pdfs>(*this);
-    auto fresh = std::make_shared<Doc>();
-    fresh->ed.path = full;
-    fresh->read_only = true;
-    fresh->id = next_doc_id_++;
-    if (!is_remote(full)) {
-        fresh->disk_stamp = PdfTabs::file_stamp(full);
-        recent_add(full, false);
-    }
-    fresh->pdf = pdfs_->tabs.open(full, fresh->id);
-    const bool reuse = pane_->doc && pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
-    size_t at = pane_->docs.empty() ? 0 : pane_->tab + 1;  // (a new split, empty: its first)
-    if (reuse) {
-        stop_lsp();
-        forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
-        at = pane_->tab;
-        pane_->docs[pane_->tab] = std::move(fresh);
-        pane_->doc = pane_->docs[at].get();
-        pane_->tab = at;
-        pane_->scroll_x = pane_->scroll_y = pane_->target_x = pane_->target_y = 0;
-        pane_->cache_rev = ~0ull;
-    } else {
-        pane_->docs.insert(pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
-    }
-    tab_show(at);
-    pick_theme();
-    dirty_ = true;
+bool PdfFeature::open(const std::string& full) {
+    if (!pdfs_) pdfs_ = std::make_shared<Pdfs>(core_);
+    core_.view_tab_open(full, [&](Doc& d) {
+        if (!is_remote(full)) d.disk_stamp = PdfTabs::file_stamp(full);
+        d.pdf = pdfs_->tabs.open(full, d.id);
+    });
     return true;
 }
 
 // The PDF open at `full` (in any split): a place on a page (from 0; y in
 // points from its top) shown, without the keyboard going to it.
-void App::pdf_go_point(const std::string& full, int page, double y) {
+void PdfFeature::go_point(const std::string& full, int page, double y) {
     if (!pdfs_) return;
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        for (const std::shared_ptr<Doc>& d : pane->docs)
-            if (d->pdf && d->ed.path == full) {
-                pdfs_->tabs.go_point(*d->pdf, page, y);
-                dirty_ = true;
-                return;
-            }
+    bool done = false;
+    core_.each_tab([&](Doc& d, bool) {
+        if (done || !d.pdf || d.ed.path != full) return;
+        pdfs_->tabs.go_point(*d.pdf, page, y);
+        core_.redraw();
+        done = true;
+    });
 }
 
 // The PDF tab in front: a page shown (from 0), with words found in it.
-void App::pdf_show(int page, const std::string& find) {
-    if (pdfs_ && pane_->doc->pdf) pdfs_->tabs.show(*pane_->doc->pdf, page, find);
-    dirty_ = true;
+void PdfFeature::show(int page, const std::string& find) {
+    Doc* const d = core_.front_doc();
+    if (pdfs_ && d && d->pdf) pdfs_->tabs.show(*d->pdf, page, find);
+    core_.redraw();
 }
 
-void App::pdf_sync() {
-    if (pdfs_) pdfs_->tabs.sync(pdf_views(false));
+void PdfFeature::sync() {
+    if (pdfs_) pdfs_->tabs.sync(views(false));
 }
 
-void App::pdf_recheck() {
-    if (pdfs_) pdfs_->tabs.recheck(pdf_views(false));
+void PdfFeature::recheck() {
+    if (pdfs_) pdfs_->tabs.recheck(views(false));
 }
 
-void App::pdf_layout(FrameDesc& fd) {
+void PdfFeature::gone() { pdfs_.reset(); }
+
+void PdfFeature::layout(FrameDesc& fd) {
     if (!pdfs_) return;
     std::vector<PdfTabs::Placed> on_show;
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        if (pane->doc && pane->doc->pdf) on_show.push_back({pane->doc->pdf.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y});
+    core_.each_split([&](Pane*, Doc& d, int x, int y, int w, int h) {
+        if (d.pdf) on_show.push_back({d.pdf.get(), x, y, w, h});
+    });
     pdfs_->tabs.layout(on_show, fd);
 }
 
-bool App::pdf_hit(int px, int py, Pane** pane) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->pdf || !PdfTabs::hit(*p->doc->pdf, px, py)) continue;
-        *pane = p.get();
-        return true;
-    }
-    return false;
+// The PDF tab in front of its split under a point (null: none), and its split.
+Doc* PdfFeature::hit(int px, int py, Pane** split) {
+    Doc* found = nullptr;
+    core_.each_split([&](Pane* p, Doc& d, int, int, int, int) {
+        if (found || !d.pdf || !PdfTabs::hit(*d.pdf, px, py)) return;
+        found = &d;
+        if (split) *split = p;
+    });
+    return found;
 }
 
 // Text typed into the PDF in front: its password, or what to find.
-bool App::pdf_text(const char* text) {
-    if (!pane_->doc->pdf || !pdfs_->tabs.text(*pane_->doc->pdf, text)) return false;
-    dirty_ = true;
+bool PdfFeature::text(const char* text) {
+    Doc* const d = core_.front_doc();
+    if (!d || !d->pdf || !pdfs_->tabs.text(*d->pdf, text)) return false;
+    core_.redraw();
     return true;
 }
 
-bool App::pdf_key(const SDL_KeyboardEvent& k) {
-    if (!pane_->doc->pdf) return false;
+bool PdfFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* const d = core_.front_doc();
+    if (!d || !d->pdf) return false;
     // `:` (and "Go to page…"): a page asked for by its number.
-    if (k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && PdfTabs::pages(*pane_->doc->pdf) > 0) {
-        pdf_page_ask();
-        term_drop_text_ = true;
+    if (k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && PdfTabs::pages(*d->pdf) > 0) {
+        page_ask();
+        core_.key_taken();
         return true;
     }
-    switch (pdfs_->tabs.key(*pane_->doc->pdf, k)) {
+    switch (pdfs_->tabs.key(*d->pdf, k)) {
         case PdfTabs::Key::kNotMine: return false;
-        case PdfTabs::Key::kText: return true;  // (its text comes to pdf_text)
-        case PdfTabs::Key::kTookKey: term_drop_text_ = true; [[fallthrough]];
-        case PdfTabs::Key::kTook: dirty_ = true; return true;
+        case PdfTabs::Key::kText: return true;  // (its text comes to text())
+        case PdfTabs::Key::kTookKey: core_.key_taken(); [[fallthrough]];
+        case PdfTabs::Key::kTook: core_.redraw(); return true;
     }
     return false;
 }
 
 // A page of the PDF in front gone to, its number asked for (from 1; past the last, the last).
-void App::pdf_page_ask() {
-    if (!pane_->doc->pdf || PdfTabs::pages(*pane_->doc->pdf) == 0) return notify("No PDF in front", 1);
-    const u64 id = pane_->doc->id;
-    find_choose(kFindInput, "Page", {}, [this, id](const std::string& typed) {
-        Doc* d = find_doc(id);
+void PdfFeature::page_ask() {
+    const Doc* const front = core_.front_doc();
+    if (!front || !front->pdf || PdfTabs::pages(*front->pdf) == 0) return core_.notify("No PDF in front", 1);
+    const u64 id = front->id;
+    core_.ask("Page", {}, [this, id](const std::string& typed) {
+        Doc* d = core_.find_doc(id);
         if (!d || !d->pdf) return;
         const int page = std::atoi(typed.c_str());
-        if (page < 1) return notify("Not a page number: " + typed, 1);
+        if (page < 1) return core_.notify("Not a page number: " + typed, 1);
         PdfTabs::go_page(*d->pdf, page - 1);
-        dirty_ = true;
+        core_.redraw();
     });
 }
 
-bool App::pdf_wheel(const SDL_MouseWheelEvent& w) {
-    Pane* pane = nullptr;
-    const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
-    if (!pdf_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
-    pdfs_->tabs.wheel(*pane->doc->pdf, w, mx, my, SDL_GetModState());
-    dirty_ = true;
+bool PdfFeature::wheel(const SDL_MouseWheelEvent& w) {
+    float mx = 0, my = 0;
+    core_.mouse_at(&mx, &my);
+    Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr);
+    if (!d) return false;
+    pdfs_->tabs.wheel(*d->pdf, w, mx, my, SDL_GetModState());
+    core_.redraw();
     return true;
 }
 
-bool App::pdf_pinch(float by) {
-    Pane* pane = nullptr;
-    const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
-    if (!pdf_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
-    pdfs_->tabs.pinch(*pane->doc->pdf, by, mx, my);
-    dirty_ = true;
+bool PdfFeature::pinch(float by) {
+    float mx = 0, my = 0;
+    core_.mouse_at(&mx, &my);
+    Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr);
+    if (!d) return false;
+    pdfs_->tabs.pinch(*d->pdf, by, mx, my);
+    core_.redraw();
     return true;
 }
 
 // A click gives the tab the keyboard, and the tab the click. Cmd+click
 // (Ctrl+click elsewhere) on a PDF SyncTeX made: the source there (apptex.cpp).
-bool App::pdf_mouse_down(const SDL_MouseButtonEvent& b) {
-    Pane* pane = nullptr;
-    const float px = b.x * density_, py = b.y * density_;
-    if (!pdf_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
-    focus_pane(pane);
-    dirty_ = true;
+bool PdfFeature::mouse_down(const SDL_MouseButtonEvent& b) {
+    const float px = b.x * core_.density(), py = b.y * core_.density();
+    Pane* split = nullptr;
+    Doc* const d = hit(static_cast<int>(px), static_cast<int>(py), &split);
+    if (!d) return false;
+    core_.keys_back(split);
+    core_.redraw();
     if (b.button == SDL_BUTTON_LEFT && (SDL_GetModState() & kPrimaryMod)) {
-        const std::string& pdf = pane->doc->ed.path;
+        const std::string& pdf = d->ed.path;
         const std::string stem = pdf.size() > 4 ? pdf.substr(0, pdf.size() - 4) : pdf;
         struct stat st;
         int page = 0;
         double x = 0, y = 0;
         if (!is_remote(pdf) && (::stat((stem + ".synctex.gz").c_str(), &st) == 0 || ::stat((stem + ".synctex").c_str(), &st) == 0) &&
-            PdfTabs::point_at(*pane->doc->pdf, px, py, &page, &x, &y)) {
+            PdfTabs::point_at(*d->pdf, px, py, &page, &x, &y)) {
             tex_inverse(pdf, page, x, y);
             return true;
         }
     }
-    pdfs_->tabs.mouse_down(*pane->doc->pdf, b, px, py);
+    pdfs_->tabs.mouse_down(*d->pdf, b, px, py);
     return true;
 }
 
-bool App::pdf_mouse_motion(const SDL_MouseMotionEvent& m) {
-    for (PdfView* const v : pdf_views(true)) {
+bool PdfFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
+    for (PdfView* const v : views(true)) {
         if (!PdfTabs::held(*v)) continue;
-        pdfs_->tabs.mouse_motion(*v, m.x * density_, m.y * density_);
-        dirty_ = true;
+        pdfs_->tabs.mouse_motion(*v, m.x * core_.density(), m.y * core_.density());
+        core_.redraw();
         return true;
     }
     return false;
 }
 
-void App::pdf_mouse_up() {
+void PdfFeature::mouse_up() {
     if (pdfs_)
-        for (PdfView* const v : pdf_views(true)) pdfs_->tabs.mouse_up(*v);
+        for (PdfView* const v : views(true)) pdfs_->tabs.mouse_up(*v);
 }
 
-bool App::pdfs_busy() const { return pdfs_ && pdfs_->tabs.busy(pdf_views(false)); }
+bool PdfFeature::busy() const { return pdfs_ && pdfs_->tabs.busy(views(false)); }
 
 // (The tests: the first PDF tab in front.)
-std::string App::pdf_dump() {
-    const std::vector<PdfView*> front = pdf_views(true);
+std::string PdfFeature::dump() {
+    const std::vector<PdfView*> front = views(true);
     return front.empty() ? "no PDF tab" : pdfs_->tabs.dump(*front.front());
 }
 
-std::string App::pdf_dump_more(std::string_view what) {
+std::string PdfFeature::dump_more(std::string_view what) {
     if (!pdfs_) return what == "clip" ? "copied: " : what == "opened" ? "opened: nothing" : "no PDF tab";
-    const std::vector<PdfView*> front = pdf_views(true);
+    const std::vector<PdfView*> front = views(true);
     return pdfs_->tabs.dump_more(front.empty() ? nullptr : front.front(), what);
 }
 
-std::string App::pdf_page_rect(int page) {
-    const std::vector<PdfView*> front = pdf_views(true);
+std::string PdfFeature::page_rect(int page) {
+    const std::vector<PdfView*> front = views(true);
     return front.empty() ? "none" : PdfTabs::page_rect(*front.front(), page);
 }
 
 // Waits until the PDFs have been read and their pages on show drawn (20 s at most).
-void App::pdf_wait() {
-    settle_until([&] { return !pdfs_busy(); }, 20'000);
-    frame();  // (the pages on show drawn as they are now)
+void PdfFeature::wait() {
+    core_.settle_until([&] { return !busy(); }, 20'000);
+    core_.frame_now();  // (the pages on show drawn as they are now)
 }
 
 }  // namespace blit

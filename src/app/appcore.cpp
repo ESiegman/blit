@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appcore.hpp"
+#include "apppdf.hpp"
 #include "appmachine.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
@@ -600,7 +601,7 @@ struct App::Lent final : AppCore {
             }
         }
         if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
-        app.pdf_show(page, find);
+        app.pdfs().show(page, find);
     }
     u32 front_view() override { return app.focus_view_; }
     void frame_now() override { app.frame(); }
@@ -957,6 +958,65 @@ struct App::Lent final : AppCore {
     std::string gpu_choice_root() override { return app.gpu_choice_root(); }
     std::string gpu_devices_chosen() override { return app.gpu_devices_chosen(); }
     void gpu_devices_set(const std::string& root, std::string ids) override { app.gpu_devices_set(root, std::move(ids)); }
+    Renderer& renderer() override { return *app.gpu_; }
+    Doc* view_tab_open(const std::string& full, const std::function<void(Doc&)>& fill) override {
+        auto fresh = std::make_shared<Doc>();
+        fresh->ed.path = full;
+        fresh->read_only = true;
+        fresh->id = app.next_doc_id_++;
+        if (!is_remote(full)) app.recent_add(full, false);
+        fill(*fresh);
+        Doc* const made = fresh.get();
+        Pane* const pane = app.pane_;
+        const bool reuse = pane->doc && pane->doc->ed.path.empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
+        size_t at = pane->docs.empty() ? 0 : pane->tab + 1;  // (a new split, empty: its first)
+        if (reuse) {
+            app.stop_lsp();
+            app.forget_doc(pane->doc);  // (the empty file it takes the place of: nothing may still point at it)
+            at = pane->tab;
+            pane->docs[pane->tab] = std::move(fresh);
+            pane->doc = pane->docs[at].get();
+            pane->tab = at;
+            pane->scroll_x = pane->scroll_y = pane->target_x = pane->target_y = 0;
+            pane->cache_rev = ~0ull;
+        } else {
+            pane->docs.insert(pane->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
+        }
+        app.tab_show(at);
+        app.pick_theme();
+        app.dirty_ = true;
+        return made;
+    }
+    void each_split(const std::function<void(Pane* split, Doc& front, int x, int y, int w, int h)>& each) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc) each(p.get(), *p->doc, p->x0, p->text_y, p->x1 - p->x0, p->y1 - p->text_y);
+    }
+    void mouse_at(float* x, float* y) override { *x = app.mouse_x_ * app.density_, *y = app.mouse_y_ * app.density_; }
+    void open_link(const std::string& url, bool beside) override { app.open_link(url, beside); }
+    u64 open_id(const std::string& full) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        return app.find_open(full, &where, &at) ? where->docs[at]->id : 0;
+    }
+    void in_other_split(const std::function<void()>& work) override {
+        Pane* const editing = app.pane_;
+        Pane* into = nullptr;
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p.get() != editing && p.get() != app.dock_pane() && !p->floating && !into) into = p.get();
+        if (!into) into = app.split_pane(editing, kEdgeRight);
+        if (!into) into = editing;
+        app.pane_ = into;
+        work();
+        app.focus_pane(editing);
+    }
+    void focus_split_where(const std::function<bool(const Doc& front)>& fits) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->doc && fits(*p->doc) && p.get() != app.dock_pane() && !p->floating) {
+                app.focus_pane(p.get());
+                return;
+            }
+    }
+    void front_go(u64 line, u64 col) override { app.show_place(line, col); }
 };
 
 struct App::Features {
@@ -1070,6 +1130,7 @@ struct App::Features {
     UpdateFeature updates{core};
     InstallFeature installs{core};
     MachineFeature machine{core};
+    PdfFeature pdfs{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1189,6 +1250,11 @@ WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
+PdfFeature& App::pdfs() { return features().pdfs; }
+
+App::ViewsGone::~ViewsGone() {
+    if (app->features_) app->features_->pdfs.gone();
+}
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
@@ -1211,6 +1277,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();
+    if (which == "pdfs") return features_->pdfs.busy();
     return false;
 }
 

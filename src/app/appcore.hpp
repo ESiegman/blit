@@ -13,7 +13,8 @@
 // tabs (left behind the one in front, or found by title), how tabs are
 // drawn, the box at the top's live lists, git show's text, a PDF beside
 // the text, the HDL design's waves and schematic, work on a worker and
-// the main thread's queue. It does
+// the main thread's queue; the tabs a feature draws a view of its own in
+// (a PDF's), and the splits they are in. It does
 // not include app.hpp, so a change to App rebuilds none of them, and
 // none of them can read or write another feature's state.
 //
@@ -84,6 +85,7 @@ struct GitStatus;       // (git.hpp)
 struct GitCommit;
 struct GitBranch;
 struct GitStash;
+class Renderer;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -990,6 +992,27 @@ public:
     virtual std::string gpu_devices_chosen() = 0;
 
     virtual void gpu_devices_set(const std::string& root, std::string ids) = 0;
+
+    // The views a feature draws in tabs of their own (a PDF's pages, a
+    // picture, a table): the renderer they draw with; a tab for a file, its
+    // view given by `fill` before it is shown, in place of an empty untitled
+    // file in front, else after it; each split's tab in front, with the room
+    // its view has (x, y, w, h: pixels); where the mouse is (pixels).
+    virtual Renderer& renderer() = 0;
+    virtual Doc* view_tab_open(const std::string& path, const std::function<void(Doc&)>& fill) = 0;
+    virtual void each_split(const std::function<void(Pane* split, Doc& front, int x, int y, int w, int h)>& each) = 0;
+    virtual void mouse_at(float* x, float* y) = 0;
+    // A link opened as a click on it opens it (beside: in the split beside).
+    virtual void open_link(const std::string& url, bool beside) = 0;
+    // The tab open on a file (its full path; the keyboard's split's first),
+    // 0 for none; `work` done in another split (the first that is neither
+    // the dock nor floating, else a new one to the right), the keyboard
+    // given back after; the keyboard given to the first split whose tab in
+    // front fits; a place in the tab in front gone to (from 0).
+    virtual u64 open_id(const std::string& full) = 0;
+    virtual void in_other_split(const std::function<void()>& work) = 0;
+    virtual void focus_split_where(const std::function<bool(const Doc& front)>& fits) = 0;
+    virtual void front_go(u64 line, u64 col) = 0;
 };
 
 }  // namespace blit
