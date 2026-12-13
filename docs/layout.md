@@ -523,7 +523,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
-- `appshare.cpp`: Two blits editing the same files (share.hpp has the parts that know nothing of windows)
+- `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
 - `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)

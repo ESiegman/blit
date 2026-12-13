@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -2394,29 +2395,29 @@ void App::run_script(const char* script) {
             how.unix_socket = arg == "unix";
             how.lan = arg == "lan";
             if (arg.starts_with("ssh=")) how.ssh = arg.substr(4);
-            if (share_start(how)) std::fprintf(stderr, "share: %s\n", share_join_string().c_str());
+            if (sharing().start(how)) std::fprintf(stderr, "share: %s\n", sharing().join_string().c_str());
         } else if (verb == "sharejoin") {  // sharejoin:JOIN, a shared session joined (sharewait waits for the welcome)
-            share_join(arg);
+            sharing().join(arg);
         } else if (verb == "sharestop") {  // sharing stopped, or the session left
-            share_stop();
+            sharing().stop();
         } else if (verb == "sharewait") {  // sharewait[:TEXT], sharedump has TEXT in it (!TEXT: not) and no edit of ours waits for the host (10 s at most)
-            if (!settle_until([&] { return share_settled(arg); }, 10'000)) std::fprintf(stderr, "sharewait: not \"%s\": %s\n", arg.c_str(), share_dump().c_str());
+            if (!settle_until([&] { return sharing().settled(arg); }, 10'000)) std::fprintf(stderr, "sharewait: not \"%s\": %s\n", arg.c_str(), sharing().dump().c_str());
         } else if (verb == "sharedump") {  // the session: who this is, the others and where each is, the files and their versions, who is followed
-            std::fprintf(stderr, "%s\n", share_dump().c_str());
+            std::fprintf(stderr, "%s\n", sharing().dump().c_str());
         } else if (verb == "sharetext") {  // sharetext:NAME, that shared file's text here, its lines joined by "|"
-            std::fprintf(stderr, "%s\n", share_file_text(arg).c_str());
+            std::fprintf(stderr, "%s\n", sharing().file_text(arg).c_str());
         } else if (verb == "sharetextwait") {  // sharetextwait:NAME|TEXT, that shared file's text here (sharetext's) has TEXT in it (10 s at most)
             const size_t bar = arg.find('|');
             const std::string name = arg.substr(0, bar), want = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
-            if (!settle_until([&] { return share_file_text(name).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "sharetextwait: %s\n", share_file_text(name).c_str());
+            if (!settle_until([&] { return sharing().file_text(name).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "sharetextwait: %s\n", sharing().file_text(name).c_str());
         } else if (verb == "sharefollow") {  // sharefollow[:NAME], that one followed (none: no longer)
-            share_follow(arg);
+            sharing().follow(arg);
         } else if (verb == "sharehold") {  // sharehold:1, what comes over the session left waiting (edits made meanwhile are concurrent); sharehold:0 takes it in
-            share_hold(arg == "1");
+            sharing().hold(arg == "1");
         } else if (verb == "shareterm") {  // the terminal in front shown to the guests (or no longer)
-            share_term();
+            sharing().term();
         } else if (verb == "sharejoinstr") {  // the join string, as the host would give it
-            std::fprintf(stderr, "%s\n", share_join_string().c_str());
+            std::fprintf(stderr, "%s\n", sharing().join_string().c_str());
         } else if (verb == "shareot") {  // shareot:N, N cases of concurrent edits transformed (share_selftest), seeds 1 to 5
             const int n = std::max(1, std::atoi(arg.c_str()));
             std::string bad;

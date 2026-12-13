@@ -168,6 +168,7 @@ class MachineFeature;
 class PdfFeature;
 class TableFeature;
 class InstanceFeature;
+class ShareFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -2006,43 +2007,6 @@ private:
     // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
     std::string debug_agent_json(std::string_view what);
     std::string wave_state_json(std::string_view at);
-    // Two blits editing the same files (appshare.cpp, share.hpp): "Share
-    // this session…" listens (only then, and only until sharing stops)
-    // behind a one-time token, "Join a shared session…" connects with the
-    // join string; the host's files are the guests' tabs, edits go both
-    // ways through the host, each one's cursor is drawn in the others'
-    // views, and one can follow another.
-    struct ShareUi;
-    struct ShareListen;
-    std::shared_ptr<ShareUi> share_;  // (made the first time)
-    struct ShareHow {
-        u16 port = 0;
-        bool lan = false, unix_socket = false;
-        std::string ssh;  // a host: its loopback reaches the listener here (through blit's agent there)
-    };
-    void share_pick();
-    bool share_start(const ShareHow& how);
-    void share_join_pick();
-    bool share_join(const std::string& join);
-    void share_stop();
-    void share_follow_pick();
-    void share_follow(const std::string& name);  // ("": no longer)
-    void share_term();     // the terminal in front shown to the guests, read only (or no longer)
-    void share_copy_join();
-    std::string share_join_string() const;  // (the host's; "" while not known)
-    void share_sync();     // (Wake::kShare: guests come, messages, links gone)
-    void share_tick();     // (each turn: what changed here sent, the files shared now)
-    void share_follow_step();  // (between frames: the view taken to the one followed)
-    void share_marks(FrameDesc& fd);  // the others' cursors and selections, with their names
-    void share_edited(u64 doc, const TextEdit& e);
-    bool share_save(Doc& d);           // a guest's copy saved: the host asked to save it
-    bool share_owned(const Doc& d) const;  // a guest's copy of a host's file (its saving is the host's)
-    std::string share_word() const;    // (the status bar's)
-    std::string share_dump();          // (the tests: who, what files, where each is)
-    std::string share_file_text(const std::string& name);  // (the tests: a shared file's text here)
-    bool share_settled(const std::string& want);
-    void share_hold(bool on);
-    void share_state(std::string* role, std::string* join, std::string* host, std::vector<std::string>* peers, std::vector<std::string>* files) const;  // (blit.share.state)  // (the tests: messages left waiting, to make edits concurrent)
     // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
     // rtt.hpp): planned for its preset, served with its debug session (the
     // plan made again as it starts) or by its tool alone ("Open the board's
@@ -2395,6 +2359,7 @@ private:
     PdfFeature& pdfs();
     TableFeature& tables();
     InstanceFeature& instances();
+    ShareFeature& sharing();
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)

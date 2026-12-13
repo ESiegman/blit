@@ -122,6 +122,7 @@
 #include "appasm.hpp"
 #include "appprofile.hpp"
 #include "appinstance.hpp"
+#include "appshare.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
 #include "editor.hpp"
@@ -1184,10 +1185,33 @@ struct App::Lent final : AppCore {
 #endif
     }
     bool tab_find(u64 id, Pane** in, size_t* at) override { return id && app.find_doc(id, in, at); }
+    void clip_set(const std::string& text) override { app.clip_set(text); }
+    std::string clip_get() override { return app.clip_get(); }
+    bool text_ready() override { return app.font_ != nullptr; }
+    u64 front_top_line() override { return app.line_of_row(static_cast<u64>(std::max(0.0, app.pane_->target_y) / std::max(1, app.text_ch()))); }
+    bool tab_at_line(u64 id, u64 top) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!id || !app.find_doc(id, &where, &at)) return false;
+        if (where != app.pane_) app.focus_pane(where);
+        if (app.pane_->tab != at) app.tab_show(at);
+        const double y = static_cast<double>(app.row_of_line(top)) * app.text_ch();
+        app.pane_->target_y = app.pane_->scroll_y = std::clamp(y, 0.0, std::max(0.0, app.max_scroll_y()));
+        return true;
+    }
+    bool reread_only(u64 id, const std::string& text) override {
+        Pane* where = nullptr;
+        Doc* d = id ? app.find_doc(id, &where) : nullptr;
+        if (!d || !where) return false;
+        app.reread(*where, *d, &text);
+        return true;
+    }
+    Doc* new_doc_end() override { return app.add_doc(app.pane_->docs.size()); }
 };
 
 struct App::Features {
     Lent core;
+    ShareFeature sharing{core};  // (first, so it goes last: as it did when it was App's, after every feature)
     UlpFeature ulp{core};
     SpiceFeature spice{core};
     WokwiFeature wokwi{core};
@@ -1426,6 +1450,7 @@ MachineFeature& App::machine() { return features().machine; }
 PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
+ShareFeature& App::sharing() { return features().sharing; }
 
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();

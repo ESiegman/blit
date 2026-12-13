@@ -1139,6 +1139,23 @@ public:
     // The split and place of a tab by its number, the keyboard's split
     // looked in first (false: it is closed).
     virtual bool tab_find(u64 id, Pane** in, size_t* at) = 0;
+
+    // For a shared session: the clipboard's text, set and read; whether the
+    // text's font is made (nothing is laid out before); the line at the top
+    // of the view in front (where it is scrolling to); a tab brought to the
+    // front with the keyboard (its split focused if it is not, the tab shown
+    // if it is not), its view scrolled at once to have line `top` (from 0)
+    // at its top (false: it is not open); a tab's text put in place of what
+    // it has, as a file read again is (its colours made again, the cursor
+    // kept on its line; false: it is not open); a new tab at the end of the
+    // keyboard's split, not shown.
+    virtual void clip_set(const std::string& text) = 0;
+    virtual std::string clip_get() = 0;
+    virtual bool text_ready() = 0;
+    virtual u64 front_top_line() = 0;
+    virtual bool tab_at_line(u64 id, u64 top) = 0;
+    virtual bool reread_only(u64 id, const std::string& text) = 0;
+    virtual Doc* new_doc_end() = 0;
 };
 
 }  // namespace blit

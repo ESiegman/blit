@@ -18,6 +18,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -1142,12 +1143,12 @@ void App::commands_create() {
     own("Show the next ghost text", {}, [this] { ghost_cycle(1); });
     own("Show the previous ghost text", {}, [this] { ghost_cycle(-1); });
     // Two blits editing the same files (appshare.cpp).
-    own("Share this session\xE2\x80\xA6", {}, [this] { share_pick(); });
-    own("Join a shared session\xE2\x80\xA6", {}, [this] { share_join_pick(); });
-    own("Stop sharing, or leave the shared session", {}, [this] { share_stop(); });
-    own("Follow someone in the session\xE2\x80\xA6", {}, [this] { share_follow_pick(); });
-    own("Show the terminal to the session's guests, or stop", {}, [this] { share_term(); });
-    own("Copy the join string", {}, [this] { share_copy_join(); });
+    own("Share this session\xE2\x80\xA6", {}, [this] { sharing().pick(); });
+    own("Join a shared session\xE2\x80\xA6", {}, [this] { sharing().join_pick(); });
+    own("Stop sharing, or leave the shared session", {}, [this] { sharing().stop(); });
+    own("Follow someone in the session\xE2\x80\xA6", {}, [this] { sharing().follow_pick(); });
+    own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
+    own("Copy the join string", {}, [this] { sharing().copy_join(); });
     own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });

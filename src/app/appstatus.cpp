@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appshare.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -278,7 +279,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(python().gen());  // (the project's Python, named for a Python file)
     const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
-    const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
+    const std::string shared = sharing().word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));
     const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));

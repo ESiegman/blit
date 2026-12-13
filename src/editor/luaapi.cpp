@@ -6,6 +6,7 @@
 #include "applua.hpp"
 #include "appclang.hpp"
 #include "apptest.hpp"
+#include "appshare.hpp"
 #include "builds.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
@@ -1637,7 +1638,7 @@ struct ScriptApi {
     // blit.share.follow([name]); blit.share.state() -> {role, join, host, peers, files}.
     static int share_start(lua_State* L) {
         App& a = app(L);
-        App::ShareHow how;
+        ShareHow how;
         if (lua_istable(L, 1)) {
             lua_getfield(L, 1, "port");
             if (lua_isinteger(L, -1) && lua_tointeger(L, -1) > 0 && lua_tointeger(L, -1) < 65536) how.port = static_cast<u16>(lua_tointeger(L, -1));
@@ -1649,31 +1650,31 @@ struct ScriptApi {
             if (is_str(L, -1)) how.ssh = std::string(str_at(L, -1));
             lua_pop(L, 4);
         }
-        if (!a.share_start(how)) {
+        if (!a.sharing().start(how)) {
             lua_pushnil(L);
             return 1;
         }
-        const std::string j = a.share_join_string();
+        const std::string j = a.sharing().join_string();
         lua_pushlstring(L, j.data(), j.size());
         return 1;
     }
     static int share_join(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.share.join: a join string is wanted");
-        lua_pushboolean(L, app(L).share_join(std::string(str_at(L, 1))));
+        lua_pushboolean(L, app(L).sharing().join(std::string(str_at(L, 1))));
         return 1;
     }
     static int share_stop(lua_State* L) {
-        app(L).share_stop();
+        app(L).sharing().stop();
         return 0;
     }
     static int share_follow(lua_State* L) {
-        app(L).share_follow(is_str(L, 1) ? std::string(str_at(L, 1)) : std::string());
+        app(L).sharing().follow(is_str(L, 1) ? std::string(str_at(L, 1)) : std::string());
         return 0;
     }
     static int share_state(lua_State* L) {
         std::string role, join, host;
         std::vector<std::string> peers, files;
-        app(L).share_state(&role, &join, &host, &peers, &files);
+        app(L).sharing().state(&role, &join, &host, &peers, &files);
         lua_newtable(L);
         lua_pushlstring(L, role.data(), role.size());
         lua_setfield(L, -2, "role");
