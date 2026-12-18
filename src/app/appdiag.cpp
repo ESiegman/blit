@@ -609,22 +609,7 @@ std::string App::remote_answer(const InstanceAsk& ask) {
             w.end_array().end_object();
             return w.out;
         }
-        // What an agent may read of the editor, the debugger and the waves
-        // (read only: nothing here changes anything). "waves:TIME" asks for
-        // the shown signals at a time of the dump's, not the cursor's.
-        const size_t colon = ask.query.find(':');
-        const std::string name = ask.query.substr(0, colon), arg = colon == std::string::npos ? std::string() : ask.query.substr(colon + 1);
-        if (name == "problems" || name == "diagnostics") {
-            return R"({"ok":true,"files":)" + problems_json("*", arg) + "}";
-        }
-        if (name == "debug" || name == "fault" || name == "peripherals" || name == "live") return debug_agent_json(name);
-        if (name == "waves") return wave_state_json(arg);
-        if (name == "timing") {
-            json::Writer w;
-            w.begin_object().member("ok", true).member("paths", fpga_runs().timing_dump()).end_object();
-            return w.out;
-        }
-        return failed("unknown query \"" + ask.query + "\" (state, network, problems, debug, fault, peripherals, live, waves, waves:TIME, timing)");
+        return failed("unknown query \"" + ask.query + "\" (state, network)");
     }
     if (!ask.command.empty()) {
         if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"
@@ -992,6 +977,10 @@ void App::reveal_in_file_manager(const std::string& path) {
     if (path.empty()) return notify("No file to show", 1);
     if (is_remote(path)) return notify("That is on another machine: the file manager here cannot show it", 1);
     const std::string full = full_path(path);
+    if (const char* e = std::getenv("BLIT_NO_OPEN"); e && *e && std::strcmp(e, "0") != 0) {  // (the tests: said, not shown, so Finder never opens)
+        std::fprintf(stderr, "reveal: %s\n", full.c_str());
+        return;
+    }
 #if defined(__APPLE__)
     std::thread([full] { run_quiet({"open", "-R", full}); }).detach();
 #else

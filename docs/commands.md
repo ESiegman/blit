@@ -266,7 +266,6 @@ follow them; the keys still go to Vim as they always did.
 | `--software`, `--debug-gpu` | draw with the CPU; turn on the GPU's validation layers |
 | `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
 | `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |
-| `--mcp` | an MCP server for an agent ([Claude Code and other agents](code.md#claude-code-and-other-agents)) |
 | `--verify-release FILE NAME`, `--uninstall [--purge]` | check a download's signature; take blit out ([Installing blit](install.md)) |
 
 ### Opening files
@@ -303,10 +302,7 @@ returns (`blit --remote-eval "blit.info().path"`). Each prints
 socket, which takes them only from the account blit runs as (the socket's
 mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
-network` gives the network log (see [The network](remote.md#the-network)) as JSON; `problems`, `debug`,
-`fault`, `peripherals`, `live`, `waves` and `timing` give what an agent may
-read ([code.md](code.md#claude-code-and-other-agents), as `blit --mcp`
-does).
+network` gives the network log (see [The network](remote.md#the-network)) as JSON.
 
 ## The Mac menu bar
 
