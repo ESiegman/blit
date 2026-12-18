@@ -10,6 +10,7 @@ struct DevDocs;
 class DevDocsFeature {
 public:
     explicit DevDocsFeature(AppCore& core) : core_(core) {}
+    ~DevDocsFeature();
     void choose();
     void done();
     bool open(const std::string& slug, const std::string& path, const std::string& title = {});

@@ -94,7 +94,12 @@ void DevDocsFeature::fetch(const std::string& what, const std::string& slug, con
     f->what = what;
     f->slug = slug;
     sets().fetches.push_back(f);
-    f->th = std::jthread([f, script](std::stop_token) {
+    // (The thread has the Fetch by its address, not a share of it: the
+    // main thread keeps it until it has joined the thread, in done() or
+    // ~DevDocsFeature, so its jthread is never let go of, and joined, from
+    // the thread itself, which ends in std::terminate.)
+    DevDocs::Fetch* fp = f.get();
+    f->th = std::jthread([fp, script](std::stop_token stop) {
         EngineSpec es;
         es.argv = {"/bin/sh", "-c", script};
         es.timeout_ms = 600'000;
@@ -111,13 +116,23 @@ void DevDocsFeature::fetch(const std::string& what, const std::string& slug, con
                 std::lock_guard l(m);
                 ex = x;
             });
-        while (!e->wait(100)) {}
-        std::lock_guard l(f->mu);
-        f->out = std::move(out);
-        if (!ex.started || ex.code != 0) f->why = !ex.started ? ex.error : err.empty() ? "curl failed" : err.substr(0, err.find('\n'));
-        f->done = true;
+        while (!e->wait(100))
+            if (stop.stop_requested()) e->cancel();  // (blit going: curl stopped)
+        std::lock_guard l(fp->mu);
+        fp->out = std::move(out);
+        if (!ex.started || ex.code != 0) fp->why = !ex.started ? ex.error : err.empty() ? "curl failed" : err.substr(0, err.find('\n'));
+        fp->done = true;
         post_wake(Wake::kDocs);
     });
+}
+
+// Fetches still going are stopped and waited for (their threads have them
+// by address).
+DevDocsFeature::~DevDocsFeature() {
+    if (!sets_) return;
+    for (const std::shared_ptr<DevDocs::Fetch>& f : sets_->fetches) f->th.request_stop();
+    for (const std::shared_ptr<DevDocs::Fetch>& f : sets_->fetches)
+        if (f->th.joinable()) f->th.join();
 }
 
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
@@ -141,6 +156,7 @@ void DevDocsFeature::done() {
             }
         }
         it = dd.fetches.erase(it);
+        f->th.join();  // (it has said it is done: it ends at once)
         if (f->what == "list") {
             core_.unnotify("Asking DevDocs for its sets\xE2\x80\xA6");
             json::Doc doc;
