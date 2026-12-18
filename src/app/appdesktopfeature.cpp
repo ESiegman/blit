@@ -173,7 +173,12 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
 // the system's way of asking for the right to (sudo_copy); the document is
 // saved as it was then once it has been.
 DesktopFeature::DesktopFeature(AppCore& core) : core_(core) {}
-DesktopFeature::~DesktopFeature() = default;
+// (A save still going is stopped and waited for here, on the thread that
+// owns it: were its thread the last to let go of the Ui, the Ui's going
+// would join that thread from itself, and std::terminate.)
+DesktopFeature::~DesktopFeature() {
+    if (ui_) ui_->threads.clear();
+}
 
 DesktopFeature::Ui& DesktopFeature::ui() {
     if (!ui_) ui_ = std::make_shared<Ui>();
