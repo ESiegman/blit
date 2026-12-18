@@ -952,7 +952,7 @@ struct ScriptApi {
             lua_pushvalue(L, 2);
             fn = luaL_ref(L, LUA_REGISTRYINDEX);
         }
-        App::ScriptUi::Command c;
+        ScriptUi::Command c;
         c.name = std::string(name);
         c.fn = fn;
         if (is_str(L, 2)) c.ex = std::string(str_at(L, 2));
@@ -970,7 +970,7 @@ struct ScriptApi {
             c.title += " (" + (c.owner.empty() ? std::string("plugin") : c.owner) + ")";
             app(L).notify("blit.command: \"" + was + "\" is blit's own command's title: the plugin's is \"" + c.title + "\"", 1);
         }
-        for (App::ScriptUi::Command& have : s.commands)
+        for (ScriptUi::Command& have : s.commands)
             if (have.name == c.name) {
                 s.unref(have.fn);
                 have = std::move(c);
@@ -983,7 +983,7 @@ struct ScriptApi {
     static int snippet(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.snippet: a trigger is wanted (the word Tab puts it in after)");
         if (!is_str(L, 2)) return fail("blit.snippet: its body is wanted, as a string ($1, ${2:default}, $0 ...)");
-        App::ScriptUi::OwnSnippet s;
+        ScriptUi::OwnSnippet s;
         s.trigger = std::string(str_at(L, 1));
         for (const char c : s.trigger)
             if (c == ' ' || c == '\t' || c == '\n') return fail("blit.snippet: a trigger has no blanks in it");
@@ -1001,7 +1001,7 @@ struct ScriptApi {
         }
         lua_pop(L, 1);
         App::ScriptUi& u = ui(L);
-        for (App::ScriptUi::OwnSnippet& have : u.snippets)
+        for (ScriptUi::OwnSnippet& have : u.snippets)
             if (have.trigger == s.trigger && have.langs == s.langs) {
                 have = std::move(s);
                 return 0;
@@ -1042,7 +1042,7 @@ struct ScriptApi {
         App& a = app(L);
         App::ScriptUi& s = ui(L);
         lua_pushvalue(L, 5);
-        App::ScriptUi::Handler h;
+        ScriptUi::Handler h;
         h.fn = luaL_ref(L, LUA_REGISTRYINDEX);
         h.id = s.next_handler++;
         h.events = events;
@@ -1091,7 +1091,7 @@ struct ScriptApi {
             return fail("blit.defer: milliseconds (a whole number) and a function are wanted");
         App::ScriptUi& s = ui(L);
         lua_pushvalue(L, 3);
-        App::ScriptUi::Timer t;
+        ScriptUi::Timer t;
         t.fn = luaL_ref(L, LUA_REGISTRYINDEX);
         t.id = s.next_timer++;
         t.due = now_ns() + static_cast<u64>(ms) * 1'000'000;
@@ -1118,7 +1118,7 @@ struct ScriptApi {
     // blit.system with {host = "NAME"}: run on that machine (a host as
     // ssh://NAME/… names it), by blit's agent there, cwd a folder there;
     // what it says comes back as a job's here does.
-    static int system_there(lua_State* L, App& a, App::ScriptUi& s, const std::string& host, JobSpec job, i64 timeout_ms, App::ScriptUi::JobCalls calls) {
+    static int system_there(lua_State* L, App& a, App::ScriptUi& s, const std::string& host, JobSpec job, i64 timeout_ms, ScriptUi::JobCalls calls) {
         EngineSpec spec;
         spec.host = host;
         spec.argv = std::move(job.argv);
@@ -1301,7 +1301,7 @@ struct ScriptApi {
         lua_pop(L, 1);
         const i64 timeout_ms = field_int(L, 2, "timeout", 0);
         const std::string program = spec.argv.front();
-        App::ScriptUi::JobCalls calls;
+        ScriptUi::JobCalls calls;
         calls.owner = owner(L);
         calls.program = program;
         calls.show = field_bool(L, 2, "show", false);
@@ -1848,7 +1848,7 @@ struct ScriptApi {
     static int build_add(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.build.add: a name and a table are wanted");
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::BuildHook h;
+        ScriptUi::BuildHook h;
         h.name = std::string(str_at(L, 1));
         const int dt = field(L, 2, "detect");
         if (dt == LUA_TFUNCTION) {
@@ -1877,7 +1877,7 @@ struct ScriptApi {
         }
         std::erase(s.build_hidden, h.name);
         bool replaced = false;
-        for (App::ScriptUi::BuildHook& have : s.build_hooks)
+        for (ScriptUi::BuildHook& have : s.build_hooks)
             if (have.name == h.name) {
                 s.unref(have.detect);
                 s.unref(have.tasks_fn);
@@ -2004,11 +2004,11 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         lua_newtable(L);
         lua_Integer i = 0;
-        for (const App::ScriptUi::BuildHook& h : s.build_hooks)
+        for (const ScriptUi::BuildHook& h : s.build_hooks)
             if (h.first) lua_pushlstring(L, h.name.data(), h.name.size()), lua_rawseti(L, -2, ++i);
         for (const std::string& n : build_systems())
             if (std::find(s.build_hidden.begin(), s.build_hidden.end(), n) == s.build_hidden.end()) lua_pushlstring(L, n.data(), n.size()), lua_rawseti(L, -2, ++i);
-        for (const App::ScriptUi::BuildHook& h : s.build_hooks)
+        for (const ScriptUi::BuildHook& h : s.build_hooks)
             if (!h.first) lua_pushlstring(L, h.name.data(), h.name.size()), lua_rawseti(L, -2, ++i);
         return 1;
     }
@@ -2111,7 +2111,7 @@ struct ScriptApi {
         const std::string name(str_at(L, 1));
         lua_pushvalue(L, 2);
         const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
-        for (App::ScriptUi::SerialDecoder& d : s.serial_decoders)
+        for (ScriptUi::SerialDecoder& d : s.serial_decoders)
             if (d.name == name) {
                 s.unref(d.fn);
                 d.fn = fn, d.owner = owner(L);
@@ -2124,7 +2124,7 @@ struct ScriptApi {
     static int serial_decoders(lua_State* L) {
         lua_newtable(L);
         lua_Integer i = 0;
-        for (const App::ScriptUi::SerialDecoder& d : ui(L).serial_decoders) {
+        for (const ScriptUi::SerialDecoder& d : ui(L).serial_decoders) {
             lua_pushlstring(L, d.name.data(), d.name.size());
             lua_rawseti(L, -2, ++i);
         }
@@ -2141,7 +2141,7 @@ struct ScriptApi {
         const std::string type(str_at(L, 1));
         lua_pushvalue(L, 2);
         const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
-        for (App::ScriptUi::DebugView& d : s.debug_views)
+        for (ScriptUi::DebugView& d : s.debug_views)
             if (d.type == type) {
                 s.unref(d.fn);
                 d.fn = fn, d.owner = owner(L);
@@ -2154,7 +2154,7 @@ struct ScriptApi {
     static int debug_views(lua_State* L) {
         lua_newtable(L);
         lua_Integer i = 0;
-        for (const App::ScriptUi::DebugView& d : ui(L).debug_views) {
+        for (const ScriptUi::DebugView& d : ui(L).debug_views) {
             lua_pushlstring(L, d.type.data(), d.type.size());
             lua_rawseti(L, -2, ++i);
         }
@@ -2175,7 +2175,7 @@ struct ScriptApi {
     static int project_add(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.project.add: a name and a table are wanted");
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::ProjectHook h;
+        ScriptUi::ProjectHook h;
         h.name = std::string(str_at(L, 1));
         h.description = field_str(L, 2, "description");
         h.build = field_str(L, 2, "build");
@@ -2222,7 +2222,7 @@ struct ScriptApi {
         h.create = luaL_ref(L, LUA_REGISTRYINDEX);
         h.owner = owner(L);
         std::erase(s.project_hidden, h.name);
-        for (App::ScriptUi::ProjectHook& have : s.project_hooks)
+        for (ScriptUi::ProjectHook& have : s.project_hooks)
             if (have.name == h.name) {
                 s.unref(have.create);
                 have = std::move(h);
@@ -2274,7 +2274,7 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         u64 l;
         if (!line_at(static_cast<i64>(d->ed.buf.line_count()), line, false, &l)) return fail("blit.mark: there is no line %lld", static_cast<long long>(line));
-        App::ScriptUi::Mark m;
+        ScriptUi::Mark m;
         m.ns = static_cast<u32>(std::max<i64>(ns, 0));
         m.line = l;
         m.col0 = static_cast<u32>(std::clamp<i64>(c0, 1, 1 << 30) - 1);
@@ -2292,7 +2292,7 @@ struct ScriptApi {
             if (!m.sign_ink && ink != "text" && ink != "strong" && ink != "bold") return fail("blit.mark: unknown ink \"%s\"", ink.c_str());
             ++s.marks_gen;
         }
-        std::vector<App::ScriptUi::Mark>& all = s.marks[d->id];
+        std::vector<ScriptUi::Mark>& all = s.marks[d->id];
         if (!all.empty() && all.back().line > m.line) s.marks_unsorted.insert(d->id);  // (put in order when they are next drawn)
         all.push_back(std::move(m));
         a.dirty_ = true;
@@ -2308,7 +2308,7 @@ struct ScriptApi {
         auto it = s.marks.find(d->id);
         if (it == s.marks.end()) return 0;
         if (ns == 0) s.marks.erase(it);
-        else std::erase_if(it->second, [&](const App::ScriptUi::Mark& m) { return m.ns == static_cast<u32>(ns); });
+        else std::erase_if(it->second, [&](const ScriptUi::Mark& m) { return m.ns == static_cast<u32>(ns); });
         ++s.marks_gen;
         a.dirty_ = true;
         return 0;
@@ -2327,7 +2327,7 @@ struct ScriptApi {
         if (!lua_isnoneornil(L, 2) && !lua_istable(L, 2)) return fail("blit.ui.float: the options are a table");
         App& a = app(L);
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::Float f;
+        ScriptUi::Float f;
         f.id = s.next_float++;
         f.lines = std::move(lines);
         f.title = field_str(L, 2, "title");
@@ -2355,7 +2355,7 @@ struct ScriptApi {
         std::vector<std::string> lines;
         if (!int_at(L, 1, &id) || !content_at(L, 2, &lines)) return fail("blit.ui.set: a box's number and text are wanted");
         App& a = app(L);
-        for (App::ScriptUi::Float& f : ui(L).floats)
+        for (ScriptUi::Float& f : ui(L).floats)
             if (f.id == id) {
                 f.lines = std::move(lines);
                 f.dirty = true;
@@ -2372,7 +2372,7 @@ struct ScriptApi {
         App& a = app(L);
         App::ScriptUi& s = ui(L);
         const size_t had = s.floats.size();
-        std::erase_if(s.floats, [&](const App::ScriptUi::Float& f) { return f.id == id; });
+        std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.id == id; });
         a.dirty_ = true;
         lua_pushboolean(L, s.floats.size() != had);
         return 1;
@@ -2453,24 +2453,24 @@ struct ScriptApi {
         lua_pop(L, 1);
         return there;
     }
-    static App::ScriptUi::Panel* panel_at(lua_State* L, int i, const char* what) {
+    static ScriptUi::Panel* panel_at(lua_State* L, int i, const char* what) {
         if (!is_str(L, i)) {
             fail("%s: a panel's id is wanted", what);
             return nullptr;
         }
-        App::ScriptUi::Panel* p = ui(L).panel(str_at(L, i));
+        ScriptUi::Panel* p = ui(L).panel(str_at(L, i));
         if (!p) fail("%s: no panel \"%s\"", what, lua_tostring(L, i));
         return p;
     }
-    static void panel_refs_gone(App::ScriptUi& s, App::ScriptUi::Panel& p) {
+    static void panel_refs_gone(App::ScriptUi& s, ScriptUi::Panel& p) {
         for (int* r : {&p.render, &p.open, &p.select, &p.menu, &p.on_show, &p.on_hide, &p.rows_ref}) s.unref(*r);
-        for (App::ScriptUi::Panel::Key& k : p.keys) s.unref(k.fn);
-        for (App::ScriptUi::Panel::Action& a : p.actions) s.unref(a.fn);
+        for (ScriptUi::Panel::Key& k : p.keys) s.unref(k.fn);
+        for (ScriptUi::Panel::Action& a : p.actions) s.unref(a.fn);
         p.keys.clear();
         p.actions.clear();
     }
     // The fields of a panel's table that are there, put into it (add and set).
-    static int panel_fields(lua_State* L, int t, App::ScriptUi::Panel& p, const char* what) {
+    static int panel_fields(lua_State* L, int t, ScriptUi::Panel& p, const char* what) {
         App& a = app(L);
         App::ScriptUi& s = ui(L);
         if (lua_isnoneornil(L, t)) return 0;
@@ -2508,7 +2508,7 @@ struct ScriptApi {
         // keys = { d = fn, ["<C-r>"] = fn } or { {"d", fn, "delete"}, ... } (the third, a hint)
         if (field(L, t, "keys") == LUA_TTABLE) {
             const int k = lua_gettop(L);
-            for (App::ScriptUi::Panel::Key& old : p.keys) s.unref(old.fn);
+            for (ScriptUi::Panel::Key& old : p.keys) s.unref(old.fn);
             p.keys.clear();
             std::vector<std::pair<std::string, std::string>> said;
             auto add_key = [&](std::string keys, int fn_at, std::string desc) -> bool {
@@ -2519,7 +2519,7 @@ struct ScriptApi {
                     return false;
                 }
                 lua_pushvalue(L, fn_at);
-                App::ScriptUi::Panel::Key key{std::move(keys), v[0], luaL_ref(L, LUA_REGISTRYINDEX)};
+                ScriptUi::Panel::Key key{std::move(keys), v[0], luaL_ref(L, LUA_REGISTRYINDEX)};
                 if (!desc.empty()) said.emplace_back(key.keys, std::move(desc));
                 p.keys.push_back(std::move(key));
                 return true;
@@ -2554,12 +2554,12 @@ struct ScriptApi {
         // actions = { {icon = "refresh", tip = "Refresh", run = fn}, ... }: buttons in its header
         if (field(L, t, "actions") == LUA_TTABLE) {
             const int ac = lua_gettop(L);
-            for (App::ScriptUi::Panel::Action& old : p.actions) s.unref(old.fn);
+            for (ScriptUi::Panel::Action& old : p.actions) s.unref(old.fn);
             p.actions.clear();
             const lua_Unsigned n = lua_rawlen(L, ac);
             for (lua_Unsigned i = 1; i <= n; ++i) {
                 if (lua_rawgeti(L, ac, static_cast<lua_Integer>(i)) == LUA_TTABLE) {
-                    App::ScriptUi::Panel::Action act;
+                    ScriptUi::Panel::Action act;
                     act.icon = field_str(L, -1, "icon");
                     act.tip = field_str(L, -1, "tip");
                     take_fn(L, -1, "run", s, &act.fn);
@@ -2589,8 +2589,8 @@ struct ScriptApi {
         const std::string id(str_at(L, 1));
         const std::string side = field_str(L, 2, "side", "left");
         if (side != "left" && side != "right") return fail("blit.panel.add: side is \"left\" (a tab of the side panel) or \"right\" (a tool window)");
-        App::ScriptUi::Panel fresh;
-        App::ScriptUi::Panel* p = s.panel(id);
+        ScriptUi::Panel fresh;
+        ScriptUi::Panel* p = s.panel(id);
         if (p) {  // (made again: what it had goes, where it was chosen stays)
             if (p->right != (side == "right") && app(L).plugins().script_panel_shown(id)) app(L).plugins().script_panel_hide(id);
             panel_refs_gone(s, *p);
@@ -2613,13 +2613,13 @@ struct ScriptApi {
     }
     // blit.panel.set(id, {fields}): what is given changed (rows, title, subtitle, badge, keys, ...)
     static int panel_set(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.set");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.set");
         if (!p) return -1;
         return panel_fields(L, 2, *p, "blit.panel.set");
     }
     // blit.panel.refresh(id): its render function called again (now, if it is on show)
     static int panel_refresh(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.refresh");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.refresh");
         if (!p) return -1;
         App& a = app(L);
         const std::string id = p->id;
@@ -2629,14 +2629,14 @@ struct ScriptApi {
         return 0;
     }
     static int panel_show(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.show");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.show");
         if (!p) return -1;
         const std::string id = p->id;
         lua_pushboolean(L, app(L).plugins().script_panel_show(id, field_bool(L, 2, "focus", false)));
         return 1;
     }
     static int panel_hide(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.hide");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.hide");
         if (!p) return -1;
         const std::string id = p->id;
         lua_pushboolean(L, app(L).plugins().script_panel_hide(id));
@@ -2644,7 +2644,7 @@ struct ScriptApi {
     }
     // blit.panel.toggle(id) -> whether it is on show now
     static int panel_toggle(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.toggle");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.toggle");
         if (!p) return -1;
         App& a = app(L);
         const std::string id = p->id;
@@ -2660,7 +2660,7 @@ struct ScriptApi {
     }
     // blit.panel.select(id, n): row n chosen (from 1)
     static int panel_select(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.select");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.select");
         if (!p) return -1;
         i64 n = 0;
         if (!int_at(L, 2, &n)) return fail("blit.panel.select: a row's number is wanted");
@@ -2673,7 +2673,7 @@ struct ScriptApi {
     }
     // blit.panel.selected(id) -> the row (as given), its number; nil if none
     static int panel_selected(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.selected");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.selected");
         if (!p) return -1;
         if (p->sel >= p->rows.size()) return 0;
         if (p->rows_ref != LUA_NOREF) {
@@ -2688,7 +2688,7 @@ struct ScriptApi {
     }
     // blit.panel.badge(id, text, ink): on its button ("" or nil: none)
     static int panel_badge(lua_State* L) {
-        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.badge");
+        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.badge");
         if (!p) return -1;
         p->badge = is_str(L, 2) || lua_type(L, 2) == LUA_TNUMBER ? std::string(str_at(L, 2)) : std::string();
         p->badge_ink = is_str(L, 3) ? ink_named(str_at(L, 3)) : kInkAccent;
@@ -2707,11 +2707,11 @@ struct ScriptApi {
             return 1;
         }
         if (a.plugins().script_panel_shown(id)) a.plugins().script_panel_hide(id);
-        if (App::ScriptUi::Panel* p = s.panel(id)) {
+        if (ScriptUi::Panel* p = s.panel(id)) {
             if (a.panel_script_id_ == id) a.panel_close_script(id, false);
             if (a.right_script_id_ == id) a.right_close(), a.right_script_id_.clear();
             panel_refs_gone(s, *p);
-            std::erase_if(s.panels, [&](const App::ScriptUi::Panel& q) { return q.id == id; });
+            std::erase_if(s.panels, [&](const ScriptUi::Panel& q) { return q.id == id; });
             ++s.panels_gen;
         }
         a.dirty_ = true;
@@ -2724,7 +2724,7 @@ struct ScriptApi {
         const App::ScriptUi& s = ui(L);
         lua_createtable(L, static_cast<int>(s.panels.size()), 0);
         lua_Integer i = 0;
-        for (const App::ScriptUi::Panel& p : s.panels) {
+        for (const ScriptUi::Panel& p : s.panels) {
             lua_createtable(L, 0, 5);
             lua_pushlstring(L, p.id.data(), p.id.size());
             lua_setfield(L, -2, "id");
@@ -2742,7 +2742,7 @@ struct ScriptApi {
     }
 
     // blit.toolbar.add(id, {icon =, text =, tip =, ink =, run = fn, lit =, enabled =}): a button on the toolbar
-    static int toolbar_fields(lua_State* L, int t, App::ScriptUi::ToolButton& b) {
+    static int toolbar_fields(lua_State* L, int t, ScriptUi::ToolButton& b) {
         App::ScriptUi& s = ui(L);
         take_str(L, t, "icon", &b.icon);
         take_str(L, t, "text", &b.text);
@@ -2758,8 +2758,8 @@ struct ScriptApi {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.add: an id and the button's options are wanted");
         App::ScriptUi& s = ui(L);
         const std::string id(str_at(L, 1));
-        App::ScriptUi::ToolButton* b = nullptr;
-        for (App::ScriptUi::ToolButton& have : s.toolbar)
+        ScriptUi::ToolButton* b = nullptr;
+        for (ScriptUi::ToolButton& have : s.toolbar)
             if (have.id == id) b = &have;
         if (!b) {
             s.toolbar.emplace_back();
@@ -2776,7 +2776,7 @@ struct ScriptApi {
     }
     static int toolbar_set(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.set: an id and fields are wanted");
-        for (App::ScriptUi::ToolButton& b : ui(L).toolbar)
+        for (ScriptUi::ToolButton& b : ui(L).toolbar)
             if (b.id == str_at(L, 1)) return toolbar_fields(L, 2, b);
         return fail("blit.toolbar.set: no button \"%s\"", lua_tostring(L, 1));
     }
@@ -2784,7 +2784,7 @@ struct ScriptApi {
         if (!is_str(L, 1)) return fail("blit.toolbar.remove: an id is wanted");
         App::ScriptUi& s = ui(L);
         const size_t had = s.toolbar.size();
-        std::erase_if(s.toolbar, [&](App::ScriptUi::ToolButton& b) {
+        std::erase_if(s.toolbar, [&](ScriptUi::ToolButton& b) {
             if (b.id != str_at(L, 1)) return false;
             s.unref(b.fn);
             return true;
@@ -2795,7 +2795,7 @@ struct ScriptApi {
     }
 
     // blit.status.add(id, {text =, ink =, side = "right" or "left", priority =, run = fn}) or (id, text)
-    static int status_fields(lua_State* L, int t, App::ScriptUi::StatusItem& it) {
+    static int status_fields(lua_State* L, int t, ScriptUi::StatusItem& it) {
         App::ScriptUi& s = ui(L);
         if (is_str(L, t) || lua_type(L, t) == LUA_TNUMBER) {
             it.text = std::string(str_at(L, t));
@@ -2818,8 +2818,8 @@ struct ScriptApi {
         if (!is_str(L, 1)) return fail("blit.status.add: an id is wanted");
         App::ScriptUi& s = ui(L);
         const std::string id(str_at(L, 1));
-        App::ScriptUi::StatusItem* it = nullptr;
-        for (App::ScriptUi::StatusItem& have : s.status_items)
+        ScriptUi::StatusItem* it = nullptr;
+        for (ScriptUi::StatusItem& have : s.status_items)
             if (have.id == id) it = &have;
         if (!it) {
             s.status_items.emplace_back();
@@ -2831,7 +2831,7 @@ struct ScriptApi {
     }
     static int status_set(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.status.set: an id is wanted");
-        for (App::ScriptUi::StatusItem& it : ui(L).status_items)
+        for (ScriptUi::StatusItem& it : ui(L).status_items)
             if (it.id == str_at(L, 1)) return status_fields(L, 2, it);
         return fail("blit.status.set: no item \"%s\" (blit.status.add makes one)", lua_tostring(L, 1));
     }
@@ -2839,7 +2839,7 @@ struct ScriptApi {
         if (!is_str(L, 1)) return fail("blit.status.remove: an id is wanted");
         App::ScriptUi& s = ui(L);
         const size_t had = s.status_items.size();
-        std::erase_if(s.status_items, [&](App::ScriptUi::StatusItem& it) {
+        std::erase_if(s.status_items, [&](ScriptUi::StatusItem& it) {
             if (it.id != str_at(L, 1)) return false;
             s.unref(it.fn);
             return true;
@@ -2864,7 +2864,7 @@ struct ScriptApi {
     static int menu_add(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.menu.add: keys are wanted (after the menu's key: \"x\", \"gx\")");
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::MenuKey m;
+        ScriptUi::MenuKey m;
         m.keys = menu_keys_of(str_at(L, 1));
         m.owner = owner(L);
         int what = 3;
@@ -2887,7 +2887,7 @@ struct ScriptApi {
         }
         if (m.fn == LUA_NOREF && m.command.empty() && m.vim.empty()) return fail("blit.menu.add: what the key does is a function, a command's title, or {vim = keys}");
         if (m.label.empty()) m.label = !m.command.empty() ? m.command : m.vim;
-        for (App::ScriptUi::MenuKey& have : s.menu_keys)
+        for (ScriptUi::MenuKey& have : s.menu_keys)
             if (have.keys == m.keys) {
                 s.unref(have.fn);
                 have = std::move(m);
@@ -2902,12 +2902,12 @@ struct ScriptApi {
     static int menu_group(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty() || !is_str(L, 2)) return fail("blit.menu.group: keys and a label are wanted");
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::MenuKey m;
+        ScriptUi::MenuKey m;
         m.keys = menu_keys_of(str_at(L, 1));
         m.label = std::string(str_at(L, 2));
         m.group = true;
         m.owner = owner(L);
-        std::erase_if(s.menu_keys, [&](App::ScriptUi::MenuKey& have) {
+        std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& have) {
             if (have.keys != m.keys) return false;
             s.unref(have.fn);
             return true;
@@ -2921,7 +2921,7 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         const std::string keys = menu_keys_of(str_at(L, 1));
         const size_t had = s.menu_keys.size();
-        std::erase_if(s.menu_keys, [&](App::ScriptUi::MenuKey& m) {
+        std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& m) {
             if (m.keys != keys) return false;
             s.unref(m.fn);
             return true;
@@ -2939,7 +2939,7 @@ struct ScriptApi {
         if (!is_str(L, 2) || str_at(L, 2).empty()) return fail("blit.menu.context: an id is wanted");
         if (!lua_istable(L, 3)) return fail("blit.menu.context: {label =, run =} is wanted");
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::ContextItem c;
+        ScriptUi::ContextItem c;
         c.where = std::string(str_at(L, 1));
         c.id = std::string(str_at(L, 2));
         c.owner = owner(L);
@@ -2951,7 +2951,7 @@ struct ScriptApi {
         take_fn(L, 3, "run", s, &c.fn);
         if (c.fn == LUA_NOREF && c.command.empty()) return fail("blit.menu.context: what it does is run = a function, or command = a command's title");
         take_fn(L, 3, "when", s, &c.when);
-        for (App::ScriptUi::ContextItem& have : s.context_items)
+        for (ScriptUi::ContextItem& have : s.context_items)
             if (have.where == c.where && have.id == c.id) {
                 s.unref(have.fn), s.unref(have.when);
                 have = std::move(c);
@@ -2965,7 +2965,7 @@ struct ScriptApi {
         if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.menu.context_remove: which menu and an id are wanted");
         App::ScriptUi& s = ui(L);
         const size_t had = s.context_items.size();
-        std::erase_if(s.context_items, [&](App::ScriptUi::ContextItem& c) {
+        std::erase_if(s.context_items, [&](ScriptUi::ContextItem& c) {
             if (c.where != str_at(L, 1) || c.id != str_at(L, 2)) return false;
             s.unref(c.fn), s.unref(c.when);
             return true;
@@ -2981,7 +2981,7 @@ struct ScriptApi {
         const char* what = hover ? "blit.hover.add" : "blit.complete.add";
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("%s: an id is wanted", what);
         App::ScriptUi& s = ui(L);
-        App::ScriptUi::Source x;
+        ScriptUi::Source x;
         x.id = std::string(str_at(L, 1));
         x.owner = owner(L);
         x.hover = hover;
@@ -2995,7 +2995,7 @@ struct ScriptApi {
             lua_pop(L, 1);
         }
         if (x.fn == LUA_NOREF) return fail("%s: what gives them is a function, or {provide = fn}", what);
-        for (App::ScriptUi::Source& have : s.sources)
+        for (ScriptUi::Source& have : s.sources)
             if (have.hover == hover && have.id == x.id) {
                 s.unref(have.fn);
                 have = std::move(x);
@@ -3008,7 +3008,7 @@ struct ScriptApi {
         if (!is_str(L, 1)) return fail("%s: an id is wanted", hover ? "blit.hover.remove" : "blit.complete.remove");
         App::ScriptUi& s = ui(L);
         const size_t had = s.sources.size();
-        std::erase_if(s.sources, [&](App::ScriptUi::Source& x) {
+        std::erase_if(s.sources, [&](ScriptUi::Source& x) {
             if (x.hover != hover || x.id != str_at(L, 1)) return false;
             s.unref(x.fn);
             return true;
@@ -3443,7 +3443,7 @@ struct ScriptApi {
             }
             lua_pop(L, 1);
         }
-        const u64 id = App::ScriptUi::kDiagIds | static_cast<u64>(ns);
+        const u64 id = ScriptUi::kDiagIds | static_cast<u64>(ns);
         a.build_forget(id);
         if (found.empty()) {
             s.diag_sets.erase(ns);
@@ -3457,7 +3457,7 @@ struct ScriptApi {
     static int diagnostics_clear(lua_State* L) {
         i64 ns = 0;
         if (!int_at(L, 1, &ns)) return fail("blit.diagnostics.clear: a namespace (blit.ns) is wanted");
-        app(L).build_forget(App::ScriptUi::kDiagIds | static_cast<u64>(ns));
+        app(L).build_forget(ScriptUi::kDiagIds | static_cast<u64>(ns));
         ui(L).diag_sets.erase(ns);
         return 0;
     }
@@ -3584,7 +3584,7 @@ struct ScriptApi {
             size_t i = 0;
             while (i < std::size(kPanelTabs) && tab != kPanelTabs[i]) ++i;
             if (i < std::size(kPanelTabs)) a.panel_show_tab(static_cast<u32>(i));
-            else if (const App::ScriptUi::Panel* p = s.panel(std::string(tab)); p && !p->right) a.panel_open_script(p->id, false);
+            else if (const ScriptUi::Panel* p = s.panel(std::string(tab)); p && !p->right) a.panel_open_script(p->id, false);
             else return fail("blit.layout.set: no tab \"%s\" in the side panel", std::string(tab).c_str());
         } else if (panel != LUA_TNIL) {
             return fail("blit.layout.set: panel is true, false or a tab's name");
@@ -3599,7 +3599,7 @@ struct ScriptApi {
             while (t < static_cast<int>(std::size(kRightTools)) && tool != kRightTools[t]) ++t;
             if (t < static_cast<int>(std::size(kRightTools))) {
                 if (a.right_tool() != t) a.right_toggle(t);
-            } else if (const App::ScriptUi::Panel* p = s.panel(std::string(tool)); p && p->right) {
+            } else if (const ScriptUi::Panel* p = s.panel(std::string(tool)); p && p->right) {
                 a.right_show_script(p->id);
             } else {
                 return fail("blit.layout.set: no tool \"%s\" on the right", std::string(tool).c_str());
@@ -3801,7 +3801,7 @@ struct ScriptApi {
         const App::ScriptUi& s = ui(L);
         lua_createtable(L, static_cast<int>(s.plugins.size()), 0);
         lua_Integer i = 0;
-        for (const App::ScriptUi::PluginInfo& p : s.plugins) {
+        for (const ScriptUi::PluginInfo& p : s.plugins) {
             lua_createtable(L, 0, 4);
             lua_pushlstring(L, p.name.data(), p.name.size());
             lua_setfield(L, -2, "name");
@@ -3864,7 +3864,7 @@ struct ScriptApi {
         bool ok = false;
         const std::string name = plugin_named(L, 1, "blit.plugin.dir", &ok);
         if (!ok) return -1;
-        const App::ScriptUi::PluginInfo* p = ui(L).plugin(name);
+        const ScriptUi::PluginInfo* p = ui(L).plugin(name);
         if (!p) return 0;
         lua_pushlstring(L, p->dir.data(), p->dir.size());
         return 1;
@@ -3873,7 +3873,7 @@ struct ScriptApi {
     static int plugin_state(lua_State* L) {
         App::ScriptUi& s = ui(L);
         const std::string name = owner(L);
-        App::ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
+        ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
         if (!p) return fail("blit.plugin.state: only a plugin has state kept across reloads");
         if (p->state == LUA_NOREF) {
             if (lua_istable(L, 1)) lua_pushvalue(L, 1);
@@ -3903,7 +3903,7 @@ struct ScriptApi {
         if (!lua_isfunction(L, 1)) return fail("blit.plugin.on_unload: a function is wanted");
         App::ScriptUi& s = ui(L);
         const std::string name = owner(L);
-        App::ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
+        ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
         if (!p) return fail("blit.plugin.on_unload: only a plugin is unloaded");
         lua_pushvalue(L, 1);
         p->on_unload.push_back(luaL_ref(L, LUA_REGISTRYINDEX));

@@ -660,7 +660,7 @@ struct App::Lent final : AppCore {
         if (!at_cursor) return app.modal().float_box(std::move(title), std::move(lines));
         if (!app.script_ensure()) return;
         App::ScriptUi& s = *app.script_;
-        App::ScriptUi::Float f;
+        ScriptUi::Float f;
         f.id = s.next_float++;
         f.lines = std::move(lines);
         f.title = std::move(title);
@@ -795,7 +795,7 @@ struct App::Lent final : AppCore {
     void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) override { app.sim_runs().ended(term, dir, waves, started); }
     void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) override {
         if (!app.script_ || !(app.script_->mask & script::bit(script::kEvUser))) return;
-        App::ScriptUi::Queued q{script::kEvUser, app.pane_->doc->id, file, pattern, {}};
+        ScriptUi::Queued q{script::kEvUser, app.pane_->doc->id, file, pattern, {}};
         for (ScriptField& f : data) q.data.push_back({std::move(f.key), std::move(f.text), f.num, f.kind});
         app.script_->queue.push_back(std::move(q));
     }

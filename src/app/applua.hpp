@@ -205,7 +205,7 @@ using namespace script;
 struct ScriptApi;
 
 // A list of rows (strings, or tables of a row's fields) as a panel's (appplugin.cpp).
-void script_panel_rows(lua_State* L, int t, App::ScriptUi::Panel& p);
+void script_panel_rows(lua_State* L, int t, ScriptUi::Panel& p);
 
 namespace script {
 

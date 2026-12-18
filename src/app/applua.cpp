@@ -67,12 +67,12 @@ namespace blit {
 // A Lua state, with the API in it; made the first time something needs one.
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR
 // (the drive suites' own, so that a plugin installed here maps no keys there).
-void App::ScriptUi::unref(int& r) {
+void ScriptUi::unref(int& r) {
     if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r);
     r = LUA_NOREF;
 }
 
-App::ScriptUi::~ScriptUi() {
+ScriptUi::~ScriptUi() {
     jobs.reset();
     if (L) {
         lua_sethook(L, nullptr, 0, 0);
