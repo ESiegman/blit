@@ -137,6 +137,8 @@
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -983,7 +985,20 @@ void App::commands_create() {
     own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
     // Markdown.
     // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
-    own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_open(); });
+    own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] {
+        // Cmd+Shift+V: an SVG's picture, a notebook's view (shown or closed),
+        // or a Markdown preview (of a Markdown file, or a new one of no
+        // language yet). Anything else is refused on the bottom line: a
+        // report or a log drawn as Markdown is mangled.
+        const Doc& d = *pane_->doc;
+        if ((d.image && ImageTabs::source(*d.image)) || (!d.image && !d.md && ImageTabs::is_svg_path(d.ed.path))) images().svg_preview();
+        else if (d.nb || MarkdownFeature::notebook(d)) markdown().nb_view_toggle();
+        else if (fpga_reports().here()) fpga_reports().tables();  // (an FPGA tool's report: its tables)
+        else if (d.has_own_text() && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_trees().tree_open();  // (JSON: as a tree)
+        else if (d.has_own_text() && docset_pages().is_markup_path(d.ed.path)) docset_pages().markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
+        else if (d.md || (d.has_own_text() && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) markdown().open();
+        else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, another markup, a notebook or an SVG");
+    });
     own("Distraction-free mode (on or off)", {}, [this] { focus_toggle(kFocusPlain); });
     own("Presentation mode (on or off)", {}, [this] { focus_toggle(kFocusShow); });
     own("Soft wrap (on or off)", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
@@ -1179,7 +1194,7 @@ void App::commands_create() {
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
-    own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
+    own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_runs().show_results(); });

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appmarkdown.hpp"
 #include "appnotebook.hpp"
 #include "applua.hpp"
 #include "debugger.hpp"
@@ -325,7 +326,7 @@ void App::debug_value_view(bool graph) {
             if (pane_->doc && pane_->doc->table) TableTabs::plot_when_read(*pane_->doc->table, 0, ys);
         } else {
             if (pane_->doc) pane_->doc->read_only = true;
-            md_open();
+            markdown().open();
         }
         notify(said);
         dirty_ = true;

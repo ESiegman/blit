@@ -451,7 +451,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
 - `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
-- `appimage.cpp`: Pictures in the app: the store (picturestore.hpp) the image tabs, the Markdown preview and notebooks ask for pictures, made when one is first asked for
+- `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp): the store (picturestore.hpp) that reads image files and puts them on the GPU, and the image tabs it shows them in: a feature of its own, through AppCore.
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
@@ -470,7 +470,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applsp.cpp`: The language servers' side of the editor
 - `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appinstance.cpp, appem...
 - `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
-- `appmarkdown.cpp`: The Markdown preview
+- `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp) and a notebook's view: a feature of its own, through AppCore.
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)

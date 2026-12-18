@@ -65,6 +65,8 @@
 #include "appprojects.hpp"
 #include "appstack.hpp"
 #include "appkconfig.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "appscpi.hpp"
@@ -355,7 +357,7 @@ struct App::Lent final : AppCore {
         else app.reload_changed();
         if (!app.open_path(path.c_str())) return false;
         if (app.pane_->doc) app.pane_->doc->read_only = true;
-        app.md_open();
+        app.markdown().open();
         return true;
     }
     void arch_report(const std::string& name, const std::string& text) override { app.arch().report(name, text); }
@@ -441,7 +443,7 @@ struct App::Lent final : AppCore {
         app.pane_->doc->title = title;
         app.dirty_ = true;
     }
-    void open_picture(const std::string& path) override { app.image_open(path); }
+    void open_picture(const std::string& path) override { app.images().open(path); }
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen), typed);
     }
@@ -561,8 +563,8 @@ struct App::Lent final : AppCore {
     u64 term_open(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_open(dir, command, title); }
     void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) override { app.json_trees().open_from(key, name, std::move(read)); }
     bool window_shown() override { return !app.win_ || !(SDL_GetWindowFlags(app.win_) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)); }
-    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque) override { return app.picture_made(name, rgba, w, h, opaque); }
-    std::shared_ptr<ImageView> picture_view(const std::string& name) override { return app.picture_view(name); }
+    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque) override { return app.images().made(name, rgba, w, h, opaque); }
+    std::shared_ptr<ImageView> picture_view(const std::string& name) override { return app.images().view(name); }
     Doc* new_doc_behind(const std::function<void(Doc&)>& fill) override {
         Pane* keep = app.pane_;
         const size_t tab = app.pane_->tab;
@@ -587,7 +589,7 @@ struct App::Lent final : AppCore {
         Doc* d = app.add_doc(app.pane_->tab + 1);
         d->title = title;
         d->read_only = true;
-        d->image = app.picture_view(picture);
+        d->image = app.images().view(picture);
         app.tab_show(app.pane_->tab + 1);
         app.dirty_ = true;
     }
@@ -788,7 +790,7 @@ struct App::Lent final : AppCore {
         Doc& tab = app.hexdiffs().tab_for(title);
         app.hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
     }
-    void markdown_view() override { app.md_open(); }
+    void markdown_view() override { app.markdown().open(); }
     bool wave_go_time(const TextPlace& time) override { return app.wave_go_time(time); }
     WaveView* wave_in_use(u64* doc) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -828,7 +830,7 @@ struct App::Lent final : AppCore {
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) override { return app.lsp_ask_command(name, args, std::move(then)); }
     void find_on_side(std::function<bool(int, bool)> fn) override { app.find_on_side(std::move(fn)); }
     void find_set_rows(std::vector<std::string> items, size_t at) override { app.find_set_rows(std::move(items), at); }
-    size_t pictures_unmade(const std::function<bool(const std::string&)>& named) override { return app.pictures_unmade(named); }
+    size_t pictures_unmade(const std::function<bool(const std::string&)>& named) override { return app.images().unmade(named); }
     float density() override { return app.density_; }
     std::vector<Doc*> front_docs() override {
         std::vector<Doc*> out;
@@ -847,7 +849,7 @@ struct App::Lent final : AppCore {
     u64 git_gen() override { return app.git().gen(); }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
     void hdl_blocks_show(const std::string& module) override { app.hdl().hdl_blocks_show(module); }
-    void pictures_recheck() override { app.picture_recheck(); }
+    void pictures_recheck() override { app.images().recheck(); }
     void matlab_figure_asked(long pid) override { app.matlab().figure_asked(pid); }
     Doc* new_doc_beside() override {
         Pane* const editing = app.pane_;
@@ -904,16 +906,16 @@ struct App::Lent final : AppCore {
     void matlab_vars_stale() override { app.matlab().vars_stale(); }
     void md_view_beside(bool keep_keys) override {
         Pane* const keep = app.pane_;
-        app.md_open();
+        app.markdown().open();
         if (keep_keys) app.pane_ = keep;
     }
-    bool picture_open_remote(const std::string& overview, InspectRemote remote) override { return app.picture_open_remote(overview, remote); }
+    bool picture_open_remote(const std::string& overview, InspectRemote remote) override { return app.images().open_remote(overview, std::move(remote)); }
     bool keys_taken_elsewhere() override { return app.find_open_ || app.panel_has_keyboard(); }
-    bool nb_command_mode() override { return app.nb_command_mode(); }
+    bool nb_command_mode() override { return app.markdown().nb_command_mode(); }
     bool vim_command_line() override { return app.vim_->mode() == Vim::kCommand; }
     void comp_kernel(u64 anchor, std::vector<CompletionItem> items) override { app.comp_kernel(anchor, std::move(items)); }
-    Doc* nb_of(Doc& d) override { return app.nb_of(d); }
-    u32 nb_view_room(const Doc& src) override { return app.nb_view_room(src); }
+    Doc* nb_of(Doc& d) override { return app.markdown().nb_of(d); }
+    u32 nb_view_room(const Doc& src) override { return app.markdown().nb_view_room(src); }
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
     bool build_run_named(const std::string& name) override { return app.builds().build_run_named(name); }
     const GitStatus* git_status_known() override { return app.git().status_known(); }
@@ -1183,7 +1185,7 @@ struct App::Lent final : AppCore {
             return !f.exe.empty() && f.from != "uv" ? f.exe : std::string("python3");
         };
     }
-    void open_data_picture(const std::string& path) override { app.image_open(path, true); }
+    void open_data_picture(const std::string& path) override { app.images().open(path, true); }
     std::string script_answer(const InstanceAsk& ask) override { return app.remote_answer(ask); }
     u64 compare_open(const std::string& how, const std::vector<std::string>& files) override { return app.compare_open(how, files); }
     void text_new(const std::string& text) override { app.text_new(text); }
@@ -1228,7 +1230,7 @@ struct App::Lent final : AppCore {
         if (!d.nb || split->doc != &d || app.restoring_) return;
         Pane* const focused = app.pane_;
         app.pane_ = split;
-        app.md_open();
+        app.markdown().open();
         app.focus_pane(focused);
     }
     void folder_shown(const std::string& path) override {
@@ -1474,7 +1476,7 @@ struct App::Lent final : AppCore {
         return app.hexdiffs().git_view(args, title, kind, path, root);
     }
     std::shared_ptr<ImageView> picture_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) override {
-        return app.picture_compare_view(a, b, name_a, name_b);
+        return app.images().compare_view(a, b, name_a, name_b);
     }
     void keys_to_files() override {
         if (app.pane_ != app.dock_pane() && !app.pane_->floating) return;
@@ -1490,6 +1492,52 @@ struct App::Lent final : AppCore {
         return app.find_doc(id, &where, &at) && where == app.pane_ && app.tab_close(at, true);
     }
     std::string with_build_vars(const std::string& cmd) override { return with_vars(cmd, app.build_vars()); }
+    u64 frames() override { return app.frames_; }
+    Doc* new_doc_in(Pane* split) override {
+        Pane* const keys = app.pane_;
+        app.pane_ = split;
+        Doc* const d = app.add_doc(split->docs.empty() ? 0 : split->tab + 1);
+        for (size_t i = 0; i < split->docs.size(); ++i)
+            if (split->docs[i].get() == d) app.tab_show(i);
+        app.pane_ = keys;
+        app.dirty_ = true;
+        return d;
+    }
+    bool split_floating(Pane* split) override { return split->floating; }
+    void tabs_close(const std::vector<u64>& ids) override {
+        Pane* const editing = app.pane_;
+        for (const u64 id : ids) {
+            Pane* where = nullptr;
+            size_t at = 0;
+            if (!app.find_doc(id, &where, &at)) continue;
+            Pane* const was = app.pane_;
+            app.pane_ = where;
+            app.tab_close(at, true);
+            if (app.pane_ == where && was != where) app.pane_ = was;  // (the split stayed: back to the one that had the keyboard)
+        }
+        if (std::ranges::any_of(app.panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == editing; })) app.focus_pane(editing);
+        app.dirty_ = true;
+    }
+    const ThemeColors& theme_colors() override { return app.cfg_.theme(app.dark()); }
+    const float* theme_bg() override { return app.theme_.bg; }
+    void glyph_line(std::string_view text, int x0, int y, int cw, int ch) override { app.glyph_line(text, x0, y, cw, ch); }
+    bool presenting() override { return app.focus_mode_ == App::kFocusShow; }
+    const PictureInfo* picture(const std::string& path) override { return app.images().get(path); }
+    u32 picture_gpu(const std::string& path, double w, double h) override { return app.images().gpu(path, w, h); }
+    bool pictures_busy() override { return app.images().busy(); }
+    u64 pictures_gen() override { return app.images().gen(); }
+    bool plot_wheel(const Doc* doc, float y, float mx, float my) override { return app.plots().wheel(doc, y, mx, my); }
+    bool plot_mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) override { return app.plots().mouse_down(doc, b, px, py); }
+    bool plot_mouse_motion(float px, float py, bool held) override { return app.plots().mouse_motion(px, py, held); }
+    bool plot_mouse_up() override { return app.plots().mouse_up(); }
+    bool schematic_click(Doc& d, float px, float py) override { return app.hdl().schematic_click(d, px, py); }
+    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang, std::shared_ptr<const std::map<std::string, std::string>>* widgets) override {
+        return app.notebooks().model(d, gen, cells, lang, widgets);
+    }
+    bool nb_run_cell() override { return app.notebooks().run_cell(); }
+    bool nb_cell(CellOp op) override { return app.notebooks().cell(op); }
+    void nb_trace_go(u64 source, const std::string& link) override { app.notebooks().trace_go(source, link); }
+    void arch_link(const std::string& link) override { app.arch().link(link); }
 };
 
 struct App::Features {
@@ -1620,6 +1668,8 @@ struct App::Features {
     FlashFeature flashing{core};
     RttFeature rtt{core};
     EmbFeature embedded{core};
+    ImagesFeature pictures{core};
+    MarkdownFeature md_preview{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1752,6 +1802,8 @@ FirmwareFeature& App::firmware() { return features().firmware; }
 FlashFeature& App::flashing() { return features().flashing; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
+ImagesFeature& App::images() { return features().pictures; }
+MarkdownFeature& App::markdown() { return features().md_preview; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1764,11 +1816,14 @@ DiagFeature& App::diag() { return features().self_diag; }
 App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pdfs.gone();
     if (app->features_) app->features_->tables.gone();
+    if (app->features_) app->features_->pictures.gone();  // (last: the others' tabs may show its pictures)
 }
 
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
     if (which == "ppk2") return features_->ppk2.busy();
+    if (which == "pictures") return features_->pictures.busy();
+    if (which == "markdown") return features_->md_preview.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
     if (which == "ble") return features_->ble.busy();

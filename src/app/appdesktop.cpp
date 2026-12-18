@@ -30,6 +30,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appimage.hpp"
 #include "appremote.hpp"
 #include "apphistory.hpp"
 #include "appcompare.hpp"
@@ -1168,7 +1169,7 @@ void App::reload_changed() {
             project_files_check(d->ed.path);  // (a task file, the run configurations, a build file: read again, as saving them here would)
         }
     }
-    picture_recheck();  // (and pictures, for their tabs and the Markdown preview)
+    images().recheck();  // (and pictures, for their tabs and the Markdown preview)
     pdfs().recheck();      // (and PDFs)
     wave_recheck();     // (and dumps: a rerun, or a simulation still writing one)
     watch_files();      // (one replaced by another program's save: the new file watched)

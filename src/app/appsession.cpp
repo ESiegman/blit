@@ -42,6 +42,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appmarkdown.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
 #include "appscratch.hpp"
@@ -1127,7 +1128,7 @@ void App::session_apply(Session& st) {
             if (p->doc && p->doc->nb && !p->floating && p.get() != dock_pane()) notebooks.push_back(p.get());
         for (Pane* p : notebooks) {
             pane_ = p;
-            md_open();
+            markdown().open();
         }
         if (!notebooks.empty()) {
             pane_ = notebooks.back();

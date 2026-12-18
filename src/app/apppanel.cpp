@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appimage.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
 #include "appprofile.hpp"
@@ -1080,7 +1081,7 @@ void App::watch_tick() {
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)
                 if (!d->read_only && on(d->ed.path)) remote().load(*d, true);  // (looked at on a thread, read again if it changed)
-        picture_recheck();
+        images().recheck();
         pdfs().recheck();
         wave_recheck();
         if (cfg_.git && on(git().folder())) git().command("look", {});  // (a repository made there too)

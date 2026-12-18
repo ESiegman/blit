@@ -75,6 +75,8 @@
 
 #include "common.hpp"
 
+struct SDL_MouseButtonEvent;  // (SDL_events.h)
+
 namespace blit {
 
 class MainQueue;
@@ -123,6 +125,8 @@ struct GitStash;
 struct LspServer;  // (lsp.hpp)
 class Lsp;
 class UiPaint;    // (uipaint.hpp)
+struct NotebookCell;  // (notebook.hpp)
+enum class CellOp : u8;  // (appnotebook.hpp)
 struct UiChrome;
 struct SerialPortId;  // (serial.hpp)
 struct SerialConfig;
@@ -1474,6 +1478,45 @@ public:
     virtual void keys_to_files() = 0;
     virtual bool tab_close_here(u64 id) = 0;
     virtual std::string with_build_vars(const std::string& cmd) = 0;
+
+    // For the pictures and the Markdown preview: the frames drawn so far; a
+    // tab made after the one in front of a split (its first, if it has
+    // none), shown in front there, the keyboard left where it is; whether a
+    // split floats; tabs closed without asking, the keyboard left where it
+    // was if that split is still there; the theme's colours and the
+    // background drawn; a row's block characters drawn in pixels (bars,
+    // sparklines); whether blit is presenting (focus mode "show").
+    virtual u64 frames() = 0;
+    virtual Doc* new_doc_in(Pane* split) = 0;
+    virtual bool split_floating(Pane* split) = 0;
+    virtual void tabs_close(const std::vector<u64>& ids) = 0;
+    virtual const ThemeColors& theme_colors() = 0;
+    virtual const float* theme_bg() = 0;
+    virtual void glyph_line(std::string_view text, int x0, int y, int cw, int ch) = 0;
+    virtual bool presenting() = 0;
+    // A picture as far as it has been read (asked for if it was not), its
+    // GPU image for the frame being drawn, whether one is still being read,
+    // a count that goes up whenever one has been (appimage.hpp).
+    virtual const PictureInfo* picture(const std::string& path) = 0;
+    virtual u32 picture_gpu(const std::string& path, double w, double h) = 0;
+    virtual bool pictures_busy() = 0;
+    virtual u64 pictures_gen() = 0;
+    // A live figure's (the Plots tab's) wheel and mouse, in an image tab; a
+    // click on a schematic's node (window pixels).
+    virtual bool plot_wheel(const Doc* doc, float y, float mx, float my) = 0;
+    virtual bool plot_mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) = 0;
+    virtual bool plot_mouse_motion(float px, float py, bool held) = 0;
+    virtual bool plot_mouse_up() = 0;
+    virtual bool schematic_click(Doc& d, float px, float py) = 0;
+    // A notebook's cells as the model has them, and how many times its
+    // outputs have changed (false: not a notebook); the cell at the cursor
+    // run, or changed; a traceback's place; an architecture report's link.
+    virtual bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
+                          std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) = 0;
+    virtual bool nb_run_cell() = 0;
+    virtual bool nb_cell(CellOp op) = 0;
+    virtual void nb_trace_go(u64 source, const std::string& link) = 0;
+    virtual void arch_link(const std::string& link) = 0;
 };
 
 }  // namespace blit

@@ -3,6 +3,8 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "applua.hpp"
@@ -551,7 +553,7 @@ bool App::init(std::string* err) {
     }
     pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * text_cw();
     if (opt_.select_all) pane_->doc->ed.select_all();
-    if (pane_->doc->nb) md_open();  // (a notebook: drawn beside its script)
+    if (pane_->doc->nb) markdown().open();  // (a notebook: drawn beside its script)
     if (win_) {
         SDL_StartTextInput(win_);
         SDL_AddEventWatch(event_watch, this);
@@ -1139,8 +1141,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!pointer) {
     if (!text_open_ && TableTabs::is_data_path(full)) return tables().open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
-    if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
-    if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
+    if (ImageTabs::is_data_path(full)) return images().open(full, true);  // a picture read as data: the inspector (inspect.hpp)
+    if (ImageTabs::is_picture_path(full)) return images().open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
@@ -1221,7 +1223,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
     if (remote) this->remote().load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
-    if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
+    if (pane_->doc->nb && !restoring_) markdown().open();  // (a notebook: drawn beside its script)
     hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
@@ -2225,8 +2227,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
     profiling().prof_layout(fd);  // (a profile's tab, over its pane's text area)
     profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
-    md_layout(fd);    // (and a Markdown preview's)
-    image_layout(fd);  // (and an image file's)
+    markdown().layout(fd);    // (and a Markdown preview's)
+    images().layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
     tables().layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
@@ -2515,7 +2517,7 @@ void App::device_recover() {
     device_box_said_ = false;
     frames_failed_ = 0;
     window_lost_ = false;
-    picture_sync();  // (the pictures made again on the new device: PictureStore::sync)
+    images().sync();  // (the pictures made again on the new device: PictureStore::sync)
     std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_->driver());
     notify(std::string("The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again") +
                (gpu_->software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
@@ -2570,7 +2572,7 @@ Renderer::Result App::frame(FrameStats* st) {
         r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
     }
     if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
-    if (r == Renderer::kDrawn) picture_drawn();
+    if (r == Renderer::kDrawn) images().drawn();
     if (r == Renderer::kLost || window_lost_) {
         device_recover();
     } else if (r == Renderer::kFailed) {
@@ -2718,7 +2720,7 @@ void App::handle_event(const SDL_Event& e) {
             on_wheel(e.wheel);
             break;
         case SDL_EVENT_PINCH_UPDATE:
-            if (!image_pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
+            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (e.button.button == SDL_BUTTON_LEFT) text_press_ = false;
@@ -2741,8 +2743,8 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (profiling().prof_mouse_down(e.button)) break;  // a profile's tab
             if (profiling().trace_mouse_down(e.button)) break;  // a trace's
-            if (md_mouse_down(e.button)) break;    // a Markdown preview
-            if (image_mouse_down(e.button)) break;  // an image file's tab
+            if (markdown().mouse_down(e.button)) break;    // a Markdown preview
+            if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
@@ -2763,7 +2765,7 @@ void App::handle_event(const SDL_Event& e) {
             panel_mouse_up();
             tabs_mouse_up();
             term_mouse_up();
-            image_mouse_up();
+            images().mouse_up();
             pdfs().mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
@@ -2785,7 +2787,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
-            if (image_mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
+            if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
@@ -2991,7 +2993,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read
-                picture_sync();
+                images().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPdf)) {  // a PDF has been read, or a page of one drawn
@@ -3039,7 +3041,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kMarkdown)) {  // a Markdown preview has been drawn
-                md_sync();
+                markdown().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
@@ -3184,9 +3186,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
-        if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
+        if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
-        if (image_key(k)) return;  // an image file's (appimage.cpp)
+        if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
@@ -3462,8 +3464,8 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
     if (profiling().prof_wheel(w)) return;   // or over a profile's tab
     if (profiling().trace_wheel(w)) return;  // or a trace's
-    if (md_wheel(w)) return;     // or a Markdown preview
-    if (image_wheel(w)) return;  // or an image file's tab
+    if (markdown().wheel(w)) return;     // or a Markdown preview
+    if (images().wheel(w)) return;  // or an image file's tab
     if (pdfs().wheel(w)) return;    // or a PDF's
     if (tables().wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
@@ -3737,14 +3739,14 @@ std::vector<std::string> App::busy_now() const {
     add(build_busy(), "build");
     add(grammars_->busy(), "grammars");
     add(build_first_busy(), "build first");
-    add(pictures_busy(), "pictures");
+    add(feature_busy("pictures"), "pictures");
     add(feature_busy("pdfs"), "pdfs");
     add(feature_busy("tables"), "tables");
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
     add(feature_busy("fpga"), "fpga results");
     add(feature_busy("tcl"), "tcl");
-    add(md_busy(), "markdown");
+    add(feature_busy("markdown"), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");
     add(remote_busy() || feature_busy("remote listing"), "remote");

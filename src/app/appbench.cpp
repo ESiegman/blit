@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "apprtt.hpp"
@@ -668,7 +670,7 @@ struct Bench {
     // the uploads' (image_update for each tile; the GPU's copy not waited
     // for) and the whole frame's.
     int inspect() {
-        a.picture_wait();
+        a.images().wait();
         a.frame();
         const Inspect* in = a.pane_->doc->image ? ImageTabs::inspect(*a.pane_->doc->image) : nullptr;
         if (!in || in->state() != Inspect::kReady) {
@@ -1904,7 +1906,7 @@ void App::run_script(const char* script) {
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
             std::fputs(notebooks().cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
-            std::fputs(nb_view_dump().c_str(), stderr);
+            std::fputs(markdown().nb_view_dump().c_str(), stderr);
         } else if (verb == "nbset") {  // nbset:CELL,COUNT,FILE, the cell (from 1) given the outputs in FILE (JSON) and that count, as a kernel would
             int cell = 0, count = -1;
             char file[1024] = "";
@@ -1942,9 +1944,9 @@ void App::run_script(const char* script) {
         } else if (verb == "pydump") {  // each folder asked about: the root it takes and its Python; then blit's copies of debugpy
             std::fprintf(stderr, "%s\n", python().dump().c_str());
         } else if (verb == "nbclick") {  // nbclick:ROW, a click on that row of the notebook's view (as nbview counts them, from 0)
-            md_wait();
+            markdown().wait();
             float x = 0, y = 0;
-            if (nb_view_point(static_cast<u32>(std::atoi(arg.c_str())), &x, &y)) {
+            if (markdown().nb_view_point(static_cast<u32>(std::atoi(arg.c_str())), &x, &y)) {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 e.button.button = SDL_BUTTON_LEFT;
                 e.button.x = x;
@@ -2081,20 +2083,20 @@ void App::run_script(const char* script) {
         } else if (verb == "projectnote") {  // the chosen row's note, as drawn under it (after a frame): "under Name: ..."
             std::fprintf(stderr, "%s\n", project_note().c_str());
         } else if (verb == "mdpreview") {  // the Markdown preview of the file in front
-            md_open();
+            markdown().open();
         } else if (verb == "mdwait") {  // every preview drawn as its text is now (they are drawn on a thread)
-            md_wait();
+            markdown().wait();
         } else if (verb == "mddump") {  // the preview's rows, as text
-            std::fputs(md_dump().c_str(), stderr);
+            std::fputs(markdown().dump().c_str(), stderr);
         } else if (verb == "mdinks") {  // and each of their runs in its colour
-            std::fputs(md_dump(1).c_str(), stderr);
+            std::fputs(markdown().dump(1).c_str(), stderr);
         } else if (verb == "mdlooks") {  // and in its style (b, i, s, u), on its tone (t1...), with where it goes (>link) and a row's id (#id)
-            std::fputs(md_dump(2).c_str(), stderr);
+            std::fputs(markdown().dump(2).c_str(), stderr);
         } else if (verb == "mdtop") {  // the first row the preview shows: its number and its text
-            std::fputs(md_top_dump().c_str(), stderr);
+            std::fputs(markdown().top_dump().c_str(), stderr);
         } else if (verb == "mdclick") {  // mdclick:LINK, a click on the first link on show that goes there ("#fn-1")
             float x = 0, y = 0;
-            if (md_link_point(arg, &x, &y)) {
+            if (markdown().link_point(arg, &x, &y)) {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 e.button.button = SDL_BUTTON_LEFT;
                 e.button.x = x;
@@ -2107,22 +2109,22 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "mdclick: no such link on show\n");
             }
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
-            std::fputs(md_diagram_dump().c_str(), stderr);
+            std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)
-            md_set_today(std::atoll(arg.c_str()));
+            markdown().set_today(std::atoll(arg.c_str()));
         } else if (verb == "imagewait") {  // every picture asked for has been read (10 s at most)
-            picture_wait();
+            images().wait();
         } else if (verb == "comparepics") {  // comparepics:A|B, what "Compare the picture with another…" opens for A and B chosen
             const size_t bar = arg.find('|');
             const std::string a = arg.substr(0, bar), b = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
             Doc* nd = add_doc(pane_->tab + 1);
             nd->title = "compare";
             nd->read_only = true;
-            nd->image = picture_compare_view(a, b, a.substr(a.find_last_of('/') + 1), b.substr(b.find_last_of('/') + 1));
+            nd->image = images().compare_view(a, b, a.substr(a.find_last_of('/') + 1), b.substr(b.find_last_of('/') + 1));
             tab_show(pane_->tab + 1);
             dirty_ = true;
         } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how
-            std::fprintf(stderr, "%s\n", image_dump().c_str());
+            std::fprintf(stderr, "%s\n", images().dump().c_str());
         } else if (verb == "imageframes") {  // imageframes:MS, MS milliseconds of the main loop: how many frames it drew (an animation's)
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
@@ -2824,6 +2826,39 @@ int App::run_shot() {
     SDL_DestroySurface(s);
     if (!ok) std::fprintf(stderr, "blit: cannot write %s: %s\n", opt_.shot, SDL_GetError());
     return ok ? 0 : 1;
+}
+
+// For the tests: `ms` milliseconds of what the main loop does (events
+// taken in, a frame drawn whenever one is asked for), and how many frames
+// were drawn in them, and how many times something woke it. An animation
+// on show draws one for each of its frames, and nothing else draws any.
+// (The display's own events, as the desktop settles about the window, are
+// handled and not counted: the system's, not anything of blit's waking it.
+// GitHub's runner, 2026-12-04: its usable bounds changed mid-measure.)
+std::string App::picture_frames(int ms) {
+    const u64 until = now_ns() + static_cast<u64>(std::max(0, ms)) * 1'000'000ull;
+    const u64 before = frames_;
+    u64 woken = 0;
+    std::string what;  // (what woke it, when anything did: each event's type, and a user event's code, which says whose)
+    auto note = [&](const SDL_Event& e) {
+        char buf[32];
+        if (e.type == SDL_EVENT_USER) std::snprintf(buf, sizeof buf, "user %d", e.user.code);
+        else std::snprintf(buf, sizeof buf, "0x%x", static_cast<unsigned>(e.type));
+        what += (what.empty() ? "" : ", ") + std::string(buf);
+    };
+    auto display = [](const SDL_Event& e) { return e.type >= SDL_EVENT_DISPLAY_FIRST && e.type < SDL_EVENT_WINDOW_FIRST; };
+    while (now_ns() < until) {
+        SDL_Event e;
+        bool woke = false;
+        while (SDL_PollEvent(&e)) {
+            if (!display(e)) woke = true, note(e);
+            handle(e);
+        }
+        woken += woke;
+        if (dirty_) frame();
+        SDL_Delay(1);
+    }
+    return std::to_string(frames_ - before) + " frames drawn, woken " + std::to_string(woken) + " times" + (what.empty() ? "" : " (" + what + ")");
 }
 
 }  // namespace blit

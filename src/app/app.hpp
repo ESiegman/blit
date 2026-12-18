@@ -179,6 +179,8 @@ class FirmwareFeature;
 class FlashFeature;
 class RttFeature;
 class EmbFeature;
+class ImagesFeature;
+class MarkdownFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -468,7 +470,6 @@ private:
     // `go` once the probe is let go of. False: no session holds it, go now.
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
-    bool md_busy() const;
     bool project_busy() const;
     void handle(const SDL_Event& e);
     void handle_event(const SDL_Event& e);
@@ -604,8 +605,6 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    std::shared_ptr<ImageView> picture_view(const std::string& name);
-    std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
     bool debug_board_stopped();
@@ -1605,11 +1604,6 @@ private:
     // each profile (a flame graph and the functions), inline performance labels.
     void panel_show_profile();
 
-    // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
-    // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
-    void md_open();
-    void md_present();             // presentation mode on a Markdown file: its preview in its own split, in front
-    bool md_slide(Doc& view, int by);  // presenting a preview: to the next (1) or the one before (-1) of its slides (--- between them, else its headings)
     // The project's shape (apparch.cpp, archmodel.hpp): what changes with
     // the file in front, files that change together with no link, the
     // folders' dependency matrix, the code against a sketch of its
@@ -1631,53 +1625,6 @@ private:
     // calculator and the architectures' figures; the ISA compared; hipify
     // shown first and the porting lint; parameter sweeps.
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
-    void md_layout(FrameDesc& fd);
-    bool md_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool md_key(const SDL_KeyboardEvent& k);
-    bool md_wheel(const SDL_MouseWheelEvent& w);
-    bool md_mouse_down(const SDL_MouseButtonEvent& b);
-    std::string md_dump(int how = 0);  // (for the tests: its rows as text; 1: with each run's colour; 2: and its style, tone and link)
-    bool md_link_point(std::string_view link, float* x, float* y);
-    std::string md_top_dump();
-    static bool md_notebook(const Doc& d);  // (a notebook's view)
-    u32 nb_view_room(const Doc& src);
-    std::string md_diagram_dump();  // (for the tests: where the preview's diagrams' parts are)
-    void md_set_today(i64 day);     // (for the tests: the date diagrams are drawn for)
-    struct MdWorker;  // draws previews on a thread of its own, so that typing never waits for one
-    void md_sync();   // (event 20: a preview has been drawn)
-    void md_wait();   // (for the tests: until every preview asked for is drawn)
-    void md_unmade();  // (the diagrams' pictures no preview names, let go of)
-
-    // Pictures (appimage.cpp): the store (picturestore.hpp) that reads image
-    // files and puts them on the GPU, for an image file's tab (imagetabs.hpp),
-    // the Markdown preview and notebooks; made when one is first asked for.
-    struct Pictures;
-    Pictures& pictures();
-    void svg_preview();   // an SVG's picture beside its text
-    void preview_open();  // Cmd+Shift+V: that, or the Markdown preview
-    const PictureInfo* picture(const std::string& path);  // (PictureStore::get, and the rest as it has them)
-    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false);
-    size_t pictures_unmade(const std::function<bool(const std::string&)>& named);
-    u32 picture_gpu(const std::string& path, double w, double h);  // (in the frame being drawn)
-    void picture_sync();
-    void picture_drawn();  // (after a frame drawn: no animation on show in it, its timer let go)
-    void picture_recheck();
-    void picture_wait();
-    bool pictures_busy() const;
-    u64 pictures_gen() const;  // counts up whenever a picture has been read (or could not be)
-    bool image_open(const std::string& full, bool data = false);  // data: read as data, in the inspector (inspect.hpp)
-    bool image_open_view(const std::string& full, std::shared_ptr<ImageView> view);
-    bool picture_open_remote(const std::string& overview, InspectRemote remote);  // (a remote kernel's array: its overview, its parts fetched as they come on show)
-    void image_layout(FrameDesc& fd);
-    bool image_hit(int px, int py, Pane** pane);
-    bool image_key(const SDL_KeyboardEvent& k);
-    bool image_wheel(const SDL_MouseWheelEvent& w);
-    bool image_pinch(float by);
-    bool image_mouse_down(const SDL_MouseButtonEvent& b);
-    bool image_mouse_motion(const SDL_MouseMotionEvent& m);
-    void image_mouse_up();
-    std::string image_dump();
-    std::string picture_frames(int ms);  // (for the tests: frames drawn in `ms` milliseconds of the main loop)
 
 
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
@@ -1806,14 +1753,6 @@ private:
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
-    // The notebook tab a tab is of (itself, or the one whose view it is: appmarkdown.cpp).
-    Doc* nb_of(Doc& d);
-    // Its view (appmarkdown.cpp): the notebook drawn beside its script.
-    void nb_view_toggle();
-    bool nb_command_mode();  // (Escape in a notebook's script: the keyboard to its view, where Jupyter's command keys act on the cell)
-    void nb_view_close(u64 source);
-    std::string nb_view_dump();
-    bool nb_view_point(u32 row, float* x, float* y);
     // Projection boxes (appproj.cpp): a Python function's example call run
     // as typing pauses, the values each line set beside it.
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
@@ -2110,6 +2049,8 @@ private:
     FlashFeature& flashing();
     RttFeature& rtt();
     EmbFeature& embedded();
+    ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
+    MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2277,7 +2218,6 @@ private:
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
     std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
-    void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
     void messages_show();
 
     // Splits (appsplit.cpp).
@@ -2878,6 +2818,7 @@ private:
     std::string term_state_json(const Doc& d);  // (appterm.cpp) a terminal tab's size and rows, as members
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
+    std::string picture_frames(int ms);  // (for the tests, appbench.cpp: frames drawn in `ms` milliseconds of the main loop)
     friend struct Bench;
 
     static bool SDLCALL event_watch(void* self, SDL_Event* e);
@@ -2885,13 +2826,11 @@ private:
     Options opt_;
     SDL_Window* win_ = nullptr;
     std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
-    std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
     struct ViewsGone {  // (the features' tabs' views let go here: after gpu_ too)
         App* app;
         ~ViewsGone();
     } views_gone_{this};
     std::shared_ptr<Waves> waves_;  // (and this)
-    std::shared_ptr<MdWorker> md_worker_;
     std::unique_ptr<Font> font_;
     // The fonts of the sizes zoomed splits have (appzoom.cpp), each with a
     // page of the renderer's atlas, and when each was last used.

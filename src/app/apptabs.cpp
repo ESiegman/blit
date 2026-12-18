@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appmarkdown.hpp"
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -370,7 +371,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
         stop_lsp();
         remove_pane(pane_);
-        if (notebook) nb_view_close(notebook);
+        if (notebook) markdown().nb_view_close(notebook);
         return true;
     }
     if (pane_->docs.size() == 1) {
@@ -385,7 +386,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         pane_->docs.clear();
         add_doc(0);
         tab_show(0);
-        if (notebook) nb_view_close(notebook);
+        if (notebook) markdown().nb_view_close(notebook);
         return true;
     }
     forget_doc(pane_->docs[i].get());
@@ -401,7 +402,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             if (pane_->docs[k].get() == pane_->doc) pane_->tab = k;
     }
     pane_->bar->reveal = true;
-    if (notebook) nb_view_close(notebook);
+    if (notebook) markdown().nb_view_close(notebook);
     dirty_ = true;
     return true;
 }
