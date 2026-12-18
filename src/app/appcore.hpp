@@ -91,6 +91,7 @@ struct FileCoverage;
 struct SyntaxStructure;
 struct Svd;
 struct BuildTask;
+struct HdlPlace;
 struct Board;  // (build.hpp)
 struct BuildProblem;
 struct Doc;
@@ -104,6 +105,8 @@ struct FileList;
 struct RunEnvironment;
 struct WaveView;
 struct LspSymbol;
+struct LspLocation;
+struct Look;
 struct TestOutcome;
 struct ImageView;
 struct PictureInfo;
@@ -158,6 +161,23 @@ struct ResultHit {
 struct SplitBox {
     int x0 = 0, text_y = 0, x1 = 0, y1 = 0;
     int text_x = 0;  // (where its text starts, right of the line numbers)
+};
+
+// Changes made to many files at once (Replace in files, a rename's
+// workspace edit): the text each file not open had before and has after,
+// and the undo states of each open one, so that "Undo the last change to
+// files" puts all of them back (appfind.cpp).
+struct FilesUndo {
+    std::string what;  // ("the replace in files", "the rename")
+    struct File {
+        std::string path, before, after;
+    };
+    std::vector<File> files;
+    struct Open {
+        u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
+        bool saved = false;                  // (and saved after, as it had no changes of its own)
+    };
+    std::vector<Open> open;
 };
 
 // What the status bar says of the repository (appgit.cpp).
@@ -1585,6 +1605,152 @@ public:
     virtual bool keys_in_view() = 0;
     virtual const Theme& frame_theme() = 0;
     virtual float text_scale() = 0;
+
+    // For the language servers' part (applsp.hpp): the client (App's: it
+    // lets go of the documents' text before they go).
+    virtual Lsp& lsp_client() = 0;
+    // The split with the keyboard as the popups and marks are placed by
+    // it: its text view in the frame, the cursor's line, where its text
+    // starts and its right and bottom edges, how far it is scrolled, the
+    // text's left margin (px); where it is scrolling to, and that set.
+    struct FrontSplit {
+        u32 view = 0;
+        u64 cur_line = 0;
+        int x1 = 0, y1 = 0, text_x = 0, text_y = 0, pad_x = 0;
+        double scroll_x = 0, scroll_y = 0;
+    };
+    virtual FrontSplit front_split() = 0;
+    virtual double front_target_y() = 0;
+    virtual void front_target_y_set(double y) = 0;
+    // The frame's text view with the keyboard; pixels per window
+    // coordinate; the window's height (px); a cell of the front split's
+    // text (px); its height; its rows and lines, one from the other (a
+    // wrapped line has several); how far it can scroll; a point (window
+    // coordinates) as an offset in its file, and as a line and column; a
+    // split's text view; every split's text laid out again (a change to
+    // files).
+    virtual u32 focus_view() = 0;
+    virtual int window_h() = 0;
+    virtual int text_cw() = 0;
+    virtual int text_ch() = 0;
+    virtual double view_h() = 0;
+    virtual u64 row_of_line(u64 line) = 0;
+    virtual u64 line_of_row(u64 row) = 0;
+    virtual double max_scroll_y() = 0;
+    virtual u64 offset_at_point(float x, float y) = 0;
+    virtual void point_line_col(float x, float y, u64* line, u32* col) = 0;
+    virtual u32 split_view(Pane* split) = 0;
+    virtual u64 split_cursor_line(Pane* split) = 0;
+    virtual void splits_relaid() = 0;
+    // The column a wrapped line's row starts at (0: none wrapped); a
+    // colour of the theme's palette taken for an ink.
+    virtual u64 wrap_start_col(u64 row) = 0;
+    virtual void palette_set(u32 ink, const std::array<float, 4>& rgba) = 0;
+    // The cursor shown at once (no scrolling there); the front split's
+    // tab at a place (from 0) as Go to definition goes; Vim's mode
+    // (Vim::Mode); Vim's selection; the pointer dragging the text; the
+    // terminal's text a key brings left out (it was sent as itself); the
+    // dark appearance; the look; a popup placed and drawn as a float of
+    // its kind (LspFeature's kFx); init.lua's path.
+    virtual void cursor_jumped() = 0;
+    virtual void show_place(u64 line, u64 col) = 0;
+    virtual int vim_mode() = 0;
+    virtual bool dragging() = 0;
+    virtual void term_drop_text() = 0;
+    virtual bool dark() = 0;
+    virtual Look look() = 0;
+    virtual void float_popup(Popup& p, int kind) = 0;
+    virtual std::string init_path() = 0;
+    // A language server to start after the next frame: asked, and whether
+    // it is (and no longer).
+    virtual void lsp_soon(bool on) = 0;
+    virtual bool lsp_soon_due() = 0;
+    // The box: its list's headings, its Option keys, what its rows are
+    // matched with, and the typed taken as if typed; Search everywhere's
+    // open and its rows made again; the files read again when it opens;
+    // Search in files for a word.
+    virtual void find_headings(std::vector<bool> heads) = 0;
+    virtual void find_on_alt(std::function<bool(u32 key)> fn) = 0;  // (key: an SDL_Keycode)
+    virtual void find_filter_by(std::function<std::string(const std::string&)> fn) = 0;
+    virtual bool find_typed(const char* text) = 0;
+    virtual std::string find_typed_text() = 0;
+    virtual bool find_everywhere_open() = 0;
+    virtual void find_everywhere_rebuild() = 0;
+    virtual void find_stale() = 0;
+    virtual void find_in_files(const std::string& word) = 0;
+    // Changes to many files (FilesUndo): those not open written (all: none
+    // if one cannot be), kept for "Undo the last change to files", and
+    // file names said ("a, b and c").
+    virtual bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed) = 0;
+    virtual void files_undo_keep(FilesUndo undo) = 0;
+    virtual std::string files_said(const std::vector<std::string>& names) = 0;
+    // A rename's edits as a results tab; the docked Outline handed the
+    // symbols it asked for; the Inspector's answer; a peek of a place (and
+    // a definition asked for one: asked, and taken).
+    virtual void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) = 0;
+    virtual void right_outline_take(std::vector<LspSymbol> symbols, bool server) = 0;
+    virtual void lab_inspected() = 0;
+    virtual void peek_show(LspLocation loc) = 0;
+    virtual void peek_wait() = 0;
+    virtual bool peek_taken() = 0;
+    // The file's language's formatter program (format.programs): waited
+    // for, or off the main thread; a format of the changed lines only
+    // (asked: set, and taken), and a save being made of one formatted
+    // already; the front file's indentation (a level's columns, spaces).
+    virtual bool format_with_program() = 0;
+    virtual bool format_soon(bool then_save, bool changed_only) = 0;
+    virtual bool format_only_changed(Doc& d, const std::string& formatted) = 0;
+    virtual void format_changed_set(bool on) = 0;
+    virtual bool format_changed_take() = 0;
+    virtual bool format_saving() = 0;
+    virtual std::pair<u32, bool> format_indent() = 0;
+    // One's snippets for a language as completions; tree-sitter's
+    // captures of a snippet of code; a C or C++ file's compile command
+    // looked for; Python bindings' definitions (a server's, if it found
+    // one).
+    virtual void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) = 0;
+    virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
+    virtual void cdb_check(const std::string& path) = 0;
+    virtual bool bindings_definition(const LspLocation* server) = 0;
+    // The plugins' completion and hover sources: whether any; asked; their
+    // blit.lsp.request answers.
+    virtual bool script_sources(bool hover) = 0;
+    virtual void script_complete_ask(u64 anchor) = 0;
+    virtual void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) = 0;
+    virtual void script_lsp_answers() = 0;
+    // The rest of blit the servers' part asks: the debugger stopped, a
+    // value or a peripheral's register under the pointer; the servers'
+    // window; the Docs tab's lookups, a hover in it, a link opened there,
+    // the Markdown outline; the linker script's and an XDC file's names;
+    // the FPGA reports' outline; a library or Python dependency added; the
+    // firmware's system task; a notebook's kernel asked and up; a number's
+    // bases; a word's spelling fixed; HDL's and clangd's server arguments.
+    virtual bool debug_stopped() = 0;
+    virtual bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) = 0;
+    virtual bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) = 0;
+    virtual void servers_show() = 0;
+    virtual bool docs_lookup(u64 off) = 0;
+    virtual void docs_from_hover(const std::string& word, const std::string& markdown) = 0;
+    virtual bool markdown_outline() = 0;
+    virtual bool doc_library_link(const std::string& word) = 0;
+    virtual void open_named(std::string name) = 0;
+    virtual void ldscript_completions(std::vector<CompletionItem>* out) = 0;
+    virtual std::vector<std::string> ldscript_hover(u64 off) = 0;
+    virtual bool ldscript_definition() = 0;
+    virtual bool ldscript_outline() = 0;
+    virtual void xdc_items(std::vector<CompletionItem>* out) = 0;
+    virtual bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) = 0;
+    virtual bool xdc_goto_port(bool beside) = 0;
+    virtual bool fpga_outline() = 0;
+    virtual void fw_lib_add(const std::string& name) = 0;
+    virtual bool fw_system_task(BuildTask* build, BuildTask* compile_db) = 0;
+    virtual void py_add_dependency(const std::string& name) = 0;
+    virtual void notebook_complete_ask(u64 start) = 0;
+    virtual bool notebook_kernel_up() = 0;
+    virtual std::vector<std::string> number_hover(u64 off) = 0;
+    virtual bool spelling_fix() = 0;
+    virtual void hdl_server_args(LspServer* s) = 0;
+    virtual void clangd_overrides(LspServer* s) = 0;
 };
 
 }  // namespace blit

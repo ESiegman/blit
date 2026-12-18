@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -415,8 +416,8 @@ bool App::crumbs_mouse_down(const SDL_MouseButtonEvent& b) {
             Doc& d = *pane_->doc;
             SyntaxStructure all;
             if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
-                lsp_close(kPopAll);
-                outline_show(tree_symbols(d, all), p.at);
+                lsp().lsp_close(LspFeature::kPopAll);
+                lsp().outline_show(lsp().tree_symbols(d, all), p.at);
             }
         } else {
             find_open(kFindNames, p.folder.empty() ? std::string() : p.folder + "/");
@@ -595,7 +596,7 @@ bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {
     if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) return false;
     const size_t row = static_cast<size_t>((py - s.y0) / text_ch());
     if (row >= s.lines.size()) return true;
-    remember_place();  // (Ctrl-O comes back from it)
+    lsp().remember_place();  // (Ctrl-O comes back from it)
     Editor& ed = pane_->doc->ed;
     const u64 start = ed.buf.line_start(s.lines[row]);
     u64 at = start;

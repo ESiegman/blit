@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdocs.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
@@ -146,7 +147,7 @@ struct App::DebugUi final : Debugger::Host {
         app.dirty_ = true;
     }
     void open_at(const std::string& path, u64 line, bool beside, bool when_read) override {
-        app.hover_quiet();  // (no problem's popup over the line it stopped on)
+        app.lsp().hover_quiet();  // (no problem's popup over the line it stopped on)
         Pane* const keep = app.pane_;
         if (beside && (app.pane_ == app.dock_pane() || (app.pane_->doc && app.debug_console_doc(*app.pane_->doc))))
             for (const std::unique_ptr<Pane>& p : app.panes_)

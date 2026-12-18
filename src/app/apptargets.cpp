@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appgit.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
@@ -1157,7 +1158,7 @@ void App::lab_tick() {
     // has rested there (on a channel of their own: the mouse's hover and F12
     // do not cancel it, nor it them). Their answers: lab_inspected().
     if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
-        lsp_doc_ == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
+        lsp().followed() == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
         u.asked_off = u.word_off;
         lsp_->inspect(u.word_off);
         ++u.hover_gen;  // ("asking…")
@@ -3237,9 +3238,9 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "asm") assembly().asm_open();
             else if (what == "watch") dbg().debug_watch_add(arg);
             else if (what == "live") dbg().debug_live_add_many({arg});
-            else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
-            else if (what == "actions") lsp_actions();
-            else if (what == "include") lsp_actions_only(2);
+            else if (what == "lens") lsp().lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
+            else if (what == "actions") lsp().lsp_actions();
+            else if (what == "include") lsp().lsp_actions_only(2);
             else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
             else if (what == "commit") git().open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
             else if (what == "hist" && of) git().history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));

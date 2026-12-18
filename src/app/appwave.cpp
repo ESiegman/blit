@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "apptable.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
@@ -166,7 +167,7 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
     size_t at = pane_->tab + 1;
     if (reuse) {
-        stop_lsp();
+        lsp().stop_lsp();
         forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
         at = pane_->tab;
         pane_->docs[pane_->tab] = std::move(fresh);

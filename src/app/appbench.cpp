@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appimage.hpp"
@@ -382,9 +383,9 @@ struct Bench {
     // signatures, and frames that draw whatever popups are open.
     int assist() {
         const u64 until = now_ns() + 10'000'000'000ull;
-        a.start_lsp();
+        a.lsp().start_lsp();
         while (!a.lsp_->ready() && a.lsp_->attached() && now_ns() < until) {
-            a.sync_lsp();
+            a.lsp().sync_lsp();
             SDL_Delay(1);
         }
         if (!a.lsp_->ready()) {
@@ -400,9 +401,9 @@ struct Bench {
             const std::string_view ch(&text[static_cast<size_t>(i) % (sizeof text - 1)], 1);
             a.pane_->doc->ed.insert(ch);
             a.scroll_to_cursor();
-            a.lsp_typed(ch);
+            a.lsp().lsp_typed(ch);
             snap();
-            popups += a.lsp_popups_open();
+            popups += a.lsp().lsp_popups_open();
         });
         (void)popups;
         return 0;
@@ -412,11 +413,11 @@ struct Bench {
     // all open, the selection moving every frame: what popups cost to lay
     // out and to draw.
     int popups() {
-        a.start_lsp();
+        a.lsp().start_lsp();
         auto pump = [&](int ms, auto done) {
             const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000;
             while (!done() && now_ns() < until) {
-                a.sync_lsp();
+                a.lsp().sync_lsp();
                 SDL_Delay(1);
             }
             return done();
@@ -431,16 +432,16 @@ struct Bench {
         for (const char* ch : {"c", "a", "l", "l", "(", "1", ",", " ", "a"}) {
             a.pane_->doc->ed.insert(ch);
             a.scroll_to_cursor();
-            a.lsp_typed(ch);
+            a.lsp().lsp_typed(ch);
             pump(60, [] { return false; });
         }
         snap();
         a.frame();
-        const u32 open = a.lsp_popups_open();
+        const u32 open = a.lsp().lsp_popups_open();
         frames("popups", a.opt_.frames > 0 ? a.opt_.frames : 3000, [&](int) {
             SDL_KeyboardEvent k{};
             k.key = SDLK_DOWN;
-            a.lsp_key(k);
+            a.lsp().lsp_key(k);
         });
         std::fprintf(stderr, "popups: %u open\n", open);
         return open ? 0 : 1;
@@ -973,7 +974,7 @@ void App::run_script(const char* script) {
         } else if (verb == "ready" || verb == "diag" || verb == "wait") {
             if (lsp_pending_) {
                 lsp_pending_ = false;
-                start_lsp();
+                lsp().start_lsp();
             }
             const u64 gen = lsp_->diagnostics_generation();
             if (grammars_pending_) {
@@ -987,32 +988,32 @@ void App::run_script(const char* script) {
                     [&] {
                         if (lsp_pending_) {  // (a file that waited for its project's environment: on to its server)
                             lsp_pending_ = false;
-                            start_lsp();
+                            lsp().start_lsp();
                         }
-                        const bool none = !lsp_->attached() && !lsp_waiting();
+                        const bool none = !lsp_->attached() && !lsp().lsp_waiting();
                         if (verb == "ready") return lsp_->ready() || none;
                         return lsp_->diagnostics_generation() != gen || none;
                     },
                     10'000);
-            sync_lsp();
+            lsp().sync_lsp();
         } else if (verb == "diagwait") {  // the file in front has its server's diagnostics for its text as it is now (10 s at most)
             // (diag waits for the next set after it starts: one that came
             // in already, while ready waited, is not waited for again.)
             if (lsp_pending_) {
                 lsp_pending_ = false;
-                start_lsp();
+                lsp().start_lsp();
             }
             if (!settle_until(
                     [&] {
                         if (lsp_pending_) {
                             lsp_pending_ = false;
-                            start_lsp();
+                            lsp().start_lsp();
                         }
-                        return lsp_->diagnosed() || (!lsp_->attached() && !lsp_waiting());
+                        return lsp_->diagnosed() || (!lsp_->attached() && !lsp().lsp_waiting());
                     },
                     10'000))
                 std::fprintf(stderr, "diagwait: no diagnostics\n");
-            sync_lsp();
+            lsp().sync_lsp();
         } else if (verb == "lspsettle") {
             // (The servers say nothing of being done: until they have started
             // and 150 ms have brought no new problems, the main loop run.)
@@ -1021,11 +1022,11 @@ void App::run_script(const char* script) {
                 [&] {
                     if (lsp_pending_) {
                         lsp_pending_ = false;
-                        start_lsp();
+                        lsp().start_lsp();
                     }
                     const std::string d = lsp_->servers_dump();
                     const u64 g = lsp_->diagnostics_generation() + lsp_->problems_generation();
-                    if (g != gen || d.find("starting") != std::string::npos || lsp_pending_ || lsp_waiting()) gen = g, quiet_since = now_ns();
+                    if (g != gen || d.find("starting") != std::string::npos || lsp_pending_ || lsp().lsp_waiting()) gen = g, quiet_since = now_ns();
                     return now_ns() - quiet_since > 150'000'000ull;
                 },
                 10'000);
@@ -1042,9 +1043,9 @@ void App::run_script(const char* script) {
                     [&] {
                         if (lsp_pending_) {
                             lsp_pending_ = false;
-                            start_lsp();
+                            lsp().start_lsp();
                         }
-                        quiet = lsp_asking() || (indexed && lsp_->progressing()) ? 0 : quiet + 1;
+                        quiet = lsp().lsp_asking() || (indexed && lsp_->progressing()) ? 0 : quiet + 1;
                         return quiet >= 2;
                     },
                     20'000))
@@ -1052,25 +1053,25 @@ void App::run_script(const char* script) {
         } else if (verb == "lspanswered") {  // the language server has answered what the box that finds things asked of it (references, the project's symbols), 10 s at most
             if (!settle_until([&] { return !lsp_->finding(); }, 10'000)) std::fprintf(stderr, "lspanswered: no answer\n");
         } else if (verb == "lspdumpwait") {  // lspdumpwait:TEXT, what lspdump prints has TEXT in it ("starting": a server being started, there too), 10 s at most
-            if (!settle_until([&] { return lsp_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "lspdumpwait: no \"%s\" in %s\n", arg.c_str(), lsp_dump().c_str());
+            if (!settle_until([&] { return lsp().lsp_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "lspdumpwait: no \"%s\" in %s\n", arg.c_str(), lsp().lsp_dump().c_str());
         } else if (verb == "lspdump") {
-            std::fprintf(stderr, "%s\n", lsp_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
-            std::fprintf(stderr, "%s\n", hover_dump(arg == "text").c_str());
+            std::fprintf(stderr, "%s\n", lsp().hover_dump(arg == "text").c_str());
         } else if (verb == "lsptext") {
             std::string t = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
             for (size_t at = t.find('\n'); at != std::string::npos; at = t.find('\n', at + 3)) t.replace(at, 1, " / ");
             std::fprintf(stderr, "%s\n", t.c_str());
         } else if (verb == "lspextras") {
-            std::fprintf(stderr, "%s\n", lsp_extras_dump(arg == "colours").c_str());
+            std::fprintf(stderr, "%s\n", lsp().lsp_extras_dump(arg == "colours").c_str());
         } else if (verb == "lensclick") {  // lensclick:I, the I-th piece of the notes after the lines, clicked
-            lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
+            lsp().lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "tagsdump") {  // the stretches on show faded (code not needed) or struck through (deprecated), as LINE:COL-COL
-            std::fprintf(stderr, "%s\n", tags_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().tags_dump().c_str());
         } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none
-            std::fprintf(stderr, "%s\n", signature_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().signature_dump().c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
-            std::fprintf(stderr, "%s\n", completion_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
@@ -1104,7 +1105,7 @@ void App::run_script(const char* script) {
                 }
             }
         } else if (verb == "popupsdump") {  // how many boxes (completion, hover, signature, problems) the last frame drew
-            std::fprintf(stderr, "popups %u\n", lsp_popups_open());
+            std::fprintf(stderr, "popups %u\n", lsp().lsp_popups_open());
         } else if (verb == "cpuquiet") {  // cpuquiet:MS, the CPU time every thread took while the main one slept MS ms: "quiet" under a quarter of it
             const std::clock_t c0 = std::clock();
             const u64 t0 = now_ns();
@@ -1116,7 +1117,7 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return snap_settled(); }, 20'000)) std::fprintf(stderr, "snapwait: still to be written\n");
         } else if (verb == "lspgone") {  // lspgone:NAME, no server of that name running (20 s at most)
             auto running = [&] {
-                const std::string d = lsp_dump();
+                const std::string d = lsp().lsp_dump();
                 const std::string servers = d.substr(0, d.find(" | "));
                 for (size_t at = 0; at <= servers.size();) {
                     size_t end = servers.find("; ", at);
@@ -1360,7 +1361,7 @@ void App::run_script(const char* script) {
             std::fflush(stderr);
             crash_now(arg);
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
-            std::fprintf(stderr, "%s\n", lsp_uses_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().lsp_uses_dump().c_str());
         } else if (verb == "emojidump") {
             // The colour emoji the last frame drew as pictures: how many, and
             // the cells each covers ("t" in the text, "b" in a box).
@@ -1961,27 +1962,27 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "nbclick: that row is not on show\n");
             }
         } else if (verb == "hierdump") {  // the call or type hierarchy on show: its rows (once the server has answered)
-            for (const u64 until = now_ns() + 10'000'000'000ull; hier_dump() == "waiting" && now_ns() < until;) {
+            for (const u64 until = now_ns() + 10'000'000'000ull; lsp().hier_dump() == "waiting" && now_ns() < until;) {
                 loop_once(2);
             }
-            std::fprintf(stderr, "%s\n", hier_dump().c_str());
+            std::fprintf(stderr, "%s\n", lsp().hier_dump().c_str());
         } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
             for (const u64 until = now_ns() + 10'000'000'000ull; peek_pending_ && now_ns() < until;) {
-                sync_lsp();
+                lsp().sync_lsp();
                 SDL_Delay(2);
             }
             frame();
             std::fprintf(stderr, "%s\n", peek_dump().c_str());
         } else if (verb == "lensdump") {  // the reference counts drawn in the split in front (once asked and answered: a second at most)
             frame();  // (the counts asked for as the split is drawn)
-            settle_until([&] { return !lens_waiting(); }, 3'000);
-            std::fprintf(stderr, "%s\n", lens_dump().c_str());
+            settle_until([&] { return !lsp().lens_waiting(); }, 3'000);
+            std::fprintf(stderr, "%s\n", lsp().lens_dump().c_str());
         } else if (verb == "idedump") {  // Claude Code's IDE integration: each server's port, the clients connected, the diffs open (what has come taken in first)
             ide_take();
             std::fprintf(stderr, "%s\n", ide_dump().c_str());
         } else if (verb == "ghostdump") {  // the ghost text on show (the answer waited for, a second at most), or none
-            settle_until([&] { return ghost_dump() != "none"; }, 1'000);
-            std::fprintf(stderr, "%s\n", ghost_dump().c_str());
+            settle_until([&] { return lsp().ghost_dump() != "none"; }, 1'000);
+            std::fprintf(stderr, "%s\n", lsp().ghost_dump().c_str());
         } else if (verb == "historydump") {  // the versions kept of the file in front, newest first: s saved, t while typing
             std::fprintf(stderr, "%s\n", history().dump().c_str());
         } else if (verb == "minimapdump") {  // each split's minimap: where the file's lines on it start, and its tiles; or none

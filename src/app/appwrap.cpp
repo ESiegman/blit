@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "lsp.hpp"
 #include "textbox.hpp"
 
@@ -67,7 +68,7 @@ void App::wrap_sync(Pane& p) {
         std::vector<Wrap::Hint> h;
         if (hints) {
             h.reserve(hints->size());
-            for (const InlayHint& x : *hints) h.push_back({x.off, std::max<u32>(1, width_of(hint_text(x)))});
+            for (const InlayHint& x : *hints) h.push_back({x.off, std::max<u32>(1, width_of(lsp().hint_text(x)))});
         }
         // A server answers for the lines near the view only, so its new
         // hints give rows to some lines and take them from others above

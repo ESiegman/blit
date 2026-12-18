@@ -100,6 +100,7 @@ add_executable(blit
   applintwaive.cpp
   applog.cpp
   applsp.cpp
+  appsource.cpp
   applua.cpp
   appmachine.cpp
   appmarkdown.cpp

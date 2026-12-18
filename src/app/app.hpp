@@ -183,6 +183,7 @@ class ImagesFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
+class LspFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -660,8 +661,7 @@ private:
     // is typed between them.
     bool pair_text(const char* text);
     bool pair_key(const SDL_KeyboardEvent& k);
-    bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (applsp.cpp)
-    void complete_path();
+    bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (appsource.cpp)
     bool ctrl_x_ = false;
     void pairs_follow(u64 cursor_before, u64 size_before, u64 rev_before);
     // Without Vim, by the language's indentation rules (appedit.cpp): Enter
@@ -766,122 +766,14 @@ private:
     double max_scroll_x() const;
     u32 indent_step();
 
-    // The language server's part of the editor (applsp.cpp).
-    struct Assist;
-    enum : u32 { kPopCompletion = 1, kPopHover = 2, kPopSignature = 4, kPopAll = 7 };
-    void start_lsp();
-    void stop_lsp(bool keep_server = false);  // keep_server: the next file may be one for it too
-    void sync_lsp();
-    void lsp_close(u32 what);
-    void hover_quiet();
-    void request_completion(char trigger, bool again = false);
-    bool filter_completions();
-    void accept_completion();
-    bool completion_is_typed();
-    void show_hover(u64 off, bool at_cursor);
-    int lsp_wait_ms() const;
-    void lsp_tick();
-    void lsp_mouse(float x, float y);
-    void goto_definition();
-    void go_back();
-    void lsp_typed(std::string_view text);
-    // Completion where no server completes the file: its words and one's
-    // own snippets (applsp.cpp).
-    bool own_completion() const;
-    bool code_file() const;
-    void own_completions(u64 start, u64 cur);
+    // What the language servers' part (LspFeature, applsp.hpp) leaves App:
+    // one's snippets as completions, the system's opener, the plugins'
+    // signs in the gutter, the servers' problems in the Problems tab.
     void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
-    const std::vector<CompletionItem>& comp_items() const;
-    void comp_kernel(u64 anchor, std::vector<CompletionItem> items);  // a notebook's kernel's completions, shown with the rest
-    // A plugin's completions (blit.complete) for the word at `anchor` in
-    // buffer `doc`, shown with the rest; and its words in the hover box.
-    void comp_script(u64 doc, u64 anchor, const std::string& source, std::vector<CompletionItem> items);
-    struct HoverLine {
-        std::string text;
-        u32 ink = 0, style = 0;
-        bool rule = false;
-    };
-    void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
-    u64 comp_items_serial() const;
-    bool lsp_key(const SDL_KeyboardEvent& k);
-    // Ghost text (LSP 3.18's textDocument/inlineCompletion: applsp.cpp):
-    // asked for as typing pauses, drawn dim after the cursor; Tab takes it,
-    // Alt+] and Alt+[ go through the others, Esc lets it go.
-    void ghost_ask(bool invoked);
-    bool ghost_key(const SDL_KeyboardEvent& k);
-    bool ghost_accept();
-    bool ghost_shown();
-    void ghost_cycle(int by);
-    void ghost_clear();
-    void ghost_layout(FrameDesc& fd);
-    std::string ghost_dump();  // (the tests: the suggestion on show, or "none")
-    bool lsp_completing() const;  // a completion list is open
-    void lsp_after_key(SDL_Keycode key);
-    bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
-    bool lsp_click(float x, float y, bool cmd);
-    // gx and Cmd+click: the server's document link at offset, else (gx) the
-    // address or file name written there, (a click) the definition.
-    void lsp_link(u64 offset, std::string word, bool click);
-    void link_follow(const LspLink& l);
-    void link_unlinked(u64 offset, std::string word, bool click);
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
-    void lsp_decorate(const GridSpec& g);
-    void lsp_layout(int w, int h, FrameDesc& fd);
-    void lsp_forgive();  // servers that failed may be tried again
-    u32 lsp_popups_open() const;  // how many popups the last layout drew
-    // Every tab with text a server could have is open on one (didOpen and
-    // didClose follow the tabs); and a document about to go is let go of.
-    void lsp_reconcile();
-    void lsp_forget(const Doc& d);
-    void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
-    // Shift+F12 (Vim's gr): the references to the name at the cursor, in a
-    // list; F4 / Shift+F4 step through them while it is the last list made.
-    void lsp_references();
-    bool lsp_step(int by);
-    // Finding one's way (applsp.cpp): implementations, type definitions and
-    // declarations (one gone to, several listed as references are); the
-    // header for a source file or the source for a header; the file's
-    // outline; the project's symbols, asked for as they are typed.
-    void lsp_places(LspPlaceKind kind);
-    void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
-    void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
-    void lsp_switch_header();
-    std::string other_half(const std::string& path) const;
-    void other_half_open(const std::string& path);  // (another machine's looked for on an errand there)
-    void lsp_outline();
-    // The file's outline in the box, `pick` (a symbol's offset; ~0: the one
-    // the cursor is in) chosen to start with.
-    void outline_show(std::vector<LspSymbol> list, u64 pick);
-    static std::vector<LspSymbol> tree_symbols(const Doc& d, const SyntaxStructure& s);
-    void lsp_find_symbols();
-    void lsp_go_symbol(size_t i);  // (one of the project's symbols last found)
-    // Search everywhere's symbols: the server asked for those with `typed`
-    // in them, and what it last found, as a name and what it is and where.
-    void lsp_everywhere_ask(const std::string& typed);
-    std::vector<std::pair<std::string, std::string>> lsp_symbol_rows() const;
-    bool lsp_uses_shown() const;
-    std::string lsp_uses_dump();  // (the tests: the uses marked in the split in front, as line:column ranges)
-    void lsp_rename();   // F2
-    void lsp_rename_checked(const std::vector<LspPlace>& found, bool defined);  // (where the name is declared or defined, while the server knows the open files only)
-    // Option+Shift+F: the selection's lines, or the whole file (Vim's gq: lines l0 to l1).
-    void lsp_format();
-    void lsp_format_lines(u64 l0, u64 l1);
-    void lsp_format_on_save();  // before the file in front is written, with lsp.format_on_save on
-    void lsp_actions();  // Option+Enter: the fixes and refactorings at the cursor, in a menu
-    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said);  // a workspace edit made, as Replace in files does
-    Doc* lsp_edit_doc(const std::string& path);  // the tab a file a workspace edit changes is open in, if any
-    u32 lsp_gutter(const Doc& d, u64 line);  // a mark beside a problem the server has a fix for
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
-    void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
-    static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
-    std::string lsp_dump();  // (tests) the servers, and each tab's place on one
-    std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
-    std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
-    std::string completion_dump();  // (tests) the completion list's rows, as label and detail
-    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
-    std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -979,7 +871,6 @@ private:
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
     void save_named(const std::string& path, u64 doc);
-    void remember_place();  // where the cursor is now is somewhere to come back to
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
     void find_for_split(Pane* p);
     // A list of blit's own whose rows are tried out as the choice moves
@@ -997,23 +888,6 @@ private:
     void find_headings(std::vector<bool> heads);
     void find_on_alt(std::function<bool(SDL_Keycode)> fn);
     void find_filter_by(std::function<std::string(const std::string&)> fn);
-    // Reference counts and the servers' code lenses after their lines (applsp.cpp).
-    void lens_marks(FrameDesc& fd);
-    void lens_saved();
-    bool lens_click(const SDL_MouseButtonEvent& b);
-    void lens_do(u64 doc, size_t k);  // a document's k-th lens carried out (its command run, or its references shown)
-    void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
-    bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
-    void lsp_run_command();
-    bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
-    bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
-    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
-    void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
-    std::string lens_dump();
-    bool lens_waiting() const;
-    bool lsp_asking() const;
-    bool lsp_waiting() const;  // a file waits for its server (its project's environment)
-    std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
@@ -1046,7 +920,6 @@ private:
     void results_edit();          // edited in place, or read only again
     bool results_save(Doc& d);    // its changed lines written to their files
     bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
-    bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
     std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
     // The quickfix list (appnav.cpp): Search in files' hits once they are
     // kept (the box shut, or a hit opened), the build's problems as a build
@@ -1242,8 +1115,6 @@ private:
     void hex_goto();
     void hex_struct(const std::string& spec);
     void hex_unlay();  // the struct no longer drawn over the bytes
-    std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
-    std::vector<std::string> lsp_headers_missing();  // (headers on the cursor's line not found, in a firmware project: a library offered for each)
     // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
@@ -1257,7 +1128,6 @@ private:
     void undo_tree_show();
     void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
     // Peek (apppeek.cpp).
-    void peek_open();
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
     void peek_place(Pane& p, Pane& host);
     void peek_close();
@@ -1267,14 +1137,6 @@ private:
     Pane* peek_pane() const;
     u64 peek_ = 0;
     bool peek_pending_ = false;
-    // Call and type hierarchies (applsp.cpp).
-    void hier_show(u8 kind);
-    void hier_take();
-    void hier_open(size_t i);
-    bool hier_side(int index, bool right);
-    void hier_go(int index);
-    std::vector<std::string> hier_texts();
-    std::string hier_dump();
     void find_set_rows(std::vector<std::string> items, size_t at);
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved,
                            std::function<void(int)> chose, std::function<void()> cancelled);
@@ -1330,22 +1192,6 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
-    // Changes made to many files at once (Replace in files, a rename's
-    // workspace edit): the text each file not open had before and has after,
-    // and the undo states of each open one, so that "Undo the last change to
-    // files" puts all of them back (appfind.cpp).
-    struct FilesUndo {
-        std::string what;  // ("the replace in files", "the rename")
-        struct File {
-            std::string path, before, after;
-        };
-        std::vector<File> files;
-        struct Open {
-            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
-            bool saved = false;                  // (and saved after, as it had no changes of its own)
-        };
-        std::vector<Open> open;
-    };
     FilesUndo files_undo_;
     // Those files not open written (as safewrite.hpp says). all: each looked
     // at first, and none written if one cannot be, and those written put
@@ -1612,8 +1458,6 @@ private:
     // architecture, the hotspot map, docs' code references that went stale,
     // and decision records with the code that cites them.
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
-    void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
-    void lsp_rename_preview();       // a rename whose edits are a results tab first
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits; ELF files;
     // undefined references; two compilers' assembly.
@@ -1901,7 +1745,6 @@ private:
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
-    std::vector<std::string> lsp_failed() const;     // the servers that would not start, or died (applsp.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);
@@ -2052,6 +1895,7 @@ private:
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
+    LspFeature& lsp();            // (applsp.hpp: the language servers' part of the editor)
     DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
@@ -2181,7 +2025,6 @@ private:
     std::string script_gpu_insn(const std::string& mnemonic);  // init.lua's blit.gpu.insns: words of your own for an instruction ("" none)
     std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host);  // init.lua's blit.gpu.engines[host] ("here": this machine)  // the built-in kinds it kept, and its own
     bool script_project_create(const std::string& kind, const std::string& dir, const ProjectValues& values, std::string* open, std::string* then, std::string* err);
-    void lsp_forget_failed(const std::string& suffix);  // (applsp.cpp) servers that failed there may be tried again
 
     // The status bar along the bottom (appstatus.cpp).
     struct StatusUi;
@@ -2443,7 +2286,6 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_key(const SDL_KeyboardEvent& k);
     bool right_text(std::string_view t);
     std::string right_dump();
-    void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
     void dock_terminal();
     int dock_tool();
     bool lab_ready(int kind) const;
@@ -2820,8 +2662,6 @@ private:
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
     std::unique_ptr<Lsp> lsp_;
-    Doc* lsp_doc_ = nullptr;  // the document the language server is following, if any
-    u64 lsp_marks_gen_ = 0;   // counts up whenever lsp_gutter()'s marks may have changed
     std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
     std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
     u64 vim_doc_ = 0;         // which document that was when Vim last looked
@@ -2876,19 +2716,8 @@ private:
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
     bool motion_reduced() const;  // (appcore.cpp)
     bool animations_on() const { return cfg_.look_animations && !motion_reduced(); }
-    // A C or C++ source clangd has without a compile command for it: said
-    // once (applsp.cpp).
-    void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
-    void lsp_restart();  // every server stopped and started again for the open files
-    std::pair<u32, bool> format_indent();
-    void lsp_tags(FrameDesc& fd);  // code not needed faded, deprecated code struck through (applsp.cpp)
-    void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
-    void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
-    void lsp_restart_one();  // the front file's server (or the one it went without) started again
-    void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
-    void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
-    void lsp_log();      // the front file's server's log, opened
-    void lsp_log_of(const std::string& name);  // a server's log, by name, opened
+    // A file formatted by its language's program (appsource.cpp).
+    std::pair<u32, bool> format_indent();  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
     bool format_program_spec(const Doc& d, struct EngineSpec* spec);
     void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
@@ -2912,21 +2741,14 @@ private:
     void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
     void cpp_take();
     bool cpp_busy() const;
+    // A C or C++ source clangd has without a compile command for it: said
+    // once (appsource.cpp).
     void cdb_check(const std::string& path);
     void cdb_forget();
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;
-    // Files on disk made, changed or taken away, for the servers that watch
-    // them (workspace/didChangeWatchedFiles): the folders the watcher heard
-    // compared with how they were, on a thread (applsp.cpp).
-    void lsp_files_watch();  // (on Lsp::kWatchers) the servers' folders seen as they are
-    void lsp_files_heard(const std::vector<std::string>& dirs, const std::vector<std::string>& trees);
-    void lsp_files_done();  // (Wake::kLspFiles)
-    struct FilesUi;
-    std::shared_ptr<FilesUi> files_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news
-    std::unique_ptr<Assist> assist_;  // popups and squiggles; see applsp.cpp
     std::unique_ptr<GrammarInstaller> grammars_;
     std::shared_ptr<Side> side_;  // the side panel; see apppanel.cpp
     std::shared_ptr<Drag> drag_;  // a divider, tab, tab group or file being dragged; see appsplit.cpp
@@ -2971,7 +2793,6 @@ private:
     bool lsp_pending_ = false;  // start a language server after the next frame
     bool grammars_pending_ = false;  // and see whether a grammar should be fetched
     u64 grammars_gen_ = 0;           // counts up whenever a grammar has been installed (the status bar's "no colours")
-    u32 popups_drawn_ = 0;
 
     bool title_modified_ = false;
     std::string title_path_ = "\x01";

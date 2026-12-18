@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -310,7 +311,7 @@ bool App::go_to_place(const std::string& given, u32 line, u32 col) {
                 focus_pane(p.get());
                 break;
             }
-    remember_place();
+    lsp().remember_place();
     if (!open_path(path.c_str(), true)) return false;  // (another machine's: its tab goes if it is not there)
     show_place(line ? line - 1 : 0, col ? col - 1 : 0);
     return true;

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appreport.hpp"
@@ -187,9 +188,9 @@ void App::right_outline_ask() {
     r.rev = d.ed.revision();
     r.doc = d.id;
     r.asked_doc = d.id;
-    if (lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline()) {
+    if (lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline()) {
         r.waiting = true;
-        lsp_outline_dock();
+        lsp().lsp_outline_dock();
         return;
     }
     outline_dock_ask_ = true;  // (outline_show hands what it is given here)
@@ -199,7 +200,7 @@ void App::right_outline_ask() {
     SyntaxStructure all;
     if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
         r.from = "the syntax tree";
-        r.syms = tree_symbols(d, all);
+        r.syms = lsp().tree_symbols(d, all);
     } else if (d.syntax.active()) {
         r.rev = ~0ull, r.change_ns = now_ns();  // (the tree is not there yet: asked again in a moment)
     } else {
@@ -235,7 +236,7 @@ void App::right_tick() {
     if (r.tool == kRightOutline && texty(d)) {
         const u64 rev = d.ed.revision();
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
-        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline();  // (its server has come up since)
+        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline();  // (its server has come up since)
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
@@ -623,7 +624,7 @@ void App::right_fold_named(std::string_view name) {
 void App::right_go(int i) {
     RightUi& r = *right_;
     if (i < 0 || static_cast<size_t>(i) >= r.syms.size() || r.syms[static_cast<size_t>(i)].offset == ~0ull) return;
-    remember_place();
+    lsp().remember_place();
     Editor& ed = pane_->doc->ed;
     ed.move_to(std::min(r.syms[static_cast<size_t>(i)].offset, ed.buf.size()), false);
     scroll_to_cursor();

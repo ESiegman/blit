@@ -30,6 +30,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appimage.hpp"
 #include "appremote.hpp"
@@ -752,8 +753,8 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     const u32 col = d.ed.col_between(d.ed.buf.line_start(line), d.ed.cursor());
     pane_ = &p;
     p.doc = &d;
-    if (lsp_doc_ == &d) {
-        stop_lsp(true);
+    if (lsp().followed() == &d) {
+        lsp().stop_lsp(true);
         lsp_pending_ = true;
     }
     stop_syntax();
@@ -797,5 +798,14 @@ u64 App::compare_open(const std::string& how, const std::vector<std::string>& fi
     notify("blit --diff takes two files or folders; blit --merge takes LOCAL REMOTE BASE MERGED", 1);
     return 0;
 }
+
+void App::open_url(const std::string& url) {
+    // (No window, or the tests' BLIT_NO_OPEN: said, not opened in the browser.)
+    const char* e = std::getenv("BLIT_NO_OPEN");
+    if (win_ && !(e && *e && std::strcmp(e, "0") != 0)) SDL_OpenURL(url.c_str());
+    else std::fprintf(stderr, "blit: opens %s\n", url.c_str());
+}
+
+// ---------------------------------------------------------------- drawing
 
 }  // namespace blit

@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
@@ -114,7 +115,7 @@ void App::results_open(int kind) {
         got = find_results(&hits, &what, &rep);
         if (!got) return notify("Nothing found to show: search in files first");
     } else if (kind == 1 || kind == 2) {
-        got = lsp_results(kind, &hits, &what);
+        got = lsp().lsp_results(kind, &hits, &what);
         if (!got) return notify(kind == 1 ? "No references to show: find them first" : "No call hierarchy to show: show the calls to a function, or from it, first");
     } else {
         for (const BuildProblem& p : builds().build_problems()) {
@@ -302,7 +303,7 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
         const ResultsTab::Row& at = t.rows[r];
         if (at.file < 0 || at.line == ~0u) return term_drop_text_ = true;
         const u32 col = at.hit >= 0 ? t.hits[static_cast<size_t>(at.hit)].col : 0;
-        remember_place();
+        lsp().remember_place();
         go_to_place(t.files[static_cast<size_t>(at.file)], at.line + 1, col + 1);
     } else if ((k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) && !shift) {
         i64 to = -1;
@@ -353,7 +354,7 @@ void App::results_replace() {
         }
         if (e.empty()) return notify("No edits left to make");
         std::string said;
-        lsp_apply(e, &said);
+        lsp().lsp_apply(e, &said);
         t.edit.reset();
         t.hits.clear();
         results_fill(*d, 0);

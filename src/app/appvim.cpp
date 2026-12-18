@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
 #include "appdocs.hpp"
@@ -378,7 +379,7 @@ bool App::vim_owns_key(const SDL_KeyboardEvent& k) {
     if (find_open_ || panel_has_keyboard()) return false;
     const Doc& d = *pane_->doc;
     if (d.drawn_over()) return false;
-    if ((k.key == SDLK_N || k.key == SDLK_P) && lsp_completing()) return false;
+    if ((k.key == SDLK_N || k.key == SDLK_P) && lsp().lsp_completing()) return false;
     vim_attach();
     return vim_takes_ctrl(k.key, vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace);
 }
@@ -449,10 +450,10 @@ bool App::vim_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (v.kind == VimKey::kEnter && !shift && !alt && !ctrl && (vim_->idle() || insert) && vim_cmdwin_run()) return true;
-    if (!insert) lsp_close(kPopHover);
+    if (!insert) lsp().lsp_close(LspFeature::kPopHover);
     const u32 r = vim_feed(v);
     vim_after(r);
-    if (insert && r) lsp_after_key(k.key);
+    if (insert && r) lsp().lsp_after_key(k.key);
     return r != 0 || !insert;
 }
 
@@ -533,7 +534,7 @@ u32 App::vim_feed(const VimKey& v) {
 // character is a command.
 void App::vim_text(const char* text) {
     vim_attach();
-    if (vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) lsp_close(kPopHover);
+    if (vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) lsp().lsp_close(LspFeature::kPopHover);
     const u8* p = reinterpret_cast<const u8*>(text);
     const size_t n = std::strlen(text);
     u32 all = 0;
@@ -549,7 +550,7 @@ void App::vim_text(const char* text) {
         if (script_modes_) script_mode_seen();  // (each change of mode, for the scripts' handlers)
     }
     vim_after(all);
-    if (!typed.empty()) lsp_typed(typed);
+    if (!typed.empty()) lsp().lsp_typed(typed);
 }
 
 // gf: the file named under the cursor; "path:line[:col]", as a compiler
@@ -573,7 +574,7 @@ void App::open_named(std::string name) {
         SDL_PathInfo info;
         if (!far && SDL_GetPathInfo(full.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY) return vim_->say(full + " is a folder");
         if (!far && !SDL_GetPathInfo(full.c_str(), &info)) return vim_->say("No file " + full);
-        remember_place();
+        lsp().remember_place();
         open_path(full.c_str(), true);
         return;
     }
@@ -622,7 +623,7 @@ void App::open_named(std::string name) {
         go_to_place(path, line, col);
         return;
     }
-    remember_place();
+    lsp().remember_place();
     open_path(path.c_str(), true);
 }
 
@@ -630,7 +631,7 @@ void App::open_named(std::string name) {
 void App::vim_after(u32 result) {
     (void)result;
     if (vim_->visual()) clip_primary_note();  // (Linux: what Visual mode selects is PRIMARY)
-    if (vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) lsp_close(kPopCompletion | kPopSignature);
+    if (vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) lsp().lsp_close(LspFeature::kPopCompletion | LspFeature::kPopSignature);
     pane_->cache_rev = ~0ull;  // (the selection may have changed with the cursor where it was)
     bool scrolled = false;
     auto keep_errors = [&] {  // (what Vim said was wrong, for :messages)
@@ -727,7 +728,7 @@ void App::vim_after(u32 result) {
                 // To the diagnostic after the cursor (or before it), going
                 // round at the ends of the file as Neovim's ]d and [d do.
                 std::vector<u64> at;
-                if (lsp_doc_ == pane_->doc)
+                if (lsp().followed() == pane_->doc)
                     for (const Diagnostic& d : lsp_->diagnostics()) at.push_back(d.start);
                 if (at.empty()) {
                     vim_->say("No diagnostics in this file");
@@ -803,17 +804,17 @@ void App::vim_after(u32 result) {
             case VimRequest::kCmdWindow: vim_cmdwin_open(static_cast<char>(q.n), q.arg); break;
             case VimRequest::kDefinition:  // (asked for, as F12 asks: the jump comes with the answer)
                 if (lsp_->ready()) lsp_->definition(pane_->doc->ed.cursor());
-                else goto_definition();  // (which says why there is nobody to ask)
+                else lsp().goto_definition();  // (which says why there is nobody to ask)
                 break;
             case VimRequest::kHover:  // (K: in the Docs tab, the man page named; a second K on the same place, the hover there)
-                if (!docs().k() && !hover_to_docs() && !doc_library().k()) show_hover(pane_->doc->ed.cursor(), true);
+                if (!docs().k() && !lsp().hover_to_docs() && !doc_library().k()) lsp().show_hover(pane_->doc->ed.cursor(), true);
                 break;
-            case VimRequest::kLink: lsp_link(pane_->doc->ed.cursor(), q.arg, false); break;
-            case VimRequest::kReferences: lsp_references(); break;
-            case VimRequest::kRename: lsp_rename(); break;
-            case VimRequest::kActions: lsp_actions(); break;
-            case VimRequest::kPlaces: lsp_places(static_cast<Lsp::PlaceKind>(q.n)); break;
-            case VimRequest::kOutline: lsp_outline(); break;
+            case VimRequest::kLink: lsp().lsp_link(pane_->doc->ed.cursor(), q.arg, false); break;
+            case VimRequest::kReferences: lsp().lsp_references(); break;
+            case VimRequest::kRename: lsp().lsp_rename(); break;
+            case VimRequest::kActions: lsp().lsp_actions(); break;
+            case VimRequest::kPlaces: lsp().lsp_places(static_cast<Lsp::PlaceKind>(q.n)); break;
+            case VimRequest::kOutline: lsp().lsp_outline(); break;
             case VimRequest::kCommand:
                 for (const PaletteItem& it : palette_items())
                     if (it.title == q.arg) {
@@ -829,7 +830,7 @@ void App::vim_after(u32 result) {
                 else if (q.n == 6 || q.n == 7) fold_unmake(q.n == 7);
                 else fold_all(q.n == 3);
                 break;
-            case VimRequest::kFormat: lsp_format_lines(q.line0, q.line1); break;
+            case VimRequest::kFormat: lsp().lsp_format_lines(q.line0, q.line1); break;
             case VimRequest::kChange: git().change_go(q.n); break;
             case VimRequest::kBack: jump_walk(q.n ? q.n : -1); break;  // (<C-o> and <C-i>: the jumps across files, app.cpp)
             default: break;

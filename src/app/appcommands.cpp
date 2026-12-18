@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appemb.hpp"
@@ -550,7 +551,7 @@ void App::Commands::find_next(App& a, bool forward) {
     if (!d.has_own_text()) return;
     if (a.panel_has_keyboard()) a.panel_focus(false);
     Editor& ed = d.ed;
-    a.lsp_close(kPopAll);
+    a.lsp().lsp_close(LspFeature::kPopAll);
     if (a.cfg_.modal) {
         a.vim_attach();
         const char* keys = forward ? "n" : "N";
@@ -694,8 +695,8 @@ void App::commands_create() {
     own("Find the next match", {mac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     own("Find the previous match", {mac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
-    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp_step(1)) find_step(1); });
-    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp_step(-1)) find_step(-1); });
+    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) find_step(1); });
+    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) find_step(-1); });
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
@@ -801,15 +802,15 @@ void App::commands_create() {
     sent("Show what this is", also({key(SDLK_I, kP)}, {key(SDLK_I, kP | kS)}));
     sent("Go to the definition", {key(SDLK_F12)});
     sent("Find references", {key(SDLK_F12, kS)});
-    own("Go to the implementation", {key(SDLK_F12, kP)}, [this] { lsp_places(Lsp::kImplementation); });
-    own("Go to the type definition", {key(SDLK_F12, kP | kS)}, [this] { lsp_places(Lsp::kTypeDefinition); });
-    own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { peek_open(); });
-    own("Go to the declaration", {}, [this] { lsp_places(Lsp::kDeclaration); });
-    own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
+    own("Go to the implementation", {key(SDLK_F12, kP)}, [this] { lsp().lsp_places(Lsp::kImplementation); });
+    own("Go to the type definition", {key(SDLK_F12, kP | kS)}, [this] { lsp().lsp_places(Lsp::kTypeDefinition); });
+    own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { lsp().peek_open(); });
+    own("Go to the declaration", {}, [this] { lsp().lsp_places(Lsp::kDeclaration); });
+    own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp().lsp_switch_header(); });
     own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
     own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
-    own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
-    own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
+    own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp().lsp_outline(); });
+    own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp().lsp_find_symbols(); });
     own("Reopen the last finder", {}, [this] { find_resume(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
@@ -829,19 +830,19 @@ void App::commands_create() {
     sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
     own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
     sent("Fixes and refactorings here (code actions)", {key(SDLK_RETURN, kA)});  // (Cmd+. stops the build)
-    own("Show the calls to this function", {}, [this] { hier_show(Lsp::kCallsIn); });
-    own("Show the calls from this function", {}, [this] { hier_show(Lsp::kCallsOut); });
-    own("Show the supertypes of this type", {}, [this] { hier_show(Lsp::kSupertypes); });
-    own("Show the subtypes of this type", {}, [this] { hier_show(Lsp::kSubtypes); });
+    own("Show the calls to this function", {}, [this] { lsp().hier_show(Lsp::kCallsIn); });
+    own("Show the calls from this function", {}, [this] { lsp().hier_show(Lsp::kCallsOut); });
+    own("Show the supertypes of this type", {}, [this] { lsp().hier_show(Lsp::kSupertypes); });
+    own("Show the subtypes of this type", {}, [this] { lsp().hier_show(Lsp::kSubtypes); });
     sent("Go back", {mac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
-    own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
-    own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
-    own("Restart the language server", {}, [this] { lsp_restart(); });
-    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
-    own("Show the language server's log", {}, [this] { lsp_log(); });
+    own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
+    own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });
+    own("Restart the language server", {}, [this] { lsp().lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp().lsp_restart_one(); });
+    own("Show the language server's log", {}, [this] { lsp().lsp_log(); });
     own("Show the schematic", {}, [this] { hdl().schematic_open(); });
     own("Show the state machines", {}, [this] { hdl().schematic_open(true); });
     own("Show the name at the cursor in the schematic", {}, [this] { hdl().schematic_here(); });
@@ -979,9 +980,9 @@ void App::commands_create() {
         find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
     });
     own("Show the hover in the Docs tab", {}, [this] {
-        if (!hover_to_docs()) notify("No hover open at the cursor", 1);
+        if (!lsp().hover_to_docs()) notify("No hover open at the cursor", 1);
     });
-    own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp_run_command(); });
+    own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp().lsp_run_command(); });
     own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
     own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
@@ -1047,10 +1048,10 @@ void App::commands_create() {
     own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
     own("Apply the compiler's fix", {}, [this] { clang_tools().build_fix_apply(); });
     own("Show the problem's line in the build output", {}, [this] { clang_tools().build_output_show(); });
-    own("Add the missing #include", {}, [this] { lsp_actions_only(2); });
+    own("Add the missing #include", {}, [this] { lsp().lsp_actions_only(2); });
     own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
-    own("Refactor\xE2\x80\xA6", {}, [this] { lsp_actions_only(1); });
-    own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp_rename_preview(); });
+    own("Refactor\xE2\x80\xA6", {}, [this] { lsp().lsp_actions_only(1); });
+    own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp().lsp_rename_preview(); });
     own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
     own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
     own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
@@ -1166,10 +1167,10 @@ void App::commands_create() {
     own("Reject the change Claude Code proposed", {}, [this] { ide_decide(false); });
     own("Send the selection to Claude Code", {}, [this] { ide_mention(); });
     own("Show Claude Code's connection", {}, [this] { ide_show(); });
-    own("Suggest a completion as ghost text", {}, [this] { ghost_ask(true); });
-    own("Accept the ghost text", {}, [this] { if (!ghost_accept()) notify("No ghost text to accept"); });
-    own("Show the next ghost text", {}, [this] { ghost_cycle(1); });
-    own("Show the previous ghost text", {}, [this] { ghost_cycle(-1); });
+    own("Suggest a completion as ghost text", {}, [this] { lsp().ghost_ask(true); });
+    own("Accept the ghost text", {}, [this] { if (!lsp().ghost_accept()) notify("No ghost text to accept"); });
+    own("Show the next ghost text", {}, [this] { lsp().ghost_cycle(1); });
+    own("Show the previous ghost text", {}, [this] { lsp().ghost_cycle(-1); });
     // Two blits editing the same files (appshare.cpp).
     own("Share this session\xE2\x80\xA6", {}, [this] { sharing().pick(); });
     own("Join a shared session\xE2\x80\xA6", {}, [this] { sharing().join_pick(); });
@@ -1888,7 +1889,7 @@ void App::find_in_file(bool replace) {
     Doc& d = *pane_->doc;
     if (d.term) {  // a terminal: the box, over the lines it keeps (never Vim's /: its keys are the program's)
         if (panel_has_keyboard()) panel_focus(false);
-        lsp_close(kPopAll);
+        lsp().lsp_close(LspFeature::kPopAll);
         find_file_open(false, {});
         return;
     }
@@ -1903,7 +1904,7 @@ void App::find_in_file(bool replace) {
     std::string what = hi > lo ? ed.buf.text(lo, std::min<u64>(hi - lo, 400)) : std::string();
     what.resize(std::min(what.size(), what.find_first_of("\r\n")));
     if (what.empty()) what = word_at(ed.buf, ed.cursor());
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     if (cfg_.modal && !replace) {
         if (find_open_) find_close(false);
         vim_->open_command(ed, '/', regex_escape(what), true);

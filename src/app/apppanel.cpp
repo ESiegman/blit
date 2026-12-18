@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appimage.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -573,7 +574,7 @@ void App::panel_focus(bool on) {
     if (s.focus == on) return;
     s.focus = on;
     if (!on) s.input = Side::kNoInput, context_close("tree");
-    if (on) lsp_close(kPopAll);
+    if (on) lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
 }
@@ -722,7 +723,7 @@ void App::lsp_go_problem(size_t i) {
     size_t at = 0;
     if (key && find_doc(key, &where, &at)) {
         if (pane_->doc->id != key) {
-            remember_place();
+            lsp().remember_place();
             focus_pane(where);
             tab_show(at);
         }
@@ -1058,7 +1059,7 @@ void App::watch_take() {
             shown = true;
         }
     }
-    lsp_files_heard(lsp_dirs, lsp_trees);
+    lsp().lsp_files_heard(lsp_dirs, lsp_trees);
     // (A database written in build/<preset>, a quiet folder, is looked for
     // too, without the files' look: open files read again, git's status.)
     if ((files || project_heard_ || watch_git_) && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
@@ -1179,7 +1180,7 @@ void App::project_files_check(const std::string& saved) {
         const bool appeared = project_db_.empty() && !db.empty();
         project_db_ = std::move(db);
         if (appeared) cdb_forget();  // (what said there was none is put away, and asked again)
-        if (appeared && cfg_.lsp) lsp_restart();  // (clangd given the commands it guessed without)
+        if (appeared && cfg_.lsp) lsp().lsp_restart();  // (clangd given the commands it guessed without)
     }
 }
 
@@ -1983,7 +1984,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (b.button != SDL_BUTTON_LEFT && b.button != SDL_BUTTON_RIGHT) return true;
     s.focus = true;
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
     if (s.input != Side::kNoInput) {

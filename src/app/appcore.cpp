@@ -9,6 +9,7 @@
 #include "appcore.hpp"
 #include "appleader.hpp"
 #include "appdesktop.hpp"
+#include "applsp.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apphistory.hpp"
@@ -382,7 +383,7 @@ struct App::Lent final : AppCore {
         return {};
     }
     void matlab_command(const std::string& line, bool shown, std::function<void(int)> ended) override { app.matlab().command(line, shown, std::move(ended)); }
-    void restart_servers() override { app.lsp_restart(); }
+    void restart_servers() override { app.lsp().lsp_restart(); }
     void run_task(const std::string& dir, const std::string& cmd, const BuildTask& task) override { app.builds().build_command(dir, cmd, task.name, {}, &task); }
     void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string&, const std::string&)> done) override {
         app.matlab().question(what, args, std::move(done));
@@ -546,7 +547,7 @@ struct App::Lent final : AppCore {
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
     void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl().hdl_go_path(path, file, line); }
-    void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.outline_show(std::move(list), pick); }
+    void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.lsp().outline_show(std::move(list), pick); }
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
@@ -631,7 +632,7 @@ struct App::Lent final : AppCore {
     }
     u32 front_view() override { return app.focus_view_; }
     void frame_now() override { app.frame(); }
-    void popups_close() override { app.lsp_close(App::kPopAll); }
+    void popups_close() override { app.lsp().lsp_close(LspFeature::kPopAll); }
     bool redraw_due() override { return app.dirty_; }
     Font& font() override { return *app.font_; }
     void find_wait(const std::string& what) override { app.find_wait(what); }
@@ -644,7 +645,7 @@ struct App::Lent final : AppCore {
         *out = app.lsp_->diagnostics();
         return true;
     }
-    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) override { return app.lsp_apply(e, std::move(said)); }
+    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) override { return app.lsp().lsp_apply(e, std::move(said)); }
     i64 problem_picked() override { return app.problem_picked(); }
     void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) override {
         if (!at_cursor) return app.vim_float(std::move(title), std::move(lines));
@@ -829,7 +830,7 @@ struct App::Lent final : AppCore {
             if (n == name) return true;
         return false;
     }
-    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) override { return app.lsp_ask_command(name, args, std::move(then)); }
+    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) override { return app.lsp().lsp_ask_command(name, args, std::move(then)); }
     void find_on_side(std::function<bool(int, bool)> fn) override { app.find_on_side(std::move(fn)); }
     void find_set_rows(std::vector<std::string> items, size_t at) override { app.find_set_rows(std::move(items), at); }
     size_t pictures_unmade(const std::function<bool(const std::string&)>& named) override { return app.images().unmade(named); }
@@ -915,7 +916,7 @@ struct App::Lent final : AppCore {
     bool keys_taken_elsewhere() override { return app.find_open_ || app.panel_has_keyboard(); }
     bool nb_command_mode() override { return app.markdown().nb_command_mode(); }
     bool vim_command_line() override { return app.vim_->mode() == Vim::kCommand; }
-    void comp_kernel(u64 anchor, std::vector<CompletionItem> items) override { app.comp_kernel(anchor, std::move(items)); }
+    void comp_kernel(u64 anchor, std::vector<CompletionItem> items) override { app.lsp().comp_kernel(anchor, std::move(items)); }
     Doc* nb_of(Doc& d) override { return app.markdown().nb_of(d); }
     u32 nb_view_room(const Doc& src) override { return app.markdown().nb_view_room(src); }
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
@@ -938,7 +939,7 @@ struct App::Lent final : AppCore {
     void ci_log(i64 run, i64 job, const std::string& title) override { app.ci().log(run, job, title); }
     void gitlab_mrs() override { app.gitlab().mrs(); }
     void theme_pick() override { app.pick_theme(); }
-    void remember_place() override { app.remember_place(); }
+    void remember_place() override { app.lsp().remember_place(); }
     void panel_narrow(const std::vector<std::string>& files, bool on) override { app.panel_narrow(files, on); }
     bool panel_narrowed() override { return app.panel_narrowed(); }
     bool git_switched_here() override { return app.git().switched_here(); }
@@ -1069,7 +1070,7 @@ struct App::Lent final : AppCore {
         const bool reuse = pane->doc && pane->doc->ed.path.empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
         size_t at = pane->docs.empty() ? 0 : pane->tab + 1;  // (a new split, empty: its first)
         if (reuse) {
-            app.stop_lsp();
+            app.lsp().stop_lsp();
             app.forget_doc(pane->doc);  // (the empty file it takes the place of: nothing may still point at it)
             at = pane->tab;
             pane->docs[pane->tab] = std::move(fresh);
@@ -1280,12 +1281,12 @@ struct App::Lent final : AppCore {
     void quit_now() override { app.running_ = false; }
     void quit_called_off() override { app.quit_after_ask_ = false; }
     void doc_named_back(Doc& d, const std::string& path) override {
-        if (app.lsp_doc_ == &d) app.stop_lsp();
+        if (app.lsp().followed() == &d) app.lsp().stop_lsp();
         d.ed.path = path;
         app.lsp_pending_ = true;
     }
     void doc_written(Doc& d, const std::string& path) override {
-        if (app.lsp_doc_ == &d && app.lsp_->attached()) app.lsp_->did_save();
+        if (app.lsp().followed() == &d && app.lsp_->attached()) app.lsp_->did_save();
         else if (&d == app.pane_->doc) app.lsp_pending_ = true;  // (a new file has a name now: a server can have it)
         if (app.cfg_.git) app.git_->refresh();  // git has something new to say about it
         if (app.script_) app.script_write(true, d.id);
@@ -1307,7 +1308,7 @@ struct App::Lent final : AppCore {
         for (const auto& [d, s] : app.term_serials()) out.push_back(s->id().host);
         return out;
     }
-    void servers_forget_failed(const std::string& suffix) override { app.lsp_forget_failed(suffix); }
+    void servers_forget_failed(const std::string& suffix) override { app.lsp().lsp_forget_failed(suffix); }
     void servers_due() override { app.lsp_pending_ = true; }
     void kernels_check() override { app.notebooks().connections(); }
     void ports_watch() override { app.forwards().ports_watch(); }
@@ -1319,7 +1320,7 @@ struct App::Lent final : AppCore {
         for (const auto& [from, to] : moved) app.renamed_on_disk(from, to);
         app.watch_files();  // (watched by their new names)
     }
-    Doc* edit_doc(const std::string& path) override { return app.lsp_edit_doc(path); }
+    Doc* edit_doc(const std::string& path) override { return app.lsp().lsp_edit_doc(path); }
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
     void page_language(Doc& d, const std::string& lang) override {
         Pane* where = nullptr;
@@ -1355,7 +1356,7 @@ struct App::Lent final : AppCore {
         return true;
     }
     const Lsp& language_servers() override { return *app.lsp_; }
-    std::vector<std::string> lsp_failed() override { return app.lsp_failed(); }
+    std::vector<std::string> lsp_failed() override { return app.lsp().lsp_failed(); }
     void tab_revealed(u64 id) override {
         Pane* where = nullptr;
         size_t at = 0;
@@ -1588,7 +1589,7 @@ struct App::Lent final : AppCore {
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
         if (app.cfg_.git) app.git_->refresh();
-        if (app.lsp_doc_ == &d && app.lsp_->attached()) app.lsp_->did_save();
+        if (app.lsp().followed() == &d && app.lsp_->attached()) app.lsp_->did_save();
         if (app.script_) app.script_write(true, d.id);
     }
     void tab_focus(u64 id) override {
@@ -1605,6 +1606,112 @@ struct App::Lent final : AppCore {
     bool keys_in_view() override { return !app.find_open_ && !app.panel_has_keyboard(); }
     const Theme& frame_theme() override { return app.theme_; }
     float text_scale() override { return app.scale_; }
+
+    // For the language servers' part (applsp.hpp).
+    Lsp& lsp_client() override { return *app.lsp_; }
+
+    FrontSplit front_split() override {
+        const Pane& p = *app.pane_;
+        return {p.view, p.cur_line, p.x1, p.y1, p.text_x, p.text_y, app.pad_x_, p.scroll_x, p.scroll_y};
+    }
+    double front_target_y() override { return app.pane_->target_y; }
+    void front_target_y_set(double y) override { app.pane_->target_y = y; }
+    u32 focus_view() override { return app.focus_view_; }
+    int window_h() override { return app.px_h_; }
+    int text_cw() override { return app.text_cw(); }
+    int text_ch() override { return app.text_ch(); }
+    double view_h() override { return app.view_h(); }
+    u64 row_of_line(u64 line) override { return app.row_of_line(line); }
+    u64 line_of_row(u64 row) override { return app.line_of_row(row); }
+    double max_scroll_y() override { return app.max_scroll_y(); }
+    u64 offset_at_point(float x, float y) override { return app.offset_at_point(x, y); }
+    void point_line_col(float x, float y, u64* line, u32* col) override { app.point_line_col(x, y, line, col); }
+    u32 split_view(Pane* split) override { return split->view; }
+    u64 split_cursor_line(Pane* split) override { return split->cur_line; }
+    u64 wrap_start_col(u64 row) override {
+        const Wrap* w = app.wrap_on();
+        return w ? w->start_col(row) : 0;
+    }
+    void palette_set(u32 ink, const std::array<float, 4>& rgba) override { std::ranges::copy(rgba, app.theme_.palette[ink]); }
+    void splits_relaid() override {
+        for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
+    }
+    void cursor_jumped() override { app.scroll_to_cursor(true); }
+    void show_place(u64 line, u64 col) override { app.show_place(line, col); }
+    int vim_mode() override { return app.vim_->mode(); }
+    bool dragging() override { return app.dragging_; }
+    void term_drop_text() override { app.term_drop_text_ = true; }
+    bool dark() override { return app.dark(); }
+    Look look() override { return app.look(); }
+    void float_popup(Popup& p, int kind) override { app.fx_float(p, kind); }
+    std::string init_path() override { return app.init_path_; }
+    void lsp_soon(bool on) override { app.lsp_pending_ = on; }
+    bool lsp_soon_due() override { return app.lsp_pending_; }
+    void find_headings(std::vector<bool> heads) override { app.find_headings(std::move(heads)); }
+    void find_on_alt(std::function<bool(u32)> fn) override { app.find_on_alt(std::move(fn)); }
+    void find_filter_by(std::function<std::string(const std::string&)> fn) override { app.find_filter_by(std::move(fn)); }
+    bool find_typed(const char* text) override { return app.find_typed(text); }
+    std::string find_typed_text() override { return app.find_typed(); }
+    bool find_everywhere_open() override { return app.find_everywhere_open(); }
+    void find_everywhere_rebuild() override { app.find_everywhere_rebuild(); }
+    void find_stale() override { app.find_stale(); }
+    void find_in_files(const std::string& word) override { app.find_open(App::kFindText, word); }
+    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed) override { return app.files_write(files, all, failed); }
+    void files_undo_keep(FilesUndo undo) override { app.files_undo_ = std::move(undo); }
+    std::string files_said(const std::vector<std::string>& names) override { return App::files_said(names); }
+    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) override {
+        app.results_show_edit(title, std::move(hits), std::move(edit));
+    }
+    void right_outline_take(std::vector<LspSymbol> symbols, bool server) override { app.right_outline_take(std::move(symbols), server); }
+    void lab_inspected() override { app.lab_inspected(); }
+    void peek_show(LspLocation loc) override { app.peek_show(std::move(loc)); }
+    void peek_wait() override { app.peek_pending_ = true; }
+    bool peek_taken() override { return std::exchange(app.peek_pending_, false); }
+    bool format_with_program() override { return app.format_with_program(); }
+    bool format_soon(bool then_save, bool changed_only) override { return app.format_soon(then_save, changed_only); }
+    bool format_only_changed(Doc& d, const std::string& formatted) override { return app.format_only_changed(d, formatted); }
+    void format_changed_set(bool on) override { app.format_changed_ = on; }
+    bool format_changed_take() override { return std::exchange(app.format_changed_, false); }
+    bool format_saving() override { return app.format_saving_; }
+    std::pair<u32, bool> format_indent() override { return app.format_indent(); }
+    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) override { app.snippet_items(lang, out); }
+    std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
+    void cdb_check(const std::string& path) override { app.cdb_check(path); }
+    bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
+    bool script_sources(bool hover) override { return app.script_sources(hover); }
+    void script_complete_ask(u64 anchor) override { app.script_complete_ask(anchor); }
+    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.script_hover_ask(off, w0, w1, mouse); }
+    void script_lsp_answers() override { app.script_lsp_answers(); }
+    bool debug_stopped() override { return app.debug_stopped(); }
+    bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
+        return app.dbg().debug_hover_value(expr, std::move(then));
+    }
+    bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) override {
+        return app.dbg().debug_periph_hover(periph, reg, std::move(then));
+    }
+    void servers_show() override { app.diag().servers_show(); }
+    bool docs_lookup(u64 off) override { return app.docs().lookup(off); }
+    void docs_from_hover(const std::string& word, const std::string& markdown) override { app.docs().from_hover(word, markdown); }
+    bool markdown_outline() override { return app.docs().markdown_outline(); }
+    bool doc_library_link(const std::string& word) override { return app.doc_library().link(word); }
+    void open_named(std::string name) override { app.open_named(std::move(name)); }
+    void ldscript_completions(std::vector<CompletionItem>* out) override { app.embedded().ldscript_completions(out); }
+    std::vector<std::string> ldscript_hover(u64 off) override { return app.embedded().ldscript_hover(off); }
+    bool ldscript_definition() override { return app.embedded().ldscript_definition(); }
+    bool ldscript_outline() override { return app.embedded().ldscript_outline(); }
+    void xdc_items(std::vector<CompletionItem>* out) override { app.pins().xdc_items(out); }
+    bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) override { return app.pins().xdc_port_info(off, lines, at); }
+    bool xdc_goto_port(bool say) override { return app.pins().xdc_goto_port(say); }
+    bool fpga_outline() override { return app.fpga_reports().outline(); }
+    void fw_lib_add(const std::string& name) override { app.fw_libs().add(name); }
+    bool fw_system_task(BuildTask* build, BuildTask* compile_db) override { return app.fw_libs().system_task(build, compile_db); }
+    void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
+    void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
+    bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
+    std::vector<std::string> number_hover(u64 off) override { return app.number_tools().hover(off); }
+    bool spelling_fix() override { return app.spelling().fix(); }
+    void hdl_server_args(LspServer* s) override { app.hdl().hdl_server_args(s); }
+    void clangd_overrides(LspServer* s) override { app.clang_tools().clangd_overrides(s); }
 };
 
 struct App::Features {
@@ -1739,6 +1846,7 @@ struct App::Features {
     MarkdownFeature md_preview{core};
     LeaderFeature command_menu{core};
     DesktopFeature desktop{core};
+    LspFeature language{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1874,6 +1982,11 @@ EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }
+LspFeature& App::lsp() {
+    static_assert(int{kFxCompletion} == int{LspFeature::kFxCompletion} && int{kFxDoc} == int{LspFeature::kFxDoc} && int{kFxHover} == int{LspFeature::kFxHover} &&
+                  int{kFxSignature} == int{LspFeature::kFxSignature});
+    return features().language;
+}
 DesktopFeature& App::desktop() {
     static_assert(int{kFindOpen} == int{DesktopFeature::kOpen} && int{kFindSave} == int{DesktopFeature::kSave} && int{kFindFolder} == int{DesktopFeature::kFolder});
     return features().desktop;

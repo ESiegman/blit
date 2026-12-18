@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "applsp.hpp"
 #include "appgit.hpp"
 #include "appclang.hpp"
 #include "apptest.hpp"
@@ -3055,15 +3056,15 @@ struct ScriptApi {
             items.push_back(std::move(it));
         }
         const u64 doc = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), at = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(2)));
-        app(L).comp_script(doc, at, lua_tostring(L, lua_upvalueindex(3)), std::move(items));
+        app(L).lsp().comp_script(doc, at, lua_tostring(L, lua_upvalueindex(3)), std::move(items));
         return 0;
     }
     // done(lines): a string (its lines), or {"line", {text =, ink =}, ...}
     static int hover_done_impl(lua_State* L) {
-        std::vector<App::HoverLine> lines;
+        std::vector<LspFeature::HoverLine> lines;
         auto add = [&](std::string_view text, std::string_view ink) {
             for (const std::string& l : split_lines(text)) {
-                App::HoverLine h;
+                LspFeature::HoverLine h;
                 h.rule = l == "---";
                 if (!h.rule) h.text = l;
                 std::tie(h.ink, h.style) = ink_style_named(ink);
@@ -3083,7 +3084,7 @@ struct ScriptApi {
         }
         while (!lines.empty() && lines.back().text.empty() && !lines.back().rule) lines.pop_back();
         const u64 doc = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), at = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(2)));
-        app(L).hover_script(doc, at, std::move(lines));
+        app(L).lsp().hover_script(doc, at, std::move(lines));
         return 0;
     }
 

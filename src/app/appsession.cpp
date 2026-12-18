@@ -42,6 +42,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appmarkdown.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
@@ -972,8 +973,8 @@ void App::session_apply(Session& st) {
     const size_t files = Session::prune(st.root, seen);
     if (files > 0) {
         windows_fold();  // (other windows' tabs back in the first window, which the session then arranges: appwindows.cpp)
-        stop_lsp();
-        lsp_close(kPopAll);
+        lsp().stop_lsp();
+        lsp().lsp_close(LspFeature::kPopAll);
         drag_cancel();
         // The terminals' split along the bottom is put away whole while the
         // arrangement changes (its programs keep running), and back after.

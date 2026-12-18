@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
@@ -224,7 +225,7 @@ bool App::snippet_key(const SDL_KeyboardEvent& k) {
         best = &s;
     }
     if (!best) return false;
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     snippet_expand(best->body, cur - best->trigger.size(), cur, {});
     return true;
 }

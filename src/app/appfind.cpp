@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -1029,7 +1030,7 @@ void App::pin_go(size_t n) {
         notify("No file is pinned at " + std::to_string(n + 1) + (pins_.empty() ? std::string(": ") + chord_text(SDLK_0, SDL_KMOD_ALT) + " pins the file in front" : std::string()));
         return;
     }
-    remember_place();  // (Ctrl-O comes back from it)
+    lsp().remember_place();  // (Ctrl-O comes back from it)
     open_path(pins_[n].c_str());
     dirty_ = true;
 }
@@ -1811,7 +1812,7 @@ void App::find_open(int mode, const std::string& typed) {
         f.ask_id = 0;
         f.back_mode = -1;
     }
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     if (find_open_) f.keep_hits(), qf_from_search();  // (for F4 to go through, and ]q)
     Find::term_let_go(*this);  // (a terminal's search turned to something else)
     const std::string* root = panel_root();
@@ -2131,7 +2132,7 @@ void App::Find::build_all(App& a) {
             return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, s) >= 0; });
         };
         from = section("Symbols");
-        const std::vector<std::pair<std::string, std::string>> symbols = a.lsp_symbol_rows();
+        const std::vector<std::pair<std::string, std::string>> symbols = a.lsp().lsp_symbol_rows();
         // (The project's own first, in the server's order: a system
         // header's, an SDK's macros, after them.)
         std::vector<u32> order;
@@ -2544,7 +2545,7 @@ void App::find_query() {
         }
         if (f.query != f.typed_asked) {
             f.typed_asked = f.query;
-            lsp_everywhere_ask(f.query);
+            lsp().lsp_everywhere_ask(f.query);
         }
         Find::build_all(*this);
         return;
@@ -2848,7 +2849,7 @@ void App::save_named(const std::string& path, u64 doc) {
     if (!find_doc(doc, &where, &at)) return;  // (the tab may have gone meanwhile)
     focus_pane(where);
     tab_show(at);
-    stop_lsp();  // it knows the file by its name
+    lsp().stop_lsp();  // it knows the file by its name
     const std::string was = pane_->doc->ed.path;
     pane_->doc->ed.path = path;
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
@@ -2889,11 +2890,11 @@ void App::find_accept() {
         find_close(true);
         switch (e.kind) {
             case Find::Near::kFile:
-                remember_place();  // (Ctrl-O comes back from it)
+                lsp().remember_place();  // (Ctrl-O comes back from it)
                 if (beside) Find::open_beside(*this, e.full);
                 else open_path(e.full.c_str());
                 break;
-            case Find::Near::kSymbol: lsp_go_symbol(e.index); break;
+            case Find::Near::kSymbol: lsp().lsp_go_symbol(e.index); break;
             case Find::Near::kCommand: palette_run(command); break;
             case Find::Near::kSetting: open_setting(e.name); break;
             default: break;
@@ -2983,7 +2984,7 @@ void App::find_accept() {
             if (!f.go_line) return;  // (no number yet)
             const u64 line = f.go_line - 1, col = f.go_col ? f.go_col - 1 : 0;
             find_close(true);
-            remember_place();  // (Ctrl-O comes back from it)
+            lsp().remember_place();  // (Ctrl-O comes back from it)
             Find::go(*this, line, col);
             return;
         }
@@ -3010,7 +3011,7 @@ void App::find_accept() {
             }
         }
         find_close(true);
-        remember_place();  // (Ctrl-O comes back from it)
+        lsp().remember_place();  // (Ctrl-O comes back from it)
         if (!(beside ? Find::open_beside(*this, path) : into ? Find::open_in(*this, into, path, true) : open_path(path.c_str()))) return;
         if (line != ~0ull) Find::go(*this, line, col);
         dirty_ = true;
@@ -3051,7 +3052,7 @@ void App::find_accept() {
     }
     if (f.mode == kFindOpen) {
         find_close(true);
-        remember_place();
+        lsp().remember_place();
         open_path(path.c_str());
         return;
     }
@@ -3177,7 +3178,7 @@ void App::find_step(int by) {
     f.last_at = at;
     const FindHit& hit = r->hits[static_cast<size_t>(at)];
     const std::string path = index_path(*r->index, r->index->path(hit.file));
-    remember_place();  // (Ctrl-O comes back from it)
+    lsp().remember_place();  // (Ctrl-O comes back from it)
     if (!open_path(path.c_str())) return;
     Find::go(*this, hit.line, hit.col);
     Find::say(*this, "Hit " + std::to_string(at + 1) + " of " + std::to_string(n) + (r->capped ? "+" : ""));

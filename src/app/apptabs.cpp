@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
 #include "appgit.hpp"
@@ -220,7 +221,7 @@ void App::show_also(Pane* from, size_t index) {
     const bool reuse = f.ed.path.empty() && !f.ed.modified() && f.ed.buf.size() == 0 && !f.read_only && f.title.empty() && !f.term && views_of(&f) == 1;
     size_t at = pane_->tab + 1;
     if (reuse) {
-        stop_lsp();
+        lsp().stop_lsp();
         forget_doc(pane_->doc);
         at = pane_->tab;
         pane_->docs[at] = std::move(d);
@@ -245,7 +246,7 @@ void App::tab_show(size_t i) {
         return;
     }
     if (pane_->doc) {
-        stop_lsp(true);  // it listens to the document in front; its server may do for the next one
+        lsp().stop_lsp(true);  // it listens to the document in front; its server may do for the next one
         if (views_of(pane_->doc) > 1) {  // (another split shows it too: its view here is kept here)
             Pane::Place& at = pane_->places[pane_->doc->id];
             at.scroll_x = pane_->target_x, at.scroll_y = pane_->target_y, at.scrolled = true;
@@ -305,13 +306,13 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         pane_->places.erase(d->id);
         if (d->placed == pane_->id) d->placed = 0;  // (whichever split shows it next takes its own place)
         if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // (another window's last: it closes)
-            stop_lsp();
+            lsp().stop_lsp();
             remove_pane(pane_);
             return true;
         }
         const bool front = d == pane_->doc;
         if (front) {
-            stop_lsp(true);
+            lsp().stop_lsp(true);
             pane_->doc = nullptr;
         }
         pane_->docs.erase(pane_->docs.begin() + static_cast<std::ptrdiff_t>(i));
@@ -369,7 +370,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     const bool front = pane_->docs[i].get() == pane_->doc;
     const u64 notebook = pane_->docs[i]->nb ? pane_->docs[i]->id : 0;  // (a notebook's view goes with it)
     if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
-        stop_lsp();
+        lsp().stop_lsp();
         remove_pane(pane_);
         if (notebook) markdown().nb_view_close(notebook);
         return true;
@@ -381,7 +382,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             return true;
         }
         forget_doc(pane_->doc);
-        stop_lsp();
+        lsp().stop_lsp();
         pane_->doc = nullptr;
         pane_->docs.clear();
         add_doc(0);
@@ -391,7 +392,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     forget_doc(pane_->docs[i].get());
     if (front) {
-        stop_lsp();
+        lsp().stop_lsp();
         pane_->doc = nullptr;
     }
     pane_->docs.erase(pane_->docs.begin() + static_cast<std::ptrdiff_t>(i));  // its syntax worker stops with it
@@ -416,7 +417,7 @@ void App::renamed_on_disk(const std::string& from, const std::string& to) {
         const std::string full = full_path(d->ed.path);
         if (full != from && !full.starts_with(from + "/")) continue;
         if (d.get() == pane_->doc) {
-            stop_lsp();  // the server knows the file by its name
+            lsp().stop_lsp();  // the server knows the file by its name
             lsp_pending_ = true;
         }
         d->ed.path = to + full.substr(from.size());
@@ -474,7 +475,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (script_sign_click(b)) return true;  // a plugin's sign, where no breakpoint or test is drawn over it: SignClick (applua.cpp)
     if (debug_gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
-    if (lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
+    if (lsp().lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
     if (git().gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
     TabBar& t = *pane_->bar;
     const int bar = tabs_px();
@@ -483,7 +484,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     const int cw = font_->cell_w();
     const int col = static_cast<int>(std::floor(static_cast<double>(px - pane_->x0 - look().edge) / cw)) + t.scroll;
     panel_focus(false);
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     dirty_ = true;
     for (size_t i = 0; i < t.spans.size() && i < pane_->docs.size(); ++i) {
         const TabBar::Span& s = t.spans[i];
@@ -849,7 +850,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     };
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
-    const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp_marks_gen_ * 0xC2B2AE3D27D4EB4Full) +
+    const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
                         (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
@@ -941,7 +942,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             if (const u32 mark = debug_gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
             else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
-            else if (const u32 fix = lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
+            else if (const u32 fix = lsp().lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
             else if (const u32 sign = script_gutter(doc, at)) row[0] = sign;  // a plugin's sign (blit.mark)
             else if (const u32 user = embedded().cubemx_gutter(doc, at)) row[0] = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
             // Blame: who and when, on the first line of each run of lines

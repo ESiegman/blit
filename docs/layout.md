@@ -468,7 +468,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applibrary.cpp, applibrary.hpp`: The document library (applibrary.cpp, over doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
 - `applog.cpp, applog.hpp`: The system log's tab
-- `applsp.cpp`: The language servers' side of the editor
+- `applsp.cpp, applsp.hpp`: The language servers' side of the editor: completion, the hover, signature help, ghost text, squiggles, inlay hints and the servers' colours, go to definition, references, the outline and the project's symbols, hierarchies, rename, formatting, code actions, code lenses, links, the servers' commands, logs and restarts: a feature of its own, through AppCore (the client, Lsp, stays App's).
 - `applua.cpp, applua.hpp`: What the scripting's code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi.cpp is what they can call, and appplugin.cpp, appinstance.cpp, appem...
 - `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp) and a notebook's view: a feature of its own, through AppCore.
@@ -530,6 +530,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp`: Snippets (snippet.hpp reads them)
+- `appsource.cpp`: A source file's formatter program (format.programs), a C or C++ file with no compile command said once, Vim's Ctrl-X keys
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
 - `appsplit.cpp`: Splits: the window divided into panes, side by side or one above the other, each with its own tabs.

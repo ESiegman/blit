@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
 #include "appdired.hpp"
@@ -182,7 +183,7 @@ void App::focus_pane(Pane* p) {
     }
     p->focused_ns = now_ns();
     if (p == pane_) return;
-    stop_lsp(true);
+    lsp().stop_lsp(true);
     // The same file in both: Vim leaves the view it was in (Insert mode
     // ends there, at that view's cursor) and takes up the other's.
     if (cfg_.modal && pane_ && pane_->doc && p->doc == pane_->doc && vim_doc_ == pane_->doc->id) {
@@ -203,8 +204,8 @@ void App::focus_pane(Pane* p) {
 void App::forget_doc(const Doc* d) {
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     remote().forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)
-    if (lsp_doc_ == d) stop_lsp();
-    lsp_forget(*d);  // (its language server lets go of its text)
+    if (lsp().followed() == d) lsp().stop_lsp();
+    lsp().lsp_forget(*d);  // (its language server lets go of its text)
     if (script_) script_closed(*d);  // (BufDelete, at the next tick)
     minimap_forget(*d);  // (its minimap's pictures let go of)
     wrap_forget(*d);     // (and the soft wrap maps made for it)
@@ -238,7 +239,7 @@ void App::split_share(Pane* p, float first) {
 void App::pane_beside(Pane* p, Pane* target, Edge edge) {
     if (!p || !target || p == target || edge == kEdgeNone) return;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
-    stop_lsp(true);
+    lsp().stop_lsp(true);
     lsp_pending_ = true;
     if (!tree_of(p) || tree_of(p)->pane == p) return;  // (a window's only split stays where it is)
     detach(tree_of(p).get(), p);
@@ -474,7 +475,7 @@ void App::split_room(Pane* p, float room) {
 // where it comes to the front. A pane left with no tabs goes.
 void App::move_doc(Pane* from, size_t index, Pane* to, size_t at) {
     if (!from || !to || index >= from->docs.size()) return;
-    stop_lsp(true);  // whichever file it was following may be about to move or step back
+    lsp().stop_lsp(true);  // whichever file it was following may be about to move or step back
     lsp_pending_ = true;
     if (from != to) {
         const Doc* moving = from->docs[index].get();

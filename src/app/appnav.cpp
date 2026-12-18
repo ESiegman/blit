@@ -13,6 +13,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "appgit.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
@@ -1062,7 +1063,7 @@ std::vector<std::string> App::related_files(const std::string& full, std::vector
     }
     // Its other half (a header's source, a source's header).
     if (cpp)
-        if (const std::string other = other_half(full); !other.empty()) add(other, "header or source");
+        if (const std::string other = lsp().other_half(full); !other.empty()) add(other, "header or source");
     // Bindings, from the index (made if it is not there: asked again once it is).
     if (bindings_ && bindings_->ready && (py || cpp)) {
         const std::string module = tested.empty() ? stem : tested;
@@ -1100,7 +1101,7 @@ void App::other_file_open() {
     const std::vector<std::string> files = related_files(full, &why);
     if (files.empty()) return notify("No test, header or binding file found for " + leaf_of(full));
     if (files.size() == 1) {
-        remember_place();
+        lsp().remember_place();
         open_path(files[0].c_str());
         return;
     }
@@ -1110,7 +1111,7 @@ void App::other_file_open() {
     for (size_t i = 0; i < files.size(); ++i) items.push_back(shown_path(files[i], root) + "  \xC2\xB7 " + why[i]);
     find_choose_item("Files that go with " + leaf_of(full), std::move(items), [this, files](int i) {
         if (i < 0 || static_cast<size_t>(i) >= files.size()) return;
-        remember_place();
+        lsp().remember_place();
         open_path(files[static_cast<size_t>(i)].c_str());
     });
 }
