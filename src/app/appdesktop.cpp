@@ -540,7 +540,7 @@ void App::reveal_in_file_manager(const std::string& path) {
     if (path.empty()) return notify("No file to show", 1);
     if (is_remote(path)) return notify("That is on another machine: the file manager here cannot show it", 1);
     const std::string full = full_path(path);
-    if (const char* e = std::getenv("BLIT_NO_OPEN"); e && *e && std::strcmp(e, "0") != 0) {  // (the tests: said, not shown, so Finder never opens)
+    if (const char* e = std::getenv("BLIT_NO_OPEN"); !win_ || (e && *e && std::strcmp(e, "0") != 0)) {  // (no window, or the tests: said, not shown, so Finder never opens)
         std::fprintf(stderr, "reveal: %s\n", full.c_str());
         return;
     }
