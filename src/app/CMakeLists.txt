@@ -169,6 +169,7 @@ add_executable(blit
   appstart.cpp
   appstatus.cpp
   appstudio.cpp
+  appchrome.cpp
   appsv.cpp
   appsyntaxdiff.cpp
   appsysview.cpp

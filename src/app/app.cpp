@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 
 #include "builds.hpp"
+#include "appstudio.hpp"
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
@@ -2197,7 +2198,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // window's side panel, toolbar, strips and status bar; and what
     // follows the cursor, only where the keyboard is.)
     const bool first = chrome_here(), keys = !keys_;
-    studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
+    studio().studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
     if (first) {
         lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
         events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
@@ -2251,7 +2252,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
         serial_mon().dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
         status_layout(w, h, fd);
-        studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
+        studio().studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     }
     if (keys) lsp().lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
     build_marks(fd);  // (the build's problems, after the server's)
@@ -2291,8 +2292,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
         if (find_open_) find_layout(w, h, fd);
     }
     splits_carry_layout(w, h, fd);
-    if (first) studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
-    studio_end(w, h, fd);
+    if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
+    studio().studio_end(w, h, fd);
     if (first) fx_end_layout();
 }
 
@@ -2453,7 +2454,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     tabs_layout(px_w_, px_h_, fd, focused);
     crumbs_layout(fd, focused);
     sticky_layout(fd, v);
-    if (p.doc->ui_face) ui_view_layout(fd, v);
+    if (p.doc->ui_face) studio().ui_view_layout(fd, v);
     ruler_layout(v);
 }
 
@@ -2739,7 +2740,7 @@ void App::handle_event(const SDL_Event& e) {
                 if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (applua.cpp)
                 if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
-                if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
+                if (studio().studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
                 if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
                     jump_if_moved(from);
                     break;
@@ -2797,7 +2798,7 @@ void App::handle_event(const SDL_Event& e) {
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
-            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio_mouse_motion(e.motion)) break;
+            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || (chrome_here() && (panel_mouse_motion(e.motion) || start_mouse_motion(e.motion))) ||
                  profiling().prof_mouse_motion(e.motion)))
@@ -3160,7 +3161,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
-    if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
+    if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not

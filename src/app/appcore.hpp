@@ -209,6 +209,14 @@ void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 // A key of the command menu's from a plugin (blit.menu.add): the keys
 // after the menu's own, its words, and what it does (a command by name,
 // Vim's keys, a group, or a Lua function of the plugin's).
+// A target the project runs on (the Targets tool window's card, the
+// toolbar's chooser): 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA,
+// 4 a GPU, 5 another machine.
+struct TargetChoice {
+    u8 kind;
+    std::string name, detail;
+};
+
 struct ScriptMenuKey {
     std::string keys, label, command, vim;
     bool group = false, fn = false;
@@ -249,6 +257,7 @@ struct ContextItem {
 using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
 
 struct ScriptUi;
+class UiPaint;
 
 class AppCore {
 public:
@@ -1701,8 +1710,89 @@ public:
     virtual void build_forget(u64 id) = 0;
     virtual void tests_changed() = 0;
     virtual bool font_ready() = 0;
-    virtual std::string command_keys_shown(std::string_view title) = 0;
+    virtual std::string command_keys_shown(std::string_view title, size_t which = 0) = 0;
     virtual std::string comment_left() = 0;
+
+    // For the studio frame (appstudio.hpp): its painter in the UI face,
+    // lent to the rest of the window; the frame drawn (not in distraction
+    // free or presentation mode); the strips' widths and where the side
+    // panel starts; the side panel's tab (and a plugin's tab of it), shown,
+    // toggled, a name typed into its tree (1: a new file); the bottom panel
+    // (its split, what it shows: 1 terminals, 2 a serial port, 3 the
+    // console), hidden, a terminal in it, the debugger's console; the right
+    // strip's tool window (App's kRight*), toggled, the mouse over it and a
+    // click; the Targets tool window's targets, the one chosen, what a card
+    // offers, whether a command is offered for the project, whether its
+    // tools are here for a kind of target, a card's command run, the
+    // Inspector, the mouse over them; the build's and the language
+    // servers' problems counted as the status bar counts them (errors,
+    // warnings); what the last run did; a command's first keys that work
+    // where the keyboard is; the command menu; the serial ports' picker in
+    // the bottom panel; Settings; the tab in front to a window of its own;
+    // the mouse in the window; the build: a task chosen, run, stopped.
+    virtual void ui_painter_set(UiPaint* ui) = 0;
+    virtual bool studio_on() = 0;
+    virtual int strip_px() = 0;
+    virtual int rstrip_px() = 0;
+    virtual int panel_x0() = 0;
+    virtual u32 panel_tab() = 0;
+    virtual void panel_show_tab(u32 tab) = 0;
+    virtual void panel_toggle() = 0;
+    virtual void panel_begin_input(u8 kind) = 0;
+    virtual Pane* dock_pane() = 0;
+    virtual bool dock_edges(int* x0, int* y0, int* x1) = 0;  // the bottom panel's split, if it is there
+    virtual int tabs_px() = 0;  // a split's tab bar's height (0: none)
+    virtual int dock_tool() = 0;
+    virtual void dock_hide() = 0;
+    virtual void dock_terminal() = 0;
+    virtual void debug_console(bool toggle) = 0;
+    virtual int right_tool() = 0;
+    virtual void right_toggle(int tool) = 0;
+    virtual bool right_hover(int px, int py) = 0;
+    virtual bool right_mouse_down(int px, int py, int clicks) = 0;
+    virtual bool lab_scanned() = 0;
+    virtual std::vector<TargetChoice> lab_choices() = 0;
+    virtual size_t lab_selected() = 0;
+    virtual void lab_select(size_t i) = 0;
+    virtual std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) = 0;
+    virtual bool lab_allows(std::string_view command) = 0;
+    virtual bool lab_ready(int kind) = 0;
+    virtual bool lab_run(const std::string& command) = 0;
+    virtual void lab_rescan() = 0;
+    virtual bool lab_built_ok() = 0;
+    virtual std::string lab_failed_note() = 0;
+    virtual bool lab_inspector_on() = 0;
+    virtual void lab_toggle_inspector() = 0;
+    virtual bool lab_hover(int px, int py) = 0;
+    virtual bool lab_mouse_down(int px, int py) = 0;
+    virtual std::pair<u32, u32> problem_counts() = 0;
+    virtual std::string build_activity() = 0;
+    virtual std::string command_keys_now(std::string_view title) = 0;
+    virtual bool leader_open() = 0;
+    virtual void leader_toggle() = 0;
+    virtual bool serial_dock_on() = 0;
+    virtual void serial_dock_show(bool on) = 0;
+    virtual bool serial_dock_hover(int px, int py) = 0;
+    virtual bool serial_dock_mouse_down(int px, int py, int clicks) = 0;
+    virtual void settings_open() = 0;
+    virtual void window_new() = 0;
+    virtual bool mouse_in_window() = 0;
+    virtual void build_choose(const std::string& key) = 0;
+    virtual void build_run(int index) = 0;
+    virtual void build_stop() = 0;
+    // The plugins' part's, for the frame's buttons (appplugins.hpp).
+    virtual std::vector<ScriptButton> script_buttons() = 0;
+    virtual u32 script_panel_count(bool right) = 0;
+    virtual std::string script_panel_id(bool right, u32 i) = 0;
+    virtual std::string script_panel_title(const std::string& id) = 0;
+    virtual std::string script_panel_icon(const std::string& id) = 0;
+    virtual std::string script_panel_badge(const std::string& id, u32* ink) = 0;
+    virtual u32 script_panel_actions(const std::string& id, std::vector<std::pair<std::string, std::string>>* out) = 0;
+    virtual bool script_panel_shown(const std::string& id) = 0;
+    virtual bool script_panel_show(const std::string& id, bool focus) = 0;
+    virtual bool script_panel_hide(const std::string& id) = 0;
+    virtual void script_panel_act(const std::string& id, int action) = 0;
+    virtual void script_toolbar_click(u32 i) = 0;
     // The split with the keyboard as the popups and marks are placed by
     // it: its text view in the frame, the cursor's line, where its text
     // starts and its right and bottom edges, how far it is scrolled, the

@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appstudio.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
@@ -2633,7 +2634,7 @@ void App::run_script(const char* script) {
             windows_tick();
             std::fprintf(stderr, "windows: %s\n", window_dump().c_str());
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
-            std::fprintf(stderr, "%s\n", studio_dump().c_str());
+            std::fprintf(stderr, "%s\n", studio().studio_dump().c_str());
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", serial_mon().dock_dump().c_str());
             else serial_mon().dock_show(!serial_mon().dock_on());

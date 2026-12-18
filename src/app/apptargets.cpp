@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
 #include "applsp.hpp"
@@ -1589,7 +1590,7 @@ bool App::lab_targets_click(int px, int py, int clicks) {
         ++u.gen;
         dirty_ = true;
         if (s.command == "\x01") {
-            studio_card_menu(s.card, s.x1, s.y1);
+            studio().studio_card_menu(s.card, s.x1, s.y1);
         } else if (!s.command.empty()) {
             lab_run(s.command);
         } else if (clicks >= 2 && !u.targets[s.card].file.empty()) {
@@ -1625,7 +1626,7 @@ bool App::lab_targets_key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_M: {
             for (const LabUi::Spot& s : u.spots)
-                if (s.card == u.sel && s.command == "\x01") studio_card_menu(u.sel, s.x1, s.y1);
+                if (s.card == u.sel && s.command == "\x01") studio().studio_card_menu(u.sel, s.x1, s.y1);
             return true;
         }
         case SDLK_RETURN:

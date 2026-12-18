@@ -185,6 +185,7 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class PluginsFeature;
+class StudioFeature;
 struct ScriptUi;
 struct RecordLayout;
 struct Remark;
@@ -1898,6 +1899,7 @@ private:
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
     LspFeature& lsp();            // (applsp.hpp: the language servers' part of the editor)
+    StudioFeature& studio();      // (appstudio.hpp: the studio frame: toolbar, strips, the run chooser)
     PluginsFeature& plugins();    // (appplugins.hpp: what plugins add to the window, their reloads, the right-click menus)
     const PluginsFeature& plugins() const;
     DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
@@ -2207,10 +2209,9 @@ private:
     // The Pro Studio frame (appstudio.cpp): the toolbar along the top, the
     // tool window strip down the left, the tool windows' headers, the run
     // configuration and target chooser; drawn by UiPaint in the UI face.
-    struct Studio;
     using Chrome = UiChrome;  // the frame's colours, from the theme (uipaint.hpp)
-    std::shared_ptr<Studio> studio_;
-    UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
+    UiPaint* ui_ = nullptr;  // (the studio frame's painter, StudioFeature's, once there is a font)
+    std::pair<u32, u32> problem_counts();  // the build's and the language servers' errors and warnings, as the status bar counts them
     bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)
     int toolbar_px() const;
     int strip_px() const;
@@ -2218,27 +2219,13 @@ private:
     int chrome_left() const; // where the splits start: right of the strip and the side panel
     int pt(float points) const;
     Chrome chrome() const;
-    void studio_begin(int w, int h, FrameDesc& fd);
-    void studio_layout(int w, int h, FrameDesc& fd);
-    void studio_end(int w, int h, FrameDesc& fd);
-    void studio_end_layout(int w, int h, FrameDesc& fd);  // the chooser and the tooltip, over everything
-    void ui_cells(FrameDesc& fd);
-    void ui_view_layout(FrameDesc& fd, const TextView& v);  // a ui_face doc's text, as a popup of its cells for ui_cells  // the chrome's popups (Popup::ui): their words in the UI face over their cells
-    void studio_choose(int row);
     void studio_tabs(FrameDesc& fd, bool focused, bool keys);  // a split's tab bar, its labels in the UI face (after its box)
     void studio_crumbs(FrameDesc& fd, bool focused);           // and its path bar
     int rstrip_px() const;
-    bool studio_mouse_down(const SDL_MouseButtonEvent& b);
-    bool studio_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool studio_key(const SDL_KeyboardEvent& k);
-    void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
-    std::string studio_dump();       // (tests) what the toolbar shows
     std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
     std::string ui_cut_dump();       // (tests) the chrome's text the last frame cut short with an ellipsis (appstudio.cpp)
     bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
-    void studio_card_menu(size_t card, int x, int y);
-    void studio_tool(int tool);  // a strip's tool shown or hidden (appstudio.cpp)  // a Targets card's menu, hung from (x, y)
 
 public:  // (the leader's menu and the card painters ask these from outside the class)
 
@@ -2249,10 +2236,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     // stops.
     struct LabUi;
     std::shared_ptr<LabUi> lab_;
-    struct TargetChoice {
-        u8 kind;  // 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA, 4 a GPU, 5 another machine
-        std::string name, detail;
-    };
+    using TargetChoice = blit::TargetChoice;  // (appcore.hpp)
     void lab_ensure();
     void lab_rescan();
     void lab_follow();

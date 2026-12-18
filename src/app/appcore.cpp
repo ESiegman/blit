@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appplugins.hpp"
+#include "appstudio.hpp"
 #include "appcore.hpp"
 #include "appleader.hpp"
 #include "appdesktop.hpp"
@@ -1656,7 +1657,74 @@ struct App::Lent final : AppCore {
     void build_forget(u64 id) override { app.build_forget(id); }
     void tests_changed() override { app.testing().tests_changed(); }
     bool font_ready() override { return app.font_ != nullptr; }
-    std::string command_keys_shown(std::string_view title) override { return app.command_keys(title); }
+    std::string command_keys_shown(std::string_view title, size_t which) override { return app.command_keys(title, which); }
+    void ui_painter_set(UiPaint* ui) override { app.ui_ = ui; }
+    bool studio_on() override { return app.studio_on(); }
+    int strip_px() override { return app.strip_px(); }
+    int rstrip_px() override { return app.rstrip_px(); }
+    int panel_x0() override { return app.panel_x0(); }
+    u32 panel_tab() override { return app.panel_tab(); }
+    void panel_show_tab(u32 tab) override { app.panel_show_tab(tab); }
+    void panel_toggle() override { app.panel_toggle(); }
+    void panel_begin_input(u8 kind) override { app.panel_begin_input(kind); }
+    Pane* dock_pane() override { return app.dock_pane(); }
+    bool dock_edges(int* x0, int* y0, int* x1) override {
+        const Pane* d = app.dock_pane();
+        if (!d) return false;
+        *x0 = d->x0, *y0 = d->y0, *x1 = d->x1;
+        return true;
+    }
+    int tabs_px() override { return app.tabs_px(); }
+    int dock_tool() override { return app.dock_tool(); }
+    void dock_hide() override { app.dock_hide(); }
+    void dock_terminal() override { app.dock_terminal(); }
+    void debug_console(bool toggle) override { app.debug_console(toggle); }
+    int right_tool() override { return app.right_tool(); }
+    void right_toggle(int tool) override { app.right_toggle(tool); }
+    bool right_hover(int px, int py) override { return app.right_hover(px, py); }
+    bool right_mouse_down(int px, int py, int clicks) override { return app.right_mouse_down(px, py, clicks); }
+    bool lab_scanned() override { return app.lab_scanned(); }
+    std::vector<TargetChoice> lab_choices() override { return app.lab_choices(); }
+    size_t lab_selected() override { return app.lab_selected(); }
+    void lab_select(size_t i) override { app.lab_select(i); }
+    std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) override { return app.lab_menu(i); }
+    bool lab_allows(std::string_view command) override { return app.lab_allows(command); }
+    bool lab_ready(int kind) override { return app.lab_ready(kind); }
+    bool lab_run(const std::string& command) override { return app.lab_run(command); }
+    void lab_rescan() override { app.lab_rescan(); }
+    bool lab_built_ok() override { return app.lab_built_ok(); }
+    std::string lab_failed_note() override { return app.lab_failed_note(); }
+    bool lab_inspector_on() override { return app.lab_inspector_on(); }
+    void lab_toggle_inspector() override { app.lab_toggle_inspector(); }
+    bool lab_hover(int px, int py) override { return app.lab_hover(px, py); }
+    bool lab_mouse_down(int px, int py) override { return app.lab_mouse_down(px, py); }
+    std::pair<u32, u32> problem_counts() override { return app.problem_counts(); }
+    std::string build_activity() override { return app.build_activity(); }
+    std::string command_keys_now(std::string_view title) override { return app.command_keys_now(title); }
+    bool leader_open() override { return app.leader().open(); }
+    void leader_toggle() override { app.leader().toggle(); }
+    bool serial_dock_on() override { return app.serial_mon().dock_on(); }
+    void serial_dock_show(bool on) override { app.serial_mon().dock_show(on); }
+    bool serial_dock_hover(int px, int py) override { return app.serial_mon().dock_hover(px, py); }
+    bool serial_dock_mouse_down(int px, int py, int clicks) override { return app.serial_mon().dock_mouse_down(px, py, clicks); }
+    void settings_open() override { app.settings_open(); }
+    void window_new() override { app.window_new(); }
+    bool mouse_in_window() override { return app.mouse_x_ >= 0; }
+    void build_choose(const std::string& key) override { app.builds().build_choose(key); }
+    void build_run(int index) override { app.builds().build_run(index); }
+    void build_stop() override { app.builds().build_stop(); }
+    std::vector<ScriptButton> script_buttons() override { return app.plugins().script_buttons(); }
+    u32 script_panel_count(bool right) override { return app.plugins().script_panel_count(right); }
+    std::string script_panel_id(bool right, u32 i) override { return app.plugins().script_panel_id(right, i); }
+    std::string script_panel_title(const std::string& id) override { return app.plugins().script_panel_title(id); }
+    std::string script_panel_icon(const std::string& id) override { return app.plugins().script_panel_icon(id); }
+    std::string script_panel_badge(const std::string& id, u32* ink) override { return app.plugins().script_panel_badge(id, ink); }
+    u32 script_panel_actions(const std::string& id, std::vector<std::pair<std::string, std::string>>* out) override { return app.plugins().script_panel_actions(id, out); }
+    bool script_panel_shown(const std::string& id) override { return app.plugins().script_panel_shown(id); }
+    bool script_panel_show(const std::string& id, bool focus) override { return app.plugins().script_panel_show(id, focus); }
+    bool script_panel_hide(const std::string& id) override { return app.plugins().script_panel_hide(id); }
+    void script_panel_act(const std::string& id, int action) override { app.plugins().script_panel_act(id, action); }
+    void script_toolbar_click(u32 i) override { app.plugins().script_toolbar_click(i); }
     std::string comment_left() override {
         app.vim_attach(), app.vim_language();
         return app.vim_->comment_left;
@@ -1900,6 +1968,7 @@ struct App::Features {
     DesktopFeature desktop{core};
     LspFeature language{core};
     PluginsFeature plugin_ui{core};
+    StudioFeature frame{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -2036,6 +2105,12 @@ ImagesFeature& App::images() { return features().pictures; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }
 PluginsFeature& App::plugins() { return features().plugin_ui; }
+StudioFeature& App::studio() {
+    static_assert(int{kFindFolder} == int{StudioFeature::kBoxFolder} && int{kFindAll} == int{StudioFeature::kBoxAll});
+    static_assert(int{kRightOutline} == int{StudioFeature::kRightOutline} && int{kRightHistory} == int{StudioFeature::kRightHistory} &&
+                  int{kRightMessages} == int{StudioFeature::kRightMessages});
+    return features().frame;
+}
 const PluginsFeature& App::plugins() const { return const_cast<App*>(this)->features().plugin_ui; }
 LspFeature& App::lsp() {
     static_assert(int{kFxCompletion} == int{LspFeature::kFxCompletion} && int{kFxDoc} == int{LspFeature::kFxDoc} && int{kFxHover} == int{LspFeature::kFxHover} &&
