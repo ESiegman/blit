@@ -1,0 +1,86 @@
+#pragma once
+// Finding in the file in front and Search in files (appfindfile.cpp): the
+// box's in-file search (its matches chosen, counted and lit, a terminal's
+// lines searched in place of a file's text) and replacing there; Search in
+// files' files (globs, scope, vendored code) and replacing in them; the
+// toggles; F4's hits and Cmd+G's; a results tab's hits. A feature of its
+// own, through AppCore. (The box itself, its keys, rows and drawing, is
+// App's: appfind.cpp; its state is FindBox, appfindbox.hpp.)
+#include <string>
+#include <vector>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+class Buffer;
+struct FindBox;
+struct FindScope;
+struct RegexMatch;
+struct ResultHit;
+struct ResultReplace;
+struct TermLit;
+struct VimPattern;
+
+class FindFeature {
+public:
+    explicit FindFeature(AppCore& core);
+    FindFeature(const FindFeature&) = delete;
+    FindFeature& operator=(const FindFeature&) = delete;
+
+    // The box that finds in the file in front (kFindFile), with "Replace
+    // with" under it if asked; Search in files with that field (Cmd+Shift+H);
+    // Cmd+G's next (1) or previous (-1) match of the last, with the box
+    // shut; what the box has typed, to light in the file in front.
+    void file_open(bool replace, const std::string& typed);
+    void replace_in_files();
+    void file_step(int by);
+    const VimPattern* highlight();
+
+    // A toggle (App::kToggle*) on or off, in the box or said; Search in
+    // files' scope (App::kScope*, a folder's path), the next one, and the
+    // In files field (Option+G).
+    void toggle(int which);
+    void scope(int scope, const std::string& folder = {});
+    void scope_next();
+    void globs();
+
+    // F4: the next (1) or previous (-1) hit of the last search in files;
+    // Search in files' hits on show, else the last, for a results tab.
+    void step(int by);
+    bool results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);
+
+    // Where the matches in a file start, while the box finds in it; a
+    // terminal's: a key for what is found on it (0: nothing) and the
+    // matches on its rows, in columns.
+    const std::vector<u64>* file_matches(u64 doc);
+    u64 term_key(u64 doc);
+    void term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out);
+
+    // What the box asks as it is typed in and keys are pressed: the file's
+    // search read again and its first match chosen; the next match from
+    // `from` (or at it), or the one before; the matches counted; one
+    // replaced, or all; where a step goes on from; a terminal's lines
+    // taken again (moving `from` with them), or let go of; replacing in
+    // files asked about, then done; the files Search in files looks in.
+    void file_query();
+    bool file_go(u64 from, bool forward, bool at_from);
+    void file_count();
+    void file_replace(bool all);
+    u64 from_of();
+    void term_take(u64* from);
+    void term_let_go();
+    void files_ask();
+    void files_replace();
+    FindScope scope_of();
+
+private:
+    FindBox& box();
+    Doc& front();
+    void say(const std::string& text);
+    void file_select(const RegexMatch& m);
+    const Buffer& text_of();  // what is searched: the file's text, or the terminal's lines
+    AppCore& core_;
+};
+
+}  // namespace blit

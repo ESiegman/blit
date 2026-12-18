@@ -26,6 +26,8 @@
 
 #include "app.hpp"
 #include "appterm.hpp"
+#include "appfind.hpp"
+#include "appfindbox.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
@@ -92,7 +94,6 @@ constexpr std::string_view kGlobsLabel = "In files";
 // than this: a count is made again at every letter typed, and a regular
 // expression is read at about half a gigabyte a second (text as it stands
 // at several).
-constexpr u64 kMostCounted = 100000;
 constexpr u64 kCountBytes = 64ull << 20, kCountBytesRegex = 8ull << 20;
 constexpr Hint kHintsCommand[] = {{"Enter", "run"}, {kOptionK, "find by keys"}};
 constexpr Hint kHintsCapture[] = {{kOptionK, "back to typing"}};
@@ -118,10 +119,24 @@ constexpr Hint kHintsAskKeep[] = {{"Enter", "send"}, {"Esc", "cancel"}, {"Tab", 
 constexpr u32 kPreviewLines = 120;          // read at most, from the first shown
 constexpr u64 kPreviewReadMost = 8u << 20;  // a line further into a file than this is not looked for
 constexpr u64 kPreviewColourMost = 512u << 10;  // and colours only for this much from its start
-constexpr u32 kPreviewInks = 16;            // the syntax colours the preview has (the palette's swatch inks)
+constexpr u32 kPreviewInks = FindBox::kPreviewInks;  // the syntax colours the preview has (the palette's swatch inks)
 constexpr u32 kPreviewTab = 4;              // columns a tab takes in it
 constexpr u32 kPreviewBeside = 100;         // a box this wide (columns) has it beside the rows
 constexpr u32 kPreviewUnder = 6;            // and else, under them, so many rows of it
+
+}  // namespace
+
+struct FindPreviewGot {
+    u64 serial = 0;
+    std::string path;
+    i64 line = -1;
+    u64 first = 0;                      // the line (from 0) lines[0] is
+    std::vector<std::string> lines;
+    std::vector<std::vector<u8>> styles;  // (coloured) a style for each byte of each line, by names
+    std::vector<std::string> names;
+    std::string note;                   // in place of lines: why there are none
+    bool coloured = false;
+};
 
 struct FindPreview {
     struct Ask {
@@ -133,17 +148,7 @@ struct FindPreview {
         std::vector<GrammarSource> grammars;
         bool colour = true;
     };
-    struct Got {
-        u64 serial = 0;
-        std::string path;
-        i64 line = -1;
-        u64 first = 0;                      // the line (from 0) lines[0] is
-        std::vector<std::string> lines;
-        std::vector<std::vector<u8>> styles;  // (coloured) a style for each byte of each line, by names
-        std::vector<std::string> names;
-        std::string note;                   // in place of lines: why there are none
-        bool coloured = false;
-    };
+    using Got = FindPreviewGot;
     std::mutex mu;
     std::condition_variable_any cv;
     bool asked = false, busy = false;
@@ -289,6 +294,8 @@ struct FindPreview {
         publish(std::move(g));
     }
 };
+
+namespace {
 
 // How far apart two colours are to the eye: WCAG's contrast ratio, 1 to 21.
 float contrast(const float* a, const float* b) {
@@ -479,262 +486,9 @@ void lit_matches(std::string_view line, const Vim::Pattern& p, std::vector<u32>*
 
 }  // namespace
 
-struct App::Find {
-    int mode = kFindNames;
-    std::string typed;
-    u32 sel = 0, top = 0;
-    int hover = -1;
-
-    // Names and text: the worker, the folder it looks under, the search
-    // last asked for and the answer on show.
-    std::unique_ptr<Finder> engine;  // made when the box is first opened: it has a thread of its own
-    std::string root;
-    u64 serial = 0;
-    std::shared_ptr<const FindResults> shown;
-    // The folder is read again only when it may have changed: another one,
-    // other settings, the window came back to the front, or the last reading
-    // is a while old. Until then the list there is is searched at once.
-    u64 walked_ns = 0;
-    bool stale = true;
-    FinderOptions walked_opt;
-    const FileIndex* unlisted = nullptr;  // (another machine's that could not be listed, and has been asked for again)
-
-    // A path: the folder typed so far (in full, with its slash), what is
-    // in it, and of that what the rest of what is typed matches.
-    struct Entry {
-        enum : u8 { kPlain, kHere, kParent, kNew };
-        std::string name;
-        bool dir = false;
-        u8 kind = kPlain;
-        int score = 0;
-        u32 index = 0;  // kFindPick: which of the items
-    };
-    std::string dir, leaf, listed;
-    std::vector<Entry> listing, entries;
-    u64 save_doc = 0;       // kFindSave: the document a name is wanted for
-    std::string copy_from;  // kFindSave: or the file a copy of is to be saved (on another machine, or this one from one)
-    bool any_name = false;  // kFindOpen with chose: a name not there is an answer too (where to write: Save the memory shown to)
-    bool copy_here = false;  // (that copy on this machine: what is typed is this machine's path)
-
-    // A script's picker (kFindPick) or line to type (kFindInput): what it
-    // offers, and the word that says what it is for.
-    std::vector<std::string> items;
-    std::string prompt;
-    std::string question;  // (a list of blit's own: what it asks, in the footer: find_ask_footer)
-    bool question_warns = false;  // (or what went wrong getting its rows)
-    bool script() const { return mode == kFindPick || mode == kFindInput; }
-    // ssh's question (kFindAsk): which, from where, whether it is hidden as
-    // typed, and the box that was open before it (to open again after).
-    u64 ask_id = 0;
-    std::string ask_host;
-    // A program's question (git's, ssh's, sudo's, through the askpass), not
-    // ssh's connecting; a key's passphrase may be kept in the keychain
-    // (Tab), and whether it is to be.
-    bool ask_program = false, ask_keep = false, ask_keeping = false;
-    // Asked for by blit itself (the Profile tab): what is chosen or typed
-    // goes here instead of being opened (a path) or to a script (a line).
-    std::function<void(const std::string&)> chose;
-    std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
-    std::function<void(std::vector<int>)> chose_marked;  // (one whose rows Tab marks: find_on_mark)
-    std::set<u32> marked;                                 // (and the items marked)
-    // The last finder shut ("Reopen the last finder"): its kind, what was
-    // typed and the row it was on; a list of blit's own with its rows and
-    // what choosing one does (one whose rows come as it is typed asks again).
-    struct Last {
-        int mode = -1;
-        std::string typed, prompt;
-        u32 sel = 0, top = 0;
-        std::vector<std::string> items, notes;
-        std::vector<bool> heads;
-        std::function<void(int)> chose_item;
-        std::function<void(const std::string&)> typed_changed;
-        bool as_given = false;
-    };
-    Last resume;
-    std::function<void(const std::string&)> typed_changed;  // (one whose rows come as it is typed: find_live_items)
-    bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
-    std::string waiting;    // (a list whose rows are on their way: what its empty box says meanwhile, find_wait)
-    std::function<void(const std::string&)> on_tab;  // (a line to type whose Tab completes it: find_on_tab)
-    std::function<void(const std::string&)> chose_typed;  // (a list of blit's own that takes what is typed when no row has it: find_take_typed)
-    std::string typed_asked;
-    // A list of blit's own whose rows are tried out as the choice moves
-    // (find_preview_item): the row last tried, and what Esc puts back.
-    std::function<void(int)> moved;
-    std::function<void()> cancelled;
-    // A list that is a tree (find_on_side): Right and Left on a row, with
-    // nothing typed, open it a level or close it. True: it was.
-    std::function<bool(int, bool)> on_side;
-    int moved_at = -1;
-    u64 into_pane = 0;  // Go to file for a split just made (find_for_split): what is chosen opens there
-    // The command search (kFindCommand): each command's keys and what is
-    // searched (its name and its keys, in words), and whether the next keys
-    // pressed are to be looked up rather than acted on.
-    std::vector<std::string> item_keys, item_search, item_syms;  // (item_syms: the keys as the box shows them, ⇧⌘P)
-    std::vector<u32> item_ids;
-    bool capture = false, chord_query = false;  // (and whether what is typed is keys pressed)
-    std::string chord_note;  // (keys looked up that are not the editor's in the tab in front: whose, and the command's key that works)
-    bool drop_text = false;  // (the text a key looked up brings is not typed too)
-    bool drop_option = false;  // (nor the character Option and a letter types, after a toggle: "®")
-    bool secret = false;
-    int back_mode = -1;
-    std::string back_typed;
-    bool path() const { return mode == kFindOpen || mode == kFindSave || mode == kFindFolder; }
-
-    // Go to file with nothing typed: the files open (the one in front
-    // last), then those opened lately, each kind under its heading. What is
-    // looked for is what is typed without the line (and column) on its end.
-    struct Near {
-        enum : u8 { kFile, kSymbol, kCommand, kSetting, kNote };
-        std::string heading;  // a heading's words; empty: a row (kNote: why a kind is missing, never chosen either)
-        std::string full, name, folder;  // (Search everywhere's other kinds: the name, and in folder what it is)
-        u8 kind = kFile;
-        u32 index = 0;  // (a symbol's or a command's)
-        u32 pin = 0;    // (a pinned file: its number, from 1)
-    };
-    std::vector<Near> near;
-    // Search everywhere (kFindAll): its rows are near, each kind under its
-    // heading; the settings that have what is typed (the commands are in
-    // entries), and whether a key has moved the choice off the first row.
-    std::vector<Entry> settings_found;
-    bool moved_all = false;
-    std::string query;
-    u64 go_line = 0, go_col = 0;  // (from 1; 0: none)
-    bool nearby() const { return mode == kFindNames && query.empty() && !go_line && typed != ":" && !near.empty(); }
-    bool line_only() const { return mode == kFindNames && query.empty() && (go_line || typed == ":"); }  // (":" alone: the status bar's Ln, Col)
-    bool everywhere() const { return mode == kFindAll; }
-    bool sections() const { return nearby() || everywhere(); }  // (the rows are near's, under headings)
-    bool heading(size_t i) const {
-        if (sections()) return i < near.size() && !near[i].heading.empty();
-        return mode == kFindPick && i < entries.size() && entries[i].index < item_heads.size() && item_heads[entries[i].index];
-    }
-    // A list of blit's own: which items are headings (find_headings), what
-    // Option and a key do there (find_on_alt), and the part of what is typed
-    // its rows are matched with (find_filter_by).
-    std::vector<bool> item_heads;
-    std::function<bool(SDL_Keycode)> on_alt;
-    std::function<std::string(const std::string&)> filter_by;
-
-    bool beside = false;  // what is chosen opens in the split to the right (Cmd+Enter)
-    bool all = false;     // what is typed is selected: typing replaces it
-
-    // Finding in the file in front (kFindFile), and replacing there and in
-    // files (kFindText): the toggles (kept from one opening to the next),
-    // the second field, and what is typed read as a pattern.
-    bool regex = false, exact = false;
-    bool word = false;       // whole words only (Option+W)
-    bool keep_case = false;  // replacing: what replaces a match takes its case (Option+P: foo to bar, Foo to Bar, FOO to BAR)
-    // Search in files: which files. The globs in a third field, In files
-    // (Option+G shows it: "*.cpp src/ !test/"), the scope (Option+S: every
-    // file, the changed ones, the open ones, a folder) and vendored code
-    // left out (Option+V); each kept from one search to the next.
-    bool globs_on = false, in_globs = false, globs_all = false;
-    std::string globs;
-    int scope = kScopeAll;
-    std::string scope_folder;  // (kScopeFolder: from the folder searched, with its slash)
-    bool vendor_out = false;
-    std::string scope_note;    // (why the scope has no files: not a git repository)
-    // (The changed or open files as last listed, and the open files' texts:
-    // the same lists kept while nothing in them changes, so that a search
-    // typed onto another is still narrowed to the files that one found.)
-    std::shared_ptr<const std::vector<std::string>> scope_only;
-    std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> scope_texts;
-    std::string scope_texts_key;
-    u32 keep_case_col = 0;   // where "Ab" is drawn in the Replace with row (0: not drawn)
-    bool replacing = false;  // "Replace with" is there
-    bool in_with = false;    // and has the keyboard
-    std::string with;
-    bool with_all = false;   // what is in it is selected
-    Vim::Pattern pattern;    // what is typed, read (kFindFile; kFindText's lines lit and previewed)
-    u64 file_doc = 0, file_from = 0;  // kFindFile: the document, and where its cursor was when the box opened
-    // The match on show, selected in the document, and the text it was found in.
-    RegexMatch cur{};
-    u64 cur_rev = ~0ull;
-    bool cur_ok = false;
-    // Where the matches in the file start ("3 of 12"), for the text and pattern they were counted for.
-    std::vector<u64> starts;
-    bool starts_capped = false, counted = false;
-    u64 starts_key = 0;
-    Vim::Pattern last_file;  // what kFindFile looked for last (Cmd+G with the box shut)
-    // Finding in a terminal (kFindFile with its tab in front): its stored
-    // lines as they were at the last key typed in the box, searched in
-    // place of a file's text (taken again, as keys are typed, only if they
-    // have changed); a count that goes up each time they are; and where
-    // each match counted ends, to light them.
-    TermLines term;
-    Buffer term_text;
-    u64 term_rev = 0;
-    std::vector<u64> ends;
-    // Replacing in files: the question asked first.
-    bool asking = false;
-    u64 ask_hits = 0, ask_files = 0;
-    u32 toggle_col = 0;  // where ".*" is drawn in the field ("Aa" three columns on, "W" six)
-    u32 fields() const { return 1 + (replacing && (mode == kFindText || mode == kFindFile) ? 1 : 0) + (globs_shown() ? 1 : 0); }
-    bool globs_shown() const { return mode == kFindText && (globs_on || !globs.empty()); }
-    u32 globs_row() const { return fields() - 1; }
-    bool file() const { return mode == kFindFile; }
-    // Search in files: what was last searched for (it is there again the
-    // next time), and the hits last shown, to go through without the box
-    // (find_step): which of them was last gone to (-1: none yet).
-    std::string last_text;
-    std::shared_ptr<const FindResults> last;
-    i64 last_at = -1;
-    void keep_hits() {  // (the hits on show, as the box shuts or turns to something else: from the first, unless one was chosen)
-        if (mode != kFindText || !shown || !shown->text || shown->hits.empty() || shown == last) return;
-        last = shown;
-        last_at = -1;
-        last_pattern = pattern;  // (and what replaces them: a results tab's replace)
-        last_with = with;
-        last_replacing = replacing;
-        last_regex = regex;
-    }
-    Vim::Pattern last_pattern;
-    std::string last_with;
-    std::string where_text() const;  // (Search in files: where it looks, for the footer)
-    bool last_replacing = false, last_regex = false;
-
-    // The preview of the chosen row's file (FindPreview): its reader, what
-    // was last asked of it and what it gave, and the palette's inks for
-    // its syntax colours (by style; 0: plain).
-    std::shared_ptr<FindPreview> preview;
-    std::shared_ptr<const FindPreview::Got> pv;
-    u64 pv_serial = 0;
-    std::string pv_path;
-    i64 pv_line = -2;
-    std::string pv_note;  // (no file to read: why, in place of its lines)
-    std::vector<u8> pv_ink;
-    float pv_rgb[kPreviewInks][4] = {};
-    const FindPreview::Got* pv_inked = nullptr;
-    u64 pv_theme = ~0ull;
-    u32 list_cols = 0;  // the rows' columns, with a preview beside them (0: the box's)
-    std::vector<u16> code_from;  // (each row's: where what is in the code font starts, Popup::code_from)
-    u32 pv_rows = 0;    // the preview's rows (beside: the list's; under it, its own)
-    bool pv_beside = false;
-
-    // The cells, and what they were made from.
-    TextBox box;
-    SDL_Rect rect{};
-    u32 list_rows = 0;
-    u64 state = 1, drawn = 0;
-    u32 drawn_font = ~0u, drawn_cap = 0, drawn_rows = 0;
-    u32 seen_cols = 0;  // the widest it has needed since it opened: it grows to fit, and does not shrink back and forth as rows come and go
-    float tones[8][4] = {};
-    float palette[32][4] = {};  // the theme's inks, the chosen row's muted (kInkChosenMuted) and the swatches' (kInkSwatch on)
-    u64 palette_gen = ~0ull;    // the theme they were made from
-    // A list of blit's own with a colour before each row (find_swatches):
-    // each item's swatch, as an ink (0: none), and the colours of those inks.
-    std::vector<u8> swatch;
-    std::vector<std::string> item_notes;  // (a list of blit's own, find_notes: a muted word at the right of each row, where a command's keys go)
-    float swatch_rgb[kSwatchInks][4] = {};
-    void touch() { ++state; }
-
-    size_t count() const {
-        if (mode == kFindFile) return 0;
-        if (sections()) return near.size();
-        if (line_only()) return 0;
-        if (mode == kFindNames || mode == kFindText) return shown ? shown->hits.size() : 0;
-        return entries.size();
-    }
-
+// The box's state is FindBox's (appfindbox.hpp: the features' too);
+// what it does, App's.
+struct App::Find : FindBox {
     // (Find is the App's, and can reach what the App keeps to itself.)
     static void preview_ask(App& a);
     static void list_near(App& a);
@@ -745,30 +499,15 @@ struct App::Find {
     static bool open_in(App& a, Pane* dest, const std::string& path, bool drop_blank);
     static void tried(App& a);
     static void say(App& a, const std::string& text);
-    // Finding and replacing in the file (kFindFile).
-    static void file_query(App& a);
-    static bool file_go(App& a, u64 from, bool forward, bool at_from);
-    static void file_select(App& a, const RegexMatch& m);
-    static void file_count(App& a);
-    static void file_replace(App& a, bool all);
-    static const Buffer& text_of(App& a);  // what is searched: the file's text, or the terminal's lines
-    static u64 from_of(App& a);  // where a step goes on from with no match chosen: the cursor
-    static void term_take(App& a, u64* from);
-    static void term_let_go(App& a);
-    // Replacing in files: the question, then the work.
-    static void files_ask(App& a);
-    static void files_replace(App& a);
-    static FindScope scope_of(App& a);  // the files Search in files looks in
-    static Vim::Pattern pattern_of(const Find& f);  // what is typed, read as a pattern with the toggles
 };
 
-Vim::Pattern App::Find::pattern_of(const Find& f) {
+Vim::Pattern FindBox::pattern_of(const FindBox& f) {
     Vim::Pattern p = Vim::make_pattern(f.typed, f.regex, f.exact, f.word);
     p.keep_case = f.keep_case;
     return p;
 }
 
-std::string App::Find::where_text() const {
+std::string FindBox::where_text() const {
     std::string w = tilde(root);
     if (scope == kScopeFolder && !scope_folder.empty()) w += "/" + scope_folder.substr(0, scope_folder.size() - 1);
     if (scope == kScopeChanged) w = "Changed files in " + w;
@@ -776,65 +515,6 @@ std::string App::Find::where_text() const {
     if (vendor_out) w += ", vendored code left out";
     if (!scope_note.empty()) w += " (" + scope_note + ")";
     return w;
-}
-
-// The files Search in files looks in: the globs typed, the scope, and
-// vendored code (App::vendor_globs, and files that say they were
-// generated) left out if asked.
-FindScope App::Find::scope_of(App& a) {
-    Find& f = *a.find_;
-    FindScope sc;
-    FindScope::parse(f.globs, &sc.include, &sc.exclude);
-    f.scope_note.clear();
-    if (f.vendor_out) {
-        for (const std::string& g : a.cfg_.vendor_globs) sc.exclude.push_back(g);
-        sc.skip_generated = true;
-    }
-    const std::string base = f.root + "/";
-    auto keep_only = [&](std::vector<std::string> rels) {  // (the same list as before: the same pointer)
-        std::sort(rels.begin(), rels.end());
-        if (!f.scope_only || *f.scope_only != rels) f.scope_only = std::make_shared<const std::vector<std::string>>(std::move(rels));
-        sc.only = f.scope_only;
-    };
-    if (f.scope == kScopeFolder && !f.scope_folder.empty()) sc.folder = f.scope_folder;
-    if (f.scope == kScopeChanged) {
-        std::vector<std::string> rels;
-        if (const GitStatus* st = a.git().status_known()) {
-            for (const GitEntry& e : st->entries) {
-                const std::string full = st->root + "/" + e.path;
-                if (full.starts_with(base)) rels.push_back(full.substr(base.size()));
-            }
-        } else {
-            f.scope_note = a.cfg_.git ? "not a git repository, or git has not answered yet" : "git is off";
-        }
-        keep_only(std::move(rels));
-    } else if (f.scope == kScopeOpen) {
-        // The files open (in any split) under the folder; one with changes
-        // not saved is searched as it is in its tab.
-        std::vector<std::string> rels;
-        std::vector<std::pair<std::string, std::string>> texts;
-        std::string key;
-        for (const std::unique_ptr<Pane>& p : a.panes_)
-            for (const std::shared_ptr<Doc>& d : p->docs) {
-                if (d->ed.path.empty() || !d->title.empty() || d->loading) continue;
-                const std::string full = full_path(d->ed.path);
-                if (!full.starts_with(base)) continue;
-                std::string rel = full.substr(base.size());
-                if (std::ranges::find(rels, rel) != rels.end()) continue;
-                rels.push_back(rel);
-                if (d->ed.modified() && d->ed.buf.size() <= f.walked_opt.max_file_bytes) {
-                    key += std::to_string(d->id) + ":" + std::to_string(d->ed.revision()) + ",";
-                    texts.emplace_back(std::move(rel), d->ed.buf.text(0, d->ed.buf.size()));
-                }
-            }
-        keep_only(std::move(rels));
-        if (key != f.scope_texts_key || !f.scope_texts) {
-            f.scope_texts_key = key;
-            f.scope_texts = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(texts));
-        }
-        if (!f.scope_texts->empty()) sc.texts = f.scope_texts;
-    }
-    return sc;
 }
 
 // The files Go to file lists with nothing typed: those pinned, each with
@@ -1200,296 +880,7 @@ void App::Find::say(App& a, const std::string& text) {
     a.dirty_ = true;
 }
 
-// ---------------------------------------------------------------- finding and replacing in the file
-
-// What is typed has changed: read it, and the first match from where the
-// cursor was when the box opened is chosen (round the end if need be).
-void App::Find::file_query(App& a) {
-    Find& f = *a.find_;
-    f.pattern = pattern_of(f);
-    f.cur_ok = false;
-    // (In a terminal, the nearest above the bottom of the view: its newest lines are there.)
-    if (a.pane_->doc->id == f.file_doc && !f.pattern.empty() && !f.pattern.bad()) file_go(a, f.file_from, !a.pane_->doc->term, true);
-    file_count(a);
-    f.touch();
-    a.dirty_ = true;
-}
-
-// The next match after `from` (or at it, with at_from), or the one before
-// it, chosen; false if there is none.
-bool App::Find::file_go(App& a, u64 from, bool forward, bool at_from) {
-    Find& f = *a.find_;
-    Doc& d = *a.pane_->doc;
-    if (d.id != f.file_doc || f.pattern.empty() || f.pattern.bad()) return false;
-    if (d.term) term_take(a, &from);
-    RegexMatch m;
-    const u64 after = at_from ? (from == 0 ? ~0ull : from - 1) : from;
-    if (Vim::find(text_of(a), f.pattern, forward ? after : from, forward, true, nullptr, ~0ull, &m) == ~0ull) {
-        f.cur_ok = false;
-        f.touch();
-        return false;
-    }
-    file_select(a, m);
-    return true;
-}
-
-// A match, selected in the document (with modes, as Visual mode would
-// select it), and shown.
-void App::Find::file_select(App& a, const RegexMatch& m) {
-    Find& f = *a.find_;
-    if (a.pane_->doc->term) {  // (a terminal's: its view goes to the match's row, lit as what is selected)
-        f.cur = m;
-        f.cur_rev = f.term_rev;
-        f.cur_ok = true;
-        const auto row = std::upper_bound(f.term.rows.begin(), f.term.rows.end(), m.start) - f.term.rows.begin();
-        a.terms().view_line(*a.pane_->doc, f.term.first + static_cast<u64>(std::max<i64>(row - 1, 0)));
-        f.touch();
-        a.dirty_ = true;
-        return;
-    }
-    Editor& ed = a.pane_->doc->ed;
-    f.cur = m;
-    f.cur_rev = ed.revision();
-    f.cur_ok = true;
-    ed.move_to(m.start, false);
-    if (m.end > m.start) ed.move_to(m.end, true);
-    if (a.cfg_.modal) a.vim_mouse();
-    a.pane_->cache_rev = ~0ull;
-    a.scroll_to_cursor();
-    f.touch();
-    a.dirty_ = true;
-}
-
-// Where every match in the file starts, for "3 of 12": counted again only
-// when the text or the pattern has changed (and not in a very large file).
-void App::Find::file_count(App& a) {
-    Find& f = *a.find_;
-    const Doc& d = *a.pane_->doc;
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
-    mix(d.id);
-    mix(d.ed.revision());
-    mix(d.term ? f.term_rev : 0);
-    mix(std::hash<std::string>{}(f.pattern.text));
-    mix(reinterpret_cast<u64>(f.pattern.re.get()));
-    mix((f.pattern.ignore_case ? 1u : 0u) | (f.pattern.word ? 2u : 0u));
-    if (key == f.starts_key) return;
-    f.starts_key = key;
-    f.starts.clear();
-    f.ends.clear();
-    f.starts_capped = false;
-    const Buffer& text = text_of(a);
-    f.counted = d.id == f.file_doc && !f.pattern.empty() && !f.pattern.bad() && text.size() <= (f.pattern.re ? kCountBytesRegex : kCountBytes);
-    if (!f.counted) return;
-    Vim::each_whole(text, f.pattern, 0, text.size() + 1, false, [&](const RegexMatch& m) {
-        f.starts.push_back(m.start);
-        if (d.term) f.ends.push_back(m.end);
-        f.starts_capped = f.starts.size() >= kMostCounted;
-        return !f.starts_capped;
-    });
-}
-
-const Buffer& App::Find::text_of(App& a) { return a.pane_->doc->term ? a.find_->term_text : a.pane_->doc->ed.buf; }
-
-u64 App::Find::from_of(App& a) { return a.pane_->doc->term ? a.find_->file_from : a.pane_->doc->ed.cursor(); }
-
-// The terminal's lines taken again, if they have changed: the match chosen,
-// where the box opened and `from` are moved to where their rows are now
-// (a row gone: the top; the view's width changed: the bottom).
-void App::Find::term_take(App& a, u64* from) {
-    Find& f = *a.find_;
-    std::vector<u64> rows = std::move(f.term.rows);
-    const u64 first = f.term.first;
-    const u32 cols = f.term.cols;
-    const bool alt = f.term.alt;
-    if (!a.terms().lines(*a.pane_->doc, &f.term)) {
-        f.term.rows = std::move(rows);
-        return;
-    }
-    f.term_text.load_view(f.term.text.data(), f.term.text.size());
-    ++f.term_rev;
-    const bool same = cols == f.term.cols && alt == f.term.alt;
-    auto moved = [&](u64 at) -> u64 {
-        if (!same || rows.empty()) return f.term.text.size();
-        const size_t i = static_cast<size_t>(std::upper_bound(rows.begin(), rows.end(), at) - rows.begin()) - 1;  // (rows[0] is 0)
-        const u64 line = first + i;
-        if (line < f.term.first) return 0;
-        const u64 j = line - f.term.first;
-        if (j >= f.term.rows.size()) return f.term.text.size();
-        const u64 end = j + 1 < f.term.rows.size() ? f.term.rows[j + 1] : f.term.text.size();
-        return std::min(f.term.rows[j] + (at - rows[i]), end);
-    };
-    if (f.cur_ok) {
-        const u64 len = f.cur.end - f.cur.start;
-        f.cur.start = moved(f.cur.start);
-        f.cur.end = std::min<u64>(f.cur.start + len, f.term.text.size());
-        f.cur_ok = same;
-    }
-    f.file_from = moved(f.file_from);
-    if (from) *from = moved(*from);
-}
-
-// The box no longer finds in a terminal: its view is back on the screen,
-// live, and its lines are let go of.
-void App::Find::term_let_go(App& a) {
-    Find& f = *a.find_;
-    if (f.term.gen == ~0ull) return;
-    if (const Doc* d = a.find_doc(f.file_doc)) a.terms().view_line(*d, ~0ull);
-    f.term = {};
-    f.term_text.load_view(nullptr, 0);
-    f.ends.clear();
-    f.starts_key = 0;
-}
-
-// Enter with "Replace with" there: the match chosen becomes what is typed
-// there (by :s's rules, with regular expressions on: \1, &, \n), and the
-// next is chosen; if none was chosen (or the text has changed since), the
-// next is chosen first. Cmd+Enter: all of them, in one undo step.
-void App::Find::file_replace(App& a, bool all) {
-    Find& f = *a.find_;
-    Doc& d = *a.pane_->doc;
-    Editor& ed = d.ed;
-    if (d.id != f.file_doc || f.pattern.empty() || f.pattern.bad()) return;
-    if (d.read_only) {
-        say(a, "This tab is for reading: nothing is replaced");
-        return;
-    }
-    if (all) {
-        const u64 n = Vim::replace_all(ed, f.pattern, f.with, f.regex, 0, ed.buf.size() + 1);
-        f.cur_ok = false;
-        if (a.cfg_.modal) a.vim_mouse();
-        a.pane_->cache_rev = ~0ull;
-        a.scroll_to_cursor();
-        file_count(a);
-        f.touch();
-        say(a, n == 0 ? std::string("Nothing to replace") : "Replaced " + std::to_string(n) + (n == 1 ? " match" : " matches"));
-        return;
-    }
-    if (!f.cur_ok || f.cur_rev != ed.revision()) {
-        file_go(a, ed.has_selection() ? ed.sel_min() : ed.cursor(), true, true);
-        file_count(a);
-        return;
-    }
-    std::string out;
-    Vim::replacement(f.cur, f.with, f.regex, [&](u64 x, u64 y) { return ed.buf.text(x, y > x ? y - x : 0); }, &out);
-    if (f.keep_case) Vim::match_case(ed.buf.text(f.cur.start, f.cur.end - f.cur.start), &out);
-    const u64 at = f.cur.start, was_end = f.cur.end;
-    ed.replace(at, was_end, out);
-    // On from after what was put in (one of nothing in place of nothing: from the next character).
-    u64 next = at + out.size();
-    if (out.empty() && was_end == at) next = ed.next_char(next);
-    f.cur_ok = false;
-    if (!file_go(a, next, true, true)) {
-        ed.move_to(at + out.size(), false);
-        if (a.cfg_.modal) a.vim_mouse();
-        a.scroll_to_cursor();
-    }
-    a.pane_->cache_rev = ~0ull;
-    file_count(a);
-    f.touch();
-    a.dirty_ = true;
-}
-
-// ---------------------------------------------------------------- replacing in files
-
-// Cmd+Enter with "Replace with" there: how many there are to replace, asked
-// about first, in the box.
-void App::Find::files_ask(App& a) {
-    Find& f = *a.find_;
-    if (f.pattern.empty() || f.pattern.bad() || !a.find_current(400) || !f.shown) return;
-    const FindResults& r = *f.shown;
-    if (r.searching) return say(a, "Still searching: replace when it has finished");
-    if (r.capped) return say(a, "More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace");
-    u64 hits = 0;
-    for (const FindHit& h : r.hits) hits += h.count;
-    if (hits == 0) return say(a, "Nothing to replace");
-    f.asking = true;
-    f.ask_hits = hits;
-    f.ask_files = r.files_hit;
-    f.touch();
-    a.dirty_ = true;
-}
-
-// Every hit replaced. A file open in a tab is changed there (one undo step)
-// and saved, unless it had changes of its own, which are not written for
-// it (the bottom line names it); any other is read, changed and written,
-// here or on another machine, what it had kept: "Undo the last change to
-// files" puts every one of them back.
-void App::Find::files_replace(App& a) {
-    Find& f = *a.find_;
-    f.asking = false;
-    const std::shared_ptr<const FindResults> r = f.shown;
-    if (!r || !r->index || f.pattern.empty() || f.pattern.bad()) return;
-    std::vector<u32> files;
-    for (const FindHit& h : r->hits)
-        if (files.empty() || files.back() != h.file) files.push_back(h.file);
-    const Vim::Pattern p = f.pattern;
-    const std::string with = f.with;
-    const bool rules = f.regex;
-    const u64 most = f.walked_opt.max_file_bytes;
-    u64 hits = 0, changed = 0;
-    std::vector<std::string> failed;
-    std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
-    FilesUndo undo{"the replace in files", {}, {}};
-    std::vector<u64> counts;  // (the hits in each of undo.files)
-    for (const u32 i : files) {
-        const std::string rel(r->index->path(i));
-        const std::string full = index_path(*r->index, rel);
-        Pane* where = nullptr;
-        size_t at = 0;
-        u64 n = 0;
-        if (a.find_open(full_path(full), &where, &at)) {
-            Doc& d = *where->docs[at];
-            if (d.read_only || d.loading) {
-                failed.push_back(rel + (d.read_only ? " (read only)" : " (still loading)"));
-                continue;
-            }
-            const bool had_changes = d.ed.modified();
-            const u64 before = d.ed.save_point();
-            n = Vim::replace_all(d.ed, p, with, rules, 0, d.ed.buf.size() + 1);
-            where->cache_rev = ~0ull;
-            if (n) {
-                (had_changes ? dirty : clean).push_back(d.id);
-                undo.open.push_back({d.id, before, d.ed.save_point(), !had_changes});
-            }
-        } else {
-            std::string text;
-            if (!fs_read(full, &text, most + 1) || text.size() > most) {
-                failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
-                continue;
-            }
-            std::string out = Vim::replace_text(text, p, with, rules, &n);
-            if (n) {
-                undo.files.push_back({full, std::move(text), std::move(out)});
-                counts.push_back(n);
-            }
-            continue;
-        }
-        hits += n;
-        changed += n ? 1 : 0;
-    }
-    {
-        std::vector<FilesUndo::File> want = undo.files;
-        std::vector<std::string> unwritten;
-        a.files_write(undo.files, false, &unwritten);
-        for (size_t k = 0, w = 0; k < want.size(); ++k) {  // (the hits of those written counted)
-            if (w < undo.files.size() && undo.files[w].path == want[k].path) {
-                hits += counts[k];
-                ++changed;
-                ++w;
-            }
-        }
-        for (std::string& u : unwritten) failed.push_back(std::move(u));
-    }
-    a.find_close(true);
-    const std::string unsaved = a.save_changed(clean, dirty);
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && a.find_doc(o.doc) && a.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
-    if (!undo.files.empty() || !undo.open.empty()) a.files_undo_ = std::move(undo);
-    if (a.cfg_.modal) a.vim_attach();
-    say(a, "Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + files_said(failed)) + unsaved);
-}
+// ---------------------------------------------------------------- changes to many files
 
 std::string App::files_said(const std::vector<std::string>& names) {
     std::string out;
@@ -1587,181 +978,9 @@ void App::files_undo() {
     notify(said, since.empty() && failed.empty() ? 0 : 1);
 }
 
-// Search in files' hits for a results tab (appresults.cpp): those on show
-// in the box, else the last shown; with what replaces them, where "Replace
-// with" was there.
-bool App::find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace) {
-    Find& f = *find_;
-    const bool open = find_open_ && f.mode == kFindText && f.shown && f.shown->text;
-    if (open) find_current(2000);
-    const std::shared_ptr<const FindResults> r = open ? f.shown : f.last;
-    if (!r || !r->index || r->hits.empty()) return false;
-    const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
-    const bool replacing = open ? f.replacing : f.last_replacing;
-    *what = "Search: " + (open ? f.typed : f.last_text);
-    if (replacing && !p.empty() && !p.bad()) {
-        replace->pattern = p;
-        replace->with = open ? f.with : f.last_with;
-        replace->rules = open ? f.regex : f.last_regex;
-    }
-    for (const FindHit& h : r->hits) {
-        ResultHit x;
-        x.path = index_path(*r->index, r->index->path(h.file));
-        if (!is_remote(x.path)) x.path = full_path(x.path);
-        x.line = h.line, x.col = h.col;
-        x.text = h.text;
-        out->push_back(std::move(x));
-    }
-    if (open) find_close(false);
-    return true;
-}
-
-void App::find_file_open(bool replace, const std::string& typed) {
-    Find& f = *find_;
-    Doc& d = *pane_->doc;
-    if (d.term) {  // a terminal's stored lines, as they are now (nothing replaced there: it is the program's)
-        if (find_open_ && f.mode == kFindFile && f.file_doc == d.id) return;
-        find_open(kFindFile, typed);
-        Find::term_take(*this, nullptr);
-        f.file_from = f.term.below < f.term.rows.size() ? f.term.rows[f.term.below] : f.term.text.size();
-        f.cur_ok = false;
-        if (!f.typed.empty()) find_query();
-        return;
-    }
-    if (cfg_.modal) {  // (out of Insert mode and the command line: the match is shown as Visual mode would select it)
-        vim_attach();
-        if (vim_->mode() == Vim::kInsert || vim_->mode() == Vim::kReplace || vim_->mode() == Vim::kCommand) {
-            vim_->keys(d.ed, "<Esc>");
-            vim_after(Vim::kHandled);
-        }
-    }
-    if (find_open_ && f.mode == kFindFile && f.file_doc == d.id) {  // open already: "Replace with" comes, with the keyboard
-        if (replace && !f.replacing) f.with_all = !f.with.empty();
-        f.replacing = f.replacing || replace;
-        f.in_with = f.replacing;
-        f.touch();
-        dirty_ = true;
-        return;
-    }
-    find_open(kFindFile, f.regex ? regex_escape(typed, 0) : typed);
-    if (replace) {
-        f.replacing = true;
-        f.with_all = !f.with.empty();
-        f.touch();
-    }
-}
-
-void App::find_replace_in_files() {
-    Find& f = *find_;
-    if (find_open_ && f.mode == kFindText) {  // open already: the field comes, or goes
-        f.replacing = !f.replacing;
-        f.in_with = f.replacing;
-        f.with_all = f.replacing && !f.with.empty();
-        f.asking = false;
-        find_query();
-        return;
-    }
-    find_open(kFindText);
-    f.replacing = true;
-    f.in_with = !f.typed.empty();  // (the keyboard where something is to be typed first)
-    f.with_all = !f.with.empty();
-    find_query();
-}
-
-void App::find_file_step(int by) {
-    Find& f = *find_;
-    Doc& d = *pane_->doc;
-    Editor& ed = d.ed;
-    if (f.last_file.empty() || f.last_file.bad()) {
-        notify("Nothing to find yet: " + key_symbols(chord_text(SDLK_F, kPrimaryMod), *font_) + " finds in the file");
-        return;
-    }
-    RegexMatch m;
-    if (Vim::find(ed.buf, f.last_file, ed.sel_min(), by > 0, true, nullptr, ~0ull, &m) == ~0ull) {
-        notify("No match for '" + f.last_file.text + "'");
-        return;
-    }
-    ed.move_to(m.start, false);
-    ed.move_to(m.end, true);
-    scroll_to_cursor();
-    dirty_ = true;
-}
-
-const Vim::Pattern* App::find_highlight() const {
-    const Find& f = *find_;
-    if (!find_open_ || f.mode != kFindFile || f.file_doc != pane_->doc->id || f.pattern.empty() || f.pattern.bad()) return nullptr;
-    return &f.pattern;
-}
-
-void App::find_toggle(int which) {
-    Find& f = *find_;
-    bool& on = which == kToggleRegex ? f.regex : which == kToggleCase ? f.exact : which == kToggleWord ? f.word : which == kToggleKeepCase ? f.keep_case : f.vendor_out;
-    on = !on;
-    if (find_open_ && (f.mode == kFindFile || f.mode == kFindText)) {
-        f.asking = false;
-        find_query();
-        return;
-    }
-    switch (which) {
-        case kToggleRegex: Find::say(*this, f.regex ? "Regular expressions on, in Find and Search in files" : "Regular expressions off: text is found as it stands"); break;
-        case kToggleCase: Find::say(*this, f.exact ? "Match case on, in Find and Search in files" : "Match case off: small letters match either case"); break;
-        case kToggleWord: Find::say(*this, f.word ? "Whole words on, in Find and Search in files" : "Whole words off: a match may be part of a word"); break;
-        case kToggleKeepCase: Find::say(*this, f.keep_case ? "Replacing keeps each match's case (foo to bar, Foo to Bar, FOO to BAR)" : "Replacing puts in what is typed, as it is typed"); break;
-        default: Find::say(*this, f.vendor_out ? "Search in files leaves vendored and generated code out" : "Search in files looks in vendored and generated code too"); break;
-    }
-}
-
-// Search in files' scope: every file, the changed ones, the open ones, or
-// one folder (a path from the folder searched, or a whole path in it). The
-// box opens (or searches again) with it.
-void App::find_scope(int scope, const std::string& folder) {
-    Find& f = *find_;
-    f.scope = scope;
-    if (scope == kScopeFolder) {
-        const std::string* root = panel_root();
-        const std::string top = root ? *root : default_workdir();
-        std::string rel = folder;
-        if (rel.starts_with(top + "/")) rel = rel.substr(top.size() + 1);
-        else if (rel == top) rel.clear();
-        while (!rel.empty() && rel.back() == '/') rel.pop_back();
-        f.scope_folder = rel.empty() ? std::string() : rel + "/";
-        if (rel.empty()) f.scope = kScopeAll;
-    }
-    if (find_open_ && f.mode == kFindText) find_query();
-    else find_open(kFindText);
-}
-
-// Option+S in Search in files: on to the next scope (a folder only if one
-// was chosen).
-void App::find_scope_next() {
-    Find& f = *find_;
-    int next = f.scope + 1;
-    if (next == kScopeFolder && f.scope_folder.empty()) next = kScopeAll;
-    if (next > kScopeFolder) next = kScopeAll;
-    f.scope = next;
-    if (find_open_ && f.mode == kFindText) find_query();
-    else find_open(kFindText);
-}
-
-// Option+G: the In files field, shown with the keyboard (again: back to
-// what is typed; with nothing in it, it goes).
-void App::find_globs() {
-    Find& f = *find_;
-    if (!find_open_ || f.mode != kFindText) find_open(kFindText);
-    if (f.in_globs) {
-        f.in_globs = false;
-        f.globs_on = !f.globs.empty();
-    } else {
-        f.globs_on = true;
-        f.in_globs = true;
-        f.in_with = false;
-        f.globs_all = !f.globs.empty();
-    }
-    f.touch();
-    dirty_ = true;
-}
-
 void App::find_create() { find_ = std::make_shared<Find>(); }
+FindBox& App::find_state() { return *find_; }
+void App::find_say(const std::string& text) { Find::say(*this, text); }
 
 void App::find_save_for(u64 doc) { find_->save_doc = doc; }
 void App::find_copy_for(const std::string& from, bool here) {
@@ -1815,7 +1034,7 @@ void App::find_open(int mode, const std::string& typed) {
     }
     lsp().lsp_close(LspFeature::kPopAll);
     if (find_open_) f.keep_hits(), qf_from_search();  // (for F4 to go through, and ]q)
-    Find::term_let_go(*this);  // (a terminal's search turned to something else)
+    finding().term_let_go();  // (a terminal's search turned to something else)
     const std::string* root = panel_root();
     const std::string workdir = root ? *root : default_workdir();
     find_open_ = true;
@@ -2392,53 +1611,6 @@ void App::find_for_split(Pane* p) {
     find_->into_pane = p ? p->id : 0;
 }
 
-const std::vector<u64>* App::find_file_matches(u64 doc) {
-    Find& f = *find_;
-    if (!find_open_ || f.mode != kFindFile || f.file_doc != doc || f.pattern.empty() || f.pattern.bad()) return nullptr;
-    Find::file_count(*this);
-    return f.counted ? &f.starts : nullptr;
-}
-
-u64 App::find_term_key(u64 doc) {
-    Find& f = *find_;
-    if (!find_open_ || f.mode != kFindFile || f.file_doc != doc || pane_->doc->id != doc || f.pattern.empty() || f.pattern.bad()) return 0;
-    Find::file_count(*this);
-    if (!f.counted || f.starts.empty()) return 0;
-    return (f.starts_key ^ (f.cur_ok ? f.cur.start * 2 + 1 : 0)) | 1;
-}
-
-// For each row on show, the matches that start or end on it, or go across
-// it, in columns: the text's characters counted from the row's start (a
-// wide one two columns), and a match that goes on past the row to its end.
-void App::find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) {
-    out->clear();
-    Find& f = *find_;
-    if (!find_term_key(doc) || f.term.cols != cols || f.term.alt != alt || f.ends.size() != f.starts.size()) return;
-    const std::string& text = f.term.text;
-    auto col_of = [&](u64 from, u64 at) {  // (from a row's start)
-        u32 col = 0;
-        for (u64 i = from; i < at && i < text.size();) {
-            const Decoded c = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
-            col += static_cast<u32>(term_width(c.cp));  // (a mark is in the cell of the character before it)
-            i += std::max<u32>(c.len, 1);
-        }
-        return col;
-    };
-    for (u32 r = 0; r < rows; ++r) {
-        if (top + r < f.term.first) continue;
-        const u64 i = top + r - f.term.first;
-        if (i >= f.term.rows.size()) break;
-        const u64 a = f.term.rows[i], b = i + 1 < f.term.rows.size() ? f.term.rows[i + 1] : text.size();
-        // (The first match that ends after the row's start; on while they start before its end.)
-        for (size_t k = static_cast<size_t>(std::upper_bound(f.ends.begin(), f.ends.end(), a) - f.ends.begin()); k < f.starts.size() && f.starts[k] < b; ++k) {
-            if (f.ends[k] == f.starts[k]) continue;  // (one of nothing is not lit, as in the text)
-            const u32 c0 = f.starts[k] > a ? col_of(a, f.starts[k]) : 0;
-            const u32 c1 = f.ends[k] >= b ? cols : col_of(a, f.ends[k]);
-            out->push_back({r, c0, std::min(std::max(c1, c0 + 1), cols), f.cur_ok && f.cur.start == f.starts[k]});
-        }
-    }
-}
-
 u64 App::find_ask_id() const { return find_open_ && find_->mode == kFindAsk ? find_->ask_id : 0; }
 
 // The question went unanswered (the connection ended): the box goes.
@@ -2485,7 +1657,7 @@ void App::find_close(bool chosen) {
         f.last_file = f.pattern;
         if (cfg_.modal) vim_->set_search(f.pattern);
     }
-    Find::term_let_go(*this);
+    finding().term_let_go();
     f.beside = f.all = f.asking = false;
     if (f.engine) f.engine->cancel();
     if (!chosen && f.mode == kFindSave) quit_after_save_ = close_after_save_ = false;  // no name: what was to follow the save does not
@@ -2555,11 +1727,11 @@ void App::find_query() {
         if (!f.typed.empty()) f.last_text = f.typed;
         // Words, as a rule; a pattern with regular expressions on; and with
         // "Replace with" there, what is typed as it stands, as replacing needs.
-        f.pattern = f.regex || f.replacing ? Find::pattern_of(f) : Vim::Pattern{};
-        f.serial = f.engine->find_text(f.typed, TextQuery{f.regex, f.replacing && !f.regex, f.exact, f.word}, Find::scope_of(*this));
+        f.pattern = f.regex || f.replacing ? FindBox::pattern_of(f) : Vim::Pattern{};
+        f.serial = f.engine->find_text(f.typed, TextQuery{f.regex, f.replacing && !f.regex, f.exact, f.word}, finding().scope_of());
         return;
     }
-    if (f.mode == kFindFile) return Find::file_query(*this);
+    if (f.mode == kFindFile) return finding().file_query();
     if (f.mode == kFindAsk) {
         f.entries.clear();
         return;
@@ -2801,7 +1973,7 @@ void App::find_query() {
 void App::find_sync() {
     Find& f = *find_;
     if (find_open_ && f.preview)
-        if (std::shared_ptr<const FindPreview::Got> g = f.preview->take(); g != f.pv) {
+        if (std::shared_ptr<const FindPreviewGot> g = f.preview->take(); g != f.pv) {
             f.pv = std::move(g);
             f.touch();
             dirty_ = true;
@@ -2970,12 +2142,12 @@ void App::find_accept() {
         return;
     }
     if (f.mode == kFindFile) {  // (Enter: the next match, or with "Replace with" there, this one replaced)
-        if (f.replacing) Find::file_replace(*this, false);
-        else Find::file_go(*this, f.cur_ok ? f.cur.start : Find::from_of(*this), true, !f.cur_ok);
-        Find::file_count(*this);
+        if (f.replacing) finding().file_replace(false);
+        else finding().file_go(f.cur_ok ? f.cur.start : finding().from_of(), true, !f.cur_ok);
+        finding().file_count();
         return;
     }
-    if (f.mode == kFindText && f.asking) return Find::files_replace(*this);
+    if (f.mode == kFindText && f.asking) return finding().files_replace();
     if (f.mode == kFindNames || f.mode == kFindText) {
         const bool beside = std::exchange(f.beside, false);
         Pane* into = nullptr;  // (the split it was opened for, if it still is)
@@ -3165,26 +2337,6 @@ void App::find_move(i64 by) {
     Find::tried(*this);
 }
 
-// F4 (and Shift+F4, back): the next hit of the last search in files,
-// opened without the box, and which of how many it is on the bottom line.
-void App::find_step(int by) {
-    Find& f = *find_;
-    const std::shared_ptr<const FindResults> r = f.last;
-    if (!r || !r->index || r->hits.empty()) {
-        Find::say(*this, "No search in files yet: " + command_keys_now("Search in files"));
-        return;
-    }
-    const i64 n = static_cast<i64>(r->hits.size());
-    const i64 at = f.last_at < 0 ? (by < 0 ? n - 1 : 0) : ((f.last_at + by) % n + n) % n;
-    f.last_at = at;
-    const FindHit& hit = r->hits[static_cast<size_t>(at)];
-    const std::string path = index_path(*r->index, r->index->path(hit.file));
-    lsp().remember_place();  // (Ctrl-O comes back from it)
-    if (!open_path(path.c_str())) return;
-    Find::go(*this, hit.line, hit.col);
-    Find::say(*this, "Hit " + std::to_string(at + 1) + " of " + std::to_string(n) + (r->capped ? "+" : ""));
-}
-
 // A key press. While the box is open they are all its own; closed, three
 // of them open it.
 bool App::find_key(const SDL_KeyboardEvent& k) {
@@ -3216,7 +2368,7 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (cmd && shift && !alt && k.key == SDLK_H && !looking_up) {
-        find_replace_in_files();
+        finding().replace_in_files();
         return true;
     }
     f.drop_text = f.drop_option = false;
@@ -3225,14 +2377,14 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (alt && !cmd && !ctrl && (k.key == SDLK_R || k.key == SDLK_C || k.key == SDLK_W || (k.key == SDLK_P && f.replacing)) && (f.mode == kFindText || f.mode == kFindFile)) {
-        find_toggle(k.key == SDLK_R ? kToggleRegex : k.key == SDLK_C ? kToggleCase : k.key == SDLK_W ? kToggleWord : kToggleKeepCase);
+        finding().toggle(k.key == SDLK_R ? kToggleRegex : k.key == SDLK_C ? kToggleCase : k.key == SDLK_W ? kToggleWord : kToggleKeepCase);
         f.drop_option = true;  // (Option+R types "®", Option+C "ç", Option+W "∑", Option+P "π")
         return true;
     }
     if (alt && !cmd && !ctrl && (k.key == SDLK_G || k.key == SDLK_S || k.key == SDLK_V) && f.mode == kFindText) {  // which files: the globs, the scope, vendored code
-        if (k.key == SDLK_G) find_globs();
-        else if (k.key == SDLK_S) find_scope_next();
-        else find_toggle(kToggleVendor);
+        if (k.key == SDLK_G) finding().globs();
+        else if (k.key == SDLK_S) finding().scope_next();
+        else finding().toggle(kToggleVendor);
         f.drop_option = true;
         return true;
     }
@@ -3245,8 +2397,8 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
     }
     if (f.mode == kFindFile && ((cmd && k.key == SDLK_G) || k.key == SDLK_F3 || k.key == SDLK_UP || k.key == SDLK_DOWN)) {  // the next match, or the one before
         const bool back = k.key == SDLK_UP || ((k.key == SDLK_G || k.key == SDLK_F3) && shift);
-        Find::file_go(*this, f.cur_ok ? f.cur.start : Find::from_of(*this), !back, false);
-        Find::file_count(*this);
+        finding().file_go(f.cur_ok ? f.cur.start : finding().from_of(), !back, false);
+        finding().file_count();
         return true;
     }
     if (f.mode == kFindCommand && f.capture) {  // keys to look up: what they are is what is searched for
@@ -3303,13 +2455,13 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (f.mode == kFindFile) {
-                if (cmd && f.replacing) Find::file_replace(*this, true);
-                else if (shift) Find::file_go(*this, f.cur_ok ? f.cur.start : Find::from_of(*this), false, false), Find::file_count(*this);
+                if (cmd && f.replacing) finding().file_replace(true);
+                else if (shift) finding().file_go(f.cur_ok ? f.cur.start : finding().from_of(), false, false), finding().file_count();
                 else find_accept();
                 break;
             }
             if (f.mode == kFindText && f.replacing && cmd && !f.asking) {
-                Find::files_ask(*this);
+                finding().files_ask();
                 break;
             }
             f.beside = cmd && (f.mode == kFindNames || f.mode == kFindText || f.mode == kFindAll);  // (Cmd+Enter: in the split to the right)
@@ -3451,14 +2603,14 @@ bool App::find_mouse_down(const SDL_MouseButtonEvent& b) {
     if (f.toggle_col && b.button == SDL_BUTTON_LEFT && py >= f.rect.y + look().pad_y && py < f.rect.y + look().pad_y + font_->cell_h()) {
         const int col = (px - f.rect.x - look().edge) / font_->cell_w();
         if (col >= static_cast<int>(f.toggle_col) && col < static_cast<int>(f.toggle_col) + 7) {
-            find_toggle(col < static_cast<int>(f.toggle_col) + 3 ? kToggleRegex : col < static_cast<int>(f.toggle_col) + 6 ? kToggleCase : kToggleWord);
+            finding().toggle(col < static_cast<int>(f.toggle_col) + 3 ? kToggleRegex : col < static_cast<int>(f.toggle_col) + 6 ? kToggleCase : kToggleWord);
             return true;
         }
     }
     if (f.keep_case_col && b.button == SDL_BUTTON_LEFT && py >= f.rect.y + look().pad_y + font_->cell_h() && py < f.rect.y + look().pad_y + 2 * font_->cell_h()) {
         const int col = (px - f.rect.x - look().edge) / font_->cell_w();
         if (col >= static_cast<int>(f.keep_case_col) && col < static_cast<int>(f.keep_case_col) + 2) {
-            find_toggle(kToggleKeepCase);
+            finding().toggle(kToggleKeepCase);
             return true;
         }
     }
@@ -3627,7 +2779,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             count = std::to_string(found) + (f.shown->capped ? "+" : "") + " in " + std::to_string(f.shown->files_hit) + (f.shown->files_hit == 1 ? " file" : " files");
             going = going || f.shown->searching;
         } else if (infile && !f.pattern.empty() && !f.pattern.bad()) {
-            Find::file_count(*this);  // (the text may have changed under the box)
+            finding().file_count();  // (the text may have changed under the box)
             if (f.counted && f.starts.empty()) {
                 count = "No matches";
             } else if (f.counted) {
@@ -4076,7 +3228,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, rule, ink::kMuted);
             else
                 for (u32 k = 0; k < cols; ++k) put(box, font, r0 - 1, k, rule, ink::kMuted);
-            const std::shared_ptr<const FindPreview::Got>& g = f.pv;
+            const std::shared_ptr<const FindPreviewGot>& g = f.pv;
             const bool current = g && !f.pv_path.empty() && g->path == f.pv_path && g->line == f.pv_line;
             if (!f.pv_note.empty() || (current && !g->note.empty())) {
                 put(box, font, r0, c0, fit_text(f.pv_note.empty() ? g->note : f.pv_note, width), ink::kMuted);
@@ -4190,7 +3342,7 @@ std::string App::find_preview_dump() {
     const std::string& root = f.root;
     out += " " + (f.pv_path.starts_with(root + "/") ? f.pv_path.substr(root.size() + 1) : f.pv_path) + (f.pv_line >= 0 ? ":" + std::to_string(f.pv_line + 1) : std::string());
     if (!f.pv_note.empty()) return out + " (" + f.pv_note + ")";
-    const std::shared_ptr<const FindPreview::Got>& g = f.pv;
+    const std::shared_ptr<const FindPreviewGot>& g = f.pv;
     if (!g || g->path != f.pv_path || g->line != f.pv_line) return out + " (not read yet)";
     if (!g->note.empty()) return out + " (" + g->note + ")";
     out += g->coloured ? " coloured" : " plain";
@@ -4248,7 +3400,7 @@ std::string App::find_dump() {
     if (f.asking) extra += " asking " + std::to_string(f.ask_hits) + " in " + std::to_string(f.ask_files);
     if (f.mode == kFindPick && !f.question.empty()) extra += " (" + f.question + ")";
     if (f.mode == kFindFile) {
-        Find::file_count(*this);
+        finding().file_count();
         std::string out = "file [" + f.typed + "]" + extra;
         if (f.counted) {
             const u64 at = f.cur_ok ? static_cast<u64>(std::lower_bound(f.starts.begin(), f.starts.end(), f.cur.start) - f.starts.begin()) : f.starts.size();

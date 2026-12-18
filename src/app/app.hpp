@@ -186,6 +186,8 @@ class DesktopFeature;
 class LspFeature;
 class DebugFeature;
 class TermsFeature;
+class FindFeature;
+struct FindBox;
 class PluginsFeature;
 class StudioFeature;
 struct ScriptUi;
@@ -449,11 +451,7 @@ struct AppWindow {
 // three lines around each; style 1 what is now and was not, 2 what was and
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
-struct ResultReplace {
-    VimPattern pattern;
-    std::string with;
-    bool rules = false;
-};
+struct ResultReplace;  // a search's replace, for a results tab (appfindbox.hpp)
 
 class App {
 public:
@@ -747,13 +745,6 @@ private:
     void ruler_layout(const TextView& v);
     void ruler_notes(FrameDesc& fd);
     std::string ruler_dump();  // (the tests: the marks of the split in front, row:kind)
-    // Find in this file's matches, while its box is open on that document (appfind.cpp).
-    const std::vector<u64>* find_file_matches(u64 doc);
-    // And in a terminal's stored lines: a count that changes with what is
-    // lit (0: nothing), and the matches on the rows on show from `top` (a
-    // row's number, as TermLines counts them), for a view `cols` wide.
-    u64 find_term_key(u64 doc);
-    void find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out);
     bool fold_mouse_down(const SDL_MouseButtonEvent& b);  // a click on a folded line's mark or note opens it
     std::string fold_dump();  // (the tests: what is folded in the file in front, and the rows on show)
     void measure_widest();  // finds out how wide the widest line is, if that is not known
@@ -914,7 +905,6 @@ private:
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
     bool results_save(Doc& d);    // its changed lines written to their files
-    bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
     std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
     // The quickfix list (appnav.cpp): Search in files' hits once they are
     // kept (the box shut, or a hit opened), the build's problems as a build
@@ -1175,7 +1165,6 @@ private:
     void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
-    void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
     std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
@@ -1196,27 +1185,20 @@ private:
     void files_undo();
     static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
-    // The box that finds in the file in front (kFindFile), with "Replace
-    // with" under it if asked; Search in files with that field (Cmd+Shift+H);
-    // the next (1) or previous (-1) match of what the box looked for last;
-    // and what it is looking for, to be lit up in the file (null: nothing).
-    void find_file_open(bool replace, const std::string& typed);  // appfind.cpp
-    void find_replace_in_files();                // appfind.cpp
-    void find_file_step(int by);                 // appfind.cpp
-    const VimPattern* find_highlight() const;  // appfind.cpp
-    // The box's toggles: regular expressions (Option+R), exact case
+    // Finding in the file in front and Search in files, and replacing
+    // there: the box's purposes that are FindFeature's (appfind.hpp,
+    // appfindfile.cpp). The box's toggles: regular expressions (Option+R), exact case
     // (Option+C), whole words (Option+W), the case of each match kept when
     // replacing (Option+P), and in Search in files vendored code left out
     // (Option+V).
     enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
-    void find_toggle(int which);                 // appfind.cpp
     // Search in files' scope (every file, the changed ones, the open ones,
     // a folder: the box opens with it), the next one (Option+S), and its In
     // files field of globs (Option+G).
     enum : int { kScopeAll, kScopeChanged, kScopeOpen, kScopeFolder };
-    void find_scope(int scope, const std::string& folder = {});  // appfind.cpp
-    void find_scope_next();                      // appfind.cpp
-    void find_globs();                           // appfind.cpp
+    FindFeature& finding();
+    FindBox& find_state();                       // appfind.cpp: the box's state, lent (AppCore::find_state)
+    void find_say(const std::string& text);      // appfind.cpp: a word said as the box says it
     // Vendored and generated code (appfind.cpp): why a file is that (""
     // if it is not), noted on a document as it opens, a word on why an edit
     // is refused (true: it was), and the person's leave to change it.

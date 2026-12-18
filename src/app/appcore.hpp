@@ -100,6 +100,7 @@ struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
 struct TermLit;
+struct FindBox;  // (appfindbox.hpp)
 struct BoardStreams;  // (rtt.hpp)
 struct BoardDebug;    // (boarddebug.hpp)
 class LinkTab;
@@ -2015,6 +2016,23 @@ public:
     virtual void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
     virtual bool command_sending() = 0;
     virtual Doc* term_front_or_last() = 0;
+
+    // What finding in the file and Search in files ask (appfind.hpp): the
+    // box's state; the box opened for a purpose (App::kFind*) with what is
+    // typed in it; what is typed read again; whether its rows answer what
+    // is typed (waiting up to wait_ms for them); a word said as the box
+    // says it (Vim's bottom line, with its modes on); the editor's selection
+    // shown to Vim's mouse; a terminal's view brought to a line of its
+    // stored lines (~0: back to live); the tab showing a file, if any (the
+    // focused split's first).
+    virtual FindBox& find_state() = 0;
+    virtual void find_box_typed(int mode, const std::string& typed) = 0;
+    virtual void find_query() = 0;
+    virtual bool find_current(int wait_ms) = 0;
+    virtual void find_say(const std::string& text) = 0;
+    virtual void vim_mouse() = 0;
+    virtual void term_view_line(const Doc& d, u64 line) = 0;
+    virtual Doc* tab_of_file(const std::string& full, Pane** in) = 0;
 };
 
 }  // namespace blit

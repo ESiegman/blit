@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appfind.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -1013,7 +1014,7 @@ void App::vim_marks(FrameDesc& fd) {
         grid.notes = u.label_notes;
     }
     static const Vim::Pattern kNoPattern{};
-    const Vim::Pattern* boxed = find_highlight();
+    const Vim::Pattern* boxed = finding().highlight();
     const Vim::Pattern& pat = boxed ? *boxed : cfg_.modal ? vim_->highlight() : kNoPattern;
     if (pat.empty() || pat.bad()) {
         if (u.block.empty()) return;

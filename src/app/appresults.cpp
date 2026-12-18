@@ -16,6 +16,8 @@
 
 #include "app.hpp"
 #include "appterm.hpp"
+#include "appfind.hpp"
+#include "appfindbox.hpp"
 #include "applsp.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
@@ -113,7 +115,7 @@ void App::results_open(int kind) {
     ResultReplace rep;
     bool got = false;
     if (kind == 0) {
-        got = find_results(&hits, &what, &rep);
+        got = finding().results(&hits, &what, &rep);
         if (!got) return notify("Nothing found to show: search in files first");
     } else if (kind == 1 || kind == 2) {
         got = lsp().lsp_results(kind, &hits, &what);

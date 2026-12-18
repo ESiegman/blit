@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "appfind.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "lsp.hpp"
@@ -962,7 +963,7 @@ void App::ruler_layout(const TextView& v) {
     if (!p.ruler) p.ruler = std::make_shared<Ruler>();
     Ruler& r = *p.ruler;
     const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
-    const std::vector<u64>* matches = find_file_matches(d.id);
+    const std::vector<u64>* matches = finding().file_matches(d.id);
     const u32 places = rows * 3;
     auto place_of = [&](u64 line) { return static_cast<u32>(std::min<u64>(places - 1, row_of_line(line) * places / total)); };
     // All but the cursor, made again when what they come from changes (an

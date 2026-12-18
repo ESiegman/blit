@@ -14,6 +14,8 @@
 #include "applsp.hpp"
 #include "appdebug.hpp"
 #include "appterm.hpp"
+#include "appfind.hpp"
+#include "appfindbox.hpp"
 #include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
@@ -1911,8 +1913,8 @@ struct App::Lent final : AppCore {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             if (p->id == id && p.get() != app.pane_) app.focus_pane(p.get());
     }
-    u64 find_term_key(u64 doc) override { return app.find_open_ ? app.find_term_key(doc) : 0; }
-    void find_term_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { app.find_term_lit(doc, first, rows, cols, alt, out); }
+    u64 find_term_key(u64 doc) override { return app.find_open_ ? app.finding().term_key(doc) : 0; }
+    void find_term_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { app.finding().term_lit(doc, first, rows, cols, alt, out); }
     bool wave_any() override { return app.wave_any(); }
     void each_tab_any(const std::function<void(Doc& d)>& each) override { app.each_tab_any(each); }
     Doc* find_doc_any(u64 id) override { return app.find_doc_any(id); }
@@ -1921,6 +1923,17 @@ struct App::Lent final : AppCore {
     void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override { app.builds().build_given(name, kind, std::move(found)); }
     bool command_sending() override { return app.command_sending_; }
     Doc* term_front_or_last() override { return app.term_front_or_last(); }
+    FindBox& find_state() override { return app.find_state(); }
+    void find_box_typed(int mode, const std::string& typed) override { app.find_open(mode, typed); }
+    void find_query() override { app.find_query(); }
+    bool find_current(int wait_ms) override { return app.find_current(wait_ms); }
+    void find_say(const std::string& text) override { app.find_say(text); }
+    void vim_mouse() override { app.vim_mouse(); }
+    void term_view_line(const Doc& d, u64 line) override { app.terms().view_line(d, line); }
+    Doc* tab_of_file(const std::string& full, Pane** in) override {
+        size_t at = 0;
+        return app.find_open(full, in, &at) ? (*in)->docs[at].get() : nullptr;
+    }
 };
 
 struct App::Features {
@@ -2060,6 +2073,7 @@ struct App::Features {
     StudioFeature frame{core};
     DebugFeature debugging{core};
     TermsFeature terminals{core};
+    FindFeature finder{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -2222,6 +2236,12 @@ const DebugFeature& App::debug() const { return const_cast<App*>(this)->features
 Debugger& App::dbg() const { return const_cast<App*>(this)->features().debugging.dbg(); }
 
 TermsFeature& App::terms() { return features().terminals; }
+FindFeature& App::finding() {
+    static_assert(int{kFindText} == int{FindBox::kFindText} && int{kFindFile} == int{FindBox::kFindFile} && int{kFindAll} == int{FindBox::kFindAll});
+    static_assert(int{kToggleRegex} == int{FindBox::kToggleRegex} && int{kToggleKeepCase} == int{FindBox::kToggleKeepCase} && int{kToggleVendor} == int{FindBox::kToggleVendor});
+    static_assert(int{kScopeAll} == int{FindBox::kScopeAll} && int{kScopeOpen} == int{FindBox::kScopeOpen} && int{kScopeFolder} == int{FindBox::kScopeFolder});
+    return features().finder;
+}
 
 App::TermsGone::~TermsGone() {
     if (app->features_) app->features_->terminals.gone();

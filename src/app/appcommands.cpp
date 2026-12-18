@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appfind.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
@@ -569,7 +570,7 @@ void App::Commands::find_next(App& a, bool forward) {
         a.vim_after(Vim::kHandled);
         return;
     }
-    a.find_file_step(forward ? 1 : -1);
+    a.finding().file_step(forward ? 1 : -1);
 }
 
 void App::commands_create() {
@@ -671,34 +672,34 @@ void App::commands_create() {
     sent("Search in files", {key(SDLK_F, kP | kS)});
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
-    own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
+    own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { finding().replace_in_files(); });
     // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
     own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
     own("Edit the pinned files", {}, [this] { pins_edit(); });
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
-    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(kToggleRegex); }});
-    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(kToggleCase); }});
-    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { find_toggle(kToggleWord); }});
+    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { finding().toggle(kToggleRegex); }});
+    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { finding().toggle(kToggleCase); }});
+    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { finding().toggle(kToggleWord); }});
     // (These keys only in the box: Option and the letter types a character elsewhere.)
-    own("Replace: keep each match's case (on or off)", {}, [this] { find_toggle(kToggleKeepCase); });
-    own("Search in files: leave vendored code out (on or off)", {}, [this] { find_toggle(kToggleVendor); });
-    own("Search in files: only some files (globs)", {}, [this] { find_globs(); });
-    own("Search in files: in the changed files", {}, [this] { find_scope(kScopeChanged); });
-    own("Search in files: in the open files", {}, [this] { find_scope(kScopeOpen); });
-    own("Search in files: in every file", {}, [this] { find_scope(kScopeAll); });
+    own("Replace: keep each match's case (on or off)", {}, [this] { finding().toggle(kToggleKeepCase); });
+    own("Search in files: leave vendored code out (on or off)", {}, [this] { finding().toggle(kToggleVendor); });
+    own("Search in files: only some files (globs)", {}, [this] { finding().globs(); });
+    own("Search in files: in the changed files", {}, [this] { finding().scope(kScopeChanged); });
+    own("Search in files: in the open files", {}, [this] { finding().scope(kScopeOpen); });
+    own("Search in files: in every file", {}, [this] { finding().scope(kScopeAll); });
     own("Search in files: in a folder\xE2\x80\xA6", {}, [this] {
         const std::string* root = panel_root();
         find_choose(kFindFolder, "Search in", (root ? *root : default_workdir()) + "/", [this](const std::string& path) {
-            if (!path.empty()) find_scope(kScopeFolder, path);
+            if (!path.empty()) finding().scope(kScopeFolder, path);
         });
     });
     own("Find the next match", {mac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     own("Find the previous match", {mac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
-    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) find_step(1); });
-    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) find_step(-1); });
+    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) finding().step(1); });
+    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) finding().step(-1); });
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
@@ -1892,7 +1893,7 @@ void App::find_in_file(bool replace) {
     if (d.term) {  // a terminal: the box, over the lines it keeps (never Vim's /: its keys are the program's)
         if (panel_has_keyboard()) panel_focus(false);
         lsp().lsp_close(LspFeature::kPopAll);
-        find_file_open(false, {});
+        finding().file_open(false, {});
         return;
     }
     if (!d.has_own_text() || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
@@ -1913,7 +1914,7 @@ void App::find_in_file(bool replace) {
         vim_after(Vim::kHandled);
         return;
     }
-    find_file_open(replace, what);
+    finding().file_open(replace, what);
 }
 
 // The commands' keys this file handles (the others are their owners').

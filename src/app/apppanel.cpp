@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appfind.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appimage.hpp"
@@ -1593,7 +1594,7 @@ void App::panel_menu_do(u32 item) {
             break;
         case kMenuExtract: archives().extract_to(target); break;
         case kMenuSearch:  // (Search in files, in it alone; a file's own folder)
-            if (node && !node->archive) find_scope(kScopeFolder, node->dir ? target : parent_of(target));
+            if (node && !node->archive) finding().scope(kScopeFolder, node->dir ? target : parent_of(target));
             break;
         case kMenuReveal: reveal_in_file_manager(target); break;
         case kMenuParent: panel_set_workdir(parent_of(s.tree.root())); break;
