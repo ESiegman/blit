@@ -30,6 +30,7 @@
 #include <tuple>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "appleader.hpp"
 #include "appserial.hpp"
 #include "appgit.hpp"
@@ -676,7 +677,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     button(UiIcon::kMonitor, kHNewWindow, c.muted, false, pane_ && pane_->doc, "Move the tab to a new window (or drag it out of the window)");
     // The plugins' buttons (blit.toolbar): an icon of blit's, or a glyph, or words; lit, or not to be clicked, as they say.
     {
-        const std::vector<ScriptButton> own = script_buttons();
+        const std::vector<ScriptButton> own = plugins().script_buttons();
         if (!own.empty()) r -= pt(8);
         for (size_t i = own.size(); i-- > 0;) {
             const ScriptButton& sb = own[i];
@@ -809,7 +810,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         // them, they are made shorter, and then their names go (icons alone),
         // so that none is below the status bar (what still does not fit, on
         // the left, under a "More" button at the foot).
-        const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + script_panel_count(false));
+        const int count = right_side ? static_cast<int>(std::size(kRight) + plugins().script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + plugins().script_panel_count(false));
         const int room = (bottom - tb - pt(12) - (right_side ? 0 : pt(16))) / std::max(1, count) - gap;  // (the left: room for the rule above its foot)
         const int bhh = std::clamp(room, pt(26), pt(46));
         const bool named = bhh >= pt(40);
@@ -880,7 +881,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const int space = bottom - tb - pt(12);
         // A plugin's panel's button: its icon (blit's, by name, or a glyph), its title, its badge.
         auto script_button = [&](const std::string& id, int arg, int y) {
-            const bool lit = script_panel_shown(id);
+            const bool lit = plugins().script_panel_shown(id);
             const int bx = x0 + (width - bw) / 2;
             if (lit) {
                 ui.rect(bx, y, bw, bhh, c.wash, static_cast<float>(pt(3)));
@@ -889,13 +890,13 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
             }
             const int is = pt(18);
-            const std::string icon = script_panel_icon(id), title = script_panel_title(id);
+            const std::string icon = plugins().script_panel_icon(id), title = plugins().script_panel_title(id);
             const int iy = named ? y + pt(6) : y + (bhh - is) / 2;
             if (const int ic = ui_icon_named(icon); ic >= 0) ui.icon(static_cast<UiIcon>(ic), bx + (bw - is) / 2, iy, is, lit ? c.accent : c.muted);
             else ui.text_mid(bx + bw / 2, iy - pt(2), is + pt(2), icon.empty() ? title.substr(0, 1) : icon, 14, lit ? c.accent : c.muted, true);
             if (named) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), title, 9.5f, lit ? c.text : c.muted, lit);
             u32 bink = kInkAccent;
-            if (const std::string badge = script_panel_badge(id, &bink); !badge.empty()) {
+            if (const std::string badge = plugins().script_panel_badge(id, &bink); !badge.empty()) {
                 const float* bi = bink == kInkDiagnostic ? c.red : bink == kInkDiagnostic + 1 ? c.amber : bink == kInkAdded ? c.green : bink == kInkMuted ? c.muted : c.accent;
                 const int bw2 = std::max(pt(14), ui.text_w(badge, 8.5f, true) + pt(8)), bh2 = pt(14);
                 const int bx2 = bx + bw / 2 + pt(3), by2 = y + pt(2);
@@ -910,12 +911,12 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             std::vector<Tool> top(std::begin(kLeftTop), std::end(kLeftTop)), foot;
             for (Tool t : kLeftFoot)
                 if (t != kTSerial || lab_allows("Open the board's serial monitor")) foot.push_back(t);  // (a board's monitor only with a board)
-            const int plugins = static_cast<int>(script_panel_count(false));
-            const int n = static_cast<int>(top.size() + foot.size()) + plugins;
+            const int plugin_panels = static_cast<int>(plugins().script_panel_count(false));
+            const int n = static_cast<int>(top.size() + foot.size()) + plugin_panels;
             std::vector<Tool> more;
             if (n * (bhh + gap) + pt(16) > space) {
                 // (Those that fit, less one for "More", which has the rest, and the plugins' buttons.)
-                const size_t fit = static_cast<size_t>(std::max(1, space / (bhh + gap) - 1 - plugins));
+                const size_t fit = static_cast<size_t>(std::max(1, space / (bhh + gap) - 1 - plugin_panels));
                 for (Tool t : top) more.push_back(t);
                 for (Tool t : foot) more.push_back(t);
                 top.assign(more.begin(), more.begin() + static_cast<std::ptrdiff_t>(std::min(fit, more.size())));
@@ -924,7 +925,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             int y = tb + pt(6);
             for (Tool t : top) tool_button(t, y), y += bhh + gap;
-            for (u32 i = 0, scripts = script_panel_count(false); i < scripts; ++i) script_button(script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
+            for (u32 i = 0, scripts = plugins().script_panel_count(false); i < scripts; ++i) script_button(plugins().script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
             if (!more.empty()) {
                 const int bx = x0 + (width - bw) / 2;
                 bool lit = false;
@@ -948,8 +949,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             int y = tb + pt(6);
             for (Tool t : kRight)
                 if (y + bhh <= bottom) tool_button(t, y), y += bhh + gap;
-            for (u32 i = 0, n = script_panel_count(true); i < n; ++i)
-                if (y + bhh <= bottom) script_button(script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;
+            for (u32 i = 0, n = plugins().script_panel_count(true); i < n; ++i)
+                if (y + bhh <= bottom) script_button(plugins().script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;
         }
     };
     strip(0, sw, false);
@@ -963,7 +964,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         ui.rect(hx + pw - std::max(1, look().hair), hy, std::max(1, look().hair), hh, c.line);  // (the panel's edge, as under it)
         const u32 tab = panel_tab();
         const bool own = tab == std::size(kPanelTitles);  // (a plugin's tab: kTabScript)
-        const std::string head = own ? script_panel_title(panel_script_id_) : kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0];
+        const std::string head = own ? plugins().script_panel_title(panel_script_id_) : kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0];
         ui.text(hx + pt(12), hy, hh, head, 12.5f, c.text, true, pw - pt(110));
         int ax = hx + pw - pt(8);
         auto act = [&](UiIcon icon, Hit hit, const std::string& tip) {
@@ -978,7 +979,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         act(UiIcon::kMinus, kHHeadHide, "Hide  " + command_keys("Show or hide the side panel"));
         if (own) {  // (a plugin's own buttons, in place of Refresh)
             std::vector<std::pair<std::string, std::string>> acts;
-            script_panel_actions(panel_script_id_, &acts);
+            plugins().script_panel_actions(panel_script_id_, &acts);
             for (size_t i = 0; i < acts.size(); ++i) {
                 const int b = pt(22);
                 ax -= b;
@@ -1344,13 +1345,13 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             break;
         case kHHeadHide: panel_toggle(); break;
         case kHScriptStrip: {
-            const std::string id = arg >= kRightPanels ? script_panel_id(true, static_cast<u32>(arg - kRightPanels)) : script_panel_id(false, static_cast<u32>(arg));
-            if (script_panel_shown(id)) script_panel_hide(id);  // (its button again: it hides)
-            else script_panel_show(id, false);
+            const std::string id = arg >= kRightPanels ? plugins().script_panel_id(true, static_cast<u32>(arg - kRightPanels)) : plugins().script_panel_id(false, static_cast<u32>(arg));
+            if (plugins().script_panel_shown(id)) plugins().script_panel_hide(id);  // (its button again: it hides)
+            else plugins().script_panel_show(id, false);
             break;
         }
-        case kHScriptAct: script_panel_act(panel_script_id_, arg); break;
-        case kHScriptButton: script_toolbar_click(static_cast<u32>(arg)); break;
+        case kHScriptAct: plugins().script_panel_act(panel_script_id_, arg); break;
+        case kHScriptButton: plugins().script_toolbar_click(static_cast<u32>(arg)); break;
         case kHDockHide: command_by_title("Show or hide the terminal"); break;
         case kHDockNew: command_by_title("New terminal"); break;
         case kHMenuRow:

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appdocs.hpp"
 #include "apphistory.hpp"
@@ -637,7 +638,7 @@ void App::right_act(int kind, int arg, int clicks) {
     switch (kind) {
         case 0:
             if (r.tool == kRightScript) {
-                script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0);
+                plugins().script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0);
                 break;
             }
             if (r.tool == kRightOutline) right_go(arg);
@@ -649,8 +650,8 @@ void App::right_act(int kind, int arg, int clicks) {
         case 3: history().compare(pane_->doc->id, r.hist, arg); break;
         case 4: history().restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
-        case 10: script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
-        case 11: script_panel_act(right_script_id_, arg); break;
+        case 10: plugins().script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
+        case 11: plugins().script_panel_act(right_script_id_, arg); break;
         case 12:
             if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(arg)]), true);
             break;
@@ -708,7 +709,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         }
         SDL_KeyboardEvent to = k;
         if (!(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) && (k.key == SDLK_J || k.key == SDLK_K)) to.key = k.key == SDLK_J ? SDLK_DOWN : SDLK_UP, to.mod = 0;
-        const bool used = script_panel_key(right_script_id_, to);
+        const bool used = plugins().script_panel_key(right_script_id_, to);
         dirty_ = true;
         return used || !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL));
     }
@@ -791,14 +792,14 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
 
 bool App::right_text(std::string_view text) {
     if (!right_ || !right_->tool || !right_->focus) return false;
-    if (right_->tool == kRightScript && text != "j" && text != "k") script_panel_text(right_script_id_, text);
+    if (right_->tool == kRightScript && text != "j" && text != "k") plugins().script_panel_text(right_script_id_, text);
     return true;
 }
 
 std::string App::right_dump() {
     if (!right_ || !right_->tool) return "right: none";
     const RightUi& r = *right_;
-    if (r.tool == kRightScript) return "right: " + script_panel_dump(right_script_id_);
+    if (r.tool == kRightScript) return "right: " + plugins().script_panel_dump(right_script_id_);
     std::string out = std::string("right: ") + (r.tool == kRightOutline ? "outline" : r.tool == kRightHistory ? "history" : "messages");
     if (r.tool == kRightOutline) {
         out += " (" + r.from + ")";

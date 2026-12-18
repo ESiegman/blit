@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "applua.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
 #include "appclang.hpp"
@@ -2591,7 +2592,7 @@ struct ScriptApi {
         App::ScriptUi::Panel fresh;
         App::ScriptUi::Panel* p = s.panel(id);
         if (p) {  // (made again: what it had goes, where it was chosen stays)
-            if (p->right != (side == "right") && app(L).script_panel_shown(id)) app(L).script_panel_hide(id);
+            if (p->right != (side == "right") && app(L).plugins().script_panel_shown(id)) app(L).plugins().script_panel_hide(id);
             panel_refs_gone(s, *p);
             fresh.sel = p->sel, fresh.top = p->top, fresh.shown = p->shown;
             *p = std::move(fresh);
@@ -2606,7 +2607,7 @@ struct ScriptApi {
         p->empty = "Nothing here";
         if (panel_fields(L, 2, *p, "blit.panel.add") < 0) return -1;
         p = s.panel(id);
-        if (p && p->shown) p->rendered = false, app(L).script_panel_render(id, true);
+        if (p && p->shown) p->rendered = false, app(L).plugins().script_panel_render(id, true);
         lua_pushlstring(L, id.data(), id.size());
         return 1;
     }
@@ -2623,7 +2624,7 @@ struct ScriptApi {
         App& a = app(L);
         const std::string id = p->id;
         p->rendered = false;
-        if (a.script_panel_shown(id)) a.script_panel_render(id, true);
+        if (a.plugins().script_panel_shown(id)) a.plugins().script_panel_render(id, true);
         a.dirty_ = true;
         return 0;
     }
@@ -2631,14 +2632,14 @@ struct ScriptApi {
         App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.show");
         if (!p) return -1;
         const std::string id = p->id;
-        lua_pushboolean(L, app(L).script_panel_show(id, field_bool(L, 2, "focus", false)));
+        lua_pushboolean(L, app(L).plugins().script_panel_show(id, field_bool(L, 2, "focus", false)));
         return 1;
     }
     static int panel_hide(lua_State* L) {
         App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.hide");
         if (!p) return -1;
         const std::string id = p->id;
-        lua_pushboolean(L, app(L).script_panel_hide(id));
+        lua_pushboolean(L, app(L).plugins().script_panel_hide(id));
         return 1;
     }
     // blit.panel.toggle(id) -> whether it is on show now
@@ -2647,14 +2648,14 @@ struct ScriptApi {
         if (!p) return -1;
         App& a = app(L);
         const std::string id = p->id;
-        if (a.script_panel_shown(id)) a.script_panel_hide(id);
-        else a.script_panel_show(id, field_bool(L, 2, "focus", false));
-        lua_pushboolean(L, a.script_panel_shown(id));
+        if (a.plugins().script_panel_shown(id)) a.plugins().script_panel_hide(id);
+        else a.plugins().script_panel_show(id, field_bool(L, 2, "focus", false));
+        lua_pushboolean(L, a.plugins().script_panel_shown(id));
         return 1;
     }
     static int panel_visible(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.panel.visible: a panel's id is wanted");
-        lua_pushboolean(L, app(L).script_panel_shown(std::string(str_at(L, 1))));
+        lua_pushboolean(L, app(L).plugins().script_panel_shown(std::string(str_at(L, 1))));
         return 1;
     }
     // blit.panel.select(id, n): row n chosen (from 1)
@@ -2705,7 +2706,7 @@ struct ScriptApi {
             lua_pushboolean(L, 0);
             return 1;
         }
-        if (a.script_panel_shown(id)) a.script_panel_hide(id);
+        if (a.plugins().script_panel_shown(id)) a.plugins().script_panel_hide(id);
         if (App::ScriptUi::Panel* p = s.panel(id)) {
             if (a.panel_script_id_ == id) a.panel_close_script(id, false);
             if (a.right_script_id_ == id) a.right_close(), a.right_script_id_.clear();
@@ -2731,7 +2732,7 @@ struct ScriptApi {
             lua_setfield(L, -2, "title");
             lua_pushstring(L, p.right ? "right" : "left");
             lua_setfield(L, -2, "side");
-            lua_pushboolean(L, a.script_panel_shown(p.id));
+            lua_pushboolean(L, a.plugins().script_panel_shown(p.id));
             lua_setfield(L, -2, "shown");
             lua_pushlstring(L, p.owner.data(), p.owner.size());
             lua_setfield(L, -2, "plugin");
@@ -3108,7 +3109,7 @@ struct ScriptApi {
         lua_pop(L, 1);
         if (field(L, 1, "focus") != LUA_TNIL) focus = lua_toboolean(L, -1);
         lua_pop(L, 1);
-        const u64 id = a.script_doc_open(field_str(L, 1, "name", "untitled"), text, read_only, where, field_str(L, 1, "filetype"), focus);
+        const u64 id = a.plugins().script_doc_open(field_str(L, 1, "name", "untitled"), text, read_only, where, field_str(L, 1, "filetype"), focus);
         if (!id) return fail("blit.doc.new: there was no room for it");
         ui(L).docs.emplace_back(id, owner(L));
         lua_pushinteger(L, static_cast<lua_Integer>(id));
@@ -3120,7 +3121,7 @@ struct ScriptApi {
         if (!d) return fail("blit.doc.show: no such buffer");
         bool focus = true;
         if (lua_istable(L, 2) && field(L, 2, "focus") != LUA_TNIL) focus = lua_toboolean(L, -1);
-        lua_pushboolean(L, app(L).script_doc_show(d->id, focus));
+        lua_pushboolean(L, app(L).plugins().script_doc_show(d->id, focus));
         return 1;
     }
     // blit.doc.is_open(buffer)
@@ -3829,14 +3830,14 @@ struct ScriptApi {
         bool ok = false;
         const std::string name = plugin_named(L, 1, "blit.plugin.reload", &ok);
         if (!ok) return -1;
-        lua_pushboolean(L, app(L).plugin_reload(name));
+        lua_pushboolean(L, app(L).plugins().plugin_reload(name));
         return 1;
     }
     static int plugin_unload(lua_State* L) {
         bool ok = false;
         const std::string name = plugin_named(L, 1, "blit.plugin.unload", &ok);
         if (!ok) return -1;
-        lua_pushboolean(L, app(L).plugin_unload(name));
+        lua_pushboolean(L, app(L).plugins().plugin_unload(name));
         return 1;
     }
     // blit.plugin.load(name or folder, as?) -> its name, or nil and why
@@ -3845,7 +3846,7 @@ struct ScriptApi {
         std::string err;
         const std::string what(str_at(L, 1));
         const std::string as = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
-        if (!app(L).plugin_load_named(what, as, &err)) {
+        if (!app(L).plugins().plugin_load_named(what, as, &err)) {
             lua_pushnil(L);
             lua_pushlstring(L, err.data(), err.size());
             return 2;

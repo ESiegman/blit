@@ -184,6 +184,8 @@ class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
+class PluginsFeature;
+struct ScriptUi;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1896,6 +1898,8 @@ private:
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
     LspFeature& lsp();            // (applsp.hpp: the language servers' part of the editor)
+    PluginsFeature& plugins();    // (appplugins.hpp: what plugins add to the window, their reloads, the right-click menus)
+    const PluginsFeature& plugins() const;
     DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
@@ -2345,12 +2349,9 @@ private:
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
-    struct ScriptUi;  // (named outside: the plugins' helpers in appplugin.cpp)
+    using ScriptUi = blit::ScriptUi;  // (editor/scripthooks.hpp; lent to the plugins' part as AppCore::script_ui)
     // The command menu's keys of the plugins' (blit.menu), for appleader.cpp through AppCore.
     using ScriptMenuKey = blit::ScriptMenuKey;
-    std::vector<ScriptMenuKey> script_menu_keys() const;
-    u64 script_menu_gen() const;
-    void script_menu_run(const std::string& keys);
     // Whether a command is offered where the keyboard is now: the wave
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).
@@ -2397,48 +2398,18 @@ public:
     const std::string& command_title(size_t id) const;
 private:
     friend struct ScriptApi;
-    // Right-click menus (appplugin.cpp): one at a time, over everything.
-    // An item without a label is a rule between the ones on either side.
-    struct ContextItem {
-        std::string label, keys;
-        std::function<void()> run;
-    };
-    struct ContextMenu;
-    std::shared_ptr<ContextMenu> context_;
-    // What a plugin's item is told of where the menu was opened (a table of
-    // these): a buffer, a line, a path.
-    using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
-    void context_open(std::string where, int x, int y, std::vector<ContextItem> items);  // x, y: the window's pixels
-    void context_close(std::string_view where = {});  // (only if it is that one's: "" any)
-    bool context_is(std::string_view where) const;
-    bool context_key(const SDL_KeyboardEvent& k);
-    bool context_mouse_down(const SDL_MouseButtonEvent& b);
-    bool context_mouse_motion(const SDL_MouseMotionEvent& m);
-    void context_layout(int w, int h, FrameDesc& fd);
-    std::string context_dump() const;  // (tests) "menu WHERE: item | item (keys) | >chosen", or "no menu"
-    bool context_pick(std::string_view label);  // (tests) the item with that label run, as a click would
-    void editor_context(float mx, float my);     // the editor's: at the mouse (as SDL gives it)
-    bool context_text_ = false;                  // (the text of a key the menu took: not typed)
-    // What a plugin shows beside a file in the tree (blit.tree.decorate).
-    struct ScriptTreeDeco {
-        std::string text, owner;
-        u32 ink = 0, name_ink = 0;
-        bool name = false;  // whether name_ink is the name's
-    };
-    // A plugin's document (blit.doc.new): in a tab of the split in front
-    // ("tab"), a split to the right or below ("right", "below"), or the dock
-    // along the bottom with the terminals ("bottom"). Its id, 0 if not made.
-    // The plugins' completion and hover sources (appplugin.cpp): whether any
-    // is for the file in front, and asked (`anchor`: the word's start).
-    bool script_sources(bool hover) const;
-    void script_complete_ask(u64 anchor);
-    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse);
-    u64 script_doc_open(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus);
-    bool script_doc_show(u64 id, bool focus);
-    const ScriptTreeDeco* script_tree_deco(const std::string& path) const;
-    u64 script_tree_gen() const;
-    // The plugins' items for a menu (blit.menu.context), those whose `when` says so.
-    std::vector<ContextItem> script_context(std::string_view where, std::vector<ContextField> ctx);
+    // What the plugins add to the window, and the right-click menus: the
+    // plugins' part (PluginsFeature, appplugins.hpp), its types appcore.hpp's.
+    using ContextItem = blit::ContextItem;
+    using ContextField = blit::ContextField;
+    using ScriptTreeDeco = blit::ScriptTreeDeco;
+    using ScriptIcon = blit::ScriptIcon;
+    using ScriptButton = blit::ScriptButton;
+    using ScriptStatus = blit::ScriptStatus;
+    // A plugin's document opened where it asks ("tab", "right", "below",
+    // "bottom"), and its tab shown (apptabs.cpp; for AppCore).
+    u64 doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus);
+    bool doc_show_tab(u64 id, bool focus);
     bool script_ensure();  // a Lua state, made now if there is none (for :lua)
     void script_start();   // at startup: init.lua and the plugins, if there are any
     void script_started(bool fresh);
@@ -2457,7 +2428,6 @@ private:
     // turned off now (said); a plugin whose functions keep failing is
     // unloaded.
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
-    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's (appplugin.cpp)
     bool script_file(const std::string& path);
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
@@ -2466,50 +2436,6 @@ private:
     void plugin_load(const std::string& name);
     void script_run_dir(const std::string& dir);
     bool script_has_command(std::string_view name) const;  // a script's :Name
-    // Plugins taken out and run again alone, everything they made going
-    // with them (appplugin.cpp).
-    bool plugin_load_dir(const std::string& name, const std::string& dir, bool by_path);
-    void plugin_teardown(const std::string& owner);
-    bool plugin_reload(const std::string& name, bool announce = true);  // now, or once no script runs
-    bool plugin_unload(const std::string& name);
-    void plugin_pending();             // the reloads asked for while a script ran
-    bool plugin_check_disk();          // plugins whose files changed on disk: run again
-    std::string plugin_of_path(const std::string& path) const;  // the loaded plugin a file is in ("" none)
-    void plugin_commands();            // :PlugReload, :PlugUnload, :PlugLoad
-    void plugin_choose(int what);      // a picker of the plugins: 0 reload, 1 unload
-    // A plugin's panels, toolbar buttons, status items and menu keys (appplugin.cpp).
-    u32 script_panel_count(bool right) const;               // the panels on that side
-    std::string script_panel_id(bool right, u32 i) const;   // the i-th of them
-    std::string script_panel_title(const std::string& id) const;
-    std::string script_panel_icon(const std::string& id) const;
-    std::string script_panel_badge(const std::string& id, u32* ink) const;
-    bool script_panel_show(const std::string& id, bool focus);
-    bool script_panel_hide(const std::string& id);
-    bool script_panel_shown(const std::string& id) const;
-    struct ScriptIcon {
-        u32 row, col;
-        int icon;  // (UiIcon)
-        u32 ink;
-    };
-    // Its cells; with `icons` (the studio frame's), the rows' icons to draw over them, two columns each.
-    void script_panel_draw(const std::string& id, struct TextBox& box, bool focused, std::vector<ScriptIcon>* icons = nullptr);
-    bool script_panel_key(const std::string& id, const SDL_KeyboardEvent& k);
-    void script_panel_click(const std::string& id, int row, int col, const SDL_MouseButtonEvent& b);
-    void script_panel_act(const std::string& id, int action);   // a header button
-    u32 script_panel_actions(const std::string& id, std::vector<std::pair<std::string, std::string>>* out) const;  // (icon, tip) each
-    void script_panel_render(const std::string& id, bool force);  // render() called, if it has one and is due
-    void script_panel_call(const std::string& id, int which, u32 row);  // 0 open, 1 select, 2 menu
-    void script_theme_seen();     // ColorScheme, when the theme in use is another
-    void script_panels_seen();    // PanelShow and PanelHide for the panels whose showing changed
-    u64 script_panels_gen() const;
-    void script_toolbar_click(u32 i);
-    void script_status_click(const std::string& id);
-    std::string script_panel_dump(const std::string& id);
-    std::string script_ui_dump();  // (tests) the panels, toolbar, status items and menu keys
-    void plugin_stop(const std::string& name);
-    bool plugin_load_named(const std::string& what, const std::string& as, std::string* err);  // by its name in plugins/, or its folder
-    bool script_panel_text(const std::string& id, std::string_view text);
-    void script_panel_pick(const std::string& id, u32 row, int how);  // a row clicked: 0 chosen, 1 opened, 2 its menu
     // The side panel's tab of a plugin's (apppanel.cpp), and the right strip's tool window (appright.cpp).
     std::vector<std::pair<u32, std::string>> panel_tab_list() const;  // every tab: built-in ones, then the plugins' (with their ids)
     void panel_open_script(const std::string& id, bool focus);
@@ -2517,21 +2443,6 @@ private:
     bool panel_script_showing(const std::string& id) const;
     void right_show_script(const std::string& id);
     void right_focus(bool on);
-    struct ScriptButton {
-        std::string icon, text, tip;
-        u32 ink = 0;
-        bool lit = false, enabled = true;
-    };
-    std::vector<ScriptButton> script_buttons() const;
-    struct ScriptStatus {
-        std::string id, text;
-        u32 ink = 0, style = 0;
-        bool left = false;
-        int priority = 4;
-        bool clickable = false;
-    };
-    std::vector<ScriptStatus> script_status_items() const;
-    u64 script_status_gen() const;
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     void plug_install();
     void plug_update();

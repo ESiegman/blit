@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
@@ -503,7 +504,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
                                  size_t at = 0;
                                  if (find_doc(doc, &where, &at) && where == pane_) tab_close(at);
                              }});
-            context_open("tab", px, py, std::move(items));
+            plugins().context_open("tab", px, py, std::move(items));
         } else if (b.button == SDL_BUTTON_LEFT) {
             tab_show(i);
             t.pressed = true;
@@ -1046,6 +1047,43 @@ bool App::doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh) {
         in->cache_rev = ~0ull;
     }
     pick_theme();
+    dirty_ = true;
+    return true;
+}
+
+// A plugin's document (blit.doc.new, through the plugins' part): a tab in
+// the split in front, a split to the right or below, or the dock.
+u64 App::doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus) {
+    Pane* const editing = pane_;
+    Pane* into = where == "right" ? split_pane(editing, kEdgeRight) : where == "below" ? split_pane(editing, kEdgeBottom) : where == "bottom" ? dock_show(editing) : editing;
+    if (!into) into = editing;  // (no room for another split)
+    pane_ = into;
+    Doc* d = add_doc(into->docs.empty() ? 0 : into->tab + 1);
+    d->title = title;
+    d->read_only = read_only;
+    d->lang = lang;
+    d->ed.open_bytes({}, std::string(text));
+    d->ed.mark_saved();
+    const u64 id = d->id;
+    for (size_t i = 0; i < into->docs.size(); ++i)
+        if (into->docs[i].get() == d) tab_show(i);
+    if (!lang.empty()) start_syntax(0);
+    bool editing_still = false;
+    for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
+    focus_pane(focus ? into : editing_still ? editing : panes_.front().get());
+    dirty_ = true;
+    return id;
+}
+
+// Its tab in front (the dock shown again, if it is there and hidden).
+bool App::doc_show_tab(u64 id, bool focus) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (!find_doc(id, &p, &at)) return false;
+    Pane* const editing = pane_;
+    pane_ = p;
+    tab_show(at);
+    focus_pane(focus ? p : editing);
     dirty_ = true;
     return true;
 }

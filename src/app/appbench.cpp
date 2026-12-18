@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
@@ -2790,9 +2791,9 @@ void App::run_script(const char* script) {
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
         } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen)
-            std::fprintf(stderr, "%s\n", context_dump().c_str());
+            std::fprintf(stderr, "%s\n", plugins().context_dump().c_str());
         } else if (verb == "contextpick") {  // contextpick:LABEL, that item of the menu open run, as a click would
-            if (!context_pick(arg)) std::fprintf(stderr, "no item %s\n", arg.c_str());
+            if (!plugins().context_pick(arg)) std::fprintf(stderr, "no item %s\n", arg.c_str());
         } else if (verb == "signdump") {  // the plugins' signs beside the lines of the file in front: line (from 1) and its ink's number
             std::string out = "signs";
             const Doc& d = *pane_->doc;
@@ -2800,9 +2801,9 @@ void App::run_script(const char* script) {
                 if (const u32 sg = script_gutter(d, l)) out += " " + std::to_string(l + 1) + ":" + std::to_string((sg >> kCellInkShift) & 0x1F);
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "uidump") {  // the plugins' panels, toolbar buttons, status items, menu keys and plugins, one line
-            std::fprintf(stderr, "%s\n", script_ui_dump().c_str());
+            std::fprintf(stderr, "%s\n", plugins().script_ui_dump().c_str());
         } else if (verb == "paneldump") {  // paneldump:ID, a plugin's panel: where, whether on show, its title, subtitle and rows (">" the chosen one)
-            std::fprintf(stderr, "%s\n", script_panel_dump(arg).c_str());
+            std::fprintf(stderr, "%s\n", plugins().script_panel_dump(arg).c_str());
         } else if (!verb.empty()) {
             std::fprintf(stderr, "script: unknown event %.*s\n", static_cast<int>(verb.size()), verb.data());
         }

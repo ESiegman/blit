@@ -64,6 +64,7 @@
 // posts to main_queue().
 #include <array>
 #include <functional>
+#include <variant>
 #include <map>
 #include <memory>
 #include <optional>
@@ -212,6 +213,42 @@ struct ScriptMenuKey {
     std::string keys, label, command, vim;
     bool group = false, fn = false;
 };
+
+// What the plugins add to the window (appplugins.hpp): a toolbar button
+// (blit.toolbar), a status item (blit.status), an icon a panel's row draws
+// over its cells (two columns), what a plugin shows beside a file in the
+// tree (blit.tree.decorate), a right-click menu's item (no label: a rule
+// between the ones on either side) and what a plugin's item is told of
+// where the menu was opened (a buffer, a line, a path).
+struct ScriptButton {
+    std::string icon, text, tip;
+    u32 ink = 0;
+    bool lit = false, enabled = true;
+};
+struct ScriptStatus {
+    std::string id, text;
+    u32 ink = 0, style = 0;
+    bool left = false;
+    int priority = 4;
+    bool clickable = false;
+};
+struct ScriptIcon {
+    u32 row, col;
+    int icon;  // (UiIcon)
+    u32 ink;
+};
+struct ScriptTreeDeco {
+    std::string text, owner;
+    u32 ink = 0, name_ink = 0;
+    bool name = false;  // whether name_ink is the name's
+};
+struct ContextItem {
+    std::string label, keys;
+    std::function<void()> run;
+};
+using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
+
+struct ScriptUi;
 
 class AppCore {
 public:
@@ -1609,6 +1646,63 @@ public:
     // For the language servers' part (applsp.hpp): the client (App's: it
     // lets go of the documents' text before they go).
     virtual Lsp& lsp_client() = 0;
+    // For what plugins add to the window (appplugins.hpp): the scripts'
+    // state (App's: the Lua engine and the API fill it; null until there
+    // is a script).
+    virtual ScriptUi* script_ui() = 0;
+    // The Lua engine's (applua.cpp): a function on the stack called (in
+    // script.timeout_ms, or budget_ms); blit[table][name] put on the stack;
+    // a Lua state made if there is none; a folder's .lua files run; an
+    // event's handlers told (the event as scripthooks.hpp numbers it), at
+    // once (fire) or when no script runs; which events are listened for,
+    // looked at again; a function's call counted (true: it failed often
+    // enough to be turned off); whether every key is looked at (a mapping
+    // is set); blit.ui.status's text taken down; the settings a plugin set
+    // forgotten (and what is left put into effect); the box's picker of a
+    // script's shut.
+    virtual bool script_call(int nargs, int nres, const char* what, float budget_ms = 0) = 0;
+    virtual bool script_lib(const char* table, const char* name) = 0;
+    virtual bool script_ensure() = 0;
+    virtual void script_run_dir(const std::string& dir) = 0;
+    virtual void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
+    virtual void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
+    virtual void script_mask() = 0;
+    virtual bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) = 0;
+    virtual void script_keys_set(bool on) = 0;
+    virtual void script_status_clear() = 0;
+    virtual void script_settings_forget(const std::vector<std::string>& keys) = 0;
+    virtual void find_drop_script() = 0;
+    // A plugin's panel in the side panel (its id: "" when none is on show),
+    // opened there and shut (to Files; hide: the panel shuts too), and
+    // whether it is on show; the right strip's tool window of a plugin's
+    // (the one it last showed, and the one on show now: "" none), shown,
+    // the keyboard given to it or taken back, shut (and forgotten); the
+    // file tree's folder ("" when it is not rooted).
+    virtual std::string panel_script_id() = 0;
+    virtual void panel_open_script(const std::string& id, bool focus) = 0;
+    virtual void panel_close_script(const std::string& id, bool hide) = 0;
+    virtual bool panel_script_showing(const std::string& id) = 0;
+    virtual std::string right_script_id() = 0;
+    virtual std::string right_script_shown() = 0;
+    virtual void right_show_script(const std::string& id) = 0;
+    virtual void right_focus(bool on) = 0;
+    virtual void right_close() = 0;
+    virtual void right_script_close() = 0;
+    virtual std::string panel_root_dir() = 0;
+    // A plugin's document opened in a tab ("tab": the split in front's,
+    // "right", "below", "bottom": the dock) and shown; one shut, unsaved
+    // or not; a build's problems of one id forgotten; the Tests tab's
+    // runners looked for again; there is a font yet; a command's keys as
+    // the menus write them; the front file's language's comment start
+    // (Vim's comment syntax: "" none).
+    virtual u64 doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus) = 0;
+    virtual bool doc_show_tab(u64 id, bool focus) = 0;
+    virtual void doc_close_forced(u64 id) = 0;
+    virtual void build_forget(u64 id) = 0;
+    virtual void tests_changed() = 0;
+    virtual bool font_ready() = 0;
+    virtual std::string command_keys_shown(std::string_view title) = 0;
+    virtual std::string comment_left() = 0;
     // The split with the keyboard as the popups and marks are placed by
     // it: its text view in the frame, the cursor's line, where its text
     // starts and its right and bottom edges, how far it is scrolled, the

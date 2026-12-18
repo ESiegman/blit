@@ -210,6 +210,7 @@ class Test:
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_DEVDOCS_URL": "file://" + self.path("devdocs"),  # (never devdocs.io: a command the tests run (keys' every_command) fetches nothing)
                 "BLIT_APPEARANCE": "dark",
+                "BLIT_SUDO": "/usr/bin/false",  # (Save with sudo asks no one: never the system's administrator prompt, which outlived the run; desktop.py gives its own)
                 "BLIT_NO_OPEN": "1",  # (Reveal in Finder and links said on stderr, never opened: no Finder or browser windows while the suites run)
                 "BLIT_REDUCE_MOTION": "0",  # (the desktop not asking for less motion, whatever this machine's accessibility settings say: a Mac's CI runner asks)
                 "BLIT_CELL": "16x31",

@@ -1,7 +1,7 @@
 #pragma once
 // The scripting state as the rest of App sees it: the events plugins can
 // handle, the floating boxes, toasts, commands and panels they make, and
-// App::ScriptUi that holds them. No Lua here: the scripting itself
+// ScriptUi that holds them. No Lua here: the scripting itself
 // (src/app/applua.cpp and src/editor/luaapi.cpp, and the few app files that read Lua
 // values) includes src/app/applua.hpp, which adds <lua.hpp> and the helpers.
 #include <dirent.h>
@@ -209,7 +209,7 @@ SDL_KeyboardEvent press_of(const MapKey& m);
 // A press as a mapping's key (applua.cpp); false for a character typed without Ctrl, Option or Cmd (it comes as text).
 bool map_key_of(const SDL_KeyboardEvent& k, MapKey* out);
 
-struct App::ScriptUi {
+struct ScriptUi {
     lua_State* L = nullptr;
     int api = kNoRef;   // the table `blit`, in the registry
     int depth = 0;         // calls into Lua under way, one inside another

@@ -25,6 +25,7 @@
 // The functions scripts call are in src/editor/luaapi.cpp. Messages (as
 // blit.notify and blit itself send them) can be muted by kind.
 #include "appleader.hpp"
+#include "appplugins.hpp"
 #include "applibrary.hpp"
 #include "appremote.hpp"
 #include "appupdate.hpp"
@@ -151,7 +152,7 @@ bool App::script_ensure() {
     own("Reload", "Run init.lua and the plugins again from the start", [this](const std::string&) {
         if (script_) script_->reload = true;
     });
-    plugin_commands();
+    plugins().plugin_commands();
     return true;
 }
 
@@ -211,7 +212,7 @@ void App::script_run_dir(const std::string& dir) {
 // and its plugin/*.lua run. Once.
 void App::plugin_load(const std::string& name) {
     if (!script_ || !script_->L) return;
-    plugin_load_dir(name, plugins_dir(script_->data_dir) + "/" + name, false);
+    plugins().plugin_load_dir(name, plugins_dir(script_->data_dir) + "/" + name, false);
 }
 
 // After init.lua: plugin/ beside it, then every plugin.
@@ -469,7 +470,7 @@ bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std
     if (!owner.empty() && s.plugin(owner) && ++s.plugin_fails[owner] == kPluginMost) {
         notify("The plugin " + owner + " kept failing (" + std::to_string(kPluginMost) + " errors or timeouts): unloaded; :PlugReload " + owner + " runs it again",
                kError);
-        plugin_unload(owner);
+        plugins().plugin_unload(owner);
     }
     if (++fails < kInARow) return false;
     notify((owner.empty() ? std::string() : owner + ": ") + what + " failed " + std::to_string(kInARow) + " times in a row: turned off" +
@@ -1449,7 +1450,7 @@ void App::typed_text(const char* text) {
         script_drop_text_ = false;
         return script_dropped(text);
     }
-    if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
+    if (plugins().context_text_take() || plugins().context_is({})) return;  // (a right click's menu took the key)
     if (leader().open() && leader().text(text)) return;  // the command menu, opened over anything (appleader.cpp)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
@@ -1662,7 +1663,7 @@ void App::script_focus(bool gained) {
         script_restart();
         return;
     }
-    if (gained && plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
+    if (gained && plugins().plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
     script_event(gained ? kEvFocusGained : kEvFocusLost, pane_->doc->id);
 }
 
@@ -1674,8 +1675,8 @@ void App::script_saved(const std::string& path) {
             if (const std::string dir = path.substr(0, path.size() - std::strlen(f)); folder_trusted(dir)) folder_scripts_approve(dir);
     // A plugin's file: that plugin alone again, everything it made gone first.
     if (path.ends_with(".lua") && script_ && script_->L)
-        if (const std::string name = plugin_of_path(path); !name.empty()) {
-            plugin_reload(name);
+        if (const std::string name = plugins().plugin_of_path(path); !name.empty()) {
+            plugins().plugin_reload(name);
             return;
         }
     // A script of the settings' was saved: all of them run again.
@@ -2274,7 +2275,7 @@ void App::script_tick() {
         return;
     }
     if (s.depth == 0 && (!s.reload_wanted.empty() || !s.unload_wanted.empty())) {
-        plugin_pending();
+        plugins().plugin_pending();
         if (!script_ || !script_->L) return;
     }
     if (!s.L) {
@@ -2327,7 +2328,7 @@ void App::script_tick() {
     if (!script_ || !script_->L) return;
     script_tick_queue();
     if (!script_ || !script_->L) return;
-    if (!script_->panels.empty() && script_->depth == 0) script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
+    if (!script_->panels.empty() && script_->depth == 0) plugins().script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();
@@ -3206,7 +3207,7 @@ bool App::toast_menu(const SDL_MouseButtonEvent& b) {
         std::vector<ContextItem> items;
         items.push_back({"Mute messages like this", {}, [this, kind] { notify_mute(kind, true); }});
         items.push_back({"Show the messages", {}, [this] { messages_show(); }});
-        context_open("toast", x, y, std::move(items));
+        plugins().context_open("toast", x, y, std::move(items));
         return true;
     }
     return false;

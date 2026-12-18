@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appimage.hpp"
 #include "appgit.hpp"
@@ -561,7 +562,7 @@ void App::panel_toggle() {
     }
     s.open = !s.open;
     if (s.open && !s.rooted) panel_set_workdir(default_workdir());
-    if (!s.open) s.focus = false, context_close("tree");
+    if (!s.open) s.focus = false, plugins().context_close("tree");
     s.touch();
     pane_->cache_rev = ~0ull;
     scroll_to_cursor();  // the text area changed width
@@ -573,7 +574,7 @@ void App::panel_focus(bool on) {
     if (on && (!s.open || focus_mode_ != kFocusNone)) panel_toggle();
     if (s.focus == on) return;
     s.focus = on;
-    if (!on) s.input = Side::kNoInput, context_close("tree");
+    if (!on) s.input = Side::kNoInput, plugins().context_close("tree");
     if (on) lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
@@ -588,7 +589,7 @@ bool App::panel_is_open() const { return side_ && side_->open; }
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
     std::vector<std::pair<u32, std::string>> out;
     for (u32 t = 0; t < kTabCount; ++t) out.emplace_back(t, std::string());
-    for (u32 i = 0, n = script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, script_panel_id(false, i));
+    for (u32 i = 0, n = plugins().script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, plugins().script_panel_id(false, i));
     return out;
 }
 
@@ -837,7 +838,7 @@ void App::panel_session_set(bool open, const std::string& tab, int cols) {
     if (tab.starts_with("plugin:")) s.tab = kTabScript, panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
     s.focus = false;
-    context_close("tree");
+    plugins().context_close("tree");
     if (open && !s.rooted) panel_set_workdir(default_workdir());
     s.open = open;  // (not panel_toggle(): the views stay where the session put them)
     if (s.tab == kTabGit) git_->refresh();
@@ -1250,7 +1251,7 @@ std::string App::tree_marks_dump() {
             }
             if (!text.empty()) out += "[" + text + "]";
         }
-        if (const ScriptTreeDeco* d = script_tree_deco(path)) out += "{" + d->text + "}";
+        if (const ScriptTreeDeco* d = plugins().script_tree_deco(path)) out += "{" + d->text + "}";
     }
     return out;
 }
@@ -1264,8 +1265,8 @@ void App::panel_marks() {
     Side& s = *side_;
     const std::string& root = s.tree.root();
     const u64 diag = lsp_->problems_generation(), bprob = build_counts_.prob_gen;
-    if (s.marks_git == git().gen() && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
-    s.marks_git = git().gen(), s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
+    if (s.marks_git == git().gen() && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == plugins().script_tree_gen()) return;
+    s.marks_git = git().gen(), s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = plugins().script_tree_gen();
     s.marks.clear();
     s.ignored.clear();
     s.touch();
@@ -1735,7 +1736,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
-    if (s.tab == kTabScript) return script_panel_key(panel_script_id_, k) || !cmd;
+    if (s.tab == kTabScript) return plugins().script_panel_key(panel_script_id_, k) || !cmd;
 
     if (s.tab == kTabProblems) {
         // Up and Down go through the problems and the notes of those open;
@@ -1908,7 +1909,7 @@ bool App::panel_text(std::string_view text) {
     if (s.tab == kTabGit) return git().panel_text(text);
     if (s.tab == kTabScript) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
-        script_panel_text(panel_script_id_, text);
+        plugins().script_panel_text(panel_script_id_, text);
         return true;
     }
     if (s.input != Side::kNoInput && s.input_text.size() < 255) {
@@ -1916,7 +1917,7 @@ bool App::panel_text(std::string_view text) {
         s.touch();
         dirty_ = true;
     }
-    if (s.input == Side::kNoInput && s.tab == kTabFiles && !context_is("tree")) {
+    if (s.input == Side::kNoInput && s.tab == kTabFiles && !plugins().context_is("tree")) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
         panel_type_ahead(text);
     }
@@ -2001,7 +2002,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         for (size_t t = 0; t < all.size() && t < s.tab_x.size(); ++t)
             if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = all[t].first, panel_script_id_ = all[t].second;
         if (s.tab == kTabGit) git_->refresh();
-        if (s.tab == kTabScript) script_panels_seen();
+        if (s.tab == kTabScript) plugins().script_panels_seen();
         return true;
     }
     if (s.tab == kTabGit) {
@@ -2029,7 +2030,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabScript) {
-        script_panel_click(panel_script_id_, row, col, b);
+        plugins().script_panel_click(panel_script_id_, row, col, b);
         return true;
     }
     if (s.tab == kTabProblems) {
@@ -2253,7 +2254,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git().gen()) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
                        (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
-                       (s.drawn_script != script_panels_gen());
+                       (s.drawn_script != plugins().script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
         s.drawn_tree = s.tree.generation();
@@ -2269,7 +2270,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
         s.drawn_tests = testing().shown_gen();
-        s.drawn_script = script_panels_gen();
+        s.drawn_script = plugins().script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
         Font& font = *font_;
@@ -2300,17 +2301,17 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         // at either end says there are more.
         const int room = static_cast<int>(cols);
         // (A plugin's tab whose id is gone: Files.)
-        if (s.tab == kTabScript && !script_panel_count(false)) s.tab = kTabFiles;
+        if (s.tab == kTabScript && !plugins().script_panel_count(false)) s.tab = kTabFiles;
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
         if (s.tab == kTabScript && std::ranges::find(all, std::pair<u32, std::string>{kTabScript, panel_script_id_}) == all.end()) s.tab = kTabFiles, panel_script_id_.clear();
         const u32 n_tabs = static_cast<u32>(all.size());
         u32 shown_tab = s.tab;
         for (u32 t = 0; t < n_tabs; ++t)
             if (all[t].first == s.tab && (s.tab != kTabScript || all[t].second == panel_script_id_)) shown_tab = t;
-        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : script_panel_title(all[t].second); };
+        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : plugins().script_panel_title(all[t].second); };
         // A plugin's tab shrunk: its icon if it is a character or two, else its first letter.
         auto tab_mark = [&](u32 t) {
-            const std::string icon = script_panel_icon(all[t].second);
+            const std::string icon = plugins().script_panel_icon(all[t].second);
             if (!icon.empty() && width_of(icon) <= 2 && ui_icon_named(icon) < 0) return icon;
             const std::string name = tab_name(t);
             return name.empty() ? std::string("?") : name.substr(0, 1);
@@ -2457,10 +2458,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     bool dim = false;
                     u32 marks_w = 0;
                     const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
-                    if (!s.marks.empty() || !s.ignored.empty() || script_tree_gen() > 1) {
+                    if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
                         const std::string path = s.tree.path_of(n);
                         for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
-                        deco = script_tree_deco(path);
+                        deco = plugins().script_tree_deco(path);
                         const auto it = s.marks.find(path);
                         if (it != s.marks.end() || (deco && !deco->text.empty())) {
                             std::string count, letter;
@@ -2515,7 +2516,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             // (The cards are drawn in the UI face, over the panel: below.)
         } else if (s.tab == kTabScript) {
             std::vector<ScriptIcon> script_icons;
-            script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
+            plugins().script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
             for (const ScriptIcon& i : script_icons) icon_at(i.row, i.col, static_cast<UiIcon>(i.icon), Ink{i.ink, 0});
         } else {
             // The build's problems, each open run's under its heading, across
@@ -2752,13 +2753,13 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     for (u32 i = 0; i < kMenuCount; ++i)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     const FileTree::Node* node = s.tree.find(target);
-    std::vector<ContextItem> more = script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
+    std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
     if (!more.empty()) {
         items.push_back({});
         for (ContextItem& m : more) items.push_back(std::move(m));
     }
     s.touch();
-    context_open("tree", x, y, std::move(items));
+    plugins().context_open("tree", x, y, std::move(items));
 }
 
 // Notes what of the panel the mouse is over (px < 0: nothing): one of its
@@ -2767,7 +2768,7 @@ bool App::panel_hover(int px, int py) {
     Side& s = *side_;
     int row = -1, tab = -1;
     if (px >= 0) px -= panel_x0(), py -= panel_y0();
-    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !context_ && !s.resizing && font_) {
+    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !plugins().context_is({}) && !s.resizing && font_) {
         const Look l = look();
         const int cw = font_->cell_w(), ch = font_->cell_h();
         const int r = (py - l.pad_y) / ch, col = static_cast<int>(std::floor(static_cast<double>(px - l.edge) / cw));

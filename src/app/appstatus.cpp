@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -268,7 +269,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
     mix(build_counts_.prob_gen);
     mix(std::hash<std::string>{}(script_status_));
-    mix(script_status_gen());
+    mix(plugins().script_status_gen());
     mix(d.indent_tabs ? indent_step() + 1000 : indent_step());
     mix(cols);
     mix(font.generation());
@@ -355,7 +356,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         // The plugins' items (blit.status.add): on the right, kept by their
         // priority; on the left, after the file. The start screen's too.
         auto add_plugins = [&] {
-            for (const ScriptStatus& it : script_status_items()) {
+            for (const ScriptStatus& it : plugins().script_status_items()) {
                 if (it.text.empty()) continue;
                 Seg seg{it.text, Ink{it.ink, it.style}, it.clickable ? kScript : kNone, 2, it.priority};
                 seg.script = it.id;
@@ -828,7 +829,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) python().choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
-                else if (s.action == kScript) script_status_click(std::string(s.script));
+                else if (s.action == kScript) plugins().script_status_click(std::string(s.script));
                 else if (s.action == kServers) diag().servers_show();
                 else if (s.action == kServerDown) lsp().lsp_down_choose();
                 break;

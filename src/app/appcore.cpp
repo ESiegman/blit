@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appplugins.hpp"
 #include "appcore.hpp"
 #include "appleader.hpp"
 #include "appdesktop.hpp"
@@ -1558,7 +1559,7 @@ struct App::Lent final : AppCore {
         app.vim_after(Vim::kHandled);
     }
     void context_close() override {
-        if (app.context_) app.context_close();
+        app.plugins().context_close();
     }
     int chrome_left_px() override { return app.chrome_left(); }
     int right_px() override { return app.right_px(); }
@@ -1572,9 +1573,9 @@ struct App::Lent final : AppCore {
     std::string command_title(size_t id) override { return app.command_title(id); }
     std::string command_needs_check() override { return app.command_needs_check(); }
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) override { return app.commands_with_key(k); }
-    std::vector<ScriptMenuKey> script_menu_keys() override { return app.script_menu_keys(); }
-    u64 script_menu_gen() override { return app.script_menu_gen(); }
-    void script_menu_run(const std::string& keys) override { app.script_menu_run(keys); }
+    std::vector<ScriptMenuKey> script_menu_keys() override { return app.plugins().script_menu_keys(); }
+    u64 script_menu_gen() override { return app.plugins().script_menu_gen(); }
+    void script_menu_run(const std::string& keys) override { app.plugins().script_menu_run(keys); }
     std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) override {
         std::vector<std::pair<std::string, std::string>> out;
         std::vector<MapKey> lead;
@@ -1609,6 +1610,57 @@ struct App::Lent final : AppCore {
 
     // For the language servers' part (applsp.hpp).
     Lsp& lsp_client() override { return *app.lsp_; }
+    ScriptUi* script_ui() override { return app.script_.get(); }
+    bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
+    bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
+    bool script_ensure() override { return app.script_ensure(); }
+    void script_run_dir(const std::string& dir) override { app.script_run_dir(dir); }
+    void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_event(event, doc, file, match); }
+    void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_fire(event, doc, file, match); }
+    void script_mask() override { app.script_mask(); }
+    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) override { return app.script_strike(ok, fails, owner, what); }
+    void script_keys_set(bool on) override { app.script_keys_ = on; }
+    void script_status_clear() override { app.script_status_.clear(); }
+    void script_settings_forget(const std::vector<std::string>& keys) override {
+        if (std::erase_if(app.script_settings_, [&](const ConfigSetting& c) { return std::ranges::find(keys, c.key) != keys.end(); }))
+            app.apply_config(make_config(app.all_settings()));
+    }
+    void find_drop_script() override { app.find_drop_script(); }
+    std::string panel_script_id() override { return app.panel_script_id_; }
+    void panel_open_script(const std::string& id, bool focus) override { app.panel_open_script(id, focus); }
+    void panel_close_script(const std::string& id, bool hide) override { app.panel_close_script(id, hide); }
+    bool panel_script_showing(const std::string& id) override { return app.panel_script_showing(id); }
+    std::string right_script_id() override { return app.right_script_id_; }
+    std::string right_script_shown() override { return app.right_tool() == App::kRightScript ? app.right_script_id_ : std::string(); }
+    void right_show_script(const std::string& id) override { app.right_show_script(id); }
+    void right_focus(bool on) override { app.right_focus(on); }
+    void right_close() override { app.right_close(); }
+    void right_script_close() override { app.right_close(), app.right_script_id_.clear(); }
+    std::string panel_root_dir() override {
+        const std::string* root = app.panel_root();
+        return root ? *root : std::string();
+    }
+    u64 doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus) override {
+        return app.doc_open_where(title, text, read_only, where, lang, focus);
+    }
+    bool doc_show_tab(u64 id, bool focus) override { return app.doc_show_tab(id, focus); }
+    void doc_close_forced(u64 id) override {
+        Pane* p = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &p, &at)) return;
+        Pane* const keys = app.pane_;
+        app.pane_ = p;
+        app.tab_close(at, true);
+        if (std::ranges::any_of(app.panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() == keys; })) app.pane_ = keys;
+    }
+    void build_forget(u64 id) override { app.build_forget(id); }
+    void tests_changed() override { app.testing().tests_changed(); }
+    bool font_ready() override { return app.font_ != nullptr; }
+    std::string command_keys_shown(std::string_view title) override { return app.command_keys(title); }
+    std::string comment_left() override {
+        app.vim_attach(), app.vim_language();
+        return app.vim_->comment_left;
+    }
 
     FrontSplit front_split() override {
         const Pane& p = *app.pane_;
@@ -1678,9 +1730,9 @@ struct App::Lent final : AppCore {
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
-    bool script_sources(bool hover) override { return app.script_sources(hover); }
-    void script_complete_ask(u64 anchor) override { app.script_complete_ask(anchor); }
-    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.script_hover_ask(off, w0, w1, mouse); }
+    bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
+    void script_complete_ask(u64 anchor) override { app.plugins().script_complete_ask(anchor); }
+    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.plugins().script_hover_ask(off, w0, w1, mouse); }
     void script_lsp_answers() override { app.script_lsp_answers(); }
     bool debug_stopped() override { return app.debug_stopped(); }
     bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
@@ -1847,6 +1899,7 @@ struct App::Features {
     LeaderFeature command_menu{core};
     DesktopFeature desktop{core};
     LspFeature language{core};
+    PluginsFeature plugin_ui{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1982,6 +2035,8 @@ EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }
+PluginsFeature& App::plugins() { return features().plugin_ui; }
+const PluginsFeature& App::plugins() const { return const_cast<App*>(this)->features().plugin_ui; }
 LspFeature& App::lsp() {
     static_assert(int{kFxCompletion} == int{LspFeature::kFxCompletion} && int{kFxDoc} == int{LspFeature::kFxDoc} && int{kFxHover} == int{LspFeature::kFxHover} &&
                   int{kFxSignature} == int{LspFeature::kFxSignature});
