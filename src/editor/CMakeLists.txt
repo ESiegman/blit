@@ -69,7 +69,6 @@ target_sources(blit PRIVATE
   hls.cpp
   htmldoc.cpp
   hungstacks.cpp
-  ideserver.cpp
   ila.cpp
   imagetabs.cpp
   inspect.cpp
@@ -94,7 +93,6 @@ target_sources(blit PRIVATE
   matfile.cpp
   matlabdap.cpp
   matlabsession.cpp
-  mcpstdio.cpp
   mcuboot.cpp
   memchart.cpp
   mindmap.cpp
@@ -201,7 +199,6 @@ target_sources(blit PRIVATE
   wavetile.cpp
   waveview.cpp
   wavevirtual.cpp
-  websocket.cpp
   wokwi.cpp
   workset.cpp
   wrap.cpp

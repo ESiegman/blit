@@ -88,11 +88,9 @@ public:
     void probe_here();
     std::vector<DebugProbeNote> probe_notes(u32 vi) const;
 
-    // "Debug the CMake configure"; what an agent may read of it ("debug",
-    // "fault", "peripherals", "live"); a bundle of the session to share;
-    // the paused program's threads by stack, their locks and holders.
+    // "Debug the CMake configure"; a bundle of the session to share; the
+    // paused program's threads by stack, their locks and holders.
     void cmake_configure();
-    std::string agent_json(std::string_view what);
     void bundle();
     void threads_show();
 

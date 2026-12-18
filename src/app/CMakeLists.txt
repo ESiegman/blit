@@ -81,7 +81,6 @@ add_executable(blit
   apphexdiff.cpp
   apphistory.cpp
   apphls.cpp
-  appide.cpp
   appila.cpp
   appimage.cpp
   appinstall.cpp

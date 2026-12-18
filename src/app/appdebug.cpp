@@ -334,10 +334,6 @@ bool DebugFeature::live_key(const SDL_KeyboardEvent& k) {
     core_.term_drop_text();
     return true;
 }
-std::string DebugFeature::agent_json(std::string_view what) {
-    if (!ui_) return R"({"ok":true,"state":"idle","note":"no debug session"})";
-    return ui_->dbg.agent_json(what);
-}
 void DebugFeature::probe_here() {
     const Editor& ed = core_.front_doc()->ed;
     std::string e;

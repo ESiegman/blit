@@ -224,7 +224,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hls.cpp, hls.hpp`: Vitis HLS (C/C++ to RTL)
 - `htmldoc.cpp, htmldoc.hpp`: The HTML reader: a documentation page's HTML (cppreference's, Sphinx's, Doxygen's, a man page's on man7.org, a notebook's text/html) parsed with lexbor (thir...
 - `hungstacks.cpp, hungstacks.hpp`: A paused program's threads, grouped as Visual Studio's Parallel Stacks does (the threads that share the outer part of their stacks in one box, which splits w...
-- `ideserver.cpp, ideserver.hpp`: Claude Code's IDE integration, blit's side of the wire
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
@@ -251,7 +250,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
 - `matlabui.hpp`: The MATLAB blit keeps running (appmatlab.cpp) and what blit shows of it (appmatlabui.cpp: the command window, the workspace, the path, figures)
-- `mcpstdio.cpp`: `blit --mcp`: an MCP server on stdin and stdout (MCP's stdio transport: a JSON-RPC message a line), for an agent (Claude Code: `claude mcp add blit -- blit -...
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `memchart.cpp, memchart.hpp`: rocprof-compute's memory chart (report block 3), drawn from its layout
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
@@ -363,7 +361,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavetile.cpp, wavetile.hpp`: The wave tab's lanes as pictures (wavetabs.cpp places them as PictureDraws)
 - `waveview.cpp, waveview.hpp`: What the wave tab lists and how (wavetabs.cpp)
 - `wavevirtual.cpp, wavevirtual.hpp`: Virtual signals (WAL's, Klemmer and Große, ASP-DAC 2024)
-- `websocket.cpp, websocket.hpp`: The WebSocket protocol's server side, as far as blit needs it (RFC 6455)
 - `wokwi.cpp, wokwi.hpp`: Wokwi's simulator through wokwi-cli (its "CLI usage" page)
 - `workset.cpp, workset.hpp`: A working set per branch (after Mylyn's task context: Kersten and Murphy, FSE 2006)
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
@@ -450,7 +447,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
-- `appide.cpp`: Claude Code's IDE integration (ideserver.hpp has the wire and the lock file)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp): the store (picturestore.hpp) that reads image files and puts them on the GPU, and the image tabs it shows them in: a feature of its own, through AppCore.
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)

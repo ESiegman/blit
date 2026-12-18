@@ -8,7 +8,7 @@ takes a first project from install to a breakpoint.
 - [Installing blit](install.md): the installer, the Releases page, Homebrew, building from source, updates and signed releases, uninstalling, where blit keeps its files and its environment variables, Linux desktops.
 - [Editing and the window](editing.md): the start screen and sessions, Vim's modes, the window, tabs, splits, local history and undo, scrolling, looks, terminals.
 - [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, and the command line.
-- [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape, Claude Code and other agents.
+- [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.
 - [Git](git.md): the Git tab, diffs, history, merges, rebases and pull requests.
 - [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.

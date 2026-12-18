@@ -1486,30 +1486,6 @@ private:
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
-    // Claude Code's IDE integration (appide.cpp, ideserver.hpp): a
-    // WebSocket server on 127.0.0.1 and its lock file, which `claude` in a
-    // terminal of blit's connects to (on another machine through blit's
-    // agent there, the port reached back here); its tools answered from the
-    // editor (the files open, the selection, the problems, a proposed
-    // change shown as a diff that a accepts and r rejects).
-    struct IdeUi;
-    std::shared_ptr<IdeUi> ide_;
-    void ide_start();
-    void ide_stop();
-    void ide_take();
-    void ide_tick();
-    bool ide_key(const SDL_KeyboardEvent& k);
-    void ide_decide(bool accept);  // the proposed change in front (or the latest) accepted or rejected
-    void ide_mention();            // the selection, or the cursor's line, sent to Claude Code as an @-mention
-    void ide_show();               // where it listens and who is connected, said
-    void ide_term_env(const std::string& dir, std::vector<std::string>* env);  // CLAUDE_CODE_SSE_PORT and ENABLE_IDE_INTEGRATION for a shell there
-    std::string problems_json(const std::string& host, const std::string& only);  // every file's problems as getDiagnostics gives them
-    std::string ide_dump();  // (the tests: the port, the clients, the diffs open)
-    void ide_close_doc(u64 id);         // a tab closed by its id, wherever it is
-    bool pane_alive(const Pane* p) const;  // a split still there
-    // What an agent may read of the wave tab at its cursor or a time
-    // (appwave.cpp; the debugger's is DebugFeature::agent_json).
-    std::string wave_state_json(std::string_view at);
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)

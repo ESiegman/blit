@@ -128,15 +128,6 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // folder worked in; never a package's, a class's or private folder.)
         {"matlab-language-server", {"matlab-language-server", "--stdio"}, {"matlab"}, {"buildfile.m", "*.prj", "startup.m", ".blit", ".git"}, "",
          R"({"MATLAB":{"telemetry":false}})", true, {}, {}, {}},
-        // Ghost text for every language (LSP 3.18's inlineCompletion):
-        // GitHub's Copilot server (npm's @github/copilot-language-server),
-        // beside each file's own server. Off unless lsp.inline_completion
-        // names it (or lsp.servers turns it on): it sends the code typed to
-        // GitHub. It signs in with the account another editor's Copilot
-        // signed in with (~/.config/github-copilot), or with "Sign in to
-        // GitHub Copilot".
-        {"copilot-language-server", {"copilot-language-server", "--stdio"}, {"*"}, {".git"},
-         R"({"editorInfo":{"name":"blit","version":"1"},"editorPluginInfo":{"name":"blit","version":"1"}})", "", false, {}, {"inline"}, {}},
     };
     return list;
 }
@@ -221,7 +212,7 @@ std::string json_with_paths(const std::string& text, const std::vector<std::pair
 }
 }  // namespace
 
-std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings, std::string_view inline_server) {
+std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings) {
     std::vector<LspServer> list;
     const std::vector<LspServer>& builtin = builtin_lsp_servers();
     for (LspServer s : from_settings) {
@@ -243,11 +234,6 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
         const bool named = std::any_of(from_settings.begin(), from_settings.end(), [&](const LspServer& s) { return s.name == b.name; });
         if (!named) list.push_back(b);
     }
-    // (The server lsp.inline_completion names, started whether or not its
-    // entry says so: copilot-language-server's is off until then.)
-    if (!inline_server.empty() && inline_server != "auto" && inline_server != "off" && inline_server != "on")
-        for (LspServer& s : list)
-            if (s.name == inline_server) s.enabled = true;
     return list;
 }
 
@@ -654,7 +640,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
-    kInCommand, kInShowDocument, kInShowMessage, kInRaw, kInInline,
+    kInCommand, kInShowDocument, kInShowMessage, kInRaw,
     kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
     kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
@@ -906,7 +892,6 @@ struct Caps {
     bool execute = false;
     std::vector<std::string> commands;  // (those it runs: executeCommandProvider)
     bool lens = false;
-    bool inline_completion = false;  // (inlineCompletionProvider: LSP 3.18's ghost text)
     bool links = false;  // (documentLinkProvider)
     bool implementation = false, type_definition = false, declaration = false, highlight = false, outline = false, symbols = false;
     bool calls = false, types = false;  // call and type hierarchies
@@ -947,7 +932,6 @@ struct In {
     std::vector<RawWatch> watches;
     std::vector<RawLens> lenses;
     std::vector<RawLink> links;
-    std::vector<std::pair<std::string, bool>> texts;  // (kInInline: each item's text, and whether it is a snippet; its range in ranges, l0 ~0 for none)
     std::string message;  // (a progress's: its title is in result_id, how far in percent in version)
 };
 
@@ -1471,7 +1455,7 @@ struct Lsp::Conn::Worker {
                  R"("codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract",)"
                  R"("refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},)"
                  R"("isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]}},)"
-                 R"("inlayHint":{},"codeLens":{},"documentLink":{"tooltipSupport":true},"inlineCompletion":{},)"
+                 R"("inlayHint":{},"codeLens":{},"documentLink":{"tooltipSupport":true},)"
                  R"("semanticTokens":{"requests":{"full":{"delta":true}},"formats":["relative"],)"
                  R"("tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable",)"
                  R"("property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number",)"
@@ -1552,7 +1536,6 @@ struct Lsp::Conn::Worker {
         caps.links = truthy(sc["documentLinkProvider"]);
         link_resolve = sc["documentLinkProvider"]["resolveProvider"].boolean(false);
         caps.hints = truthy(sc["inlayHintProvider"]);
-        caps.inline_completion = truthy(sc["inlineCompletionProvider"]);
         const Value tp = sc["semanticTokensProvider"];
         caps.tokens = tp.is_object() && truthy(tp["full"]);
         caps.tokens_delta = tp["full"]["delta"].boolean(false);
@@ -2263,29 +2246,6 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
-    // textDocument/inlineCompletion's answer: an InlineCompletionList or
-    // an array of InlineCompletionItem (LSP 3.18), each an insertText (a
-    // string, or a StringValue snippet) and perhaps the range it replaces.
-    void on_inline(u32 id, Value result) {
-        In m;
-        m.kind = kInInline;
-        m.id = id;
-        const Value items = result.is_object() ? result["items"] : result;
-        for (Value it : items) {
-            const Value t = it["insertText"];
-            const bool snippet = t.is_object();
-            const std::string_view text = snippet ? t["value"].str() : t.str();
-            if (text.empty()) continue;
-            m.texts.push_back({std::string(text), snippet});
-            RawRange r;
-            if (it["range"].is_object()) r = range_of(it["range"]);
-            else r.l0 = ~0u;
-            m.ranges.push_back(r);
-            if (m.texts.size() >= 16) break;
-        }
-        c.push(std::move(m));
-    }
-
     void on_hints(u32 id, Value result, bool error) {
         In m;
         m.kind = kInHints;
@@ -2538,7 +2498,6 @@ struct Lsp::Conn::Worker {
                 break;
             }
             case kInHints: on_hints(n, result, v["error"].exists()); break;
-            case kInInline: on_inline(n, result); break;
             case kInTokens: on_tokens(n, result, w.about, w.against.get()); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
@@ -3813,10 +3772,6 @@ std::string Lsp::find_program(const std::string& name, const std::string& path_i
 #endif
 }
 
-bool lsp_for_language(const LspServer& s, std::string_view language) {
-    return std::ranges::find(s.languages, language) != s.languages.end() || std::ranges::find(s.languages, std::string_view("*")) != s.languages.end();
-}
-
 bool lsp_full_server(const LspServer& s) { return s.roles.empty() || std::ranges::find(s.roles, std::string_view("all")) != s.roles.end(); }
 
 bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role) {
@@ -3828,7 +3783,7 @@ const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_vi
     if (language.empty()) return nullptr;
     for (const bool full : {true, false})
         for (const LspServer& s : servers) {
-            if (!s.enabled || s.command.empty() || !lsp_for_language(s, language)) continue;
+            if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end()) continue;
             if (full && !lsp_full_server(s)) continue;
             std::string found = find_program(s.command[0], path);
             if (found.empty()) continue;
@@ -3843,7 +3798,8 @@ std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vec
     std::vector<std::pair<const LspServer*, std::string>> out;
     if (language.empty()) return out;
     for (const LspServer& s : servers) {
-        if (!s.enabled || s.command.empty() || s.name == own || lsp_full_server(s) || !lsp_for_language(s, language))
+        if (!s.enabled || s.command.empty() || s.name == own || lsp_full_server(s) ||
+            std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end())
             continue;
         if (std::ranges::any_of(out, [&](const auto& o) { return o.first->name == s.name; })) continue;
         std::string found = find_program(s.command[0], path);
@@ -4001,43 +3957,6 @@ void Lsp::did_save() {
     send(*d->server->conn, std::move(m));
     ++sent_;
     if (d->server->caps.workspace_pull) pull_workspace(d->server);
-}
-
-// Ghost text's server: the document in front's own, or one beside it, that
-// offers inlineCompletion; only the one named, where one is ("auto": any).
-Lsp::Document* Lsp::inline_target(std::string_view only) const {
-    if (!front_ || only == "off") return nullptr;
-    auto fits = [&](const Document* x) {
-        return x->opened && x->server->ready && x->server->caps.inline_completion && (only.empty() || only == "auto" || only == "on" || x->server->name == only);
-    };
-    if (fits(front_)) return front_;
-    for (const std::unique_ptr<Document>& x : docs_)
-        if (x->primary == front_ && fits(x.get())) return x.get();
-    return nullptr;
-}
-
-bool Lsp::can_inline(std::string_view only) const { return inline_target(only) != nullptr; }
-
-void Lsp::inline_complete(u64 offset, bool invoked, std::string_view only) {
-    Document* d = inline_target(only);
-    if (!d) return;
-    bool alive = false;  // (the server asked last may have gone since: its question is gone with it)
-    for (const std::unique_ptr<Server>& x : servers_) alive = alive || x.get() == inline_server_;
-    if (alive) cancel(inline_server_, &inline_id_);
-    inline_id_ = 0;
-    const u32 id = next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/inlineCompletion","params":{"textDocument":{"uri":)";
-    json::quote(m, d->uri);
-    m += R"(},"position":)";
-    d->position_json(m, offset);
-    m += invoked ? R"(,"context":{"triggerKind":1}}})" : R"(,"context":{"triggerKind":2}}})";  // (InlineCompletionTriggerKind: 1 Invoked, 2 Automatic)
-    send(*d->server->conn, std::move(m), id, kInInline);
-    ++sent_;
-    inline_id_ = id;
-    inline_server_ = d->server;
-    inline_key_ = d->key;
-    inline_version_ = d->version;
-    inline_at_ = offset;
 }
 
 void Lsp::cancel(Server* s, u32* latest) {
@@ -5572,31 +5491,6 @@ u32 Lsp::poll() {
                 ++d->hints_gen;
                 ++d->hints_given;
                 news |= kHints;
-                break;
-            }
-            case kInInline: {
-                if (m.id != inline_id_ || s != inline_server_) break;
-                inline_id_ = 0;
-                inline_items_.clear();
-                ++inline_serial_;
-                news |= kInline;
-                Document* d = nullptr;
-                for (const std::unique_ptr<Document>& x : docs_)
-                    if (x->server == s && x->key == inline_key_) d = x.get();
-                if (!d || d->version != inline_version_) break;  // (about a text that has changed since: none)
-                for (size_t i = 0; i < m.texts.size() && i < m.ranges.size(); ++i) {
-                    InlineItem it;
-                    it.text = std::move(m.texts[i].first);
-                    it.snippet = m.texts[i].second;
-                    const RawRange& r = m.ranges[i];
-                    if (r.l0 == ~0u) {
-                        it.start = it.end = inline_at_;
-                    } else {
-                        it.start = offset_at(*d->buf, r.l0, r.c0, s->caps.utf16);
-                        it.end = std::max(it.start, offset_at(*d->buf, r.l1, r.c1, s->caps.utf16));
-                    }
-                    inline_items_.push_back(std::move(it));
-                }
                 break;
             }
             case kInTokens: {

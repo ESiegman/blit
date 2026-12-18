@@ -138,7 +138,6 @@
 -- blit.opt.lsp.reference_counts = true      -- how many references each definition on show has, after its line
 -- blit.opt.lsp.code_lenses = true         -- the servers' code lenses (references, Run test, ...) after their lines
 -- blit.opt.lsp.code_actions_on_save = {}   -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }
--- blit.opt.lsp.inline_completion = "auto"  -- ghost text from a server that offers it, Tab takes it: "auto", false, or one server's name ("copilot-language-server")
 
 -- A server of your own, or changes to a built-in one (same name: only what
 -- is listed changes). `languages` are blit's names for file types, the ones
@@ -385,9 +384,6 @@
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
 -- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)
-
----------------------------------------------------------------- agents
--- blit.opt.agents.claude_code = "auto"  -- Claude Code's IDE integration (the open file, the selection, diffs to accept): "auto" (where Claude Code is installed), true, false
 
 -- Mappings, commands and events. For example:
 -- blit.map("i", "jk", "<Esc>")

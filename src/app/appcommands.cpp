@@ -1167,15 +1167,6 @@ void App::commands_create() {
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });
     own("Show the ports", {}, [this] { forwards().ports_open(); });
-    // Claude Code's IDE integration (appide.cpp) and ghost text (applsp.cpp).
-    own("Accept the change Claude Code proposed", {}, [this] { ide_decide(true); });
-    own("Reject the change Claude Code proposed", {}, [this] { ide_decide(false); });
-    own("Send the selection to Claude Code", {}, [this] { ide_mention(); });
-    own("Show Claude Code's connection", {}, [this] { ide_show(); });
-    own("Suggest a completion as ghost text", {}, [this] { lsp().ghost_ask(true); });
-    own("Accept the ghost text", {}, [this] { if (!lsp().ghost_accept()) notify("No ghost text to accept"); });
-    own("Show the next ghost text", {}, [this] { lsp().ghost_cycle(1); });
-    own("Show the previous ghost text", {}, [this] { lsp().ghost_cycle(-1); });
     // Two blits editing the same files (appshare.cpp).
     own("Share this session\xE2\x80\xA6", {}, [this] { sharing().pick(); });
     own("Join a shared session\xE2\x80\xA6", {}, [this] { sharing().join_pick(); });

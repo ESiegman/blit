@@ -2,8 +2,8 @@
 // The language servers' part of the editor (applsp.cpp): a server started
 // for each file with text one could have, and what it offers: completion
 // (with the open files' words and one's snippets where none completes, a
-// notebook's kernel's and the plugins'), the hover, signature help, ghost
-// text, squiggles and the cursor line's problems, inlay hints and the
+// notebook's kernel's and the plugins'), the hover, signature help,
+// squiggles and the cursor line's problems, inlay hints and the
 // servers' colours, the uses of the name at the cursor, go to definition
 // and back, references, implementations and the rest, the outline and the
 // project's symbols, call and type hierarchies, rename, formatting, code
@@ -91,17 +91,6 @@ public:
     void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
-    // Ghost text (LSP 3.18's textDocument/inlineCompletion):
-    // asked for as typing pauses, drawn dim after the cursor; Tab takes it,
-    // Alt+] and Alt+[ go through the others, Esc lets it go.
-    void ghost_ask(bool invoked);
-    bool ghost_key(const SDL_KeyboardEvent& k);
-    bool ghost_accept();
-    bool ghost_shown();
-    void ghost_cycle(int by);
-    void ghost_clear();
-    void ghost_layout(FrameDesc& fd);
-    std::string ghost_dump();  // (the tests: the suggestion on show, or "none")
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
     bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
