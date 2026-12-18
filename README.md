@@ -120,11 +120,7 @@ own, and terminals with Vim's motions over their history.
 colours, and Search in files across a whole tree
 ([Code](docs/code.md)). Git is built in: staging hunks or lines, history
 as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
-blit as Git's difftool and mergetool ([Git](docs/git.md)). Claude Code run
-in blit's terminal sees the open files, the selection and the problems,
-and its proposed changes open as diffs to accept or reject; `blit --mcp`
-lets an agent read the debugger, waves and timing too
-([Claude Code and other agents](docs/code.md#claude-code-and-other-agents)).
+blit as Git's difftool and mergetool ([Git](docs/git.md)).
 
 <img src="docs/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
