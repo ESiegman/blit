@@ -13,6 +13,9 @@
 #include <set>
 
 #include "app.hpp"
+#include "appvim.hpp"
+#include "applsp.hpp"
+#include "appgit.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
@@ -333,7 +336,7 @@ bool App::qf_ex(const VimRequest& q) {
             lines.push_back(std::string(static_cast<i64>(i) == qf_.at ? ">" : " ") + std::to_string(i + 1) + " " + path + ":" + std::to_string(h.line + 1) + ":" +
                             std::to_string(h.col + 1) + " " + what);
         }
-        vim_float("Quickfix: " + qf_.title, std::move(lines));
+        modal().float_box("Quickfix: " + qf_.title, std::move(lines));
         return true;
     }
     return false;
@@ -352,7 +355,7 @@ std::string App::qf_dump() const {
 // pickaxe; with regex, -G: a changed line matches): the commits, newest
 // first, in a list; one chosen opens with its diff.
 void App::git_pickaxe(bool regex) {
-    const std::string dir = git_folder();
+    const std::string dir = git().folder();
     if (!cfg_.git || dir.empty()) return notify(cfg_.git ? "Not in a git repository" : "git is off (git.enabled)", 1);
     std::string start;
     if (const Editor& ed = pane_->doc->ed; ed.has_selection() && ed.sel_max() - ed.sel_min() < 200) start = ed.buf.text(ed.sel_min(), ed.sel_max() - ed.sel_min());
@@ -385,7 +388,7 @@ void App::git_pickaxe(bool regex) {
                 if (rows.empty()) return a.notify(std::string("No commit ") + (regex ? "changed a line matching " : "added or removed ") + what);
                 a.find_choose_item(std::to_string(rows.size()) + (rows.size() == 1 ? " commit with " : " commits with ") + what, std::move(rows), [&a, hashes](int i) {
                     if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
-                    a.git_open_view({"show", "--stat", "--patch", "--no-ext-diff", hashes[static_cast<size_t>(i)]}, hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
+                    a.git().open_view({"show", "--stat", "--patch", "--no-ext-diff", hashes[static_cast<size_t>(i)]}, hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
                 });
             };
         });
@@ -396,7 +399,7 @@ void App::git_pickaxe(bool regex) {
 // the text (as it stands; small letters either case); the lines found in a
 // list, one chosen opened as the file was at that revision, read only.
 void App::git_grep_rev() {
-    const std::string dir = git_folder();
+    const std::string dir = git().folder();
     if (!cfg_.git || dir.empty()) return notify(cfg_.git ? "Not in a git repository" : "git is off (git.enabled)", 1);
     find_choose(kFindInput, "Search the files at the revision", "HEAD~1", [this, dir](const std::string& rev) {
         if (rev.empty()) return;
@@ -450,7 +453,7 @@ void App::git_grep_rev() {
                     a.find_choose_item(rev + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " line has " : " lines have ") + what, std::move(rows), [&a, hits, rev](int i) {
                         if (i < 0 || static_cast<size_t>(i) >= hits.size()) return;
                         const Hit& h = hits[static_cast<size_t>(i)];
-                        a.git_blame_open(rev, h.rel, h.line, false);
+                        a.git().blame_open(rev, h.rel, h.line, false);
                     });
                 };
             });
@@ -1061,7 +1064,7 @@ std::vector<std::string> App::related_files(const std::string& full, std::vector
     }
     // Its other half (a header's source, a source's header).
     if (cpp)
-        if (const std::string other = other_half(full); !other.empty()) add(other, "header or source");
+        if (const std::string other = lsp().other_half(full); !other.empty()) add(other, "header or source");
     // Bindings, from the index (made if it is not there: asked again once it is).
     if (bindings_ && bindings_->ready && (py || cpp)) {
         const std::string module = tested.empty() ? stem : tested;
@@ -1099,7 +1102,7 @@ void App::other_file_open() {
     const std::vector<std::string> files = related_files(full, &why);
     if (files.empty()) return notify("No test, header or binding file found for " + leaf_of(full));
     if (files.size() == 1) {
-        remember_place();
+        lsp().remember_place();
         open_path(files[0].c_str());
         return;
     }
@@ -1109,7 +1112,7 @@ void App::other_file_open() {
     for (size_t i = 0; i < files.size(); ++i) items.push_back(shown_path(files[i], root) + "  \xC2\xB7 " + why[i]);
     find_choose_item("Files that go with " + leaf_of(full), std::move(items), [this, files](int i) {
         if (i < 0 || static_cast<size_t>(i) >= files.size()) return;
-        remember_place();
+        lsp().remember_place();
         open_path(files[static_cast<size_t>(i)].c_str());
     });
 }

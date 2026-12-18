@@ -12,11 +12,11 @@
 #include <filesystem>
 #include <sstream>
 
-#include "app.hpp"
-#include "gitpanel.hpp"
-#include "scripthooks.hpp"
+#include "appremote.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "scripthooks.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -70,22 +70,22 @@ static std::vector<std::string> room_warnings(const std::string& host, std::stri
 // Looked at on a worker as the connection comes up (once for each time it
 // does), the project's folder there and home; said on the bottom line, as
 // a warning, only when something is low.
-void App::remote_room_check(const std::string& host) {
-    std::string root = build_root(), h, there;
+void RemoteFeature::room_check(const std::string& host) {
+    std::string root = core_.build_root(), h, there;
     if (!split_remote(root, &h, &there) || h != host) root = remote_prefix(host) + "/";
     const char* fake = SDL_getenv("BLIT_FAKE_DF");  // (the tests': what df says, as a file here)
     // (A thread of its own, not an errand: nothing waits for it, and what
     // else is asked of the machine as it connects is not held up by it.)
-    copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
+    core_.copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
         std::string df, quota;
         if (!fake_df.empty()) fs_read(fake_df, &df);
         else fs_run(root, "df -Pk . \"$HOME\" /tmp 2>/dev/null", &df, 15000);
         if (fake_df.empty()) fs_run(root, "command -v quota >/dev/null 2>&1 && quota -w 2>/dev/null", &quota, 15000);
         std::vector<std::string> said = room_warnings(host, df, quota);
         if (said.empty() || stop.stop_requested()) return;
-        main_.post([this, said = std::move(said)] {
+        core_.main_queue().post([this, said = std::move(said)] {
             for (const std::string& s : said) {
-                notify(s, 1);
+                core_.notify(s, 1);
                 room_said_.push_back(s);
             }
         });
@@ -98,16 +98,16 @@ void App::remote_room_check(const std::string& host) {
 // last ones again, at first slurm.salloc's), in a terminal on the project's
 // machine, its shell then started on the node given (srun --pty), where it
 // waits in the queue meanwhile; the allocation ends with that shell.
-void App::slurm_salloc() {
+void RemoteFeature::salloc() {
     static std::string last;
-    if (last.empty()) last = cfg_.slurm_salloc;
-    const std::string root = build_root();
+    if (last.empty()) last = core_.config().slurm_salloc;
+    const std::string root = core_.build_root();
     std::string host, there;
     const bool remote = split_remote(root, &host, &there);
-    find_choose(kFindInput, std::string("salloc options") + (remote ? " on " + host : std::string()), last, [this, root](const std::string& typed) {
+    core_.ask(std::string("salloc options") + (remote ? " on " + host : std::string()), last, [this, root](const std::string& typed) {
         last = typed;
         const std::string cmd = "salloc " + typed + " srun --pty \"${SHELL:-/bin/sh}\" -l";
-        term_open(root, cmd, "salloc");
+        core_.term_open(root, cmd, "salloc");
     });
 }
 
@@ -115,19 +115,19 @@ void App::slurm_salloc() {
 
 // A file or folder dropped from this machine onto the side panel's tree,
 // over a folder on another machine (or a file in it): copied there.
-bool App::remote_drop(const std::string& file, float x, float y) {
-    const std::string dir = panel_folder_at(x, y);
+bool RemoteFeature::drop(const std::string& file, float x, float y) {
+    const std::string dir = core_.panel_folder_at(x, y);
     if (dir.empty() || !is_remote(dir) || is_remote(file)) return false;
-    remote_upload(file, dir);
+    upload(file, dir);
     return true;
 }
 
 // A file here (or a folder, and all under it) copied into a folder on
 // another machine, on a thread; said when done, and the tree read again.
-void App::remote_upload(const std::string& from, const std::string& dir) {
+void RemoteFeature::upload(const std::string& from, const std::string& dir) {
     ++copies_;
-    notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
-    copy_thread([this, from, dir](std::stop_token stop) {
+    core_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
+    core_.copy_thread([this, from, dir](std::stop_token stop) {
         std::string why;
         size_t files = 0;
         bool ok = true;
@@ -160,20 +160,20 @@ void App::remote_upload(const std::string& from, const std::string& dir) {
 
 // "Download…": the file or folder there chosen in the tree (or the file in
 // front), copied into a folder here (Downloads, or as typed).
-void App::remote_download() {
+void RemoteFeature::download() {
     std::string from;
-    if (panel_has_keyboard()) from = panel_selected();
-    if (from.empty() || !is_remote(from)) from = pane_->doc->ed.path;
-    if (from.empty() || !is_remote(from)) return notify("Choose a file or folder on another machine in the tree, or open one");
+    from = core_.panel_chosen();
+    if (from.empty() || !is_remote(from)) from = core_.front_doc()->ed.path;
+    if (from.empty() || !is_remote(from)) return core_.notify("Choose a file or folder on another machine in the tree, or open one");
     const char* home = SDL_getenv("HOME");
     const std::string h = home && *home ? home : "/tmp";
     const std::string dest = fs_kind(h + "/Downloads") == 2 ? h + "/Downloads" : h;
-    find_choose(kFindInput, "Download " + name_of(from) + " into", dest, [this, from](const std::string& typed) {
+    core_.ask("Download " + name_of(from) + " into", dest, [this, from](const std::string& typed) {
         if (typed.empty()) return;
         std::string to = typed;
         if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
         ++copies_;
-        copy_thread([this, from, to](std::stop_token stop) {
+        core_.copy_thread([this, from, to](std::stop_token stop) {
             std::string why;
             size_t files = 0;
             bool ok = true;

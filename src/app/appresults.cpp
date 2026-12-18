@@ -15,6 +15,10 @@
 #include <memory>
 
 #include "app.hpp"
+#include "appterm.hpp"
+#include "appfind.hpp"
+#include "appfindbox.hpp"
+#include "applsp.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
@@ -111,10 +115,10 @@ void App::results_open(int kind) {
     ResultReplace rep;
     bool got = false;
     if (kind == 0) {
-        got = find_results(&hits, &what, &rep);
+        got = finding().results(&hits, &what, &rep);
         if (!got) return notify("Nothing found to show: search in files first");
     } else if (kind == 1 || kind == 2) {
-        got = lsp_results(kind, &hits, &what);
+        got = lsp().lsp_results(kind, &hits, &what);
         if (!got) return notify(kind == 1 ? "No references to show: find them first" : "No call hierarchy to show: show the calls to a function, or from it, first");
     } else {
         for (const BuildProblem& p : builds().build_problems()) {
@@ -145,7 +149,7 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     t->hits = std::move(hits);
     if (replace) t->can_replace = true, t->replace = *replace;
     u64& id = results_tabs_[title];
-    Doc* d = debug_tab(id, title.c_str());
+    Doc* d = view_tab(id, title.c_str());
     d->results = t;
     d->read_only = true;
     results_fill(*d, 0);
@@ -160,7 +164,7 @@ void App::results_show_edit(const std::string& title, std::vector<ResultHit> hit
     t->hits = std::move(hits);
     t->edit = std::move(edit);
     u64& id = results_tabs_[title];
-    Doc* d = debug_tab(id, title.c_str());
+    Doc* d = view_tab(id, title.c_str());
     d->results = t;
     d->read_only = true;
     results_fill(*d, 0);
@@ -271,7 +275,7 @@ void App::results_fill(Doc& d, i64 near_row) {
     for (size_t r = std::min<size_t>(static_cast<size_t>(std::max<i64>(near_row, 0)), t.rows.size()); r-- > 0 && to < 0;)
         if (t.rows[r].hit >= 0) to = static_cast<i64>(r);
     if (to < 0) to = 0;
-    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), to, t.rows[static_cast<size_t>(to)].prefix);
+    view_tab_fill(d, std::move(text), std::move(off), std::move(style), to, t.rows[static_cast<size_t>(to)].prefix);
 }
 
 // A results tab's keys: ] and [ to the next hit and the one before, Enter
@@ -300,9 +304,9 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
         if (t.rows[r].file >= 0 && t.rows[r].line == ~0u)  // a heading: its first hit
             while (r + 1 < t.rows.size() && t.rows[r].hit < 0) ++r;
         const ResultsTab::Row& at = t.rows[r];
-        if (at.file < 0 || at.line == ~0u) return term_drop_text_ = true;
+        if (at.file < 0 || at.line == ~0u) return terms().drop_text();
         const u32 col = at.hit >= 0 ? t.hits[static_cast<size_t>(at.hit)].col : 0;
-        remember_place();
+        lsp().remember_place();
         go_to_place(t.files[static_cast<size_t>(at.file)], at.line + 1, col + 1);
     } else if ((k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) && !shift) {
         i64 to = -1;
@@ -313,26 +317,26 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
             for (size_t r = std::min<size_t>(static_cast<size_t>(row), t.rows.size()); r-- > 0 && to < 0;)
                 if (t.rows[r].hit >= 0) to = static_cast<i64>(r);
         }
-        if (to < 0) return notify(k.key == SDLK_RIGHTBRACKET ? "No hit after this one" : "No hit before this one"), term_drop_text_ = true;
+        if (to < 0) return notify(k.key == SDLK_RIGHTBRACKET ? "No hit after this one" : "No hit before this one"), terms().drop_text();
         d->ed.move_to(d->ed.buf.line_start(static_cast<u64>(to)) + t.rows[static_cast<size_t>(to)].prefix, false);
         scroll_to_cursor();
     } else if (k.key == SDLK_D && !shift) {
         if (!pending) {
             t.pending_d = true;
-            return term_drop_text_ = true;
+            return terms().drop_text();
         }
-        if (row >= t.rows.size()) return term_drop_text_ = true;
+        if (row >= t.rows.size()) return terms().drop_text();
         const ResultsTab::Row& at = t.rows[static_cast<size_t>(row)];
-        if (at.file < 0) return term_drop_text_ = true;
+        if (at.file < 0) return terms().drop_text();
         const std::string& path = t.files[static_cast<size_t>(at.file)];
         const bool heading = at.line == ~0u;
-        if (!heading && at.hit < 0) return notify("No hit on this line"), term_drop_text_ = true;
+        if (!heading && at.hit < 0) return notify("No hit on this line"), terms().drop_text();
         std::erase_if(t.hits, [&](const ResultHit& h) { return h.path == path && (heading || h.line == at.line); });
         results_fill(*d, static_cast<i64>(row));
     } else {
         return false;
     }
-    term_drop_text_ = true;  // (the letter is not typed after it)
+    terms().drop_text();  // (the letter is not typed after it)
     dirty_ = true;
     return true;
 }
@@ -353,7 +357,7 @@ void App::results_replace() {
         }
         if (e.empty()) return notify("No edits left to make");
         std::string said;
-        lsp_apply(e, &said);
+        lsp().lsp_apply(e, &said);
         t.edit.reset();
         t.hits.clear();
         results_fill(*d, 0);

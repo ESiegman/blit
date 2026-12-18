@@ -19,6 +19,14 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appfind.hpp"
+#include "appplugins.hpp"
+#include "applsp.hpp"
+#include "appimage.hpp"
+#include "appgit.hpp"
+#include "appremote.hpp"
+#include "appprofile.hpp"
+#include "apppdf.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
@@ -555,7 +563,7 @@ void App::panel_toggle() {
     }
     s.open = !s.open;
     if (s.open && !s.rooted) panel_set_workdir(default_workdir());
-    if (!s.open) s.focus = false, context_close("tree");
+    if (!s.open) s.focus = false, plugins().context_close("tree");
     s.touch();
     pane_->cache_rev = ~0ull;
     scroll_to_cursor();  // the text area changed width
@@ -567,8 +575,8 @@ void App::panel_focus(bool on) {
     if (on && (!s.open || focus_mode_ != kFocusNone)) panel_toggle();
     if (s.focus == on) return;
     s.focus = on;
-    if (!on) s.input = Side::kNoInput, context_close("tree");
-    if (on) lsp_close(kPopAll);
+    if (!on) s.input = Side::kNoInput, plugins().context_close("tree");
+    if (on) lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
 }
@@ -582,7 +590,7 @@ bool App::panel_is_open() const { return side_ && side_->open; }
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
     std::vector<std::pair<u32, std::string>> out;
     for (u32 t = 0; t < kTabCount; ++t) out.emplace_back(t, std::string());
-    for (u32 i = 0, n = script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, script_panel_id(false, i));
+    for (u32 i = 0, n = plugins().script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, plugins().script_panel_id(false, i));
     return out;
 }
 
@@ -717,7 +725,7 @@ void App::lsp_go_problem(size_t i) {
     size_t at = 0;
     if (key && find_doc(key, &where, &at)) {
         if (pane_->doc->id != key) {
-            remember_place();
+            lsp().remember_place();
             focus_pane(where);
             tab_show(at);
         }
@@ -831,7 +839,7 @@ void App::panel_session_set(bool open, const std::string& tab, int cols) {
     if (tab.starts_with("plugin:")) s.tab = kTabScript, panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
     s.focus = false;
-    context_close("tree");
+    plugins().context_close("tree");
     if (open && !s.rooted) panel_set_workdir(default_workdir());
     s.open = open;  // (not panel_toggle(): the views stay where the session put them)
     if (s.tab == kTabGit) git_->refresh();
@@ -983,7 +991,7 @@ void App::watch_take() {
     }
     if (heard.dirs.empty() && heard.trees.empty()) return;
     const std::string cache = root + "/.cache";
-    const GitStatus* st = cfg_.git ? git_status_known() : nullptr;
+    const GitStatus* st = cfg_.git ? git().status_known() : nullptr;
     bool files = false, shown = false;
     // What a build writes, which git's status and the files open do not
     // care about: a folder .gitignore leaves out, or one builds write to
@@ -1053,7 +1061,7 @@ void App::watch_take() {
             shown = true;
         }
     }
-    lsp_files_heard(lsp_dirs, lsp_trees);
+    lsp().lsp_files_heard(lsp_dirs, lsp_trees);
     // (A database written in build/<preset>, a quiet folder, is looked for
     // too, without the files' look: open files read again, git's status.)
     if ((files || project_heard_ || watch_git_) && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
@@ -1075,11 +1083,11 @@ void App::watch_tick() {
         if (on(side_->tree.root())) panel_refresh();
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)
-                if (!d->read_only && on(d->ed.path)) remote_load(*d, true);  // (looked at on a thread, read again if it changed)
-        picture_recheck();
-        pdf_recheck();
+                if (!d->read_only && on(d->ed.path)) remote().load(*d, true);  // (looked at on a thread, read again if it changed)
+        images().recheck();
+        pdfs().recheck();
         wave_recheck();
-        if (cfg_.git && on(git_folder())) git_command("look", {});  // (a repository made there too)
+        if (cfg_.git && on(git().folder())) git().command("look", {});  // (a repository made there too)
         dirty_ = true;
     }
     if (!front_ && behind_due_ns_ && now_ns() >= behind_due_ns_) {
@@ -1103,7 +1111,7 @@ void App::reload_behind() {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (d->ed.path.empty() || d->read_only || d->gone || is_remote(d->ed.path) || d->ed.modified()) continue;
-            SDL_PathInfo info;  // (as reload_changed stamps them: appgit.cpp)
+            SDL_PathInfo info;  // (as reload_changed stamps them: appdesktop.cpp)
             const i64 stamp = SDL_GetPathInfo(d->ed.path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
             if (!stamp || stamp == d->disk_stamp) continue;
             d->disk_stamp = stamp;
@@ -1168,13 +1176,13 @@ void App::project_files_check(const std::string& saved) {
         project_sig_ = std::move(sig);
         build_changed();  // (its tasks and run configurations read again)
         testing().find();      // (its tests found again)
-        if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
+        if (cfg_.git && git_was != git_now) git().command("look", {});  // (a repository made there: git init in a terminal)
     }
     if (db != project_db_) {
         const bool appeared = project_db_.empty() && !db.empty();
         project_db_ = std::move(db);
         if (appeared) cdb_forget();  // (what said there was none is put away, and asked again)
-        if (appeared && cfg_.lsp) lsp_restart();  // (clangd given the commands it guessed without)
+        if (appeared && cfg_.lsp) lsp().lsp_restart();  // (clangd given the commands it guessed without)
     }
 }
 
@@ -1244,7 +1252,7 @@ std::string App::tree_marks_dump() {
             }
             if (!text.empty()) out += "[" + text + "]";
         }
-        if (const ScriptTreeDeco* d = script_tree_deco(path)) out += "{" + d->text + "}";
+        if (const ScriptTreeDeco* d = plugins().script_tree_deco(path)) out += "{" + d->text + "}";
     }
     return out;
 }
@@ -1258,8 +1266,8 @@ void App::panel_marks() {
     Side& s = *side_;
     const std::string& root = s.tree.root();
     const u64 diag = lsp_->problems_generation(), bprob = build_counts_.prob_gen;
-    if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
-    s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
+    if (s.marks_git == git().gen() && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == plugins().script_tree_gen()) return;
+    s.marks_git = git().gen(), s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = plugins().script_tree_gen();
     s.marks.clear();
     s.ignored.clear();
     s.touch();
@@ -1280,7 +1288,7 @@ void App::panel_marks() {
             if (rank > m.rank) m.rank = rank, m.dot_ink = ink;
         }
     };
-    if (const GitStatus* st = git_status_known()) {
+    if (const GitStatus* st = git().status_known()) {
         for (const GitEntry& e : st->entries) {
             const std::string p = in_tree(st->root + "/" + e.path);
             if (p.empty()) continue;
@@ -1586,7 +1594,7 @@ void App::panel_menu_do(u32 item) {
             break;
         case kMenuExtract: archives().extract_to(target); break;
         case kMenuSearch:  // (Search in files, in it alone; a file's own folder)
-            if (node && !node->archive) find_scope(kScopeFolder, node->dir ? target : parent_of(target));
+            if (node && !node->archive) finding().scope(kScopeFolder, node->dir ? target : parent_of(target));
             break;
         case kMenuReveal: reveal_in_file_manager(target); break;
         case kMenuParent: panel_set_workdir(parent_of(s.tree.root())); break;
@@ -1673,7 +1681,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
-    if (s.tab == kTabGit && git_panel_key(k)) return true;  // (first: Esc there may mean "not this message", and letters are the message's)
+    if (s.tab == kTabGit && git().panel_key(k)) return true;  // (first: Esc there may mean "not this message", and letters are the message's)
     if (k.key == SDLK_ESCAPE) {
         panel_focus(false);
         return true;
@@ -1724,12 +1732,12 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         }
     }
     if (s.tab == kTabGit) return !cmd;
-    if (s.tab == kTabProfile) return prof_panel_key(k) || !cmd;
+    if (s.tab == kTabProfile) return profiling().prof_panel_key(k) || !cmd;
     if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
     if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
-    if (s.tab == kTabScript) return script_panel_key(panel_script_id_, k) || !cmd;
+    if (s.tab == kTabScript) return plugins().script_panel_key(panel_script_id_, k) || !cmd;
 
     if (s.tab == kTabProblems) {
         // Up and Down go through the problems and the notes of those open;
@@ -1899,10 +1907,10 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
 bool App::panel_text(std::string_view text) {
     Side& s = *side_;
     if (!s.open || !s.focus) return false;
-    if (s.tab == kTabGit) return git_panel_text(text);
+    if (s.tab == kTabGit) return git().panel_text(text);
     if (s.tab == kTabScript) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
-        script_panel_text(panel_script_id_, text);
+        plugins().script_panel_text(panel_script_id_, text);
         return true;
     }
     if (s.input != Side::kNoInput && s.input_text.size() < 255) {
@@ -1910,7 +1918,7 @@ bool App::panel_text(std::string_view text) {
         s.touch();
         dirty_ = true;
     }
-    if (s.input == Side::kNoInput && s.tab == kTabFiles && !context_is("tree")) {
+    if (s.input == Side::kNoInput && s.tab == kTabFiles && !plugins().context_is("tree")) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
         panel_type_ahead(text);
     }
@@ -1978,7 +1986,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (b.button != SDL_BUTTON_LEFT && b.button != SDL_BUTTON_RIGHT) return true;
     s.focus = true;
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
     if (s.input != Side::kNoInput) {
@@ -1995,15 +2003,15 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         for (size_t t = 0; t < all.size() && t < s.tab_x.size(); ++t)
             if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = all[t].first, panel_script_id_ = all[t].second;
         if (s.tab == kTabGit) git_->refresh();
-        if (s.tab == kTabScript) script_panels_seen();
+        if (s.tab == kTabScript) plugins().script_panels_seen();
         return true;
     }
     if (s.tab == kTabGit) {
-        git_panel_click(row, col, b);
+        git().panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabProfile) {
-        prof_panel_click(row, col, b);
+        profiling().prof_panel_click(row, col, b);
         return true;
     }
     if (s.tab == kTabDebug) {
@@ -2023,7 +2031,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         return true;
     }
     if (s.tab == kTabScript) {
-        script_panel_click(panel_script_id_, row, col, b);
+        plugins().script_panel_click(panel_script_id_, row, col, b);
         return true;
     }
     if (s.tab == kTabProblems) {
@@ -2197,7 +2205,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         const float d = std::fabs(w.x) > std::fabs(w.y) ? w.x : -w.y;
         s.tab_scroll = std::clamp(s.tab_scroll + static_cast<int>(std::lround(d * 3)), 0, std::max(0, s.tabs_width - static_cast<int>(s.box.cols)));
     } else if (s.tab == kTabGit) {
-        git_panel_wheel(w.y);
+        git().panel_wheel(w.y);
     } else if (s.tab == kTabDebug) {
         dbg().debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
@@ -2244,10 +2252,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     const std::string made = s.tab == kTabDebug || s.tab == kTabProfile ? build_program() : std::string();
     const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
-                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
+                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git().gen()) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
                        (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
-                       (s.drawn_script != script_panels_gen());
+                       (s.drawn_script != plugins().script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
         s.drawn_tree = s.tree.generation();
@@ -2257,13 +2265,13 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_file = open_file;
         s.drawn_diag = lsp_->problems_generation();
         s.drawn_bprob = build_counts_.prob_gen;
-        s.drawn_git = git_gen_;
+        s.drawn_git = git().gen();
         s.drawn_prof = prof_gen_;
         s.drawn_debug = debug_gen_;
         s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
         s.drawn_tests = testing().shown_gen();
-        s.drawn_script = script_panels_gen();
+        s.drawn_script = plugins().script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
         Font& font = *font_;
@@ -2294,17 +2302,17 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         // at either end says there are more.
         const int room = static_cast<int>(cols);
         // (A plugin's tab whose id is gone: Files.)
-        if (s.tab == kTabScript && !script_panel_count(false)) s.tab = kTabFiles;
+        if (s.tab == kTabScript && !plugins().script_panel_count(false)) s.tab = kTabFiles;
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
         if (s.tab == kTabScript && std::ranges::find(all, std::pair<u32, std::string>{kTabScript, panel_script_id_}) == all.end()) s.tab = kTabFiles, panel_script_id_.clear();
         const u32 n_tabs = static_cast<u32>(all.size());
         u32 shown_tab = s.tab;
         for (u32 t = 0; t < n_tabs; ++t)
             if (all[t].first == s.tab && (s.tab != kTabScript || all[t].second == panel_script_id_)) shown_tab = t;
-        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : script_panel_title(all[t].second); };
+        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : plugins().script_panel_title(all[t].second); };
         // A plugin's tab shrunk: its icon if it is a character or two, else its first letter.
         auto tab_mark = [&](u32 t) {
-            const std::string icon = script_panel_icon(all[t].second);
+            const std::string icon = plugins().script_panel_icon(all[t].second);
             if (!icon.empty() && width_of(icon) <= 2 && ui_icon_named(icon) < 0) return icon;
             const std::string name = tab_name(t);
             return name.empty() ? std::string("?") : name.substr(0, 1);
@@ -2451,10 +2459,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     bool dim = false;
                     u32 marks_w = 0;
                     const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
-                    if (!s.marks.empty() || !s.ignored.empty() || script_tree_gen() > 1) {
+                    if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
                         const std::string path = s.tree.path_of(n);
                         for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
-                        deco = script_tree_deco(path);
+                        deco = plugins().script_tree_deco(path);
                         const auto it = s.marks.find(path);
                         if (it != s.marks.end() || (deco && !deco->text.empty())) {
                             std::string count, letter;
@@ -2496,9 +2504,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             if (tree_rows.empty() && s.input == Side::kNoInput && rows > kHeadRows)  // (or not read yet: another machine's may take a while)
                 put(box, font, kHeadRows, 0, fit_text(tree_word(s.tree), cols), ink::kMuted);
         } else if (s.tab == kTabGit) {
-            git_panel_draw(box, s.focus);
+            git().panel_draw(box, s.focus);
         } else if (s.tab == kTabProfile) {
-            prof_panel_draw(box, s.focus);
+            profiling().prof_panel_draw(box, s.focus);
         } else if (s.tab == kTabDebug) {
             dbg().debug_panel_draw(box, s.focus);
         } else if (s.tab == kTabBuild) {
@@ -2509,7 +2517,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             // (The cards are drawn in the UI face, over the panel: below.)
         } else if (s.tab == kTabScript) {
             std::vector<ScriptIcon> script_icons;
-            script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
+            plugins().script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
             for (const ScriptIcon& i : script_icons) icon_at(i.row, i.col, static_cast<UiIcon>(i.icon), Ink{i.ink, 0});
         } else {
             // The build's problems, each open run's under its heading, across
@@ -2746,13 +2754,13 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     for (u32 i = 0; i < kMenuCount; ++i)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     const FileTree::Node* node = s.tree.find(target);
-    std::vector<ContextItem> more = script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
+    std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
     if (!more.empty()) {
         items.push_back({});
         for (ContextItem& m : more) items.push_back(std::move(m));
     }
     s.touch();
-    context_open("tree", x, y, std::move(items));
+    plugins().context_open("tree", x, y, std::move(items));
 }
 
 // Notes what of the panel the mouse is over (px < 0: nothing): one of its
@@ -2761,7 +2769,7 @@ bool App::panel_hover(int px, int py) {
     Side& s = *side_;
     int row = -1, tab = -1;
     if (px >= 0) px -= panel_x0(), py -= panel_y0();
-    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !context_ && !s.resizing && font_) {
+    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !plugins().context_is({}) && !s.resizing && font_) {
         const Look l = look();
         const int cw = font_->cell_w(), ch = font_->cell_h();
         const int r = (py - l.pad_y) / ch, col = static_cast<int>(std::floor(static_cast<double>(px - l.edge) / cw));

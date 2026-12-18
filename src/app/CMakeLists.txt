@@ -39,6 +39,7 @@ add_executable(blit
   appdebug.cpp
   appdebugview.cpp
   appdesktop.cpp
+  appdesktopfeature.cpp
   appdevdocs.cpp
   appdiag.cpp
   appdired.cpp
@@ -98,6 +99,7 @@ add_executable(blit
   applintwaive.cpp
   applog.cpp
   applsp.cpp
+  appsource.cpp
   applua.cpp
   appmachine.cpp
   appmarkdown.cpp
@@ -166,6 +168,7 @@ add_executable(blit
   appstart.cpp
   appstatus.cpp
   appstudio.cpp
+  appchrome.cpp
   appsv.cpp
   appsyntaxdiff.cpp
   appsysview.cpp
@@ -174,6 +177,9 @@ add_executable(blit
   apptargets.cpp
   apptcl.cpp
   appterm.cpp
+  appterms.cpp
+  appfindfile.cpp
+  appvimfeature.cpp
   apptest.cpp
   apptex.cpp
   apptiming.cpp

@@ -22,10 +22,18 @@
 // stopped by the count hook, and a handler, timer or source that keeps
 // failing is turned off (script_strike). blit --clean runs no Lua at all.
 //
-// The functions scripts call are in src/editor/luaapi.cpp.
+// The functions scripts call are in src/editor/luaapi.cpp. Messages (as
+// blit.notify and blit itself send them) can be muted by kind.
+#include "appleader.hpp"
+#include "appdebug.hpp"
+#include "appplugins.hpp"
 #include "applibrary.hpp"
+#include "appremote.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
+#include "appdiag.hpp"
+#include "embcheck.hpp"
+#include "streamtab.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -59,12 +67,12 @@ namespace blit {
 // A Lua state, with the API in it; made the first time something needs one.
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR
 // (the drive suites' own, so that a plugin installed here maps no keys there).
-void App::ScriptUi::unref(int& r) {
+void ScriptUi::unref(int& r) {
     if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r);
     r = LUA_NOREF;
 }
 
-App::ScriptUi::~ScriptUi() {
+ScriptUi::~ScriptUi() {
     jobs.reset();
     if (L) {
         lua_sethook(L, nullptr, 0, 0);
@@ -145,7 +153,7 @@ bool App::script_ensure() {
     own("Reload", "Run init.lua and the plugins again from the start", [this](const std::string&) {
         if (script_) script_->reload = true;
     });
-    plugin_commands();
+    plugins().plugin_commands();
     return true;
 }
 
@@ -205,7 +213,7 @@ void App::script_run_dir(const std::string& dir) {
 // and its plugin/*.lua run. Once.
 void App::plugin_load(const std::string& name) {
     if (!script_ || !script_->L) return;
-    plugin_load_dir(name, plugins_dir(script_->data_dir) + "/" + name, false);
+    plugins().plugin_load_dir(name, plugins_dir(script_->data_dir) + "/" + name, false);
 }
 
 // After init.lua: plugin/ beside it, then every plugin.
@@ -427,7 +435,7 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     }
     const int rc = lua_pcall(L, nargs, nres, base);
     if (--s.depth == 0) {
-        slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
+        diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
         for (const u64 id : s.grouped)
@@ -463,7 +471,7 @@ bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std
     if (!owner.empty() && s.plugin(owner) && ++s.plugin_fails[owner] == kPluginMost) {
         notify("The plugin " + owner + " kept failing (" + std::to_string(kPluginMost) + " errors or timeouts): unloaded; :PlugReload " + owner + " runs it again",
                kError);
-        plugin_unload(owner);
+        plugins().plugin_unload(owner);
     }
     if (++fails < kInARow) return false;
     notify((owner.empty() ? std::string() : owner + ": ") + what + " failed " + std::to_string(kInARow) + " times in a row: turned off" +
@@ -751,7 +759,7 @@ void App::script_start() {
     script_plugins();
     s.starting = false;
     if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
-    remote_settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
+    remote().settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
     doc_library().sync();
 }
 
@@ -1443,11 +1451,11 @@ void App::typed_text(const char* text) {
         script_drop_text_ = false;
         return script_dropped(text);
     }
-    if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
-    if (leader_open() && leader_text(text)) return;  // the command menu, opened over anything (appleader.cpp)
+    if (plugins().context_text_take() || plugins().context_is({})) return;  // (a right click's menu took the key)
+    if (leader().open() && leader().text(text)) return;  // the command menu, opened over anything (appleader.cpp)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
-    if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
+    if (leader().text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
     if (start_text(text)) return;  // the start screen's keys (appstart.cpp)
     if (script_keys_ && script_text(text)) return;
@@ -1656,7 +1664,7 @@ void App::script_focus(bool gained) {
         script_restart();
         return;
     }
-    if (gained && plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
+    if (gained && plugins().plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
     script_event(gained ? kEvFocusGained : kEvFocusLost, pane_->doc->id);
 }
 
@@ -1668,8 +1676,8 @@ void App::script_saved(const std::string& path) {
             if (const std::string dir = path.substr(0, path.size() - std::strlen(f)); folder_trusted(dir)) folder_scripts_approve(dir);
     // A plugin's file: that plugin alone again, everything it made gone first.
     if (path.ends_with(".lua") && script_ && script_->L)
-        if (const std::string name = plugin_of_path(path); !name.empty()) {
-            plugin_reload(name);
+        if (const std::string name = plugins().plugin_of_path(path); !name.empty()) {
+            plugins().plugin_reload(name);
             return;
         }
     // A script of the settings' was saved: all of them run again.
@@ -2268,7 +2276,7 @@ void App::script_tick() {
         return;
     }
     if (s.depth == 0 && (!s.reload_wanted.empty() || !s.unload_wanted.empty())) {
-        plugin_pending();
+        plugins().plugin_pending();
         if (!script_ || !script_->L) return;
     }
     if (!s.L) {
@@ -2321,7 +2329,7 @@ void App::script_tick() {
     if (!script_ || !script_->L) return;
     script_tick_queue();
     if (!script_ || !script_->L) return;
-    if (!script_->panels.empty() && script_->depth == 0) script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
+    if (!script_->panels.empty() && script_->depth == 0) plugins().script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();
@@ -2909,7 +2917,7 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
     const u64 line = line_of_row(static_cast<u64>(y / ch));
     Doc& d = *pane_->doc;
-    if (!script_gutter(d, line) || debug_gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
+    if (!script_gutter(d, line) || debug().gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
     ScriptUi& s = *script_;
     auto it = s.marks.find(d.id);
     if (it == s.marks.end()) return false;
@@ -3101,6 +3109,169 @@ std::string App::toast_boxes_dump() {
                (t.held ? " held" : "");
     }
     return out;
+}
+
+// ---------------------------------------------------------------- muting messages by kind
+
+// A message's kind: its first line, numbers as #, a path (a word with a
+// slash in it) and a quoted word as ..., so that "Built in 3.2 s" and
+// "Built in 41 s" are one kind, as are two files' "x/y.c: saved".
+std::string App::notify_kind(const std::string& text) {
+    const std::string line = text.substr(0, text.find('\n'));
+    std::string out;
+    for (size_t i = 0; i < line.size() && out.size() < 100;) {
+        const char c = line[i];
+        if (c >= '0' && c <= '9') {
+            while (i < line.size() && ((line[i] >= '0' && line[i] <= '9') || ((line[i] == '.' || line[i] == ',') && i + 1 < line.size() && line[i + 1] >= '0' && line[i + 1] <= '9'))) ++i;
+            out += '#';
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            const size_t close = line.find(c, i + 1);
+            if (close != std::string::npos && close - i < 80) {
+                out += c, out += "...", out += c;
+                i = close + 1;
+                continue;
+            }
+        }
+        if (c != ' ') {
+            const size_t end = std::min(line.find(' ', i), line.size());
+            const std::string_view word(line.data() + i, end - i);
+            if (word.find('/') != std::string_view::npos && word.size() > 1) {
+                out += "...";
+                if (word.back() == ':' || word.back() == ',') out += word.back();
+                i = end;
+                continue;
+            }
+        }
+        out += c;
+        ++i;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+// Muted: its kind is one of notify.muted, or it starts with one of them
+// ("Git:" mutes every message that starts so).
+bool App::notify_muted(const std::string& text) const {
+    if (cfg_.notify_muted.empty()) return false;
+    const std::string kind = notify_kind(text);
+    for (const std::string& m : cfg_.notify_muted)
+        if (!m.empty() && (kind == m || text.starts_with(m))) return true;
+    return false;
+}
+
+// Kept in the settings (init.lua's notify.muted), as the settings screen keeps one.
+void App::notify_mute(const std::string& kind, bool mute) {
+    if (kind.empty()) return;
+    ConfigValue v;
+    v.kind = ConfigValue::kList;
+    v.list = cfg_.notify_muted;
+    std::erase(v.list, kind);
+    if (mute) v.list.push_back(kind);
+    settings_write("notify.muted", &v);
+    if (script_) std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return mute && !t.act && notify_kind(t.text) == kind; });
+    keep_message(mute ? "Muted messages like \"" + kind + "\" (they stay in the messages' history; Unmute messages\xE2\x80\xA6 brings them back)" : "Unmuted messages like \"" + kind + "\"");
+    dirty_ = true;
+}
+
+// The kinds of the messages kept, newest first, to mute one.
+void App::mute_choose() {
+    std::vector<std::string> kinds;
+    if (script_)
+        for (size_t i = script_->messages.size(); i-- > 0 && kinds.size() < 60;) {
+            const std::string k = notify_kind(script_->messages[i]);
+            if (!k.empty() && std::ranges::find(kinds, k) == kinds.end() && std::ranges::find(cfg_.notify_muted, k) == cfg_.notify_muted.end()) kinds.push_back(k);
+        }
+    if (kinds.empty()) return notify("No messages to mute yet");
+    find_choose_item("Mute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], true);
+    });
+}
+
+void App::unmute_choose() {
+    const std::vector<std::string> kinds = cfg_.notify_muted;
+    if (kinds.empty()) return notify("No kind of message is muted");
+    find_choose_item("Unmute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], false);
+    });
+}
+
+// A right click on a message: a menu to mute its kind (or see them all).
+bool App::toast_menu(const SDL_MouseButtonEvent& b) {
+    if (!script_ || b.button != SDL_BUTTON_RIGHT) return false;
+    const int x = static_cast<int>(b.x * density_), y = static_cast<int>(b.y * density_);
+    for (size_t i = script_->toasts.size(); i-- > 0;) {
+        const ScriptUi::Toast& t = script_->toasts[i];
+        if (t.w <= 0 || x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
+        const std::string kind = notify_kind(t.text);
+        std::vector<ContextItem> items;
+        items.push_back({"Mute messages like this", {}, [this, kind] { notify_mute(kind, true); }});
+        items.push_back({"Show the messages", {}, [this] { messages_show(); }});
+        plugins().context_open("toast", x, y, std::move(items));
+        return true;
+    }
+    return false;
+}
+
+// init.lua's serial decoders (blit.serial.decoder): their names; bytes
+// given to the one named (appemb.cpp), the frames it made of them (a list
+// of strings, or of tables of named values) and the bytes it used (all of
+// them, unless it said): 1, else 0 if it failed (said), -1 if there is
+// none of that name (its plugin gone).
+std::vector<std::string> App::script_serial_decoders() {
+    std::vector<std::string> out;
+    if (script_)
+        for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders) out.push_back(sd.name);
+    return out;
+}
+
+int App::script_serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) {
+    if (!script_) return -1;
+    int fn = LUA_NOREF;
+    for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders)
+        if (sd.name == name) fn = sd.fn;
+    if (fn == LUA_NOREF) return -1;
+    lua_State* L = script_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+    lua_pushlstring(L, bytes.data(), bytes.size());
+    const std::string what = "blit.serial.decoder(\"" + name + "\")";
+    if (!script_call(1, 2, what.c_str())) return 0;
+    if (lua_istable(L, -2)) {
+        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -2));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, -2, i);
+            FrameRow r;
+            r.ns = StreamTab::wall_ns();
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                r.fields.emplace_back("", std::string(script::str_at(L, -1)));
+            } else if (lua_istable(L, -1)) {
+                lua_pushnil(L);
+                while (lua_next(L, -2)) {
+                    if (lua_type(L, -2) == LUA_TSTRING) {
+                        const std::string k(script::str_at(L, -2));
+                        std::string v;
+                        if (lua_type(L, -1) == LUA_TBOOLEAN) v = lua_toboolean(L, -1) ? "true" : "false";
+                        else if (lua_type(L, -1) == LUA_TNUMBER || lua_type(L, -1) == LUA_TSTRING) {
+                            size_t len = 0;
+                            lua_pushvalue(L, -1);
+                            const char* p = lua_tolstring(L, -1, &len);
+                            v.assign(p ? p : "", len);
+                            lua_pop(L, 1);
+                        }
+                        r.fields.emplace_back(k, v);
+                    }
+                    lua_pop(L, 1);
+                }
+                std::ranges::sort(r.fields, [](const auto& a, const auto& b) { return a.first < b.first; });
+            }
+            lua_pop(L, 1);
+            if (!r.fields.empty()) rows->push_back(std::move(r));
+        }
+    }
+    *used = static_cast<i64>(lua_isinteger(L, -1) ? lua_tointeger(L, -1) : static_cast<lua_Integer>(bytes.size()));
+    lua_pop(L, 2);
+    return 1;
 }
 
 }  // namespace blit

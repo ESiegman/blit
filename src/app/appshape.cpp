@@ -8,6 +8,9 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "appfind.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
 #include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -415,8 +418,8 @@ bool App::crumbs_mouse_down(const SDL_MouseButtonEvent& b) {
             Doc& d = *pane_->doc;
             SyntaxStructure all;
             if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
-                lsp_close(kPopAll);
-                outline_show(tree_symbols(d, all), p.at);
+                lsp().lsp_close(LspFeature::kPopAll);
+                lsp().outline_show(lsp().tree_symbols(d, all), p.at);
             }
         } else {
             find_open(kFindNames, p.folder.empty() ? std::string() : p.folder + "/");
@@ -595,7 +598,7 @@ bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {
     if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) return false;
     const size_t row = static_cast<size_t>((py - s.y0) / text_ch());
     if (row >= s.lines.size()) return true;
-    remember_place();  // (Ctrl-O comes back from it)
+    lsp().remember_place();  // (Ctrl-O comes back from it)
     Editor& ed = pane_->doc->ed;
     const u64 start = ed.buf.line_start(s.lines[row]);
     u64 at = start;
@@ -960,7 +963,7 @@ void App::ruler_layout(const TextView& v) {
     if (!p.ruler) p.ruler = std::make_shared<Ruler>();
     Ruler& r = *p.ruler;
     const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
-    const std::vector<u64>* matches = find_file_matches(d.id);
+    const std::vector<u64>* matches = finding().file_matches(d.id);
     const u32 places = rows * 3;
     auto place_of = [&](u64 line) { return static_cast<u32>(std::min<u64>(places - 1, row_of_line(line) * places / total)); };
     // All but the cursor, made again when what they come from changes (an
@@ -996,7 +999,7 @@ void App::ruler_layout(const TextView& v) {
         if (diags)
             for (const Diagnostic& g : *diags)
                 if (g.severity <= 2) mark(b.line_of(std::min(g.start, b.size())), g.severity == 1 ? 5 : 3, kInkDiagnostic + g.severity - 1);
-        for (const u64 l : debug_break_lines(d)) mark(l, 4, kInkDiagnostic);
+        for (const u64 l : debug().break_lines(d)) mark(l, 4, kInkDiagnostic);
         r.cursor_at = ~0u;
     }
     // The cursor's over them.

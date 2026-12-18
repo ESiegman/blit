@@ -15,17 +15,19 @@
 #include <ctime>
 #include <format>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
 
 #include <unistd.h>
 
-#include "app.hpp"
+#include "appprofile.hpp"
 #include "apppython.hpp"
 #include "appcoz.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
+#include "doc.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -360,7 +362,7 @@ struct ProfView {
     std::vector<Word> words;
 };
 
-struct App::ProfUi {
+struct ProfileFeature::ProfUi {
     // What the next recording is of.
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's)
@@ -447,12 +449,12 @@ struct App::ProfUi {
     }
 };
 
-void App::prof_start() { profui_ = std::make_shared<ProfUi>(); }
+void ProfileFeature::prof_start() { profui_ = std::make_shared<ProfUi>(); }
 
 // A run configuration chosen: what it runs is what is recorded. One blit
 // chose by itself (`chosen` false: the folder's default, as its tasks are
 // read) leaves a program given by hand as it is.
-void App::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen) {
+void ProfileFeature::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen) {
     ProfUi& u = *profui_;
     if (u.given && !chosen) return;
     u.given = false;
@@ -461,18 +463,18 @@ void App::prof_take(const std::string& program, const std::string& args, const s
     u.args = args;
     u.cwd = cwd;
     u.env = env;
-    dirty_ = true;
+    core_.redraw();
 }
 
-void App::folder_left(const std::string& was, const std::string& now) {
-    dbg().debug_forget(was, now);
+void ProfileFeature::folder_left(const std::string& was, const std::string& now) {
+    core_.debug_forget(was, now);
     const ProfUi& u = *profui_;
     auto in = [](const std::string& p, const std::string& dir) { return !dir.empty() && (p == dir || p.starts_with(dir + "/")); };
     const std::string& p = u.program.empty() ? u.matlab : u.program;
     if ((in(p, was) || in(u.cwd, was)) && !in(p, now) && !in(u.cwd, now)) prof_take({}, {}, {}, {}, {});
 }
 
-std::string App::prof_target() const {
+std::string ProfileFeature::prof_target() const {
     const ProfUi& u = *profui_;
     auto last = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };  // (a file's name, a folder's)
     std::string out = last(u.program) + (u.args.empty() ? "" : " " + u.args) + " in " + last(u.cwd);
@@ -534,31 +536,31 @@ std::string unsanitized(const std::string& root, const std::string& program, boo
 
 // (None chosen: the program the folder's build made, if it has made one;
 // looked for each time, so that it is never another folder's.)
-std::string App::prof_program() {
+std::string ProfileFeature::prof_program() {
     const ProfUi& u = *profui_;
-    return !u.program.empty() || !u.matlab.empty() ? u.program : build_program();
+    return !u.program.empty() || !u.matlab.empty() ? u.program : core_.build_program();
 }
 
-void App::prof_record(bool built) {
+void ProfileFeature::prof_record(bool built) {
     ProfUi& u = *profui_;
     if (u.program.empty() && u.matlab.empty()) {  // (none chosen: the one the Debug tab has, with its arguments; else the program the folder's build made, if it has made one)
         std::string program, args, cwd;
-        debug_target(&program, &args, &cwd);
+        core_.debug_target(&program, &args, &cwd);
         if (!program.empty() && !program.starts_with("-m ")) u.program = program, u.args = args, u.cwd = cwd;
-        else u.program = build_program();
+        else u.program = core_.build_program();
     }
     std::string program = u.program;
     if (u.job || program.empty()) return;
-    if (!built) return builds().build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
+    if (!built) return core_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
     if (u.matlab.empty() && !u.given) {
         bool sanitized = false;
-        if (const std::string twin = unsanitized(build_root(), program, &sanitized); !twin.empty()) {
-            notify("Profiling " + twin.substr(build_root().size() + 1) + ": the optimized build, not the one with the sanitizers");
+        if (const std::string twin = unsanitized(core_.build_root(), program, &sanitized); !twin.empty()) {
+            core_.notify("Profiling " + twin.substr(core_.build_root().size() + 1) + ": the optimized build, not the one with the sanitizers");
             program = twin;
         } else if (sanitized) {
-            notify("This program is the build with AddressSanitizer: much of its time is the sanitizer's. A release build's program profiles truer (the Build type row, or a preset)", 1);
+            core_.notify("This program is the build with AddressSanitizer: much of its time is the sanitizer's. A release build's program profiles truer (the Build type row, or a preset)", 1);
         }
     }
     ProfileRequest r;
@@ -566,8 +568,8 @@ void App::prof_record(bool built) {
     // (None given: the project's folder, as a run there has it, not the
     // program's own: a console script's is .venv/bin, where relative
     // arguments are not.)
-    r.cwd = !u.cwd.empty() ? u.cwd : build_root();
-    r.env = project_env(u.cwd.empty() ? build_root() : u.cwd, 0).vars;  // (the project's, then the run configuration's over them)
+    r.cwd = !u.cwd.empty() ? u.cwd : core_.build_root();
+    r.env = project_env(u.cwd.empty() ? core_.build_root() : u.cwd, 0).vars;  // (the project's, then the run configuration's over them)
     r.env.insert(r.env.end(), u.env.begin(), u.env.end());
     r.frequency = u.frequency;
     r.dwarf = u.dwarf;
@@ -579,8 +581,8 @@ void App::prof_record(bool built) {
     }
     // (A Python program: its Python's profilers, with the project's Python.)
     if (python_program(program)) {
-        const std::string dir = !u.cwd.empty() ? u.cwd : !build_root().empty() ? build_root() : program.starts_with("-m ") ? build_root() : parent_of(program);
-        const std::optional<PyFound> py = python().known(dir);
+        const std::string dir = !u.cwd.empty() ? u.cwd : !core_.build_root().empty() ? core_.build_root() : program.starts_with("-m ") ? core_.build_root() : parent_of(program);
+        const std::optional<PyFound> py = core_.python_known(dir);
         r.python = py && !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
     }
@@ -589,7 +591,7 @@ void App::prof_record(bool built) {
         // results kept beside the project where it is on that machine.
         std::string host, there, kh, kthere;
         const bool remote = split_remote(program, &host, &there);
-        r.engines = script_gpu_engines(remote ? host : "here");
+        r.engines = core_.script_gpu_engines(remote ? host : "here");
         r.reader = read_profile_file;
         const std::string kept = prof_kept_folder();
         const bool kremote = split_remote(kept, &kh, &kthere);
@@ -619,38 +621,37 @@ void App::prof_record(bool built) {
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
 }
 
 // "Attach the profiler to a running program…": one of the user's processes
 // here, recorded from now until Stop Recording (or until it ends), its time,
 // memory or waiting as the Profile tab says (its time where that says
 // allocations or the GPU, which are recorded only from a program's start).
-void App::prof_attach_pick() {
-    if (profui_->job) return notify("A recording is under way: stop it first");
+void ProfileFeature::prof_attach_pick() {
+    if (profui_->job) return core_.notify("A recording is under way: stop it first");
     // (Listed on a worker: ps through a login shell, on the folder's machine.)
-    cpp_job([dir = default_workdir()](std::stop_token) -> std::function<void(App&)> {
+    core_.job([this, dir = core_.default_workdir()](std::stop_token) -> std::function<void()> {
         std::vector<std::pair<std::string, i64>> procs;
         const bool ok = user_processes(dir, &procs);
-        return [ok, procs = std::move(procs)](App& a) {
-            if (!ok) return a.notify("Cannot list the processes");
+        return [this, ok, procs = std::move(procs)] {
+            if (!ok) return core_.notify("Cannot list the processes");
             std::vector<std::string> items;
             for (const auto& [text, pid] : procs) items.push_back(text);
-            a.find_choose_item("Profile", std::move(items), [&a, procs](int i) {
+            core_.choose("Profile", std::move(items), [this, procs](int i) {
                 if (i < 0 || static_cast<size_t>(i) >= procs.size()) return;
                 const std::string& text = procs[static_cast<size_t>(i)].first;
-                a.prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
+                prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
             });
         };
     });
 }
 
-void App::prof_attach(i64 pid, const std::string& name) {
+void ProfileFeature::prof_attach(i64 pid, const std::string& name) {
     ProfUi& u = *profui_;
     if (u.job || pid <= 0) return;
-    if (!panel_px()) panel_toggle();
-    panel_show_profile();
+    core_.panel_show_profile();
     ProfileRequest r;
     r.program = name;
     r.pid = pid;
@@ -661,8 +662,8 @@ void App::prof_attach(i64 pid, const std::string& name) {
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
 }
 
 // "Count the Profile tab's program's events (perf stat)": the program run
@@ -672,27 +673,27 @@ void App::prof_attach(i64 pid, const std::string& name) {
 // tab): the function chosen in its list disassembled from its program (nm
 // says where it is, objdump disassembles it with its source lines), each
 // instruction with its share of what the function's own samples were on.
-void App::prof_insns() {
-    if (!pane_->doc->prof) return notify("Open a profile first: the function chosen in its list is the one shown");
-    const ProfView& v = *pane_->doc->prof;
+void ProfileFeature::prof_insns() {
+    if (!core_.front_doc()->prof) return core_.notify("Open a profile first: the function chosen in its list is the one shown");
+    const ProfView& v = *core_.front_doc()->prof;
     const Profile& whole = v.full ? *v.full : *v.orig;
     const u32 func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
-    if (func == ~0u || func >= whole.funcs.size()) return notify("Choose a function in the list first");
+    if (func == ~0u || func >= whole.funcs.size()) return core_.notify("Choose a function in the list first");
     const ProfileFunc& f = whole.funcs[func];
     const auto costs = whole.insns.find(func);
     if (costs == whole.insns.end() || costs->second.empty())
-        return notify(whole.insn_base.empty() ? "This profile has no instructions' places (perf's symoff, or xctrace's addresses, give them)" : "No samples were in " + f.name + "'s own code", 1);
-    if (!whole.host.empty()) return notify("A profile from another machine: its program is there", 1);
-    if (f.module.empty() || fs_kind(f.module) != 1) return notify("Cannot find " + f.name + "'s program, " + f.module, 1);
-    const std::string module = f.module, name = f.name, unit = whole.unit, dir = default_workdir();
+        return core_.notify(whole.insn_base.empty() ? "This profile has no instructions' places (perf's symoff, or xctrace's addresses, give them)" : "No samples were in " + f.name + "'s own code", 1);
+    if (!whole.host.empty()) return core_.notify("A profile from another machine: its program is there", 1);
+    if (f.module.empty() || fs_kind(f.module) != 1) return core_.notify("Cannot find " + f.name + "'s program, " + f.module, 1);
+    const std::string module = f.module, name = f.name, unit = whole.unit, dir = core_.default_workdir();
     const bool image = whole.insn_base == "image";
     std::map<u64, u64> by = costs->second;
-    notify("Disassembling " + name + "\xE2\x80\xA6");
-    cpp_job([=](std::stop_token) -> std::function<void(App&)> {
+    core_.notify("Disassembling " + name + "\xE2\x80\xA6");
+    core_.job([=, this](std::stop_token) -> std::function<void()> {
         std::string nm, why;
-        if (!fs_run(dir, "nm -n -C " + sh_word(module), &nm, 60000)) return [module](App& a) { a.notify("nm could not read " + module, 1); };
+        if (!fs_run(dir, "nm -n -C " + sh_word(module), &nm, 60000)) return [this, module] { core_.notify("nm could not read " + module, 1); };
         u64 start = 0, end = 0;
-        if (!nm_symbol(nm, name, &start, &end)) return [name](App& a) { a.notify("nm does not know " + name + " (a stripped program?)", 1); };
+        if (!nm_symbol(nm, name, &start, &end)) return [this, name] { core_.notify("nm does not know " + name + " (a stripped program?)", 1); };
         u64 text = 0;
         if (image) {
             std::string otool;
@@ -700,7 +701,7 @@ void App::prof_insns() {
         }
         std::string dis;
         const std::string cmd = std::format("objdump -d -l -C --no-show-raw-insn --start-address=0x{:x} --stop-address=0x{:x} ", start, end) + sh_word(module);
-        if (!fs_run(dir, cmd, &dis, 60000) || dis.empty()) return [](App& a) { a.notify("objdump could not disassemble it", 1); };
+        if (!fs_run(dir, cmd, &dis, 60000) || dis.empty()) return [this] { core_.notify("objdump could not disassemble it", 1); };
         u64 matched = 0, own = 0;
         for (const auto& [at, w] : by) own += w;
         const std::string body = annotate_insns(dis, by, image, text, unit, &matched);
@@ -711,19 +712,19 @@ void App::prof_insns() {
             if (c == '/' || c == ':' || c == ' ' || c == '<' || c == '>') c = '_';
         const std::string file = cache_dir() + "/instructions/" + safe + ".txt";
         std::string err;
-        if (!fs_mkdirs(parent_of(file), &err) || !fs_write(file, head + "\n\n" + body, &err)) return [err](App& a) { a.notify("Cannot write the instructions: " + err, 1); };
-        return [file](App& a) { a.open_path(file.c_str()); };
+        if (!fs_mkdirs(parent_of(file), &err) || !fs_write(file, head + "\n\n" + body, &err)) return [this, err] { core_.notify("Cannot write the instructions: " + err, 1); };
+        return [this, file] { core_.open_file(file.c_str()); };
     });
 }
 
-void App::prof_stat() {
+void ProfileFeature::prof_stat() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
-    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    if (program.empty()) return core_.notify("Choose what the Profile tab runs first");
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
-    if (!remote) return notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
+    if (!remote) return core_.notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
 #endif
     std::string cmd = "f=$(mktemp) && perf stat -j -o \"$f\" -- " + sh_word(there);
     // (The arguments as the Record row gives them: a shell's words.)
@@ -732,26 +733,26 @@ void App::prof_stat() {
     std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
-    notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
+    core_.notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
-    ++prof_gen_;
-    cpp_job([cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void(App&)> {
+    core_.profile_changed();
+    core_.job([this, cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void()> {
         std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out;
         fs_run(dir, cmd, &out, 600'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped counting " + name + "'s events"); };
+        if (measure_ended(*measuring)) return [this, name] { core_.notify("Stopped counting " + name + "'s events"); };
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
             const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + host) + ", or it counted nothing" : out.substr(0, out.find('\n'));
-            return [why](App& a) { a.notify("perf stat: " + why); };
+            return [this, why] { core_.notify("perf stat: " + why); };
         }
         const std::string folder = cache_dir() + "/perf-stat";
         std::string err;
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string path = folder + "/" + name + " perf stat.tsv";
-        if (!fs_write(path, tsv, &err)) return [err](App& a) { a.notify("perf stat: " + err); };
-        return [path](App& a) { a.table_open(path); };
+        if (!fs_write(path, tsv, &err)) return [this, err] { core_.notify("perf stat: " + err); };
+        return [this, path] { core_.open_table_file(path); };
     });
 }
 
@@ -759,14 +760,14 @@ void App::prof_stat() {
 // the program run once under `perf stat -M` with the CPU's own top-down
 // groups (AMD's PipelineL1 and PipelineL2 on Zen 4 and 5; Intel's
 // TopdownL1 and TopdownL2), its shares a tree in a tab (topdown.hpp).
-void App::prof_topdown() {
+void ProfileFeature::prof_topdown() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
-    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    if (program.empty()) return core_.notify("Choose what the Profile tab runs first");
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
-    if (!remote) return notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
+    if (!remote) return core_.notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
 #endif
     // (The groups this CPU's perf knows, AMD's first; none: said.)
     std::string cmd = "g=; l=$(perf list metricgroups 2>/dev/null); case \"$l\" in *PipelineL1*) g=PipelineL1,PipelineL2 ;; *TopdownL1*) g=TopdownL1,TopdownL2 ;; esac; "
@@ -776,22 +777,22 @@ void App::prof_topdown() {
     std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
-    notify("Running " + name + " under perf stat for its top-down breakdown\xE2\x80\xA6");
+    core_.notify("Running " + name + " under perf stat for its top-down breakdown\xE2\x80\xA6");
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
-    ++prof_gen_;
-    cpp_job([cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void(App&)> {
+    core_.profile_changed();
+    core_.job([this, cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void()> {
         std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out;
         fs_run(dir, cmd, &out, 600'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped the top-down breakdown of " + name); };
+        if (measure_ended(*measuring)) return [this, name] { core_.notify("Stopped the top-down breakdown of " + name); };
         const std::string where = host.empty() ? std::string("this machine") : host;
         if (out.find("blit: no top-down metrics") != std::string::npos)
-            return [where](App& a) { a.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
+            return [this, where] { core_.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
         const std::vector<TopdownShare> shares = topdown_read(out);
         if (shares.empty()) {
             const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed on " + where : out.substr(0, out.find('\n'));
-            return [why](App& a) { a.notify("Top-down: " + why, 1); };
+            return [this, why] { core_.notify("Top-down: " + why, 1); };
         }
         std::string groups;
         if (const size_t g = out.find("blit: groups "); g != std::string::npos) groups = out.substr(g + 13, out.find('\n', g) - g - 13);
@@ -806,10 +807,10 @@ void App::prof_topdown() {
         std::string err;
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string path = folder + "/" + name + " top-down.txt";
-        if (!fs_write(path, text, &err)) return [err](App& a) { a.notify("Top-down: " + err, 1); };
-        return [path, name, summary](App& a) {
-            a.open_path(path.c_str());
-            a.notify(name + ": " + summary);
+        if (!fs_write(path, text, &err)) return [this, err] { core_.notify("Top-down: " + err, 1); };
+        return [this, path, name, summary] {
+            core_.open_file(path.c_str());
+            core_.notify(name + ": " + summary);
         };
     });
 }
@@ -817,18 +818,18 @@ void App::prof_topdown() {
 // "Show the profile's OpenMP regions": the profile in front's parallel
 // regions, each thread's work and waiting in each (openmp.hpp), as text in
 // a tab of its own.
-void App::prof_openmp() {
+void ProfileFeature::prof_openmp() {
     // (The profile in front, else the one open last: not only from its tab.)
-    const Doc* pd = pane_->doc && pane_->doc->prof ? pane_->doc : nullptr;
+    const Doc* pd = core_.front_doc() && core_.front_doc()->prof ? core_.front_doc() : nullptr;
     if (!pd)
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (const std::shared_ptr<Doc>& d : p->docs)
-                if (d->prof && (!pd || d->id > pd->id)) pd = d.get();
-    if (!pd) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
+        core_.each_tab([&](Doc& d, bool) {
+            if (d.prof && (!pd || d.id > pd->id)) pd = &d;
+        });
+    if (!pd) return core_.notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
     const ProfView& v = *pd->prof;
     const Profile& whole = v.full ? *v.full : *v.orig;
     const OmpReport r = openmp_report(whole);
-    if (r.runtime.empty()) return notify("No OpenMP in this profile: no parallel region's function and no OpenMP runtime (built with -fopenmp?)", 1);
+    if (r.runtime.empty()) return core_.notify("No OpenMP in this profile: no parallel region's function and no OpenMP runtime (built with -fopenmp?)", 1);
     std::string text = openmp_text(r, whole);
     // (An atomic or a critical section the threads fight over is spent in
     // the region's own code, spinning in the CPU, so it counts as work: said
@@ -863,33 +864,33 @@ void App::prof_openmp() {
     for (char& c : name)
         if (c == ' ') c = '_';
     const std::string path = folder + "/" + (name.empty() ? std::string("profile") : name) + " OpenMP.txt";
-    if (!fs_write(path, text, &err)) return notify("OpenMP: " + err, 1);
+    if (!fs_write(path, text, &err)) return core_.notify("OpenMP: " + err, 1);
     const std::string summary = openmp_summary(r);
-    open_path(path.c_str());
-    notify(summary);
+    core_.open_file(path.c_str());
+    core_.notify(summary);
 }
 
 // "Show the CPU topology": the machine's packages, its groups of cores
 // that share a last-level cache, each core's threads and caches, its NUMA
 // nodes (topology.hpp), as text in a tab; with a CPU profile in front, the
 // machine it was recorded on, and where each of its threads ran.
-void App::cpu_topology() {
+void ProfileFeature::cpu_topology() {
     std::shared_ptr<Profile> prof;
-    if (pane_->doc->prof) {
-        const ProfView& v = *pane_->doc->prof;
+    if (core_.front_doc()->prof) {
+        const ProfView& v = *core_.front_doc()->prof;
         prof = std::make_shared<Profile>(v.full ? *v.full : *v.orig);
     }
-    std::string dir = prof ? (prof->host.empty() ? std::string() : "ssh://" + prof->host + "/") : default_workdir();
+    std::string dir = prof ? (prof->host.empty() ? std::string() : "ssh://" + prof->host + "/") : core_.default_workdir();
     if (dir.empty()) dir = "/";
     std::string host, rest;
     const std::string where = split_remote(dir, &host, &rest) ? host : std::string("this machine");
-    notify("Reading " + where + "'s CPUs\xE2\x80\xA6");
-    cpp_job([dir, where, prof](std::stop_token) -> std::function<void(App&)> {
+    core_.notify("Reading " + where + "'s CPUs\xE2\x80\xA6");
+    core_.job([this, dir, where, prof](std::stop_token) -> std::function<void()> {
         std::string out;
         fs_run(dir, topology_command(), &out, 30'000);
         Topology t;
         std::string why;
-        if (!topology_read(out, &t, &why)) return [why, where](App& a) { a.notify("CPU topology of " + where + ": " + why, 1); };
+        if (!topology_read(out, &t, &why)) return [this, why, where] { core_.notify("CPU topology of " + where + ": " + why, 1); };
         const std::string text = topology_text(t, prof.get()), summary = topology_summary(t);
         const std::string folder = cache_dir() + "/topology";
         std::string err;
@@ -898,15 +899,15 @@ void App::cpu_topology() {
         for (char& c : name)
             if (c == ' ' || c == '/') c = '_';
         const std::string path = folder + "/" + name + " CPUs.txt";
-        if (!fs_write(path, text, &err)) return [err](App& a) { a.notify("CPU topology: " + err, 1); };
-        return [path, summary, where](App& a) {
-            a.open_path(path.c_str());
-            a.notify(where + ": " + summary);
+        if (!fs_write(path, text, &err)) return [this, err] { core_.notify("CPU topology: " + err, 1); };
+        return [this, path, summary, where] {
+            core_.open_file(path.c_str());
+            core_.notify(where + ": " + summary);
         };
     });
 }
 
-void App::prof_stop() {
+void ProfileFeature::prof_stop() {
     if (profui_->job) profui_->job->stop();
     if (profui_->measuring) profui_->measuring->request_stop(), profui_->measuring = nullptr;  // (a measurement under way: ended)
 }
@@ -1023,14 +1024,14 @@ std::string unoptimised_build(const std::string& program) {
 
 // The folder profiles are kept in: those blit keeps for the folder being
 // worked in, or of the program's (none: nowhere to keep them).
-std::string App::prof_kept_folder() const {
-    const std::string* root = panel_root();
+std::string ProfileFeature::prof_kept_folder() const {
+    const std::string* root = core_.open_folder();
     const std::string dir = root ? *root : profui_->program.empty() ? std::string() : parent_of(profui_->program);
     return dir.empty() ? std::string() : project_state(dir, "profiles");
 }
 
 // The kept profiles' folder listed again (on a thread), if it is another one now.
-void App::prof_list_kept() {
+void ProfileFeature::prof_list_kept() {
     ProfUi& u = *profui_;
     const std::string folder = prof_kept_folder();
     std::shared_ptr<ProfUi::Kept> k = u.kept;
@@ -1061,7 +1062,7 @@ void App::prof_list_kept() {
 
 // Whether the program has HIP's code for the GPU in it, asked (on a
 // thread) when it is another program now.
-void App::prof_gpu_check() {
+void ProfileFeature::prof_gpu_check() {
     ProfUi& u = *profui_;
     std::shared_ptr<ProfUi::GpuCode> g = u.gpu_code;
     const std::string program = prof_program();
@@ -1090,7 +1091,7 @@ void App::prof_gpu_check() {
 }
 
 // A profile just made, kept beside the project (written on a thread).
-void App::prof_keep(const std::shared_ptr<Profile>& p) {
+void ProfileFeature::prof_keep(const std::shared_ptr<Profile>& p) {
     ProfUi& u = *profui_;
     const std::string folder = prof_kept_folder();
     if (folder.empty()) return;
@@ -1116,18 +1117,18 @@ void App::prof_keep(const std::shared_ptr<Profile>& p) {
 
 // "Open a profile…": a file (here, or another machine's) read as whichever
 // kind of profile it is (profread.hpp), in a tab of its own.
-void App::prof_open_pick() {
+void ProfileFeature::prof_open_pick() {
     // (The kept profiles' folder where there is one; else the project's.)
     std::string start = prof_kept_folder();
     if (!start.empty() && fs_kind(start) != 2) start = parent_of(parent_of(start));
-    find_choose(kFindOpen, "Open a profile", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    core_.ask_file("Open a profile", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) prof_open_kept(path);
     });
 }
 
 // A kept profile read (on a thread), and opened when it has been.
-void App::prof_open_kept(const std::string& path) {
-    if (path.ends_with(".coz") || path.ends_with("/profile.jsonl")) return coz().open(path);  // (a causal profile: Coz's)
+void ProfileFeature::prof_open_kept(const std::string& path) {
+    if (path.ends_with(".coz") || path.ends_with("/profile.jsonl")) return core_.coz_open(path);  // (a causal profile: Coz's)
     ProfUi& u = *profui_;
     for (size_t i = 0; i < u.done_files.size() && i < u.done.size(); ++i)
         if (u.done_files[i] == path) return prof_open(u.done[i]);  // (read already, or made here)
@@ -1155,10 +1156,10 @@ void App::prof_open_kept(const std::string& path) {
 
 // The recording has news: it has finished (its tab opens), or failed. And
 // so may the kept profiles: a file read (its tab opens), or one that failed.
-void App::prof_sync() {
+void ProfileFeature::prof_sync() {
     ProfUi& u = *profui_;
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
     {
         std::vector<std::pair<std::string, std::shared_ptr<Profile>>> read;
         std::string error;
@@ -1191,7 +1192,7 @@ void App::prof_sync() {
         if (u.error.find("lockKPerf") != std::string::npos || u.error.find("could not lock kperf") != std::string::npos)
             u.error = "Another Instruments or xctrace recording holds the CPU profiler (kperf): record again once it ends";
         u.job.reset();
-        tell(SDL_MESSAGEBOX_ERROR, ("Profiling failed: " + u.error).c_str());
+        core_.tell(2, "Profiling failed: " + u.error);
         return;
     }
     std::shared_ptr<Profile> p = u.job->result();
@@ -1199,7 +1200,7 @@ void App::prof_sync() {
     const std::string db = u.job->database();
     u.job.reset();
     if (!p) {
-        if (!db.empty()) table_open(db);  // (the GPU's counters: the analysis, as the Compute tab)
+        if (!db.empty()) core_.open_table_file(db);  // (the GPU's counters: the analysis, as the Compute tab)
         return;
     }
     if (held) {  // (allocations: what was still held at the end too, in a tab behind)
@@ -1217,12 +1218,12 @@ void App::prof_sync() {
     if (u.done.size() > 20) u.done.resize(20);
     u.done_files.resize(std::min(u.done_files.size(), u.done.size()));
     prof_open(p);
-    job_notify("Profile recorded", short_path(p->program), pane_->doc->id, u.job_started_ns);
+    core_.job_notify("Profile recorded", short_path(p->program), core_.front_doc()->id, u.job_started_ns);
 }
 
 // The graph and the list as they were in the stretch of time chosen (all
 // of it, with none chosen); the function chosen stays chosen.
-void App::prof_narrow(ProfView& v) {
+void ProfileFeature::prof_narrow(ProfView& v) {
     const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
     v.orig = v.t0 < 0 ? v.full : std::make_shared<Profile>(narrow_profile(*v.full, v.t0, v.t1));
     v.flipped = v.bottom_up ? std::make_shared<Profile>(invert_profile(*v.orig)) : nullptr;
@@ -1233,24 +1234,24 @@ void App::prof_narrow(ProfView& v) {
         if (v.order[k] == focus) v.sel = k;
     v.rel_of = ~0u;  // (counted again)
     v.key = 0;
-    dirty_ = true;
+    core_.redraw();
 }
 
 // The profile tab in front narrowed to a stretch of time (t0 < 0: all of it). For the tests.
-void App::prof_set_stretch(double t0, double t1) {
-    if (!pane_->doc->prof) return;
-    ProfView& v = *pane_->doc->prof;
+void ProfileFeature::prof_set_stretch(double t0, double t1) {
+    if (!core_.front_doc()->prof) return;
+    ProfView& v = *core_.front_doc()->prof;
     v.t0 = t0 < 0 ? -1 : t0, v.t1 = t0 < 0 ? -1 : t1;
     prof_narrow(v);
 }
 
 // A drag across the timeline let go of: that stretch, or (no more than a
 // click) all of it again.
-void App::prof_mouse_up() {
+void ProfileFeature::prof_mouse_up() {
     if (!profui_) return;
-    for (const std::unique_ptr<Pane>& pane : panes_) {
-        if (!pane->doc || !pane->doc->prof || !pane->doc->prof->tl_drag) continue;
-        ProfView& v = *pane->doc->prof;
+    for (Doc* d : core_.front_docs()) {
+        if (!d->prof || !d->prof->tl_drag) continue;
+        ProfView& v = *d->prof;
         v.tl_drag = false;
         if (v.tl_cols == 0 || v.t1 - v.t0 < v.tl_span / static_cast<double>(v.tl_cols)) v.t0 = v.t1 = -1;
         prof_narrow(v);
@@ -1260,8 +1261,8 @@ void App::prof_mouse_up() {
 // Two profiles compared in a tab of their own: the later's flame graph,
 // each frame coloured by how its share moved since the earlier, and each
 // function's share before and after.
-void App::prof_compare(std::shared_ptr<Profile> before, std::shared_ptr<Profile> after) {
-    Doc* d = add_doc(pane_->tab + 1);
+void ProfileFeature::prof_compare(std::shared_ptr<Profile> before, std::shared_ptr<Profile> after) {
+    Doc* d = core_.new_doc();
     d->title = "Compared: " + short_path(after->program) + " " + before->when + " \xE2\x86\x92 " + after->when;
     d->read_only = true;
     auto v = std::make_shared<ProfView>();
@@ -1273,18 +1274,18 @@ void App::prof_compare(std::shared_ptr<Profile> before, std::shared_ptr<Profile>
         for (u32 j = 0; j < v->order.size(); ++j)
             if (v->order[j] == v->diff->rows[0].func) v->sel = j;
     d->prof = v;
-    tab_show(pane_->tab + 1);
-    panel_focus(false);
-    ++prof_gen_;
-    dirty_ = true;
+    core_.show_doc(d->id);
+    core_.panel_focus(false);
+    core_.profile_changed();
+    core_.redraw();
 }
 
 // With a profile's tab in front: another of those made or opened, chosen,
 // as what it is compared with (the earlier).
-void App::prof_compare_pick() {
-    if (!profui_ || !pane_->doc->prof || pane_->doc->prof->diff) return notify("A profile's tab is what is compared");
+void ProfileFeature::prof_compare_pick() {
+    if (!profui_ || !core_.front_doc()->prof || core_.front_doc()->prof->diff) return core_.notify("A profile's tab is what is compared");
     ProfUi& u = *profui_;
-    const std::shared_ptr<Profile> after = pane_->doc->prof->orig;
+    const std::shared_ptr<Profile> after = core_.front_doc()->prof->orig;
     std::vector<std::shared_ptr<Profile>> others;
     std::vector<std::string> items;
     for (const std::shared_ptr<Profile>& p : u.done)
@@ -1292,15 +1293,15 @@ void App::prof_compare_pick() {
             others.push_back(p);
             items.push_back(kind_title(*p) + ": " + short_path(p->program) + " " + p->when + (p->args.empty() ? std::string() : "  " + p->args));
         }
-    if (others.empty()) return notify("No other profile to compare with (make one, or open one kept)");
-    find_choose_item("Compare with", std::move(items), [this, others, after](int i) {
+    if (others.empty()) return core_.notify("No other profile to compare with (make one, or open one kept)");
+    core_.choose("Compare with", std::move(items), [this, others, after](int i) {
         if (i >= 0 && static_cast<size_t>(i) < others.size()) prof_compare(others[static_cast<size_t>(i)], after);
     });
 }
 
 // A profile made elsewhere (read from a file, for the tests): among those
 // made, and in a tab.
-void App::prof_take_profile(std::shared_ptr<Profile> p) {
+void ProfileFeature::prof_take_profile(std::shared_ptr<Profile> p) {
     p->finish();
     ProfUi& u = *profui_;
     u.done.insert(u.done.begin(), p);
@@ -1309,44 +1310,45 @@ void App::prof_take_profile(std::shared_ptr<Profile> p) {
 
 // A profile in a tab of its own (the one it has already, if it has one).
 // Its times show in the code from now on.
-void App::prof_open(std::shared_ptr<Profile> p) {
+void ProfileFeature::prof_open(std::shared_ptr<Profile> p) {
     ProfUi& u = *profui_;
     u.shown = p;
     u.notes.clear();
     u.where.clear();
-    panel_focus(false);  // (the profile's tab, in front, has the keyboard: the panel's Profile tab had it to start the recording)
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        for (size_t i = 0; i < pane->docs.size(); ++i)
-            if (pane->docs[i]->prof && pane->docs[i]->prof->orig == p) {
-                focus_pane(pane.get());
-                tab_show(i);
-                return;
-            }
-    if (Pane* to = open_target(); to != pane_) focus_pane(to);  // (not in the terminals' split, its few rows)
-    Doc* d = add_doc(pane_->tab + 1);
+    core_.panel_focus(false);  // (the profile's tab, in front, has the keyboard: the panel's Profile tab had it to start the recording)
+    u64 have = 0;
+    core_.each_tab([&](Doc& d, bool) {
+        if (!have && d.prof && d.prof->orig == p) have = d.id;
+    });
+    if (have) {
+        core_.keys_back(core_.tab_split(have));
+        return core_.show_doc(have);
+    }
+    core_.keys_to_open_target();  // (not in the terminals' split, its few rows)
+    Doc* d = core_.new_doc();
     d->title = kind_title(*p) + ": " + short_path(p->program) + " " + p->when;
     d->read_only = true;
     auto v = std::make_shared<ProfView>();
     v->p = v->orig = v->full = p;
     prof_view_init(*v);
     d->prof = v;
-    tab_show(pane_->tab + 1);
-    ++prof_gen_;
-    dirty_ = true;
+    core_.show_doc(d->id);
+    core_.profile_changed();
+    core_.redraw();
 }
 
 // ---------------------------------------------------------------- the panel's tab
 
-void App::prof_panel_draw(TextBox& box, bool focused) {
+void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     ProfUi& u = *profui_;
-    Font& font = *font_;
+    Font& font = core_.font();
     const u32 cols = box.cols, rows = box.rows;
     u.rows.assign(rows, {});
     // Where it runs, and with what.
     std::string host, there;
     // (No program chosen yet: the project's machine, not this one's. A remote
     // project's tab said "xctrace, local" until a program was chosen.)
-    const std::string root_now = build_root();
+    const std::string root_now = core_.build_root();
     const bool remote = split_remote(u.program, &host, &there) || (u.program.empty() && split_remote(root_now, &host, &there));
     std::string tool;
     if (remote) {
@@ -1406,7 +1408,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         const u32 room = cols > 2 ? cols - 2 : 1;
         if (value.empty() && !made.empty()) {  // (none chosen: the build's, which Record takes)
             std::string m = made;
-            if (const std::string root = build_root(); !root.empty() && m.starts_with(root + "/")) m = m.substr(root.size() + 1);
+            if (const std::string root = core_.build_root(); !root.empty() && m.starts_with(root + "/")) m = m.substr(root.size() + 1);
             const u32 c = put(box, font, r + 1, 2, fit_text(m, room > width_of(note) + 1 ? room - width_of(note) - 1 : 1, true), ink::kText);
             if (c + 1 + width_of(note) <= cols) put(box, font, r + 1, c + 1, note, ink::kMuted);
         } else if (value.empty()) {
@@ -1418,8 +1420,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     };
     std::string made, debugged, debug_args, debug_cwd;
     if (u.program.empty() && u.matlab.empty()) {
-        debug_target(&debugged, &debug_args, &debug_cwd);
-        made = !debugged.empty() && !debugged.starts_with("-m ") ? debugged : build_program();
+        core_.debug_target(&debugged, &debug_args, &debug_cwd);
+        made = !debugged.empty() && !debugged.starts_with("-m ") ? debugged : core_.build_program();
     }
     field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram, made, made == debugged ? "\xC2\xB7 the Debug tab's" : "\xC2\xB7 the build's");
     field("Arguments", u.program.empty() && !made.empty() && made == debugged && u.args.empty() ? debug_args : u.args, "None", ProfUi::kArgs);  // (the Debug tab's, with its program)
@@ -1506,9 +1508,9 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     // The threads of the profile shown, when it has more than one: the graph of all, or of one.
     const ProfView* view = nullptr;
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        for (const std::shared_ptr<Doc>& d : pane->docs)
-            if (d->prof && d->prof->orig == u.shown) view = d->prof.get();
+    core_.each_tab([&](Doc& d, bool) {
+        if (d.prof && d.prof->orig == u.shown) view = d.prof.get();
+    });
     if (view && view->p->by_thread.size() > 1) {
         const Profile& p = *view->p;
         ++r;
@@ -1543,46 +1545,46 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
 }
 
 // What a row of the panel does.
-void App::prof_do(u32 row) {
+void ProfileFeature::prof_do(u32 row) {
     ProfUi& u = *profui_;
     if (row >= u.rows.size()) return;
     const ProfUi::Row it = u.rows[row];
     u.sel = row;
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
     switch (it.act) {
         case ProfUi::kProgram: {
             // The box that opens files, choosing a program (on another machine too: ssh://).
-            const std::string* root = panel_root();
+            const std::string* root = core_.open_folder();
             // (From the program shown: the one chosen, else the build's.)
             const std::string shown = prof_program();
-            std::string start = shown.empty() ? (root ? *root : default_workdir()) + "/" : shown;
+            std::string start = shown.empty() ? (root ? *root : core_.default_workdir()) + "/" : shown;
             if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
-            find_choose(kFindOpen, "Program", start, [this](const std::string& path) {
+            core_.ask_file("Program", start, [this](const std::string& path) {
                 ProfUi& v = *profui_;
                 v.program = path;
                 v.matlab.clear();
                 v.cwd.clear();
                 v.error.clear();
-                ++prof_gen_;
-                dirty_ = true;
+                core_.profile_changed();
+                core_.redraw();
             });
             break;
         }
         case ProfUi::kArgs:
-            find_choose(kFindInput, "Arguments", u.args, [this](const std::string& typed) {
+            core_.ask("Arguments", u.args, [this](const std::string& typed) {
                 profui_->args = typed;
-                ++prof_gen_;
-                dirty_ = true;
+                core_.profile_changed();
+                core_.redraw();
             });
             break;
         case ProfUi::kCwd: {
-            std::string start = u.cwd.empty() ? (u.program.empty() ? default_workdir() : parent_of(u.program)) + "/" : u.cwd + "/";
+            std::string start = u.cwd.empty() ? (u.program.empty() ? core_.default_workdir() : parent_of(u.program)) + "/" : u.cwd + "/";
             if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
-            find_choose(kFindFolder, "Working directory", start, [this](const std::string& dir) {
+            core_.ask_folder("Working directory", start, [this](const std::string& dir) {
                 profui_->cwd = dir;
-                ++prof_gen_;
-                dirty_ = true;
+                core_.profile_changed();
+                core_.redraw();
             });
             break;
         }
@@ -1601,19 +1603,19 @@ void App::prof_do(u32 row) {
             // cycle read one Enter at a time.)
             const int n = u.gpu_code->has == 1 ? 7 : 4;
             const std::string no_samples = u.gpu_code->no_samples;
-            find_choose_item("Record", kind_items(n, u.kind, no_samples), [this, n, no_samples](int k) {
+            core_.choose("Record", kind_items(n, u.kind, no_samples), [this, n, no_samples](int k) {
                 if (k < 0 || k >= n) return;
-                if (k == ProfileRequest::kGpuSamples && !no_samples.empty()) return notify("This GPU cannot sample its PCs: " + no_samples, 1);
+                if (k == ProfileRequest::kGpuSamples && !no_samples.empty()) return core_.notify("This GPU cannot sample its PCs: " + no_samples, 1);
                 if (profui_->kind != static_cast<ProfileRequest::Kind>(k)) profui_->error.clear();  // (the last kind's failure is not this one's)
                 profui_->kind = static_cast<ProfileRequest::Kind>(k);
-                dirty_ = true;
+                core_.redraw();
             });
-            find_set_rows(kind_items(n, u.kind, no_samples), static_cast<size_t>(u.kind));  // (the choice on the one chosen)
+            core_.find_set_rows(kind_items(n, u.kind, no_samples), static_cast<size_t>(u.kind));  // (the choice on the one chosen)
             break;
         }
         case ProfUi::kAnnotate:
             u.annotate = !u.annotate;
-            for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+            core_.views_stale();
             break;
         case ProfUi::kOpen:
             if (it.index < u.done.size()) prof_open(u.done[it.index]);
@@ -1633,21 +1635,21 @@ void App::prof_do(u32 row) {
             break;
         }
         case ProfUi::kThread:  // the graph of all the threads, or of one, in the tab of the profile shown
-            for (const std::unique_ptr<Pane>& pane : panes_)
-                for (const std::shared_ptr<Doc>& d : pane->docs)
-                    if (d->prof && d->prof->orig == u.shown) prof_thread(*d->prof, static_cast<int>(it.index) - 1);
+            core_.each_tab([&](Doc& d, bool) {
+                if (d.prof && d.prof->orig == u.shown) prof_thread(*d.prof, static_cast<int>(it.index) - 1);
+            });
             break;
         case ProfUi::kNone: break;
     }
 }
 
-void App::prof_panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
+void ProfileFeature::prof_panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
     (void)col;
     if (b.button != SDL_BUTTON_LEFT || row < 0) return;
     prof_do(static_cast<u32>(row));
 }
 
-bool App::prof_panel_key(const SDL_KeyboardEvent& k) {
+bool ProfileFeature::prof_panel_key(const SDL_KeyboardEvent& k) {
     ProfUi& u = *profui_;
     const u32 n = static_cast<u32>(u.rows.size());
     auto step = [&](int by) {  // to the next row that does something (a field is one stop)
@@ -1674,7 +1676,7 @@ bool App::prof_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_D:  // the Call stack row: frame pointers or DWARF (a profile whose stacks are cut short says to)
             if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
             u.dwarf = !u.dwarf;
-            notify(std::string("Call stacks by ") + (u.dwarf ? "DWARF (r records again)" : "frame pointers"));
+            core_.notify(std::string("Call stacks by ") + (u.dwarf ? "DWARF (r records again)" : "frame pointers"));
             break;
         case SDLK_R:
             if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
@@ -1683,8 +1685,8 @@ bool App::prof_panel_key(const SDL_KeyboardEvent& k) {
             break;
         default: return false;
     }
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
     return true;
 }
 
@@ -1694,7 +1696,7 @@ bool App::prof_panel_key(const SDL_KeyboardEvent& k) {
 // its functions by their own time in it.
 // The tree shown taken in: each node's depth, the roots (of all threads and
 // of each), the deepest; the functions in order.
-void App::prof_view_init(ProfView& v) {
+void ProfileFeature::prof_view_init(ProfView& v) {
     const Profile& p = *v.p;
     v.depth.assign(p.nodes.size(), 0);
     v.is_root.assign(p.nodes.size(), false);
@@ -1712,7 +1714,7 @@ void App::prof_view_init(ProfView& v) {
 
 // The graph turned over (bottom-up), or back; the thread and the function
 // chosen stay as they were.
-void App::prof_flip(ProfView& v) {
+void ProfileFeature::prof_flip(ProfView& v) {
     const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
     v.bottom_up = !v.bottom_up;
     if (v.bottom_up && !v.flipped) v.flipped = std::make_shared<Profile>(invert_profile(*v.orig));
@@ -1726,7 +1728,7 @@ void App::prof_flip(ProfView& v) {
 // The chosen function's callers and callees, with their weights: each place
 // it is in the top-down tree (under the thread shown) gives what called it
 // there and what it called, as much as they weighed there.
-void App::prof_relations(ProfView& v) {
+void ProfileFeature::prof_relations(ProfView& v) {
     const Profile& o = *v.orig;
     const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
     v.rel_of = focus;
@@ -1759,7 +1761,7 @@ void App::prof_relations(ProfView& v) {
     while (v.rel_sel < v.rel.size() && v.rel[v.rel_sel].kind == 0) ++v.rel_sel;
 }
 
-void App::prof_thread(ProfView& v, int i) {
+void ProfileFeature::prof_thread(ProfView& v, int i) {
     if (v.diff) i = -1;  // (a comparison is of all of it)
     const Profile& p = *v.p;
     const Profile& o = *v.orig;
@@ -1783,8 +1785,8 @@ void App::prof_thread(ProfView& v, int i) {
         std::ranges::sort(v.order, [&](u32 a, u32 b) { return v.self_w[a] != v.self_w[b] ? v.self_w[a] > v.self_w[b] : v.total_w[a] > v.total_w[b]; });
     }
     v.key = 0;
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
 }
 
 namespace {
@@ -1991,18 +1993,23 @@ void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, i
 // Draws the profile tabs in front in their panes: over the pane's text
 // area, a box with the heading, the flame graph and the list of
 // functions, and a box for each colour of frame on top of it.
-void App::prof_layout(FrameDesc& fd) {
+void ProfileFeature::prof_layout(FrameDesc& fd) {
     if (!profui_) return;
     ProfUi& u = *profui_;
-    Font& font = *font_;
+    const TabLooks tl = core_.tab_looks();
+    const Theme& theme = *tl.theme;
+    const float scale = tl.scale;
+    UiPaint* const ui = core_.painter();
+    Font& font = *tl.font;
     const int cw = font.cell_w(), ch = font.cell_h();
-    make_colours(theme_, u.tones);
-    make_diff_colours(theme_, u.diff_tones);
-    for (const std::unique_ptr<Pane>& pane : panes_) {
-        if (!pane->doc || !pane->doc->prof || fd.popup_count >= std::size(fd.popups)) continue;
-        ProfView& v = *pane->doc->prof;
+    make_colours(theme, u.tones);
+    make_diff_colours(theme, u.diff_tones);
+    for (const auto& [pane, doc] : core_.front_splits()) {
+        if (!doc->prof || fd.popup_count >= std::size(fd.popups)) continue;
+        ProfView& v = *doc->prof;
         const Profile& p = *v.p;
-        const int x = pane->x0, y = pane->text_y, w = pane->x1 - pane->x0, h = pane->y1 - pane->text_y;
+        const SplitBox sb = core_.split_box(pane);
+        const int x = sb.x0, y = sb.text_y, w = sb.x1 - sb.x0, h = sb.y1 - sb.text_y;
         if (w < cw * 20 || h < ch * 8) continue;
         const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
         v.x = x, v.y = y, v.cols = cols, v.rows = rows;
@@ -2015,7 +2022,7 @@ void App::prof_layout(FrameDesc& fd) {
         mix(cols), mix(rows), mix(font.generation()), mix(v.zoom), mix(static_cast<u64>(v.hover + 1)), mix(v.sel), mix(v.top), mix(v.shift), mix(static_cast<u64>(v.thread + 1));
         mix(v.bottom_up), mix(v.relations), mix(v.rel_sel), mix(v.rel_top), mix(v.rel_of), mix(v.dsel), mix(v.dtop);
         mix(std::bit_cast<u64>(v.t0)), mix(std::bit_cast<u64>(v.t1));
-        const bool paint = ui_ && ui_->ok();  // (the graph, the lanes and the bars drawn in pixels, over the cells: prof_paint)
+        const bool paint = ui && ui->ok();  // (the graph, the lanes and the bars drawn in pixels, over the cells: prof_paint)
         mix(paint);
         if (key != v.key) {
             v.key = key;
@@ -2396,7 +2403,7 @@ void App::prof_layout(FrameDesc& fd) {
 
         // One box over the pane's text area: the frames are its lit cells,
         // each in its tone, as rounded boxes.
-        const Look lk = look();
+        const Look lk = tl.look;
         Popup& q = fd.popups[fd.popup_count++];
         q = Popup{};
         q.x = x, q.y = y, q.w = w, q.h = h;
@@ -2404,20 +2411,20 @@ void App::prof_layout(FrameDesc& fd) {
         q.cols = v.box.cols, q.rows = v.box.rows;
         q.cells = v.box.cells.data();
         q.border_px = 0;
-        q.bg = theme_.bg;
+        q.bg = theme.bg;
         q.tones = v.diff ? &u.diff_tones[0][0] : &u.tones[0][0];
         q.pill = std::max(2.0f, lk.pill * 0.5f);
-        q.pill_dx = std::max(1.0f, std::round(scale_));
-        q.pill_dy = std::max(1.0f, std::round(scale_));
-        if (ui_ && ui_->ok()) {
+        q.pill_dx = std::max(1.0f, std::round(scale));
+        q.pill_dy = std::max(1.0f, std::round(scale));
+        if (ui && ui->ok()) {
             ProfPaint k;
-            std::copy(theme_.bg, theme_.bg + 4, k.bg);
-            std::copy(theme_.fg, theme_.fg + 4, k.fg);
-            std::copy(theme_.palette[kInkMuted], theme_.palette[kInkMuted] + 4, k.muted);
-            std::copy(theme_.palette[kInkAccent], theme_.palette[kInkAccent] + 4, k.accent);
-            k.dark = 0.299f * theme_.bg[0] + 0.587f * theme_.bg[1] + 0.114f * theme_.bg[2] < 0.5f;
-            const float label_pt = std::clamp(font.px() / std::max(scale_, 0.5f) * 0.86f, 9.5f, 15.0f);
-            paint_profile(*ui_, v, k, cw, ch, scale_, label_pt, fd.popup_count, x + w, y + h);
+            std::copy(theme.bg, theme.bg + 4, k.bg);
+            std::copy(theme.fg, theme.fg + 4, k.fg);
+            std::copy(theme.palette[kInkMuted], theme.palette[kInkMuted] + 4, k.muted);
+            std::copy(theme.palette[kInkAccent], theme.palette[kInkAccent] + 4, k.accent);
+            k.dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+            const float label_pt = std::clamp(font.px() / std::max(scale, 0.5f) * 0.86f, 9.5f, 15.0f);
+            paint_profile(*ui, v, k, cw, ch, scale, label_pt, fd.popup_count, x + w, y + h);
         }
     }
 }
@@ -2427,14 +2434,17 @@ namespace {
 // The profile tab in front of the pane under a point, and the cell the point is in.
 }  // namespace
 
-bool App::prof_hit(int px, int py, Pane** pane, u32* row, u32* col) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->prof) continue;
-        const ProfView& v = *p->doc->prof;
-        if (px < v.x || py < v.y || px >= p->x1 || py >= p->y1 || !v.cols) continue;
-        const int c = (px - v.x - v.pad_x) / font_->cell_w(), r = (py - v.y - v.pad_y) / font_->cell_h();
+bool ProfileFeature::prof_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col) {
+    for (const auto& [p, d] : core_.front_splits()) {
+        if (!d->prof) continue;
+        const ProfView& v = *d->prof;
+        const SplitBox sb = core_.split_box(p);
+        if (px < v.x || py < v.y || px >= sb.x1 || py >= sb.y1 || !v.cols) continue;
+        Font& font = core_.font();
+        const int c = (px - v.x - v.pad_x) / font.cell_w(), r = (py - v.y - v.pad_y) / font.cell_h();
         if (c < 0 || r < 0 || static_cast<u32>(c) >= v.cols || static_cast<u32>(r) >= v.rows) return false;
-        *pane = p.get();
+        *pane = p;
+        *doc = d;
         *row = static_cast<u32>(r);
         *col = static_cast<u32>(c);
         return true;
@@ -2442,32 +2452,34 @@ bool App::prof_hit(int px, int py, Pane** pane, u32* row, u32* col) {
     return false;
 }
 
-bool App::prof_mouse_motion(const SDL_MouseMotionEvent& m) {
+bool ProfileFeature::prof_mouse_motion(const SDL_MouseMotionEvent& m) {
     Pane* pane = nullptr;
+    Doc* doc = nullptr;
     u32 row = 0, col = 0;
     int hover = -1;
-    const bool over = prof_hit(static_cast<int>(m.x * density_), static_cast<int>(m.y * density_), &pane, &row, &col);
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->prof) continue;
-        ProfView& v = *p->doc->prof;
+    const float density = core_.density();
+    const bool over = prof_hit(static_cast<int>(m.x * density), static_cast<int>(m.y * density), &pane, &doc, &row, &col);
+    for (const auto& [p, d] : core_.front_splits()) {
+        if (!d->prof) continue;
+        ProfView& v = *d->prof;
         if (v.tl_drag) {  // (the stretch follows the mouse, anywhere across the tab)
-            const int cw = font_->cell_w();
-            const int cx = (static_cast<int>(m.x * density_) - v.x - v.pad_x) / std::max(1, cw);
+            const int cw = core_.font().cell_w();
+            const int cx = (static_cast<int>(m.x * density) - v.x - v.pad_x) / std::max(1, cw);
             const double t = v.time_at(static_cast<u32>(std::max(0, cx)));
             v.t0 = std::min(v.tl_anchor, t), v.t1 = std::max(v.tl_anchor, t);
             v.key = 0;
-            dirty_ = true;
+            core_.redraw();
             continue;
         }
         hover = -1;
-        if (over && pane == p.get()) {
-            const double fc = (m.x * density_ - v.x - v.pad_x) / std::max(1, font_->cell_w());  // (the column, and how far into it: frames are drawn at their exact widths)
+        if (over && pane == p) {
+            const double fc = (m.x * density - v.x - v.pad_x) / std::max(1, core_.font().cell_w());  // (the column, and how far into it: frames are drawn at their exact widths)
             for (const ProfView::Hit& h : v.hits)
                 if (h.row == row && fc >= h.x0 && fc < h.x1) hover = static_cast<int>(h.node);
         }
         if (v.hover != hover) {
             v.hover = hover;
-            dirty_ = true;
+            core_.redraw();
         }
     }
     return over;
@@ -2475,12 +2487,12 @@ bool App::prof_mouse_motion(const SDL_MouseMotionEvent& m) {
 
 // Opens a function's source at its first line with time on it, or at its
 // definition if that can be found above that line.
-void App::prof_go_to(const Profile& p, u32 func) {
+void ProfileFeature::prof_go_to(const Profile& p, u32 func) {
     const ProfileFunc& f = p.funcs[func];
     if (f.file.empty()) return;
-    remember_place();
-    if (!open_path(f.file.c_str())) return;
-    Doc& d = *pane_->doc;
+    core_.remember_place();
+    if (!core_.open_file(f.file.c_str())) return;
+    Doc& d = *core_.front_doc();
     const u64 line = f.line ? f.line - 1 : 0;
     if (d.loading) {  // (on its way from another machine)
         d.goto_line = line;
@@ -2490,19 +2502,20 @@ void App::prof_go_to(const Profile& p, u32 func) {
     }
     const u64 at = prof_definition(d, f);
     d.ed.move_to(d.ed.buf.line_start(std::min<u64>(at, d.ed.buf.line_count() - 1)), false);
-    scroll_to_cursor();
-    const double cell = text_ch();
-    pane_->target_y = std::clamp(static_cast<double>(at) * cell - (view_h() - cell) / 3, 0.0, std::max(max_scroll_y(), 0.0));
+    core_.cursor_shown();
+    core_.scroll_line_third(at);
 }
 
-bool App::prof_mouse_down(const SDL_MouseButtonEvent& b) {
+bool ProfileFeature::prof_mouse_down(const SDL_MouseButtonEvent& b) {
     Pane* pane = nullptr;
+    Doc* doc = nullptr;
     u32 row = 0, col = 0;
-    if (!prof_hit(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_), &pane, &row, &col)) return false;
-    focus_pane(pane);
-    ProfView& v = *pane->doc->prof;
+    const float density = core_.density();
+    if (!prof_hit(static_cast<int>(b.x * density), static_cast<int>(b.y * density), &pane, &doc, &row, &col)) return false;
+    core_.keys_back(pane);
+    ProfView& v = *doc->prof;
     const Profile& p = *v.p;
-    dirty_ = true;
+    core_.redraw();
     if (b.button != SDL_BUTTON_LEFT) return true;
     if (v.tl_rows && row >= v.tl_row && row < v.tl_row + v.tl_rows && col >= v.tl_col) {  // a stretch of the timeline, dragged out from here
         v.tl_drag = true;
@@ -2510,7 +2523,7 @@ bool App::prof_mouse_down(const SDL_MouseButtonEvent& b) {
         v.key = 0;
         return true;
     }
-    const double fc = (b.x * density_ - v.x - v.pad_x) / std::max(1, font_->cell_w());
+    const double fc = (b.x * density - v.x - v.pad_x) / std::max(1, core_.font().cell_w());
     for (const ProfView::Hit& h : v.hits)
         if (h.row == row && fc >= h.x0 && fc < h.x1) {
             // A frame: the graph zooms into it (or back out to it), and
@@ -2543,11 +2556,14 @@ bool App::prof_mouse_down(const SDL_MouseButtonEvent& b) {
     return true;
 }
 
-bool App::prof_wheel(const SDL_MouseWheelEvent& w) {
+bool ProfileFeature::prof_wheel(const SDL_MouseWheelEvent& w) {
     Pane* pane = nullptr;
+    Doc* doc = nullptr;
     u32 row = 0, col = 0;
-    if (!prof_hit(static_cast<int>(mouse_x_ * density_), static_cast<int>(mouse_y_ * density_), &pane, &row, &col)) return false;
-    ProfView& v = *pane->doc->prof;
+    float mx = 0, my = 0;
+    core_.mouse_at(&mx, &my);  // (in pixels)
+    if (!prof_hit(static_cast<int>(mx), static_cast<int>(my), &pane, &doc, &row, &col)) return false;
+    ProfView& v = *doc->prof;
     const int by = static_cast<int>(std::lround(w.y * 3));
     if (row < v.list_row) {  // over the graph: a deep one scrolls
         v.shift = static_cast<u32>(std::max(0, static_cast<int>(v.shift) + by));
@@ -2558,13 +2574,13 @@ bool App::prof_wheel(const SDL_MouseWheelEvent& w) {
         if (v.sel < v.top) v.sel = v.top;
         if (room > 0 && v.sel >= v.top + static_cast<u32>(room)) v.sel = v.top + static_cast<u32>(room) - 1;
     }
-    dirty_ = true;
+    core_.redraw();
     return true;
 }
 
-bool App::prof_key(const SDL_KeyboardEvent& k) {
-    if (!pane_->doc->prof || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    ProfView& v = *pane_->doc->prof;
+bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
+    if (!core_.front_doc()->prof || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    ProfView& v = *core_.front_doc()->prof;
     const Profile& p = *v.p;
     const u32 n = static_cast<u32>(v.order.size());
     if (v.diff) {  // compared: the list of changes
@@ -2595,12 +2611,12 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
                 break;
             default: return false;
         }
-        dirty_ = true;
+        core_.redraw();
         return true;
     }
     if (k.key == SDLK_B && !(k.mod & SDL_KMOD_SHIFT)) {  // the graph bottom-up, or top-down again
         prof_flip(v);
-        dirty_ = true;
+        core_.redraw();
         return true;
     }
     if (k.key == SDLK_I && !(k.mod & SDL_KMOD_SHIFT) && !v.diff) {  // the chosen function's instructions, with their costs
@@ -2611,7 +2627,7 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
         v.relations = !v.relations;
         if (v.relations) prof_relations(v);
         v.key = 0;
-        dirty_ = true;
+        core_.redraw();
         return true;
     }
     if (v.relations) {
@@ -2647,7 +2663,7 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
         }
         if (k.key != SDLK_SPACE) {
             v.key = 0;
-            dirty_ = true;
+            core_.redraw();
             return true;
         }
     }
@@ -2681,7 +2697,7 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
         }
         default: return false;
     }
-    dirty_ = true;
+    core_.redraw();
     return true;
 }
 
@@ -2690,7 +2706,7 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
 // The line (from 0) a function's definition starts on: looking up from
 // the first line with time on it for its name and a bracket after it;
 // that line itself if there is none.
-u64 App::prof_definition(const Doc& d, const ProfileFunc& f) const {
+u64 ProfileFeature::prof_definition(const Doc& d, const ProfileFunc& f) const {
     const u64 lines = d.ed.buf.line_count();
     const u64 first = std::min<u64>(f.line ? f.line - 1 : 0, lines ? lines - 1 : 0);
     const std::string name = bare_name(f.name);
@@ -2723,15 +2739,15 @@ u64 App::prof_definition(const Doc& d, const ProfileFunc& f) const {
 // after each function that took time, its share of it all and of its own;
 // after a line that took much, its share. (One note to a line: a language
 // server's or a script's goes first.)
-void App::prof_marks(FrameDesc& fd) {
+void ProfileFeature::prof_marks(FrameDesc& fd) {
     if (!profui_) return;
     ProfUi& u = *profui_;
     if (!u.annotate || !u.shown) return;
     const Profile& p = *u.shown;
-    Font& font = *font_;
+    Font& font = core_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->loading) continue;
         ProfUi::Where& at = u.where[d->id];
         if (!at.known || at.raw != d->ed.path) {
@@ -2825,17 +2841,18 @@ void App::prof_marks(FrameDesc& fd) {
     }
 }
 
-const Profile* App::prof_build_times() const {
-    for (const std::unique_ptr<Pane>& pane : panes_)
-        for (const std::shared_ptr<Doc>& d : pane->docs)
-            if (d->prof && d->prof->orig && d->prof->orig->kind == "build") return d->prof->orig.get();
-    return nullptr;
+const Profile* ProfileFeature::prof_build_times() const {
+    const Profile* found = nullptr;
+    core_.each_tab([&](Doc& d, bool) {
+        if (!found && d.prof && d.prof->orig && d.prof->orig->kind == "build") found = d.prof->orig.get();
+    });
+    return found;
 }
 
-void App::prof_show_func(u32 func) {
+void ProfileFeature::prof_show_func(u32 func) {
     if (!profui_ || !profui_->shown) return;
     prof_open(profui_->shown);
-    ProfView* v = pane_->doc->prof.get();
+    ProfView* v = core_.front_doc()->prof.get();
     if (!v) return;
     v->relations = false;
     for (u32 k = 0; k < v->order.size(); ++k)
@@ -2844,15 +2861,15 @@ void App::prof_show_func(u32 func) {
             if (v->sel < v->top || v->sel >= v->top + 8) v->top = v->sel > 2 ? v->sel - 2 : 0;
             break;
         }
-    ++prof_gen_;
-    dirty_ = true;
+    core_.profile_changed();
+    core_.redraw();
 }
 
-const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }
+const Profile* ProfileFeature::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }
 
 // ---------------------------------------------------------------- for the tests
 
-void App::prof_set(const std::string& what, const std::string& value) {
+void ProfileFeature::prof_set(const std::string& what, const std::string& value) {
     ProfUi& u = *profui_;
     if (what == "program") u.program = full_path(value), u.matlab.clear(), u.given = true;
     else if (what == "args") u.args = value, u.given = true;
@@ -2865,13 +2882,13 @@ void App::prof_set(const std::string& what, const std::string& value) {
         for (u8 k = 0; k <= ProfileRequest::kGpuCounters; ++k)
             if (value == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);
     }
-    ++prof_gen_;
+    core_.profile_changed();
 }
 
 // The kind to record, once whether the program has the GPU's code is known:
 // a HIP program's kernels (unless a kind was chosen), never the GPU's for
 // another program.
-void App::prof_kind_default() {
+void ProfileFeature::prof_kind_default() {
     ProfUi& u = *profui_;
     int gpu_code;
     {
@@ -2882,14 +2899,14 @@ void App::prof_kind_default() {
     if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
 }
 
-bool App::prof_gpu_known() const {
+bool ProfileFeature::prof_gpu_known() const {
     std::lock_guard lock(profui_->gpu_code->mu);
     return profui_->gpu_code->has >= 0 && profui_->gpu_code->samples_known;  // (and what its GPU cannot record, looked at)
 }
 
-std::string App::prof_kind_word() const { return kind_word(profui_->kind); }
+std::string ProfileFeature::prof_kind_word() const { return kind_word(profui_->kind); }
 
-bool App::prof_busy() const {
+bool ProfileFeature::prof_busy() const {
     if (!profui_) return false;
     std::lock_guard lock(profui_->kept->mu);
     return profui_->job || profui_->kept->busy > 0 || !profui_->kept->read.empty();
@@ -2897,25 +2914,25 @@ bool App::prof_busy() const {
 
 // What choosing a row of the Profile tab's sections does (profiles: those
 // made and kept, as listed; threads: from 1, All threads first), for the tests.
-bool App::prof_pick(const std::string& section, u32 n) {
+bool ProfileFeature::prof_pick(const std::string& section, u32 n) {
     ProfUi& u = *profui_;
     for (u32 i = 0, seen = 0; i < u.rows.size(); ++i) {
         const ProfUi::Act a = u.rows[i].act;
         const bool in = section == "threads" ? a == ProfUi::kThread : section == "kind" ? a == ProfUi::kKind : section == "profiles" && (a == ProfUi::kOpen || a == ProfUi::kOpenKept);
         if (in && ++seen == std::max(1u, n)) {
-            const bool was_open = find_open_;
+            const bool was_open = core_.find_open();
             const int was = u.kind;
             prof_do(i);
             // (The kind's list: the one after the chosen picked, as Down and
             // Return would.)
-            if (a == ProfUi::kKind && !was_open && find_open_) {
+            if (a == ProfUi::kKind && !was_open && core_.find_open()) {
                 int kinds = 0;
                 {
                     std::lock_guard lock(u.gpu_code->mu);
                     kinds = u.gpu_code->has == 1 ? 7 : 4;
                 }
-                find_set_rows(kind_items(kinds, was), static_cast<size_t>((was + 1) % kinds));
-                find_accept();
+                core_.find_set_rows(kind_items(kinds, was), static_cast<size_t>((was + 1) % kinds));
+                core_.find_accept();
             }
             return true;
         }
@@ -2923,17 +2940,17 @@ bool App::prof_pick(const std::string& section, u32 n) {
     return false;
 }
 
-void App::prof_toggle_labels() {
+void ProfileFeature::prof_toggle_labels() {
     profui_->annotate = !profui_->annotate;
-    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
-    ++prof_gen_;
-    dirty_ = true;
+    core_.views_stale();
+    core_.profile_changed();
+    core_.redraw();
 }
 
 // What the profiling shows, on one line: the recording's state, the
 // profile in front (its heaviest functions, alphabetically, and which of
 // them have their source), and the lines with times in the document in front.
-std::string App::prof_dump() {
+std::string ProfileFeature::prof_dump() {
     ProfUi& u = *profui_;
     std::string out;
     if (u.job) out += "recording; ";
@@ -2949,8 +2966,8 @@ std::string App::prof_dump() {
         out += ", over 10%:";
         for (const std::string& h : hot) out += " " + h;
     }
-    if (pane_->doc->prof) {
-        const ProfView& v = *pane_->doc->prof;
+    if (core_.front_doc()->prof) {
+        const ProfView& v = *core_.front_doc()->prof;
         out += "; tab: zoom " + (v.zoom != v.root ? std::string(short_name(v.p->funcs[v.p->nodes[v.zoom].func].name)) : v.root_name());
         if (v.thread >= 0 && !v.order.empty()) out += ", heaviest " + std::string(short_name(v.p->funcs[v.order[0]].name));
         if (v.heap_row) {  // (the memory lane: its points, and the most in use)
@@ -2985,7 +3002,7 @@ std::string App::prof_dump() {
             for (const ProfView::Rel& rx : v.rel)
                 out += rx.kind == 0 ? (rx.func == 1 ? " callers" : " | callees") : " " + std::string(short_name(v.p->funcs[rx.func].name)) + "=" + percent(rx.weight, v.whole);
         }
-    } else if (auto it = u.notes.find(pane_->doc->id); it != u.notes.end()) {
+    } else if (auto it = u.notes.find(core_.front_doc()->id); it != u.notes.end()) {
         out += "; times on lines";
         for (size_t k = 0; k < it->second.lines.size(); ++k) {
             out += " " + std::to_string(it->second.lines[k].first + 1) + it->second.kinds[k];
@@ -2996,15 +3013,15 @@ std::string App::prof_dump() {
 }
 
 // The flame graph's levels in view, of how many (the tab in front).
-std::string App::prof_levels() {
-    if (!pane_->doc->prof) return "no profile in front";
-    const ProfView& v = *pane_->doc->prof;
+std::string ProfileFeature::prof_levels() {
+    if (!core_.front_doc()->prof) return "no profile in front";
+    const ProfView& v = *core_.front_doc()->prof;
     return "levels " + std::to_string(v.shift + 1) + "-" + std::to_string(v.shift + std::min(v.flame_rows, v.levels)) + " of " + std::to_string(v.levels);
 }
 
-std::string App::prof_note(bool sum) {
-    if (sum) return pane_->doc->prof ? pane_->doc->prof->sum : std::string("no profile in front");
-    if (pane_->doc->prof) return pane_->doc->prof->p->note;
+std::string ProfileFeature::prof_note(bool sum) {
+    if (sum) return core_.front_doc()->prof ? core_.front_doc()->prof->sum : std::string("no profile in front");
+    if (core_.front_doc()->prof) return core_.front_doc()->prof->p->note;
     return profui_->shown ? profui_->shown->note : std::string();
 }
 
@@ -3012,14 +3029,14 @@ std::string App::prof_note(bool sum) {
 // program run five times under perf stat -a with the power PMU's energy
 // counters, the machine idle for as long after, a page of joules, and the
 // change from the last measurement of the same program.
-void App::prof_energy() {
+void ProfileFeature::prof_energy() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
-    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    if (program.empty()) return core_.notify("Choose what the Profile tab runs first");
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
-    if (!remote) return notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
+    if (!remote) return core_.notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
 #endif
     constexpr int kRuns = 5;
     const std::string cmd = rapl_script(sh_word(there), u.args, kRuns);
@@ -3027,15 +3044,15 @@ void App::prof_energy() {
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
     const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(program)) + ".json";
-    notify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
+    core_.notify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
-    ++prof_gen_;
-    cpp_job([cmd, dir, name, last, measuring](std::stop_token quit) -> std::function<void(App&)> {
+    core_.profile_changed();
+    core_.job([this, cmd, dir, name, last, measuring](std::stop_token quit) -> std::function<void()> {
         std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out, before_text, err;
         fs_run(dir, cmd, &out, 1'800'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped measuring " + name + "'s energy"); };
+        if (measure_ended(*measuring)) return [this, name] { core_.notify("Stopped measuring " + name + "'s energy"); };
         const RaplMeasure m = rapl_output(out);
         fs_read(last, &before_text, 1u << 20);
         const RaplRun before = rapl_perf_json(before_text);
@@ -3047,10 +3064,10 @@ void App::prof_energy() {
             if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
         }
         const std::string why = rapl_why(m);
-        return [md, name, why](App& a) {
-            a.unnotify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
-            a.docs_open("Energy: " + name, md);
-            if (!why.empty()) a.notify("Energy: " + why, 1);
+        return [this, md, name, why] {
+            core_.unnotify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
+            core_.open_page("Energy: " + name, md);
+            if (!why.empty()) core_.notify("Energy: " + why, 1);
         };
     });
 }

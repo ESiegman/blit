@@ -1,0 +1,126 @@
+#pragma once
+// The terminals (appterms.cpp; termtabs.hpp has what they show and are
+// asked): their tabs' engine made and lent the rest of blit (its Host); a
+// new shell's environment; the serial, stream and link tabs among them;
+// bytes sent, programs stopped, their process and device; their lines,
+// screens and marks read (the tests' too); the shell's prompts and a
+// command's output; a paste of several lines asked about; typing
+// broadcast; a link Cmd+clicked; a report read as problems; the lines as
+// a tab of text; keys and text to the one in front, and its predictive
+// echo's next frame. A feature of its own, through AppCore. (The
+// terminals' split along the bottom, where a terminal's tab goes, and the
+// mouse on them are App's: appterm.cpp.)
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <SDL3/SDL_events.h>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+class TermTabs;
+struct TermView;
+class StreamTab;
+
+class TermsFeature {
+public:
+    explicit TermsFeature(AppCore& core);
+    ~TermsFeature();
+    TermsFeature(const TermsFeature&) = delete;
+    TermsFeature& operator=(const TermsFeature&) = delete;
+
+    // The terminals' engine, made the first time; let go of (as blit ends,
+    // where App let go of it).
+    TermTabs& tabs();
+    void gone();
+
+    // What a new terminal's shell is given besides what its login shell
+    // sets: the project's environment, the CMake preset's, .env's, the run
+    // configuration's (each turned off by its setting).
+    std::vector<std::string> env(const std::string& dir);
+
+    // A serial monitor's, a board stream's, any stream's tab, as such;
+    // every serial and link tab, hidden ones too; a serial tab's line
+    // changes under way; every terminal tab and one by its id (the hidden
+    // split's too); the programs still running in them.
+    static std::shared_ptr<SerialTab> serial(const Doc& d);
+    static std::shared_ptr<LinkTab> link(const Doc& d);
+    static std::shared_ptr<StreamTab> stream(const Doc& d);
+    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> links();
+    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serials();
+    bool lines_busy();
+    std::vector<Doc*> all();
+    Doc* doc(u64 id);
+    size_t busy_count();
+
+    // Bytes to its program, as typed; its program's process here and its
+    // terminal's device (0, "": there, ended, or none); its program ended
+    // (hard: killed), its tab and text kept.
+    void send(const Doc& d, std::string_view bytes);
+    i64 pid(u64 doc);
+    std::string tty(u64 doc);
+    void stop(u64 doc, bool hard);
+
+    // Its stored lines (taken again if they changed); one of them brought
+    // into view; its screen as JSON members (the tests' driver).
+    bool lines(const Doc& d, TermLines* out);
+    void view_line(const Doc& d, u64 line);
+    std::string state_json(const Doc& d);
+
+    // The terminal in front: the prompt before or after (by), the last
+    // command's output selected; its lines as a tab of text; a report in
+    // what it printed (or the one given) read as a build's problems.
+    void prompt(int by);
+    void select_output();
+    void lines_tab();
+    void report_problems(u64 doc = 0);
+
+    // A paste of several lines into a shell, asked about first; typing
+    // broadcast (0: the one in front toggled, 1 every terminal, -1 none)
+    // and what is typed sent on to the others; Cmd+click on a link (OSC 8).
+    void paste_ask(u64 doc, const std::string& text);
+    void broadcast(int how);
+    void broadcast_to(const TermView& from, std::string_view bytes);
+    void open_uri(const std::string& uri, const std::string& dir);
+
+    // A key, text, to the terminal in front (true: it took them); a key it
+    // took as itself, whose text is not then typed; the wait until its
+    // predictive echo's guesses need a frame (-1: none), and one due then.
+    bool key(const SDL_KeyboardEvent& k);
+    bool text(const char* text);
+    bool drop_text() { return drop_text_ = true; }  // (true: as a key handler that took the key says)
+    void keep_text() { drop_text_ = false; }
+    bool guesses_due(u64 now) {  // (their frame come: true, once)
+        if (!guess_due_ns_ || now < guess_due_ns_) return false;
+        guess_due_ns_ = 0;
+        return true;
+    }
+    int guess_wait_ms() const;
+    void guess_due(u64 ns) { guess_due_ns_ = guess_due_ns_ ? std::min(guess_due_ns_, ns) : ns; }
+
+    // For the tests: the screen of the terminal in front, its dim rows,
+    // its marks; waits for text on it, on its last row, for a program in
+    // front of its shell; a Cmd+click on text in a terminal on show.
+    std::string dump();
+    std::string dim_dump();
+    std::string marks_dump();
+    bool wait(const std::string& text);
+    bool wait_last(const std::string& text);
+    bool wait_front(const std::string& text);
+    bool click_text(const std::string& text);
+
+private:
+    struct Host;
+    std::vector<TermView*> on_show();
+    AppCore& core_;
+    std::shared_ptr<Host> host_;
+    bool drop_text_ = false;
+    u64 guess_due_ns_ = 0;
+};
+
+}  // namespace blit

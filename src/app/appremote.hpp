@@ -1,0 +1,108 @@
+#pragma once
+// Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the
+// connections, remotefiles.hpp the threads that read, write and list files
+// there): their files in tabs, read and saved on threads, closing and
+// quitting waiting for saves; the connections followed, ssh's questions in
+// the box (answered from the keychain), the log, the agent stopped; each
+// machine's colour; the room left on a disk; Slurm's interactive
+// allocation; copies, uploads and downloads: a feature of its own, through
+// AppCore.
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "appcore.hpp"
+#include "remotefiles.hpp"
+
+namespace blit {
+
+struct RemoteEntry;
+
+class RemoteFeature {
+public:
+    explicit RemoteFeature(AppCore& core) : core_(core) {}
+    void start();
+    void gone();  // (the files' threads and the connections let go: as blit goes, before the documents)
+    void sync();  // (Wake::kRemote)
+    bool busy() const;  // files on their way, or copies
+    void reconnect();
+    void log();
+    std::string log_text() const;
+    void settings();  // the agent's times and the host table, from the settings, for the connections
+    void stop_agent();  // the agent on the front tab's machine stopped, with all it runs (asked first)
+    void keep_working(bool keep);  // (quitting) what the agents there keep working, kept running or ended
+    // A question ssh asks while connecting (remote.hpp), in the box; what
+    // its answer is kept by in the keychain; the programs' questions kept
+    // there from the box (and one kept there, or taken out).
+    void asks();
+    static std::string ask_key(bool program, const std::string& host, const std::string& prompt);
+    const std::set<std::string>& asks_kept();
+    void ask_kept(const std::string& key, bool kept);
+    // A machine's own colour (remote.host_colors), as red, green and blue
+    // from 0 to 1: its settings' (remote.hosts.NAME.color), else one made
+    // from its name. false: none (this machine, or colours off).
+    bool host_rgb(const std::string& host, float rgb[3]) const;
+    static std::string doc_host(const Doc& d);  // the machine a tab is on: its file's, its terminal's ("": this one)
+    std::string host_colors_dump();  // (tests) each machine of the tabs, with its colour as #RRGGBB
+    // A file there: read (again), read for "Compare with disk", saved (the
+    // text as it is, written on a thread of its own while typing goes on;
+    // over: even if it has changed there since it was read).
+    void load(const Doc& d, bool reload);
+    void compare(const Doc& d);
+    void save(Doc& d, bool over = false);
+    bool saving(u64 doc) const;       // a save of it is under way
+    bool saving_all(const Doc& d) const;  // and nothing but that has changed it
+    void forget(u64 doc);  // its text is about to go: a save of it takes its own copy first
+    // Closing its tab, or quitting, waits for saves in a box that says so
+    // (true: it waits; Esc calls the close or quit off).
+    bool hold_close(const Doc& d);
+    bool hold_quit(bool asked);
+    // Saves made while a machine could not be reached: kept, and made once
+    // it is back (asked first if the file changed there meanwhile).
+    bool save_queued(u64 doc) const;
+    std::string queue_dump();  // (tests) the files whose saves wait for their machine
+    // A folder there, for the box that opens files: true with its entries,
+    // false while they are on their way (the box is told when they come).
+    bool listing(const std::string& dir, std::vector<RemoteEntry>* out);
+    bool listing_busy() const;
+    // An errand to another machine for the main thread (a file looked for
+    // there, a report read back), run on a thread of its own in the order
+    // asked: `work` returns what the main thread then does (false: there
+    // are no other machines, and it was not taken).
+    bool errand(RemoteErrand work);
+    std::string unreached() const;  // the machine of what was opened while it could not be reached ("": none)
+    void unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
+    // (appremotemore.cpp) The room left on a machine's disk (df, quota)
+    // looked at as it connects; Slurm's interactive allocation, in a
+    // terminal; files carried between this machine and another (dropped on
+    // the tree, or "Download…").
+    void room_check(const std::string& host);
+    void salloc();
+    bool drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
+    void upload(const std::string& from, const std::string& dir);
+    void download();
+    // A copy of a file saved on another machine, or on this one from another
+    // ("Save a copy on…"): read and written on a thread of its own, and said.
+    void copy_pick(bool here);
+    void copy_file(const std::string& from, const std::string& to);
+
+private:
+    struct Ui;
+    void saved();
+    void hold_box(u8 what, u64 doc);
+    void copy_sync();
+    AppCore& core_;
+    std::shared_ptr<Ui> remote_;
+    std::set<std::string> asks_kept_;
+    bool asks_kept_read_ = false;
+    std::vector<std::string> room_said_;  // (tests) what the room check said
+    std::mutex copy_mu_;
+    std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
+    std::atomic<int> copies_{0};                          // copies on their way
+};
+
+}  // namespace blit

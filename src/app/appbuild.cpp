@@ -9,6 +9,15 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appterm.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
+#include "appflash.hpp"
+#include "appfirmware.hpp"
+#include "appserial.hpp"
+#include "appgit.hpp"
+#include "appprofile.hpp"
+#include "appasm.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -82,11 +91,11 @@ struct App::BuildUi final : Builds::Host {
         app.pane_ = still ? keep : app.panes_.front().get();
         return true;
     }
-    void term_stop(u64 doc, bool hard) override { app.term_stop(doc, hard); }
-    i64 term_pid(u64 doc) override { return app.term_pid(doc); }
+    void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
+    i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
     bool term_lines(u64 doc, TermLines* out) override {
         const Doc* d = app.find_doc(doc);
-        return d && d->term && app.term_lines(*d, out);
+        return d && d->term && app.terms().lines(*d, out);
     }
     void term_sync() override { app.term_sync(); }
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) override { app.script_build(root, files, tasks); }
@@ -100,20 +109,20 @@ struct App::BuildUi final : Builds::Host {
         const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
         const std::string name = t.system == "CMake" && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target)
         app.dbg().debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
-        app.prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
+        app.profiling().prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
     }
-    void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
+    void folder_left(const std::string& was, const std::string& now) override { app.profiling().folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
-    void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
-    void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flash_ended(doc, ok, kind); }
-    void firmware_monitor(const BuildTask& t) override { app.firmware_monitor(t); }
+    void flash_task(const BuildTask& t) override { app.flashing().board(FlashMode::kFlash, false, {}, &t); }
+    void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flashing().ended(doc, ok, kind); }
+    void firmware_monitor(const BuildTask& t) override { app.firmware().monitor(t); }
     void hold_board(const BuildTask& t, u64 doc) override {
-        app.serial_release(app.firmware_board(t).board);
-        app.firmware_holding(doc);
+        app.serial_mon().release(app.firmware().board(t).board);
+        app.firmware().holding(doc);
     }
-    void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
+    void firmware_ended(u64 doc) override { app.firmware().ended(doc); }
     void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
-    void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
+    void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
     void ask_text(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
         app.find_choose(kFindInput, prompt, typed, std::move(answer));
     }
@@ -122,7 +131,7 @@ struct App::BuildUi final : Builds::Host {
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
         app.fpga_runs().ended(doc, key, name, dir, started_at, errors, warnings);
     }
-    void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
+    void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.assembly().gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.variants().bench_task_ended(doc, dir, cmd, name, started_at); }
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
         app.variants().prov_ended(dir, cmd, name, status, started_at);
@@ -133,7 +142,7 @@ struct App::BuildUi final : Builds::Host {
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
-    void git_look() override { app.git_command("look", {}); }
+    void git_look() override { app.git().command("look", {}); }
     std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
     void job_follow(size_t i) override { app.slurm().job_follow(i); }
     void job_cancel(size_t i) override { app.slurm().job_cancel(i); }
@@ -304,7 +313,7 @@ bool App::go_to_place(const std::string& given, u32 line, u32 col) {
                 focus_pane(p.get());
                 break;
             }
-    remember_place();
+    lsp().remember_place();
     if (!open_path(path.c_str(), true)) return false;  // (another machine's: its tab goes if it is not there)
     show_place(line ? line - 1 : 0, col ? col - 1 : 0);
     return true;

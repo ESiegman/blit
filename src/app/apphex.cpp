@@ -398,7 +398,7 @@ void App::hex_struct(const std::string& spec) {
         tab_show(i);
         pane_ = keep;
     }
-    debug_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
+    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
     focus_pane(hex_pane);
     pick_theme();
     dirty_ = true;

@@ -28,6 +28,13 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appdebug.hpp"
+#include "appplugins.hpp"
+#include "applsp.hpp"
+#include "appgit.hpp"
+#include "appremote.hpp"
+#include "appshare.hpp"
+#include "appdiag.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -219,7 +226,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
-    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug_console_doc(d);
+    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool page = d.report || d.settings;  // (a report blit wrote, the settings screen: read, no mode, place or language to show)
     const bool modal = cfg_.modal && text && !start && !page;
@@ -257,13 +264,13 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         std::hash<std::string>{}(d.lang);
     mix(colours);
     mix(ed.crlf() ? 1 : 0);
-    mix(git_gen_);
+    mix(git().gen());
     mix(arch().gen());
     mix(d.hunks_gen);
     mix(lsp_->diagnostics_generation() * 1000003 + lsp_->state_generation());
     mix(build_counts_.prob_gen);
     mix(std::hash<std::string>{}(script_status_));
-    mix(script_status_gen());
+    mix(plugins().script_status_gen());
     mix(d.indent_tabs ? indent_step() + 1000 : indent_step());
     mix(cols);
     mix(font.generation());
@@ -278,7 +285,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(python().gen());  // (the project's Python, named for a Python file)
     const std::string job = slurm().jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
-    const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
+    const std::string shared = sharing().word();  // (a shared session: sharing, and how many guests; or joined)
     mix(std::hash<std::string>{}(shared));
     const std::string gpu = gpu_dumps().word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
@@ -350,7 +357,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         // The plugins' items (blit.status.add): on the right, kept by their
         // priority; on the left, after the file. The start screen's too.
         auto add_plugins = [&] {
-            for (const ScriptStatus& it : script_status_items()) {
+            for (const ScriptStatus& it : plugins().script_status_items()) {
                 if (it.text.empty()) continue;
                 Seg seg{it.text, Ink{it.ink, it.style}, it.clickable ? kScript : kNone, 2, it.priority};
                 seg.script = it.id;
@@ -370,7 +377,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
             add_plugins();
         } else {
-            const GitSummary g = git_summary();  // (git_gen_ above says when this changes)
+            const GitSummary g = git().summary();  // (git's generation above says when this changes)
 
             // Vim's mode, first, on a lit run of its own.
             if (modal) {
@@ -389,7 +396,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             {
                 const std::string& own = d.term ? TermTabs::folder(*d.term) : ed.path;
                 std::string host, there;
-                if (split_remote(own, &host, &there) || (own.empty() && ((root && split_remote(*root, &host, &there)) || !(host = remote_unreached()).empty()))) {
+                if (split_remote(own, &host, &there) || (own.empty() && ((root && split_remote(*root, &host, &there)) || !(host = remote().unreached()).empty()))) {
                     std::shared_ptr<Remote> r;
                     for (const std::shared_ptr<Remote>& c : Remote::all())
                         if (c->host() == host) r = c;
@@ -399,7 +406,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     s.action = kNone;
                     s.icon = static_cast<u32>(std::strlen(icon));
                     if (s.icon) s.ui_icon = static_cast<int>(UiIcon::kServer), s.skip = s.icon;
-                    if (float rgb[3]; host_rgb(host, rgb)) {  // (its own colour behind its name, as behind its tabs' icons)
+                    if (float rgb[3]; remote().host_rgb(host, rgb)) {  // (its own colour behind its name, as behind its tabs' icons)
                         s.tone = kToneHost;
                         u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
                     }
@@ -520,9 +527,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const std::string how = coming ? count_text(coming->done >> 20) + " of " + count_text((coming->total + (1u << 20) - 1) >> 20) + " MB\xE2\x80\xA6" : std::string();
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
-                else if (remote_saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
+                else if (remote().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
-                else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
+                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
@@ -813,7 +820,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                     if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) prs().tab(n);
                 }
                 else if (s.action == kProblemsTab) panel_show_problems();
-                else if (s.action == kReconnect) remote_reconnect();
+                else if (s.action == kReconnect) remote().reconnect();
                 else if (s.action == kSettings) settings_open();
                 else if (s.action == kGoLine) find_open(kFindNames, ":");  // (Go to file's ":120")
                 else if (s.action == kIndent) status_pick(0);
@@ -823,9 +830,9 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) python().choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
-                else if (s.action == kScript) script_status_click(std::string(s.script));
-                else if (s.action == kServers) lsp_servers_show();
-                else if (s.action == kServerDown) lsp_down_choose();
+                else if (s.action == kScript) plugins().script_status_click(std::string(s.script));
+                else if (s.action == kServers) diag().servers_show();
+                else if (s.action == kServerDown) lsp().lsp_down_choose();
                 break;
             }
     }

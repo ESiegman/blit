@@ -15,6 +15,9 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appterm.hpp"
+#include "appdebug.hpp"
+#include "appserial.hpp"
 #include "apppython.hpp"
 #include "apptcl.hpp"
 #include "appforward.hpp"
@@ -35,64 +38,6 @@
 #include "vim.hpp"
 
 namespace blit {
-
-struct App::Terms final : TermTabs::Host {
-    App& app;
-    TermTabs tabs;
-
-    explicit Terms(App& a) : app(a), tabs(*this, *a.gpu_) {}
-
-    TabLooks looks() override { return app.tab_looks(); }
-    bool clipboard_set(const std::string& text) override {
-        if (!app.win_) return false;
-        SDL_SetClipboardText(text.c_str());
-        return true;
-    }
-    bool clipboard_from_program(const std::string& text) override {
-        if (!app.win_) return false;
-        const std::string& how = app.cfg_.term_osc52;
-        if (how == "off") return true;  // (nothing set)
-        size_t chars = 0;
-        for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
-        const std::string size = std::to_string(chars) + (chars == 1 ? " character" : " characters");
-        if (how == "ask") {
-            app.notify_act("A program in the terminal wants to set the clipboard (" + size + ", terminal.osc52)", 1, "Allow", [text] { SDL_SetClipboardText(text.c_str()); });
-            return true;
-        }
-        SDL_SetClipboardText(text.c_str());
-        app.notify("A program in the terminal set the clipboard (" + size + "; terminal.osc52 says whether it may)");
-        return true;
-    }
-    bool clipboard_get(std::string* text) override {
-        if (!app.win_) return false;
-        text->clear();
-        if (char* c = SDL_GetClipboardText()) {
-            *text = c;
-            SDL_free(c);
-        }
-        return true;
-    }
-    u64 find_key(u64 doc) override { return app.find_open_ ? app.find_term_key(doc) : 0; }
-    void find_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { app.find_term_lit(doc, first, rows, cols, alt, out); }
-    void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
-    std::string map_path(const std::string& path) override { return app.path_mapped(path); }
-    bool waves_open() override { return app.wave_any(); }
-    bool go_to_time(const TextPlace& time) override { return app.wave_go_time(time); }
-    void open_link(const std::string& uri, const std::string& dir) override { app.term_open_uri(uri, dir); }
-    bool paste_ask(const TermView& v, const std::string& text) override {
-        if (!app.cfg_.term_paste_confirm) return false;
-        app.term_paste_ask(TermTabs::doc(v), text);
-        return true;
-    }
-    void broadcast(const TermView& from, std::string_view bytes) override { app.term_broadcast_to(from, bytes); }
-    size_t scrollback() override { return static_cast<size_t>(app.cfg_.term_scrollback); }
-    int predict() override { return app.cfg_.term_predict == "off" ? 0 : app.cfg_.term_predict == "on" ? 2 : 1; }
-};
-
-App::Terms& App::terms() {
-    if (!terms_) terms_ = std::make_shared<Terms>(*this);
-    return *terms_;
-}
 
 // The split along the bottom where Ctrl+` shows the terminals and the
 // build's output runs (below). Hidden, it is out of the arrangement but
@@ -135,35 +80,6 @@ const std::vector<std::string>& known_tool_dirs() {
 
 }  // namespace
 
-// What a new terminal's shell is given besides what its login shell sets,
-// each later one over those before (each turned off by its setting): the
-// project's environment (its .blit/env, direnv's .envrc, mise's), the
-// active CMake configuration's preset's "environment", the folder's .env
-// file, and the run configuration the Run button runs (its env, with its
-// envFile and the environment chosen). The venv is activated after (below).
-std::vector<std::string> App::term_env(const std::string& dir) {
-    std::vector<std::string> env;
-    auto put = [&](const std::vector<std::string>& more) {
-        for (const std::string& e : more) {
-            const size_t eq = e.find('=');
-            if (eq == std::string::npos || eq == 0) continue;
-            std::erase_if(env, [&](const std::string& had) { return had.size() > eq && had[eq] == '=' && had.compare(0, eq, e, 0, eq) == 0; });
-            env.push_back(e);
-        }
-    };
-    if (cfg_.term_env_project) put(project_env(dir, 0).vars);
-    const std::string* rootp = panel_root();
-    const std::string root = rootp && (dir == *rootp || dir.starts_with(*rootp + "/")) ? *rootp : dir;
-    if (!is_remote(root)) {  // (another machine's files are not read for a shell to start: a round trip each)
-        if (cfg_.term_env_preset)
-            if (const std::string preset = cmake_preset_of_dir(root, cmake_active(root)); !preset.empty()) put(cmake_preset_env(root, preset));
-        if (std::string text; cfg_.term_env_file && fs_kind(root + "/.env") == 1 && fs_read(root + "/.env", &text, 1u << 20)) put(dotenv_parse(text, env));
-    }
-    if (cfg_.term_env_run)
-        if (const BuildTask* rc = run_config(); rc && rootp && root == *rootp) put(rc->env);
-    return env;
-}
-
 u64 App::term_open(const std::string& dir_given, const std::string& command, const std::string& title, std::string_view hint, bool console,
                    std::shared_ptr<const BuildMatchers> matchers, const CrashOptions* crash) {
     const std::string* root = panel_root();
@@ -177,7 +93,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.crash = crash;
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
-    s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
+    s.env = command.empty() && !console ? terms().env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
     if (!command.empty() && !console) tcl().warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
@@ -210,7 +126,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
         TermTabs::grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &s.cols, &s.rows);
     }
     std::string err;
-    std::shared_ptr<TermView> v = terms().tabs.open(s, &err);
+    std::shared_ptr<TermView> v = terms().tabs().open(s, &err);
     if (!v) {
         tell(SDL_MESSAGEBOX_ERROR, ("Cannot start a terminal: " + err).c_str());
         return 0;
@@ -257,12 +173,10 @@ u64 App::term_put_monitor(std::shared_ptr<TermView> v, const std::string& title,
 // sending `ret`; its crash dumps decoded as `crash` says.
 u64 App::term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) {
     const std::string* root = panel_root();
-    std::shared_ptr<TermView> v = terms().tabs.open_serial(root ? *root : default_workdir(), id, cfg, ret, crash);
+    std::shared_ptr<TermView> v = terms().tabs().open_serial(root ? *root : default_workdir(), id, cfg, ret, crash);
     const std::string title = TermTabs::serial(*v)->title();
     return term_put_monitor(std::move(v), title, true);
 }
-
-std::shared_ptr<SerialTab> App::term_serial(const Doc& d) { return d.term ? TermTabs::serial(*d.term) : nullptr; }
 
 // A board's stream's tab (linktab.hpp): an RTT channel, its semihosting
 // output, in the terminals' split; its crash dumps decoded as a serial
@@ -271,60 +185,9 @@ u64 App::term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus) {
     const std::string* root = panel_root();
     SerialReturn ret = SerialReturn::kLF;  // (RTT shells, as SEGGER's and probe-rs's prompts, take LF)
     serial_return_parse(cfg_.rtt_line_end, &ret);
-    std::shared_ptr<TermView> v = terms().tabs.open_link(root ? *root : default_workdir(), std::move(spec), ret, crash);
+    std::shared_ptr<TermView> v = terms().tabs().open_link(root ? *root : default_workdir(), std::move(spec), ret, crash);
     const std::string title = TermTabs::link(*v)->title();
     return term_put_monitor(std::move(v), title, focus);
-}
-
-std::shared_ptr<LinkTab> App::term_link(const Doc& d) { return d.term ? TermTabs::link(*d.term) : nullptr; }
-
-std::shared_ptr<StreamTab> App::term_stream(const Doc& d) { return d.term ? TermTabs::stream(*d.term) : nullptr; }
-
-// Every board stream's tab, hidden ones too.
-std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> App::term_links() {
-    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> out;
-    auto look = [&](const Pane& p) {
-        for (const std::shared_ptr<Doc>& d : p.docs)
-            if (d->term)
-                if (std::shared_ptr<LinkTab> l = TermTabs::link(*d->term)) out.emplace_back(d.get(), std::move(l));
-    };
-    for (const std::unique_ptr<Pane>& p : panes_) look(*p);
-    if (dock_ && dock_->away) look(*dock_->away);
-    return out;
-}
-
-// Every serial monitor's tab, hidden ones too.
-std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> App::term_serials() {
-    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> out;
-    auto look = [&](const Pane& p) {
-        for (const std::shared_ptr<Doc>& d : p.docs)
-            if (d->term)
-                if (std::shared_ptr<SerialTab> s = TermTabs::serial(*d->term)) out.emplace_back(d.get(), std::move(s));
-    };
-    for (const std::unique_ptr<Pane>& p : panes_) look(*p);
-    if (dock_ && dock_->away) look(*dock_->away);
-    return out;
-}
-
-// A serial tab with work under way off the main thread that ends: line
-// changes, speeds or breaks asked for and not yet done, or what came of
-// them not yet said (App::busy_now, what the tests' settle waits for).
-bool App::serial_lines_busy() const {
-    auto busy = [](const Pane& p) {
-        for (const std::shared_ptr<Doc>& d : p.docs)
-            if (d->term)
-                if (const std::shared_ptr<SerialTab> s = TermTabs::serial(*d->term); s && s->busy()) return true;
-        return false;
-    };
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (busy(*p)) return true;
-    return dock_ && dock_->away && busy(*dock_->away);
-}
-
-// Bytes to a terminal's program (a serial tab's device: a file sent to it),
-// as typing goes: what it takes now, the rest as it can.
-void App::term_send(const Doc& d, std::string_view bytes) {
-    if (d.term) terms().tabs.send(*d.term, bytes);
 }
 
 // What the terminals have to say: their tabs draw again; a command's
@@ -345,7 +208,7 @@ void App::term_sync() {
             Doc& d = *p->docs[i];
             if (!d.term) continue;
             TermView& v = *d.term;
-            TermTabs::News n = terms().tabs.sync(v);
+            TermTabs::News n = terms().tabs().sync(v);
             if (n.output && k < panes_.size() && p->doc == &d) {  // (on show: term_layout's)
                 shown = true;
                 if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
@@ -362,12 +225,12 @@ void App::term_sync() {
             }
             if (!n.printed.empty()) forwards().ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
-                notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { term_report_problems(id); });
+                notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { terms().report_problems(id); });
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {
                     d.term_closed = true;
-                    terms().tabs.say_ended(v, n.status, {});
+                    terms().tabs().say_ended(v, n.status, {});
                 }
                 continue;
             }
@@ -378,7 +241,7 @@ void App::term_sync() {
                     builds().build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
-                stream_plot_news(d);
+                serial_mon().plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
@@ -397,7 +260,7 @@ void App::term_sync() {
                 // the tool's last question, which the tool calls a failure:
                 // done, its exit code said.)
                 const int status = n.status > 0 && n.missing.empty() && !n.lost && build_left(d.id) ? 0 : n.status;
-                terms().tabs.say_ended(v, status, n.missing);
+                terms().tabs().say_ended(v, status, n.missing);
                 build_ended(d.id, status, n.missing);
                 continue;
             }
@@ -425,7 +288,7 @@ void App::term_sync() {
                 dirty_ = true;
                 return term_sync();  // (the tabs moved: from the start)
             }
-            terms().tabs.say_ended(v, n.status, n.missing);  // (why, if it never started, is on the screen already)
+            terms().tabs().say_ended(v, n.status, n.missing);  // (why, if it never started, is on the screen already)
         }
     }
     if (shown) dirty_ = true;
@@ -435,7 +298,6 @@ void App::term_sync() {
 
 namespace {
 
-
 }  // namespace
 
 App::TermDock& App::term_dock() {
@@ -444,6 +306,21 @@ App::TermDock& App::term_dock() {
 }
 
 bool App::dock_hidden() const { return dock_ && dock_->away; }
+
+void App::each_tab_any(const std::function<void(Doc&)>& each) {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) each(*d);
+    if (dock_ && dock_->away)
+        for (const std::shared_ptr<Doc>& d : dock_->away->docs) each(*d);
+}
+
+Doc* App::find_doc_any(u64 id) {
+    Doc* d = find_doc(id);
+    if (!d && dock_ && dock_->away)
+        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
+            if (h->id == id) d = h.get();
+    return d;
+}
 
 Pane* App::dock_pane() const {
     if (!dock_ || !dock_->id || panes_.size() < 2) return nullptr;  // (the only split left is not along the bottom of anything)
@@ -513,7 +390,7 @@ void App::dock_hide() {
     }
     if (!above) above = back ? back : other;
     for (size_t i = p->docs.size(); i-- > 0 && above;) {
-        if (p->docs[i]->term || debug_console_doc(*p->docs[i])) continue;  // (the debug console is the split's own too)
+        if (p->docs[i]->term || debug().console_doc(*p->docs[i])) continue;  // (the debug console is the split's own too)
         const bool last = p->docs.size() == 1;
         move_doc(p, i, above, above->docs.size());
         if (last) {  // (and the split went with it)
@@ -578,8 +455,8 @@ void App::dock_terminal() { TermDock::enter(*this, false); }
 int App::dock_tool() {
     Pane* const p = dock_pane();
     if (!p || !p->doc) return 0;
-    if (debug_console_doc(*p->doc)) return 3;
-    for (const auto& [doc, tab] : term_serials())
+    if (debug().console_doc(*p->doc)) return 3;
+    for (const auto& [doc, tab] : terms().serials())
         if (doc && doc->id == p->doc->id) return 2;
     return 1;
 }
@@ -588,7 +465,7 @@ void App::term_toggle() {
     Pane* const p = dock_pane();
     // (Back to the file from a terminal; from another of the split's tabs,
     // the debug console, a terminal: what is typed next is the shell's.)
-    if (p && p == pane_ && !panel_has_keyboard() && !find_open_ && p->doc && p->doc->term && !debug_console_doc(*p->doc)) {
+    if (p && p == pane_ && !panel_has_keyboard() && !find_open_ && p->doc && p->doc->term && !debug().console_doc(*p->doc)) {
         term_dock().term = p->doc->id;
         dock_hide();
         return;
@@ -675,7 +552,6 @@ def _blit_autoreload():
     scan(False)
     sys.addaudithook(hook)
 
-
 _blit_autoreload()
 del _blit_autoreload
 )PY";
@@ -736,7 +612,7 @@ TermView* App::py_console(bool keyboard) {
         python().when(dir, [this, keyboard] {
             TermView* v = py_console(keyboard);
             if (!v || py_code_.empty()) return;
-            terms().tabs.python_code(*v, std::exchange(py_code_, {}));
+            terms().tabs().python_code(*v, std::exchange(py_code_, {}));
         });
         return nullptr;
     }
@@ -768,7 +644,7 @@ void App::py_send(std::string code) {
         return;
     }
     if (code.empty()) return;
-    terms().tabs.python_code(*v, code);
+    terms().tabs().python_code(*v, code);
 }
 
 // The top-level Python statement a line (from 0) is in, as lines [first,
@@ -874,20 +750,6 @@ void App::py_send_lines() {
 
 // ---------------------------------------------------------------- what runs in one
 
-// The tests: the program in the foreground of the terminal in front (the
-// one its keys go to, past its shell) is `text` (its words begin so): a
-// Ctrl+C typed then is that program's, not the shell's still starting it.
-bool App::term_wait_front(const std::string& text) {
-    if (!pane_->doc->term) return false;
-    const std::shared_ptr<TermView> v = pane_->doc->term;
-    return settle_until(
-        [&] {
-            std::string what;
-            return TermTabs::busy_with(*v, &what) && what.starts_with(text);
-        },
-        10'000);
-}
-
 // Closing a terminal whose program still runs ends it: asked first.
 bool App::term_may_close(size_t i) {
     if (i >= pane_->docs.size() || !pane_->docs[i]->term) return true;
@@ -895,18 +757,6 @@ bool App::term_may_close(size_t i) {
     if (!TermTabs::busy_with(*pane_->docs[i]->term, &what)) return true;
     tab_show(i);  // what the question is about
     return confirm((what.empty() ? std::string("A program") : "'" + what + "'") + " is still running in this terminal. Close it?", "Close");
-}
-
-size_t App::term_busy_count() {
-    size_t n = 0;
-    std::string what;
-    auto count = [&](const Pane& p) {
-        for (const std::shared_ptr<Doc>& d : p.docs)  // (one an agent keeps running there is asked about apart: remote_quit_jobs)
-            if (d->term && !TermTabs::lasting(*d->term) && TermTabs::busy_with(*d->term, &what)) ++n;
-    };
-    for (const std::unique_ptr<Pane>& p : panes_) count(*p);
-    if (dock_ && dock_->away) count(*dock_->away);
-    return n;
 }
 
 // ---------------------------------------------------------------- drawing, keys, the mouse
@@ -918,9 +768,9 @@ void App::term_layout(FrameDesc& fd) {
         if (pane->doc && pane->doc->term)
             on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard() && front_, pane->font});
     if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
-    if (!on_show.empty()) terms().tabs.layout(on_show, fd);
+    if (!on_show.empty()) terms().tabs().layout(on_show, fd);
     // (A screen held mid-change, synchronized output: drawn by then all the same.)
-    if (const u64 held = on_show.empty() ? 0 : terms().tabs.held_until()) term_guess_due_ns_ = term_guess_due_ns_ ? std::min(term_guess_due_ns_, held) : held;
+    if (const u64 held = on_show.empty() ? 0 : terms().tabs().held_until()) terms().guess_due(held);
 }
 
 // The terminals in front of their splits.
@@ -929,34 +779,6 @@ std::vector<TermView*> App::term_views() const {
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->term) out.push_back(pane->doc->term.get());
     return out;
-}
-
-bool App::term_key(const SDL_KeyboardEvent& k) {
-    if (!pane_->doc->term) return false;
-    switch (terms().tabs.key(*pane_->doc->term, k, command_sending_)) {
-        case TermTabs::Key::kNotMine: return false;
-        case TermTabs::Key::kTook: return true;
-        case TermTabs::Key::kChanged: dirty_ = true; return true;
-        case TermTabs::Key::kTookKey: term_drop_text_ = true; return true;
-    }
-    return false;
-}
-
-bool App::term_text(const char* text) {
-    if (term_drop_text_) {  // (a key the terminal took as itself, or Ctrl+`: its text is not typed, wherever the keyboard went)
-        term_drop_text_ = false;
-        return true;
-    }
-    if (!pane_->doc->term) return false;
-    if (terms().tabs.text(*pane_->doc->term, text)) dirty_ = true;
-    if (TermTabs::guessing(*pane_->doc->term)) term_guess_due_ns_ = now_ns() + 1'600'000'000ull;  // (a frame then: guesses with no echo go)
-    return true;
-}
-
-int App::term_guess_wait_ms() const {
-    if (!term_guess_due_ns_) return -1;
-    const u64 now = now_ns();
-    return term_guess_due_ns_ <= now ? 0 : static_cast<int>((term_guess_due_ns_ - now) / 1'000'000 + 1);
 }
 
 // The terminal tab in front of the pane under a point.
@@ -976,7 +798,7 @@ bool App::term_mouse_down(const SDL_MouseButtonEvent& b) {
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
     if (!term_hit(px, py, &pane)) return false;
     focus_pane(pane);
-    terms().tabs.mouse_down(*pane->doc->term, b, px, py, SDL_GetModState());
+    terms().tabs().mouse_down(*pane->doc->term, b, px, py, SDL_GetModState());
     dirty_ = true;
     return true;
 }
@@ -984,7 +806,7 @@ bool App::term_mouse_down(const SDL_MouseButtonEvent& b) {
 bool App::term_mouse_motion(const SDL_MouseMotionEvent& m) {
     const std::vector<TermView*> on_show = term_views();
     bool changed = false;
-    if (on_show.empty() || !terms().tabs.mouse_motion(on_show, static_cast<int>(m.x * density_), static_cast<int>(m.y * density_), m.state & SDL_BUTTON_LMASK, SDL_GetModState(), &changed))
+    if (on_show.empty() || !terms().tabs().mouse_motion(on_show, static_cast<int>(m.x * density_), static_cast<int>(m.y * density_), m.state & SDL_BUTTON_LMASK, SDL_GetModState(), &changed))
         return false;
     if (changed) dirty_ = true;
     return true;
@@ -992,43 +814,18 @@ bool App::term_mouse_motion(const SDL_MouseMotionEvent& m) {
 
 void App::term_mouse_up() {
     const std::vector<TermView*> on_show = term_views();
-    if (!on_show.empty()) terms().tabs.mouse_up(on_show, static_cast<int>(mouse_x_ * density_), static_cast<int>(mouse_y_ * density_), SDL_GetModState());
+    if (!on_show.empty()) terms().tabs().mouse_up(on_show, static_cast<int>(mouse_x_ * density_), static_cast<int>(mouse_y_ * density_), SDL_GetModState());
 }
 
 bool App::term_wheel(const SDL_MouseWheelEvent& w) {
     Pane* pane = nullptr;
     const int px = static_cast<int>(mouse_x_ * density_), py = static_cast<int>(mouse_y_ * density_);
     if (!term_hit(px, py, &pane)) return false;
-    if (terms().tabs.wheel(*pane->doc->term, w.y, px, py, SDL_GetModState())) dirty_ = true;
+    if (terms().tabs().wheel(*pane->doc->term, w.y, px, py, SDL_GetModState())) dirty_ = true;
     return true;
 }
 
 // ---------------------------------------------------------------- for the tests
-
-// The screen of the terminal in front, its non-empty rows joined by "|", and the cursor.
-std::string App::term_dump() { return pane_->doc->term ? terms().tabs.dump(*pane_->doc->term) : "no terminal"; }
-
-std::string App::term_dim_dump() { return pane_->doc->term ? TermTabs::dim_dump(*pane_->doc->term) : "no terminal"; }
-
-i64 App::term_pid(u64 doc) {
-    const Doc* d = find_doc(doc);
-    return d && d->term ? TermTabs::pid(*d->term) : 0;
-}
-
-std::string App::term_tty(u64 doc) {
-    const Doc* d = find_doc(doc);
-    return d && d->term ? TermTabs::tty(*d->term) : std::string();
-}
-
-// A command's program ended from here (the Run button's Stop): its tab
-// stays, with what it wrote, and says it was stopped when it has ended.
-void App::term_stop(u64 doc, bool hard) {
-    Doc* d = find_doc(doc);
-    if (!d && dock_ && dock_->away)  // (the terminals' split hidden)
-        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
-            if (h->id == doc) d = h.get();
-    if (d && d->term) terms().tabs.stop(*d->term, hard);
-}
 
 // Waits (10 s at most) until the program of the terminal in front has ended.
 void App::term_end() {
@@ -1039,49 +836,7 @@ void App::term_end() {
     term_sync();
 }
 
-// Cmd+click on the first place this text shows in a terminal on show (in
-// front in its split), its first letter, as a real click would be: on the
-// screen, else in the history, scrolled to the top of the view. A new size
-// held while it settles (termtabs.cpp's layout) is waited for first: the
-// lines are where they are once it has, as a person sees them.
-bool App::term_click_text(const std::string& text) {
-    settle_until([&] { return !terms().tabs.held_until(); }, 2'000);
-    for (TermView* const v : term_views()) {
-        float x = 0, y = 0;
-        if (!terms().tabs.text_at(*v, text, &x, &y)) continue;
-        SDL_Event e{};
-        e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-        e.button.button = SDL_BUTTON_LEFT;
-        e.button.clicks = 1;
-        e.button.x = x / density_;
-        e.button.y = y / density_;
-        const SDL_Keymod was = SDL_GetModState();
-        SDL_SetModState(kPrimaryMod);
-        handle(e);
-        e.type = SDL_EVENT_MOUSE_BUTTON_UP;
-        handle(e);
-        SDL_SetModState(was);
-        return true;
-    }
-    return false;
-}
-
-// Waits (10 s at most) until the screen of the terminal in front shows this text.
-bool App::term_wait(const std::string& text) {
-    if (!pane_->doc->term) return false;
-    const std::shared_ptr<TermView> v = pane_->doc->term;
-    return settle_until([&] { return TermTabs::shows(*v, text); }, 10'000);
-}
-
-bool App::term_wait_last(const std::string& text) {
-    if (!pane_->doc->term) return false;
-    const std::shared_ptr<TermView> v = pane_->doc->term;
-    return settle_until([&] { return TermTabs::last_row_is(*v, text); }, 10'000);
-}
-
 // ---------------------------------------------------------------- its lines as text
-
-bool App::term_lines(const Doc& d, TermLines* out) { return d.term && TermTabs::lines(*d.term, out); }
 
 // A run that failed: its output, where the first problem has scrolled off
 // the top, scrolled back to show the row its first problem is said on (the
@@ -1112,121 +867,7 @@ void App::build_show_first_problem(u64 doc) {
     dirty_ = true;
 }
 
-void App::term_view_line(const Doc& d, u64 line) {
-    if (!d.term) return;
-    TermTabs::view_line(*d.term, line);
-    dirty_ = true;
-}
-
-// The terminal in front (else one on show) as a tab of text: what it
-// keeps as it is now, for reading, Vim's keys and all. (Taken once: it does
-// not follow the terminal.)
-void App::term_lines_tab() {
-    Doc* from = pane_->doc && pane_->doc->term ? pane_->doc : nullptr;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (!from && p->doc && p->doc->term) from = p->doc;
-    if (!from) return notify("No terminal to take the lines of");
-    TermLines lines;
-    term_lines(*from, &lines);
-    const std::string title = from->title + " (lines)";
-    Doc* d = add_doc(pane_->tab + 1);
-    d->title = title;
-    d->read_only = true;
-    d->ed.open_bytes({}, lines.text);
-    d->ed.mark_saved();
-    d->ed.move_to(d->ed.buf.line_start(d->ed.buf.line_count() - 1), false);  // (at the last line, as the terminal is at its bottom)
-    tab_show(pane_->tab + 1);
-    panel_focus(false);
-    scroll_to_cursor();
-    dirty_ = true;
-}
-
-// "Read the terminal's report as problems": what the terminal in front (or
-// the one given) printed, read as a build's output is (a sanitizer's
-// report, its stacks; a compiler's errors), into the Problems tab under its
-// name, in place of what it gave before.
-void App::term_report_problems(u64 doc) {
-    Doc* from = doc ? find_doc(doc) : pane_->doc && pane_->doc->term ? pane_->doc : nullptr;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (!from && p->doc && p->doc->term) from = p->doc;
-    if (!from || !from->term) return notify("No terminal to read a report from");
-    TermLines lines;
-    term_lines(*from, &lines);
-    std::string dir = TermTabs::cwd_now(*from->term);
-    if (dir.empty()) dir = TermTabs::folder(*from->term);
-    BuildScan scan(dir);
-    scan.feed(lines.text);
-    scan.finish();
-    std::vector<BuildProblem> found = std::move(scan.found());
-    if (found.empty()) return notify("Nothing in " + from->title + "'s lines reads as a problem", 1);
-    const size_t n = found.size();
-    builds().build_given("Terminal: " + from->title, "terminal", std::move(found));
-    notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + from->title + ", in the Problems tab");
-}
-
-// For the tests' driver: a terminal tab's screen, as JSON members (its
-// size, its rows as text), after a comma.
-std::string App::term_state_json(const Doc& d) { return d.term ? TermTabs::state_json(*d.term) : std::string(); }
-
 // ---------------------------------------------------------------- its shell's commands
-
-void App::term_prompt(int by) {
-    if (!pane_->doc->term) return notify("The prompts are a terminal's: none is in front");
-    std::string why;
-    if (!TermTabs::prompt_step(*pane_->doc->term, by, &why) && !why.empty()) notify(why);
-    dirty_ = true;
-}
-
-void App::term_select_output() {
-    if (!pane_->doc->term) return notify("A command's output is a terminal's: none is in front");
-    std::string why;
-    if (!TermTabs::select_output(*pane_->doc->term, &why)) notify(why);
-    dirty_ = true;
-}
-
-std::string App::term_marks_dump() { return pane_->doc->term ? TermTabs::marks_dump(*pane_->doc->term) : "no terminal"; }
-
-// Cmd+click on a link a program put on its text: a file's (file://, on the
-// machine the terminal is on) opened in a split with text; a web page's or
-// mail's, by the system's opener; another kind, the same once allowed.
-void App::term_open_uri(const std::string& uri, const std::string& dir) {
-    if (uri.starts_with("file://")) {
-        const size_t slash = uri.find('/', 7);
-        std::string path;
-        const std::string raw = slash == std::string::npos ? std::string() : uri.substr(slash);
-        for (size_t i = 0; i < raw.size(); ++i) {  // (%-escapes)
-            if (raw[i] == '%' && i + 2 < raw.size() && std::isxdigit(static_cast<unsigned char>(raw[i + 1])) && std::isxdigit(static_cast<unsigned char>(raw[i + 2]))) {
-                path += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                path += raw[i];
-            }
-        }
-        if (path.empty()) return;
-        std::string host, there;
-        if (split_remote(dir, &host, &there)) path = dir.substr(0, dir.size() - there.size()) + path;
-        go_to_place(path, 0, 0);
-        return;
-    }
-    // A local address on another machine (a server run in a terminal there):
-    // reached here first, then opened at the forward's port.
-    if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
-        if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
-            return forwards().forward_browse(host, ports[0].port, uri);
-    // Any other scheme is asked about first, the whole address shown: a link
-    // in untrusted output (another machine's, a file cat'ed) can hide one
-    // that starts an app (smb:, vscode:, x-apple.systempreferences:) behind
-    // harmless text.
-    std::string scheme = uri.substr(0, uri.find(':'));
-    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (scheme == "http" || scheme == "https" || scheme == "mailto") return open_url(uri);
-    std::string shown = uri.substr(0, 300);
-    for (char& c : shown)
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
-    find_choose_item("The link is not a web page's: open " + shown + (uri.size() > 300 ? "\xE2\x80\xA6" : "") + "?", {"Open it", "Cancel"}, [this, uri](int i) {
-        if (i == 0) open_url(uri);
-    });
-}
 
 // ---------------------------------------------------------------- copy mode, pasting, broadcasting, sending lines
 
@@ -1252,77 +893,7 @@ Doc* App::term_front_or_last() {
 void App::term_copy_mode() {
     Doc* d = term_front_or_last();
     if (!d) return notify("Copy mode is a terminal's: none is open");
-    terms().tabs.vi_enter(*d->term);
-    dirty_ = true;
-}
-
-// A terminal tab by its id, in the hidden split too.
-Doc* App::term_doc(u64 id) {
-    Doc* d = find_doc(id);
-    if (!d && dock_ && dock_->away)
-        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
-            if (h->id == id) d = h.get();
-    return d && d->term ? d : nullptr;
-}
-
-// Several lines pasted into a shell that would run each as it comes: asked
-// first, as a list to choose from (the paste waits; nothing else does).
-void App::term_paste_ask(u64 doc, const std::string& text) {
-    std::string_view body = text;
-    while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) body.remove_suffix(1);
-    const size_t lines = static_cast<size_t>(std::ranges::count(body, '\n')) + 1;
-    std::vector<std::string> items = {"Paste the " + std::to_string(lines) + " lines", "Paste them as one line", "Cancel"};
-    find_choose_item("Paste " + std::to_string(lines) + " lines into the terminal? Each runs as it comes", std::move(items), [this, doc, text](int i) {
-        Doc* d = term_doc(doc);
-        if (!d || (i != 0 && i != 1)) return;
-        std::string t = text;
-        if (i == 1) {  // (one line: the line breaks as spaces, none at the end)
-            while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
-            std::string one;
-            for (size_t k = 0; k < t.size(); ++k) {
-                if (t[k] == '\r' && k + 1 < t.size() && t[k + 1] == '\n') continue;
-                one += t[k] == '\n' || t[k] == '\r' ? ' ' : t[k];
-            }
-            t = std::move(one);
-        }
-        terms().tabs.paste_text(*d->term, t);
-        dirty_ = true;
-    });
-}
-
-// Each terminal tab, the hidden split's too.
-static void each_term(const std::vector<std::unique_ptr<Pane>>& panes, const Pane* hidden, const std::function<void(Doc&)>& fn) {
-    for (const std::unique_ptr<Pane>& p : panes)
-        for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->term) fn(*d);
-    if (hidden)
-        for (const std::shared_ptr<Doc>& d : hidden->docs)
-            if (d->term) fn(*d);
-}
-
-void App::term_broadcast(int how) {
-    const Pane* hidden = dock_ ? dock_->away.get() : nullptr;
-    auto shell = [](const TermView& v) { return !TermTabs::ended(v) && !TermTabs::keep(v) && !TermTabs::follow(v) && !TermTabs::stream(v); };
-    if (how == 0) {
-        Doc* d = term_front_or_last();
-        if (!d) return notify("Broadcasting is a terminal's: none is open");
-        TermView& v = *d->term;
-        TermTabs::set_broadcast(v, !TermTabs::broadcasting(v));
-    } else {
-        each_term(panes_, hidden, [&](Doc& d) { TermTabs::set_broadcast(*d.term, how > 0 && shell(*d.term)); });
-    }
-    size_t n = 0;
-    each_term(panes_, hidden, [&](Doc& d) { n += TermTabs::broadcasting(*d.term) ? 1 : 0; });
-    notify(n == 0 ? std::string("No terminal broadcasts what is typed")
-           : n == 1 ? std::string("Typing broadcast: 1 terminal (turn it on in another to type into both)")
-                    : "Typing broadcast to " + std::to_string(n) + " terminals");
-    dirty_ = true;
-}
-
-void App::term_broadcast_to(const TermView& from, std::string_view bytes) {
-    each_term(panes_, dock_ ? dock_->away.get() : nullptr, [&](Doc& d) {
-        if (d.term.get() != &from && TermTabs::broadcasting(*d.term) && !TermTabs::ended(*d.term)) terms().tabs.send(*d.term, bytes);
-    });
+    terms().tabs().vi_enter(*d->term);
     dirty_ = true;
 }
 
@@ -1347,7 +918,7 @@ void App::term_send_lines() {
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     if (text.empty()) return notify("Nothing to send: the line is blank");
     if (chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
-    Doc* d = term_doc(term_last_);
+    Doc* d = terms().doc(term_last_);
     if (d && (TermTabs::ended(*d->term) || TermTabs::keep(*d->term) || TermTabs::follow(*d->term))) d = nullptr;
     if (!d) {  // (none: one in the terminals' split, the keyboard back in the file)
         Pane* const from = pane_;
@@ -1362,14 +933,8 @@ void App::term_send_lines() {
             if (h.get() == d) dock_show(pane_);
     }
     term_last_ = d->id;
-    terms().tabs.paste_text(*d->term, text, true);
+    terms().tabs().paste_text(*d->term, text, true);
     dirty_ = true;
-}
-
-std::vector<Doc*> App::term_all() {
-    std::vector<Doc*> out;
-    each_term(panes_, dock_ ? dock_->away.get() : nullptr, [&](Doc& d) { out.push_back(&d); });
-    return out;
 }
 
 // A session's terminals: a shell in each folder (one gone: the project's),
@@ -1407,7 +972,7 @@ void App::term_follow(const std::string& given) {
         TermTabs::grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &s.cols, &s.rows);
     }
     std::string err;
-    std::shared_ptr<TermView> v = terms().tabs.open(s, &err);
+    std::shared_ptr<TermView> v = terms().tabs().open(s, &err);
     if (!v) return notify("Cannot follow " + path + ": " + err, 1);
     const size_t at = std::min(pane_->tab + 1, pane_->docs.size());
     Doc* d = add_doc(at);
@@ -1419,5 +984,21 @@ void App::term_follow(const std::string& given) {
     panel_focus(false);
     dirty_ = true;
 }
+
+// A terminal tab for the program's input and output: in the terminals'
+// split, as the build's output is; the keyboard stays where it was.
+u64 App::term_docked(const std::string& dir, const std::string& command, const std::string& title) {
+    Pane* const editing = pane_;
+    Pane* into = dock_show(editing);
+    if (!into) into = editing;  // (no room for another split)
+    pane_ = into;
+    const u64 id = term_open(dir, command, title);
+    bool editing_still = false;
+    for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
+    focus_pane(editing_still ? editing : panes_.front().get());
+    return id;
+}
+
+bool App::serial_lines_busy() const { return const_cast<App*>(this)->terms().lines_busy(); }
 
 }  // namespace blit

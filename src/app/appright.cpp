@@ -23,6 +23,10 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appplugins.hpp"
+#include "applsp.hpp"
+#include "appdocs.hpp"
+#include "apphistory.hpp"
 #include "appreport.hpp"
 #include "scripthooks.hpp"
 #include "git.hpp"
@@ -80,7 +84,7 @@ struct App::RightUi {
         return best;
     }
     // History.
-    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history_written() as it was then)
+    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history().written() as it was then)
     std::vector<HistoryEntry> hist;
     int pv_for = -1;
     std::string pv_text;
@@ -185,19 +189,19 @@ void App::right_outline_ask() {
     r.rev = d.ed.revision();
     r.doc = d.id;
     r.asked_doc = d.id;
-    if (lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline()) {
+    if (lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline()) {
         r.waiting = true;
-        lsp_outline_dock();
+        lsp().lsp_outline_dock();
         return;
     }
     outline_dock_ask_ = true;  // (outline_show hands what it is given here)
-    const bool made = fpga_reports().outline() || markdown_outline();
+    const bool made = fpga_reports().outline() || docs().markdown_outline();
     outline_dock_ask_ = false;
     if (made) return;
     SyntaxStructure all;
     if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
         r.from = "the syntax tree";
-        r.syms = tree_symbols(d, all);
+        r.syms = lsp().tree_symbols(d, all);
     } else if (d.syntax.active()) {
         r.rev = ~0ull, r.change_ns = now_ns();  // (the tree is not there yet: asked again in a moment)
     } else {
@@ -233,19 +237,19 @@ void App::right_tick() {
     if (r.tool == kRightOutline && texty(d)) {
         const u64 rev = d.ed.revision();
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
-        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp_doc_ == pane_->doc && lsp_->can_outline();  // (its server has come up since)
+        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline();  // (its server has come up since)
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
     // (Read again when the file in front changes and when blit has written a
     // version, which is what changes the folder: not on a timer.)
-    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history_written() != r.hist_written)) {
+    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history().written() != r.hist_written)) {
         const size_t had = r.hist.size();
-        r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history_folder(d));
+        r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history().folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
         if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
-        r.hist_written = history_written();
+        r.hist_written = history().written();
     }
     if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
         r.seen = script_->messages.size();
@@ -621,7 +625,7 @@ void App::right_fold_named(std::string_view name) {
 void App::right_go(int i) {
     RightUi& r = *right_;
     if (i < 0 || static_cast<size_t>(i) >= r.syms.size() || r.syms[static_cast<size_t>(i)].offset == ~0ull) return;
-    remember_place();
+    lsp().remember_place();
     Editor& ed = pane_->doc->ed;
     ed.move_to(std::min(r.syms[static_cast<size_t>(i)].offset, ed.buf.size()), false);
     scroll_to_cursor();
@@ -634,20 +638,20 @@ void App::right_act(int kind, int arg, int clicks) {
     switch (kind) {
         case 0:
             if (r.tool == kRightScript) {
-                script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0);
+                plugins().script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0);
                 break;
             }
             if (r.tool == kRightOutline) right_go(arg);
             else r.sel = arg, r.follow = r.tool == kRightMessages && arg + 1 == static_cast<int>(script_ ? script_->messages.size() : 0);
-            if (r.tool == kRightHistory && clicks >= 2) history_compare(pane_->doc->id, r.hist, arg);
+            if (r.tool == kRightHistory && clicks >= 2) history().compare(pane_->doc->id, r.hist, arg);
             break;
         case 1: right_close(); break;
         case 2: r.level = arg, r.sel = -1, r.follow = true; break;
-        case 3: history_compare(pane_->doc->id, r.hist, arg); break;
-        case 4: history_restore(pane_->doc->id, r.hist, arg); break;
+        case 3: history().compare(pane_->doc->id, r.hist, arg); break;
+        case 4: history().restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
-        case 10: script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
-        case 11: script_panel_act(right_script_id_, arg); break;
+        case 10: plugins().script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
+        case 11: plugins().script_panel_act(right_script_id_, arg); break;
         case 12:
             if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(arg)]), true);
             break;
@@ -705,7 +709,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         }
         SDL_KeyboardEvent to = k;
         if (!(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) && (k.key == SDLK_J || k.key == SDLK_K)) to.key = k.key == SDLK_J ? SDLK_DOWN : SDLK_UP, to.mod = 0;
-        const bool used = script_panel_key(right_script_id_, to);
+        const bool used = plugins().script_panel_key(right_script_id_, to);
         dirty_ = true;
         return used || !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL));
     }
@@ -765,7 +769,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (r.tool == kRightOutline) right_go(at), r.focus = false;
-            else if (r.tool == kRightHistory) history_compare(pane_->doc->id, r.hist, at);
+            else if (r.tool == kRightHistory) history().compare(pane_->doc->id, r.hist, at);
             else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)
@@ -788,14 +792,14 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
 
 bool App::right_text(std::string_view text) {
     if (!right_ || !right_->tool || !right_->focus) return false;
-    if (right_->tool == kRightScript && text != "j" && text != "k") script_panel_text(right_script_id_, text);
+    if (right_->tool == kRightScript && text != "j" && text != "k") plugins().script_panel_text(right_script_id_, text);
     return true;
 }
 
 std::string App::right_dump() {
     if (!right_ || !right_->tool) return "right: none";
     const RightUi& r = *right_;
-    if (r.tool == kRightScript) return "right: " + script_panel_dump(right_script_id_);
+    if (r.tool == kRightScript) return "right: " + plugins().script_panel_dump(right_script_id_);
     std::string out = std::string("right: ") + (r.tool == kRightOutline ? "outline" : r.tool == kRightHistory ? "history" : "messages");
     if (r.tool == kRightOutline) {
         out += " (" + r.from + ")";

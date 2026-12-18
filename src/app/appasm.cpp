@@ -13,18 +13,21 @@
 // this machine or the file's own.
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <thread>
 
 #include "addrsrc.hpp"
-#include "app.hpp"
+#include "appasm.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"
 #include "build.hpp"
 #include "asmtab.hpp"
+#include "doc.hpp"
 #include "gpukit.hpp"
 #include "isa.hpp"
+#include "mainqueue.hpp"
 #include "missing.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -198,52 +201,52 @@ std::string compile_database_path(const std::string& file, const std::string& ro
 
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
-void App::asm_open(bool preprocessed) {
+void AsmFeature::asm_open(bool preprocessed) {
     const AsmKind kind = preprocessed ? AsmKind::kPreprocessed : AsmKind::kAssembly;
-    Doc& src = *pane_->doc;
+    Doc& src = *core_.front_doc();
     if (src.asmv) {
-        Pane* p = nullptr;
-        size_t at = 0;
-        if (find_doc(src.asmv->source, &p, &at)) {
-            focus_pane(p);
-            tab_show(at);
+        if (Pane* p = core_.tab_split(src.asmv->source)) {
+            core_.keys_back(p);
+            core_.show_doc(src.asmv->source);
         }
         return;
     }
-    if (src.ed.path.empty() && !src.read_only) return notify("The assembly is made from the file on disk: save it first");
-    if (src.ed.path.empty() || src.read_only) return notify("Not a file the compiler can be run on");
+    if (src.ed.path.empty() && !src.read_only) return core_.notify("The assembly is made from the file on disk: save it first");
+    if (src.ed.path.empty() || src.read_only) return core_.notify("Not a file the compiler can be run on");
     const std::string path = full_path(src.ed.path);
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->asmv && p->docs[i]->asmv->source == src.id && p->docs[i]->asmv->kind == kind && p->docs[i]->asmv->cc.empty()) {
-                Pane* const editing = pane_;
-                pane_ = p.get();
-                tab_show(i);
-                focus_pane(editing);
-                asm_ask(*p->docs[i]);
-                return;
-            }
+    Pane* had_in = nullptr;
+    Doc* had = nullptr;
+    core_.each_tab_split([&](Pane* p, Doc& x, bool) {
+        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->cc.empty()) had_in = p, had = &x;
+    });
+    if (had) {
+        Pane* const editing = core_.keys_split();
+        core_.split_lend(had_in);
+        core_.show_doc(had->id);
+        core_.keys_back(editing);
+        asm_ask(*had);
+        return;
+    }
     const u64 id = src.id;
-    Pane* const editing = pane_;
-    Pane* into = split_pane(editing, kEdgeRight);
+    Pane* const editing = core_.keys_split();
+    Pane* into = core_.split_beside(editing);
     if (!into) into = editing;
-    pane_ = into;
-    Doc* d = add_doc(pane_->tab + 1);
+    core_.split_lend(into);
+    Doc* d = core_.new_doc();
     d->title = (preprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
     d->asmv->path = path;
     d->asmv->kind = kind;
-    if (preprocessed) d->lang = src.lang.empty() ? doc_language(src) : src.lang;  // (coloured as its file is)
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == d) tab_show(i);
-    focus_pane(editing);
+    if (preprocessed) d->lang = src.lang.empty() ? core_.doc_language(src) : src.lang;  // (coloured as its file is)
+    core_.show_doc(d->id);
+    core_.keys_back(editing);
     asm_ask(*d);
 }
 
 // An assembly tab's text asked for (again), from its file as it is saved.
-void App::asm_ask(Doc& d) {
+void AsmFeature::asm_ask(Doc& d) {
     AsmTab& t = *d.asmv;
     if (t.asking) {
         t.again = true;
@@ -256,19 +259,19 @@ void App::asm_ask(Doc& d) {
     }
     t.asking = true;
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
-        notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
+        core_.notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
     const u64 id = d.id;
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
-        const Doc* src = find_doc(t.source);
+        const Doc* src = core_.find_doc(t.source);
         if (!src || !fs_write(t.path, src->ed.buf.text(0, src->ed.buf.size()), &err)) {
             t.asking = false;
-            debug_tab_fill(d, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."), {0}, {4}, 0, 0);
+            core_.view_fill(d.id, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."), {0}, {4}, 0, 0);
             return;
         }
         std::vector<std::string> argv;
         std::string dir;
-        const bool ok = column_command(t, build_root(), &argv, &dir);
+        const bool ok = column_command(t, core_.build_root(), &argv, &dir);
         return asm_run(d, ok, std::move(argv), std::move(dir));
     }
     if (t.kind == AsmKind::kAssembly && t.listing.empty() && t.path.ends_with(".hip")) t.gpu = true;  // (the GPU's, as asm_run will find: said at once, its command still to come)
@@ -278,13 +281,13 @@ void App::asm_ask(Doc& d) {
         // waits on no machine and no such read.
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
-        asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root(), kind = t.kind, extra = t.extra] {
+        asm_work_->threads.emplace_back([this, id, path = t.path, root = core_.build_root(), kind = t.kind, extra = t.extra] {
             std::vector<std::string> argv;
             std::string dir, from;
             const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra, &from);
-            main_.post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
+            core_.main_queue().post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
                 if (asm_work_ && asm_work_->reading) --asm_work_->reading;
-                Doc* const tab = find_doc(id);
+                Doc* const tab = core_.find_doc(id);
                 if (tab && tab->asmv) tab->asmv->from = std::move(from);
                 if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
             });
@@ -295,11 +298,11 @@ void App::asm_ask(Doc& d) {
 // The tab's command found (or not): run on the file's machine. A HIP file's
 // made into the GPU's alone, for one architecture, with its kernels'
 // resources said (isa.hpp).
-void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
+void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
     AsmTab& t = *d.asmv;
     if (!found) {
         t.asking = false;
-        debug_tab_fill(d, "No compiler command for this file.", {0}, {4}, 0, 0);
+        core_.view_fill(d.id, "No compiler command for this file.", {0}, {4}, 0, 0);
         return;
     }
     std::string host, there;
@@ -311,7 +314,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
         const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
         std::string whose = t.from;
         if (!whose.empty()) {
-            const std::string root = build_root();
+            const std::string root = core_.build_root();
             if (!root.empty() && whose.starts_with(root + "/")) whose = whose.substr(root.size() + 1);
             else whose = whose.substr(whose.find_last_of('/') + 1);
         } else if (!argv.empty()) {
@@ -328,16 +331,16 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
     }
     t.gpu = !t.listing.empty() || (t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path));  // (a HIP file preprocessed: as C++ is)
     if (t.gpu && t.listing.empty()) {
-        const std::string want = !t.arch.empty() ? t.arch : !cfg_.gpu_arch.empty() ? cfg_.gpu_arch : gpu_project_arch();  // (the project's first architecture, where blit.opt.gpu.arch names none)
+        const std::string want = !t.arch.empty() ? t.arch : !core_.config().gpu_arch.empty() ? core_.config().gpu_arch : gpu_project_arch();  // (the project's first architecture, where blit.opt.gpu.arch names none)
         hip_device_command(&argv, want, &t.archs, &t.arch);
         argv = with_rocm_path(std::move(argv));
         d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";
-        dirty_ = true;
+        core_.redraw();
     }
     t.argv = argv;
     const u64 id = d.id;
-    host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
-        Doc* const tab = find_doc(id);
+    core_.host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
+        Doc* const tab = core_.find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         if (code != 0) {
@@ -348,7 +351,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
                 why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)\n" + why;
             a.asking = false;
             a.line.clear();
-            debug_tab_fill(*tab, why, {0}, {4}, 0, 0);
+            core_.view_fill(tab->id, why, {0}, {4}, 0, 0);
             asm_seen_ = {};
             if (a.again) {
                 a.again = false;
@@ -381,7 +384,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
 }
 
 // The assemblies read since last time: in their tabs.
-void App::asm_take() {
+void AsmFeature::asm_take() {
     if (!asm_work_) return;
     AsmWork& w = *asm_work_;
     std::vector<AsmMade> done;
@@ -393,7 +396,7 @@ void App::asm_take() {
     if (!w.reading) w.threads.clear();  // (each has ended, or is about to)
     for (AsmMade& m : done) {
         AsmView& v = m.v;
-        Doc* const tab = find_doc(m.id);
+        Doc* const tab = core_.find_doc(m.id);
         if (!tab || !tab->asmv) continue;
         AsmTab& a = *tab->asmv;
         a.asking = false;
@@ -407,10 +410,10 @@ void App::asm_take() {
             isa_fill(*tab);
         } else {
             a.line = std::move(v.line);
-            debug_tab_fill(*tab, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
+            core_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
             if (plain) {  // (coloured as its language, not by marks of its own)
                 tab->marks.reset();
-                set_language(*tab, tab->lang);
+                core_.set_language(*tab, tab->lang);
             }
         }
         asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
@@ -422,12 +425,12 @@ void App::asm_take() {
 }
 
 // A file saved here: its assembly tabs made again.
-void App::asm_saved(const std::string& path) {
+void AsmFeature::asm_saved(const std::string& path) {
     if (path.empty()) return;
     const std::string full = full_path(path);
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->asmv && (d->asmv->path == full || d->asmv->of == full)) asm_ask(*d);
+    core_.each_tab([&](Doc& d, bool) {
+        if (d.asmv && (d.asmv->path == full || d.asmv->of == full)) asm_ask(d);
+    });
 }
 
 // The lines that go with the cursor's: in each assembly tab on show, those
@@ -436,9 +439,10 @@ void App::asm_saved(const std::string& path) {
 // of that line in the file's other assembly tabs (a comparison's columns,
 // each compiler's code for that line). The first of them brought into view
 // when the cursor goes to another line.
-void App::asm_marks(FrameDesc& fd) {
-    if (!pane_ || !pane_->doc || focus_view_ >= fd.view_count) return;
-    Doc& front = *pane_->doc;
+void AsmFeature::asm_marks(FrameDesc& fd) {
+    if (!core_.front_doc() || core_.front_view() >= fd.view_count) return;
+    const u32 focus_view = core_.front_view();
+    Doc& front = *core_.front_doc();
     const u64 cur = front.ed.buf.line_of(front.ed.cursor());
     u64 source = 0;  // the file, and its line (from 1) the marks are of
     u32 line = 0;
@@ -451,10 +455,10 @@ void App::asm_marks(FrameDesc& fd) {
     }
     std::vector<Doc*> tabs;  // (the file's assembly tabs on show)
     u64 revs = 0;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (p->doc && p->doc->asmv && source && p->doc->asmv->source == source && std::ranges::find(tabs, p->doc) == tabs.end()) {
-            tabs.push_back(p->doc);
-            revs = revs * 1000003 + p->doc->ed.revision() * 31 + p->doc->asmv->line.size();
+    for (Doc* d : core_.front_docs())
+        if (d->asmv && source && d->asmv->source == source && std::ranges::find(tabs, d) == tabs.end()) {
+            tabs.push_back(d);
+            revs = revs * 1000003 + d->ed.revision() * 31 + d->asmv->line.size();
         }
     if (tabs.empty()) return;
     const std::array<u64, 4> seen{front.id, cur, revs, tabs.size()};
@@ -464,11 +468,11 @@ void App::asm_marks(FrameDesc& fd) {
     // to the cursor's lines when it is.)
     bool both = false;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
-        if (const Doc* d = find_doc(fd.views[vi].grid.doc); d && std::ranges::find(tabs, d) != tabs.end() && vi != focus_view_) both = true;
+        if (const Doc* d = core_.find_doc(fd.views[vi].grid.doc); d && std::ranges::find(tabs, d) != tabs.end() && vi != focus_view) both = true;
     if (both || front.asmv) asm_seen_ = seen;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || !line) continue;
         std::vector<GridDeco>& out = asm_decos_[vi];
         out.assign(g.decos.begin(), g.decos.end());
@@ -490,78 +494,69 @@ void App::asm_marks(FrameDesc& fd) {
             continue;
         }
         g.decos = out;
-        fd.views[vi].match_radius = look().sel;
+        fd.views[vi].match_radius = core_.tab_looks().look.sel;
         // (Brought into view in the other splits, a third of the way down.)
-        if (!moved || first == ~0ull || vi == focus_view_ || (first >= g.top_line && first < g.bottom())) continue;
-        for (const std::unique_ptr<Pane>& p : panes_) {
-            if (p->doc != d || p.get() == pane_) continue;
-            Pane* const keep = pane_;
-            pane_ = p.get();
-            const double ch = text_ch(), vh = view_h();
-            pane_->target_y = std::clamp(static_cast<double>(row_of_line(first)) * ch - vh / 3, 0.0, std::max(0.0, max_scroll_y()));
-            if (pane_->scroll_y != pane_->target_y) {
-                if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
-                animating_ = true;
-            }
-            pane_ = keep;
-        }
-        dirty_ = true;
+        if (!moved || first == ~0ull || vi == focus_view || (first >= g.top_line && first < g.bottom())) continue;
+        core_.line_shown_beside(d->id, first);
+        core_.redraw();
     }
 }
 
 // For the tests: the assembly tab's lines that go with the cursor's line,
 // as "file line: assembly lines (from 1)", or (none made) what the tab says;
 // grep:TEXT, the tab's first line with TEXT in it.
-std::string App::asm_dump(const std::string& arg) {
+std::string AsmFeature::asm_dump(const std::string& arg) {
     if (arg == "columns") {  // (a comparison's: each column's title, and its lines of the file's cursor line; "asking" while one is made)
         std::string out;
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (const std::shared_ptr<Doc>& d : p->docs) {
-                if (!d->asmv || d->asmv->cc.empty()) continue;
-                const AsmTab& t = *d->asmv;
-                if (t.asking) return "asking";
-                const Doc* src = find_doc(t.source);
-                const u32 line = src ? static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1) : 0;
-                u32 n = 0;
-                for (const u32 l : t.line) n += l == line;
-                out += (out.empty() ? "" : " | ") + d->title + ": " + (t.line.empty() ? d->ed.buf.text(0, d->ed.line_end(0)) : std::to_string(n) + (n == 1 ? " line" : " lines"));
+        core_.each_tab([&](Doc& x, bool) {
+            Doc* const d = &x;
+            if (!d->asmv || d->asmv->cc.empty() || out == "asking") return;
+            const AsmTab& t = *d->asmv;
+            if (t.asking) {
+                out = "asking";
+                return;
             }
+            const Doc* src = core_.find_doc(t.source);
+            const u32 line = src ? static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1) : 0;
+            u32 n = 0;
+            for (const u32 l : t.line) n += l == line;
+            out += (out.empty() ? "" : " | ") + d->title + ": " + (t.line.empty() ? d->ed.buf.text(0, d->ed.line_end(0)) : std::to_string(n) + (n == 1 ? " line" : " lines"));
+        });
         return out.empty() ? "no columns" : out;
     }
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs) {
-            if (!d->asmv) continue;
-            const AsmTab& t = *d->asmv;
-            if (t.asking) return "asking";
-            if (arg.starts_with("grep:")) {
-                const std::string text = d->ed.buf.text(0, d->ed.buf.size());
-                const size_t at = text.find(arg.substr(5));
-                if (at == std::string::npos) return "no line with " + arg.substr(5);
-                const size_t a = text.rfind('\n', at), b = text.find('\n', at);
-                return text.substr(a == std::string::npos ? 0 : a + 1, b == std::string::npos ? std::string::npos : b - (a == std::string::npos ? 0 : a + 1));
-            }
-            Doc* src = find_doc(t.source);
-            if (!src) return "no file";
-            if (t.line.empty()) return d->ed.buf.text(0, d->ed.line_end(0));  // (what was said instead)
-            const u32 line = static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1);
-            std::string out = std::to_string(line) + ":";
-            for (size_t k = 0; k < t.line.size(); ++k)
-                if (t.line[k] == line) out += " " + std::to_string(k + 1);
-            return out;
+    for (Doc* d : core_.open_docs()) {
+        if (!d->asmv) continue;
+        const AsmTab& t = *d->asmv;
+        if (t.asking) return "asking";
+        if (arg.starts_with("grep:")) {
+            const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+            const size_t at = text.find(arg.substr(5));
+            if (at == std::string::npos) return "no line with " + arg.substr(5);
+            const size_t a = text.rfind('\n', at), b = text.find('\n', at);
+            return text.substr(a == std::string::npos ? 0 : a + 1, b == std::string::npos ? std::string::npos : b - (a == std::string::npos ? 0 : a + 1));
         }
+        Doc* src = core_.find_doc(t.source);
+        if (!src) return "no file";
+        if (t.line.empty()) return d->ed.buf.text(0, d->ed.line_end(0));  // (what was said instead)
+        const u32 line = static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1);
+        std::string out = std::to_string(line) + ":";
+        for (size_t k = 0; k < t.line.size(); ++k)
+            if (t.line[k] == line) out += " " + std::to_string(k + 1);
+        return out;
+    }
     return "no assembly";
 }
 
 // "Change the compiler's options…": more of them given to the front file's
 // assembly (or preprocessed) tab, or the one beside the front file, and it
 // made again with them.
-void App::asm_options() {
-    Doc* tab = asm_tab_of(pane_->doc);
-    if (!tab) return notify("No assembly beside this file: Show the assembly beside the file first");
+void AsmFeature::asm_options() {
+    Doc* tab = asm_tab_of(core_.front_doc());
+    if (!tab) return core_.notify("No assembly beside this file: Show the assembly beside the file first");
     std::string now;
     for (const std::string& w : tab->asmv->extra) now += (now.empty() ? "" : " ") + w;
-    find_choose(kFindInput, "The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
-        Doc* t = find_doc(id);
+    core_.ask("The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
+        Doc* t = core_.find_doc(id);
         if (!t || !t->asmv) return;
         t->asmv->extra.clear();
         std::string w;
@@ -577,25 +572,24 @@ void App::asm_options() {
 }
 
 // The assembly's names as the compiler wrote them, or demangled (as they are at first).
-void App::asm_mangled() {
-    Doc* tab = asm_tab_of(pane_->doc);
-    if (!tab || tab->asmv->kind != AsmKind::kAssembly) return notify("No assembly beside this file: Show the assembly beside the file first");
+void AsmFeature::asm_mangled() {
+    Doc* tab = asm_tab_of(core_.front_doc());
+    if (!tab || tab->asmv->kind != AsmKind::kAssembly) return core_.notify("No assembly beside this file: Show the assembly beside the file first");
     tab->asmv->mangled = !tab->asmv->mangled;
-    notify(tab->asmv->mangled ? "The assembly's names as the compiler wrote them" : "The assembly's names demangled");
+    core_.notify(tab->asmv->mangled ? "The assembly's names as the compiler wrote them" : "The assembly's names demangled");
     asm_ask(*tab);
 }
 
 // The assembly (or preprocessed) tab of a document: itself, or the one beside it.
-Doc* App::asm_tab_of(Doc* d) {
+Doc* AsmFeature::asm_tab_of(Doc* d) {
     if (!d) return nullptr;
     if (d->asmv) return d;
     Doc* column = nullptr;  // (a comparison's, where the file has no assembly tab of its own)
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == d->id) {
-                if (x->asmv->cc.empty()) return x.get();
-                if (!column) column = x.get();
-            }
+    for (Doc* x : core_.open_docs())
+        if (x->asmv && x->asmv->source == d->id) {
+            if (x->asmv->cc.empty()) return x;
+            if (!column) column = x;
+        }
     return column;
 }
 
@@ -603,12 +597,12 @@ Doc* App::asm_tab_of(Doc* d) {
 // run on the front file, or on every file of its compile_commands.json, in
 // the output terminal: its warnings become problems, each step of the path
 // to one a note under it (F8, and Right in the Problems tab).
-void App::analyze(bool whole) {
-    Doc& src = *pane_->doc;
-    if (src.ed.path.empty() || is_remote(src.ed.path) || src.asmv) return notify("The static analyzer is run on a C or C++ file on this machine");
+void AsmFeature::analyze(bool whole) {
+    Doc& src = *core_.front_doc();
+    if (src.ed.path.empty() || is_remote(src.ed.path) || src.asmv) return core_.notify("The static analyzer is run on a C or C++ file on this machine");
     const std::string path = full_path(src.ed.path);
     std::string db;
-    const std::string where = database_for(path, build_root(), &db);
+    const std::string where = database_for(path, core_.build_root(), &db);
 #if defined(__APPLE__)
     constexpr bool apple = true;
 #else
@@ -623,7 +617,7 @@ void App::analyze(bool whole) {
         if (!where.empty() && compile_entry(db, f, &words, &dir)) {
             argv = analyzer_command(std::move(words), apple);
         } else {
-            if (!command_for(f, build_root(), &argv, &dir)) continue;  // (no database: the plain compiler's, made the analyzer's)
+            if (!command_for(f, core_.build_root(), &argv, &dir)) continue;  // (no database: the plain compiler's, made the analyzer's)
             std::erase_if(argv, [](const std::string& w) { return w == "-S" || w == "-g" || w == "-fno-asynchronous-unwind-tables"; });
             if (const auto o = std::ranges::find(argv, std::string("-o")); o != argv.end()) argv.erase(o, std::min(o + 2, argv.end()));
             argv = analyzer_command(std::move(argv), apple);
@@ -634,11 +628,11 @@ void App::analyze(bool whole) {
         script += line + "\n";
         ++n;
     }
-    if (!n) return notify("No compile command for " + path.substr(path.find_last_of('/') + 1) + " to run the analyzer with");
+    if (!n) return core_.notify("No compile command for " + path.substr(path.find_last_of('/') + 1) + " to run the analyzer with");
     const std::string title = whole ? "Static analyzer (" + std::to_string(n) + (n == 1 ? " file)" : " files)") : "Static analyzer: " + path.substr(path.find_last_of('/') + 1);
     if (n == 1 && !whole) {
         script.pop_back();
-        builds().build_command(parent_of(path), script, title);
+        core_.run_command(parent_of(path), script, title);
         return;
     }
     // (Many files: a script of them in blit's cache, run by sh, each line's file said first.)
@@ -649,14 +643,14 @@ void App::analyze(bool whole) {
         text += "(" + script.substr(at, nl - at) + ")\n";
         at = nl + 1;
     }
-    if (std::string err; !fs_write(file, text, &err)) return notify("Cannot write " + file + ": " + err);
-    builds().build_command(parent_of(path), "sh " + sh_word(file), title);
+    if (std::string err; !fs_write(file, text, &err)) return core_.notify("Cannot write " + file + ": " + err);
+    core_.run_command(parent_of(path), "sh " + sh_word(file), title);
 }
 
 // ---------------------------------------------------------------- compilers compared
 
 // The C and C++ compilers on the PATH, versioned ones too (g++-14, clang++-18).
-std::vector<std::string> App::compilers_found() {
+std::vector<std::string> AsmFeature::compilers_found() {
     std::vector<std::string> found;
     for (const char* base : {"g++", "clang++", "gcc", "clang", "c++", "cc"}) {
         if (!on_path(base).empty()) found.emplace_back(base);
@@ -673,18 +667,18 @@ std::vector<std::string> App::compilers_found() {
 // column changes its options. Each column is an assembly tab of the file
 // (appasm.cpp), made from its text as it is, again when it is saved, and
 // linked to it and to the other columns line by line as that tab is.
-void App::compilers_compare() {
-    Doc& d = *pane_->doc;
-    if (d.term || d.read_only || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
+void AsmFeature::compilers_compare() {
+    Doc& d = *core_.front_doc();
+    if (d.term || d.read_only || d.asmv) return core_.notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
     const std::vector<std::string> found = compilers_found();
-    if (found.size() < 2) return notify("Fewer than two compilers on the PATH (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
-    find_choose_item("The first compiler", found, [this, found](int i) {
+    if (found.size() < 2) return core_.notify("Fewer than two compilers on the PATH (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
+    core_.choose("The first compiler", found, [this, found](int i) {
         if (i < 0) return;
         const std::string first = found[static_cast<size_t>(i)];
         std::vector<std::string> rest;
         for (const std::string& c : found)
             if (c != first) rest.push_back(c);
-        find_choose_item("Beside " + first + ", the compiler", rest, [this, first, rest](int k) {
+        core_.choose("Beside " + first + ", the compiler", rest, [this, first, rest](int k) {
             if (k < 0) return;
             compilers_compare_with({first, rest[static_cast<size_t>(k)]});
         });
@@ -693,18 +687,18 @@ void App::compilers_compare() {
 
 // One column more for the file: an assembly tab with the compiler (and
 // these options of its own), in a split to the right of `left`.
-Doc* App::compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left) {
+Doc* AsmFeature::compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left) {
     const std::string& path = src.ed.path;
     const size_t dot = path.find_last_of('.'), slash = path.find_last_of('/');
     const std::string ext = path.empty() || dot == std::string::npos || (slash != std::string::npos && dot < slash) ? std::string(".cpp") : path.substr(dot);
     const std::string dir = cache_dir() + "/compilers";
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return notify("Cannot make " + dir + ": " + err, 2), nullptr;
-    Pane* const editing = pane_;
-    Pane* into = split_pane(left, kEdgeRight);
+    if (!fs_mkdirs(dir, &err)) return core_.notify("Cannot make " + dir + ": " + err, 2), nullptr;
+    Pane* const editing = core_.keys_split();
+    Pane* into = core_.split_beside(left);
     if (!into) into = left;
-    pane_ = into;
-    Doc* tab = add_doc(pane_->tab + 1);
+    core_.split_lend(into);
+    Doc* tab = core_.new_doc();
     tab->title = cc;
     tab->read_only = true;
     tab->asmv = std::make_shared<AsmTab>();
@@ -714,51 +708,48 @@ Doc* App::compilers_column(Doc& src, const std::string& cc, const std::vector<st
     t.extra = extra;
     t.of = path.empty() || is_remote(path) ? std::string() : full_path(path);
     t.path = dir + "/" + std::to_string(src.id) + "-" + std::to_string(tab->id) + ext;  // (the file's text, written there each time it is made)
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == tab) tab_show(i);
-    pane_ = editing;
+    core_.show_doc(tab->id);
+    core_.split_lend(editing);
     asm_ask(*tab);
     return tab;
 }
 
 // The file in front (as it is, saved or not) made into assembly by each
 // compiler, side by side, each in a split to the right of the one before.
-void App::compilers_compare_with(const std::vector<std::string>& compilers) {
-    Doc& d = *pane_->doc;
-    if (d.term || d.asmv) return notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
-    if (is_remote(d.ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
-    Pane* const editing = pane_;
+void AsmFeature::compilers_compare_with(const std::vector<std::string>& compilers) {
+    Doc& d = *core_.front_doc();
+    if (d.term || d.asmv) return core_.notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
+    if (is_remote(d.ed.path)) return core_.notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
+    Pane* const editing = core_.keys_split();
     Pane* left = editing;
     for (const std::string& cc : compilers) {
         Doc* tab = compilers_column(d, cc, {}, left);
         if (!tab) break;
-        if (Pane* p = nullptr; find_doc(tab->id, &p)) left = p;
+        if (Pane* p = core_.tab_split(tab->id)) left = p;
     }
-    focus_pane(editing);
-    pane_ = editing;
+    core_.keys_back(editing);
     std::string names;
     for (size_t i = 0; i < compilers.size(); ++i) names += (i == 0 ? "" : i + 1 == compilers.size() ? " and " : ", ") + compilers[i];
-    notify("The assembly of " + names + ", side by side (made again when the file is saved; Add a compiler to the comparison\xE2\x80\xA6 for more)");
+    core_.notify("The assembly of " + names + ", side by side (made again when the file is saved; Add a compiler to the comparison\xE2\x80\xA6 for more)");
 }
 
 // A column more: a compiler (one already there too, for other options),
 // then its options besides the file's own (-O3, -march=native, -DNDEBUG).
 // The file in front, or the one whose column is in front.
-void App::compilers_add(const std::string& cc, const std::string& options) {
-    Doc* src = pane_->doc->asmv ? find_doc(pane_->doc->asmv->source) : pane_->doc;
-    if (!src || src->term || src->asmv) return notify("Add a compiler to the comparison: in a C or C++ file, or one of its columns", 1);
-    if (is_remote(src->ed.path)) return notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
+void AsmFeature::compilers_add(const std::string& cc, const std::string& options) {
+    Doc* src = core_.front_doc()->asmv ? core_.find_doc(core_.front_doc()->asmv->source) : core_.front_doc();
+    if (!src || src->term || src->asmv) return core_.notify("Add a compiler to the comparison: in a C or C++ file, or one of its columns", 1);
+    if (is_remote(src->ed.path)) return core_.notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
     if (cc.empty()) {
         const std::vector<std::string> found = compilers_found();
-        if (found.empty()) return notify("No C or C++ compiler on the PATH", 1);
-        return find_choose_item("The compiler to add", found, [this, found, id = src->id](int i) {
+        if (found.empty()) return core_.notify("No C or C++ compiler on the PATH", 1);
+        return core_.choose("The compiler to add", found, [this, found, id = src->id](int i) {
             if (i < 0) return;
             const std::string pick = found[static_cast<size_t>(i)];
-            find_choose(kFindInput, pick + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
-                Doc* s = find_doc(id);
+            core_.ask(pick + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
+                Doc* s = core_.find_doc(id);
                 if (!s) return;
-                Pane* p = nullptr;
-                if (find_doc(id, &p)) focus_pane(p);
+                if (Pane* p = core_.tab_split(id)) core_.keys_back(p);
                 compilers_add(pick, typed);
             });
         });
@@ -766,44 +757,36 @@ void App::compilers_add(const std::string& cc, const std::string& options) {
     std::vector<std::string> extra = command_words(options);
     // (To the right of the file's last column, else of the file.)
     Pane* left = nullptr;
-    Pane* home = nullptr;
-    find_doc(src->id, &home);
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == src->id && !x->asmv->cc.empty()) left = p.get();
-    Pane* const editing = pane_;
-    Doc* tab = compilers_column(*src, cc, extra, left ? left : home ? home : pane_);
-    focus_pane(editing);
-    pane_ = editing;
-    if (tab) notify("Added " + tab->title + " to the comparison");
+    Pane* home = core_.tab_split(src->id);
+    core_.each_tab_split([&](Pane* p, Doc& x, bool) {
+        if (x.asmv && x.asmv->source == src->id && !x.asmv->cc.empty()) left = p;
+    });
+    Pane* const editing = core_.keys_split();
+    Doc* tab = compilers_column(*src, cc, extra, left ? left : home ? home : editing);
+    core_.keys_back(editing);
+    if (tab) core_.notify("Added " + tab->title + " to the comparison");
 }
 
 // The column in front taken out (its tab closed, and its split if it was
 // the only tab there); with the file in front, one of its columns chosen.
-void App::compilers_remove() {
-    Doc& d = *pane_->doc;
+void AsmFeature::compilers_remove() {
+    Doc& d = *core_.front_doc();
     auto close = [this](u64 id) {
-        Pane* p = nullptr;
-        size_t at = 0;
-        if (!find_doc(id, &p, &at)) return;
-        Pane* const keep = pane_;
-        pane_ = p;
-        const std::string title = p->docs[at]->title;
-        tab_close(at, true);
-        bool still = false;
-        for (const std::unique_ptr<Pane>& q : panes_) still |= q.get() == keep;
-        if (still && keep != p) pane_ = keep;
-        notify("Took " + title + " out of the comparison");
+        const Doc* tab = core_.find_doc(id);
+        if (!tab) return;
+        const std::string title = tab->title;
+        core_.close_tab(id);
+        core_.notify("Took " + title + " out of the comparison");
     };
     if (d.asmv && !d.asmv->cc.empty()) return close(d.id);
     std::vector<u64> ids;
     std::vector<std::string> names;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == d.id && !x->asmv->cc.empty()) ids.push_back(x->id), names.push_back(x->title);
-    if (ids.empty()) return notify("No compilers compared for this file (Compare compilers' assembly\xE2\x80\xA6)", 1);
+    core_.each_tab([&](Doc& x, bool) {
+        if (x.asmv && x.asmv->source == d.id && !x.asmv->cc.empty()) ids.push_back(x.id), names.push_back(x.title);
+    });
+    if (ids.empty()) return core_.notify("No compilers compared for this file (Compare compilers' assembly\xE2\x80\xA6)", 1);
     if (ids.size() == 1) return close(ids[0]);
-    find_choose_item("Take out of the comparison", names, [ids, close](int i) {
+    core_.choose("Take out of the comparison", names, [ids, close](int i) {
         if (i >= 0) close(ids[static_cast<size_t>(i)]);
     });
 }

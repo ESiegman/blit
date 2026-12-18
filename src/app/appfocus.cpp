@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appmarkdown.hpp"
 
 namespace blit {
 
@@ -29,7 +30,7 @@ void App::focus_toggle(u8 mode) {
     if (focus_mode_ == kFocusShow && was != kFocusShow) {
         focus_dock_ = dock_pane() != nullptr;
         if (focus_dock_) dock_hide();
-        md_present();  // (a Markdown file: presented as its preview, slide by slide)
+        if (const u64 src = markdown().present()) focus_md_source_ = src;  // (a Markdown file: presented as its preview, slide by slide)
     } else if (was == kFocusShow && focus_mode_ != kFocusShow) {
         if (std::exchange(focus_dock_, false)) dock_show(pane_);
         // (The Markdown file's own tab in front again, where it is in this split.)

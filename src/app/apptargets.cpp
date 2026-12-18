@@ -44,8 +44,14 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
+#include "appgit.hpp"
+#include "appprofile.hpp"
+#include "appasm.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appinstall.hpp"
@@ -1154,7 +1160,7 @@ void App::lab_tick() {
     // has rested there (on a channel of their own: the mouse's hover and F12
     // do not cancel it, nor it them). Their answers: lab_inspected().
     if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
-        lsp_doc_ == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
+        lsp().followed() == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
         u.asked_off = u.word_off;
         lsp_->inspect(u.word_off);
         ++u.hover_gen;  // ("asking…")
@@ -1381,7 +1387,7 @@ void App::events_tick() {
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
-    const bool stopped = debug_stopped(), running = dbg().debug_running();
+    const bool stopped = debug().stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {
         u.saved_open = panel_px() > 0;
         u.saved_tab = panel_tab();
@@ -1585,7 +1591,7 @@ bool App::lab_targets_click(int px, int py, int clicks) {
         ++u.gen;
         dirty_ = true;
         if (s.command == "\x01") {
-            studio_card_menu(s.card, s.x1, s.y1);
+            studio().studio_card_menu(s.card, s.x1, s.y1);
         } else if (!s.command.empty()) {
             lab_run(s.command);
         } else if (clicks >= 2 && !u.targets[s.card].file.empty()) {
@@ -1621,7 +1627,7 @@ bool App::lab_targets_key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_M: {
             for (const LabUi::Spot& s : u.spots)
-                if (s.card == u.sel && s.command == "\x01") studio_card_menu(u.sel, s.x1, s.y1);
+                if (s.card == u.sel && s.command == "\x01") studio().studio_card_menu(u.sel, s.x1, s.y1);
             return true;
         }
         case SDLK_RETURN:
@@ -2229,16 +2235,16 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const u64 line = src->cur_line;
     u64 key = 1469598103934665603ull;
     auto mixk = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
-    for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git_gen_,
+    for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git().gen(),
                   build_counts_.prob_gen, lsp_->diagnostics_generation()})
         mixk(v);
     // (What the other sections are made from: the profile, the stack depths, the
     // remarks, blame, the debugger, the tests, the lenses, the assembly, what came back.)
     {
-        const Doc* asm_doc = asm_tab_of(&d);
-        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
+        const Doc* asm_doc = assembly().asm_tab_of(&d);
+        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(profiling().prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
-                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
+                      debug().stopped() ? debug().stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
     }
     if (key != u.insp_key) {
@@ -2395,8 +2401,8 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     prose(rr->what, kTMuted, 3);
                 }
                 // (Its value now, while the board is stopped, and each of its fields', by the SVD.)
-                if (!reg.empty() && debug_stopped()) {
-                    const std::string pkey = periph + "->" + reg + "\x1f" + std::to_string(debug_stops());
+                if (!reg.empty() && debug().stopped()) {
+                    const std::string pkey = periph + "->" + reg + "\x1f" + std::to_string(debug().stops());
                     if (u.periph_key != pkey) {
                         u.periph_key = pkey;
                         u.periph_lines.clear();
@@ -3229,17 +3235,17 @@ bool App::lab_mouse_down(int px, int py) {
             const size_t colon = all.find(':');
             const std::string what = all.substr(0, colon), arg = colon == std::string::npos ? std::string() : all.substr(colon + 1);
             Doc* of = find_doc(u.word_doc);
-            if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
+            if (what == "prof") profiling().prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
             else if (what == "stack") stack_depth().show();
-            else if (what == "asm") asm_open();
+            else if (what == "asm") assembly().asm_open();
             else if (what == "watch") dbg().debug_watch_add(arg);
             else if (what == "live") dbg().debug_live_add_many({arg});
-            else if (what == "lens") lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
-            else if (what == "actions") lsp_actions();
-            else if (what == "include") lsp_actions_only(2);
+            else if (what == "lens") lsp().lens_do(u.word_doc, std::strtoul(arg.c_str(), nullptr, 10));
+            else if (what == "actions") lsp().lsp_actions();
+            else if (what == "include") lsp().lsp_actions_only(2);
             else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
-            else if (what == "commit") git_open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
-            else if (what == "hist" && of) git_history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
+            else if (what == "commit") git().open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
+            else if (what == "hist" && of) git().history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
             else if (what == "includers") clang_tools().includers_show();
             else if (what == "compile") clang_tools().compile_command_show();
             else if (what == "imports") py_imports().show();
@@ -3307,9 +3313,9 @@ void App::inspector_bin_ask(const std::string& image) {
 void App::inspector_deps_ask(const std::string& root) {
     LabUi& u = *lab_;
     if (root.empty() || is_remote(root) || u.deps_busy) return;
-    if (u.deps_root == root && (u.deps_git == git_gen_ || now_ns() - u.deps_ns < 30'000'000'000ull)) return;
+    if (u.deps_root == root && (u.deps_git == git().gen() || now_ns() - u.deps_ns < 30'000'000'000ull)) return;
     u.deps_busy = true;
-    u.deps_root = root, u.deps_git = git_gen_, u.deps_ns = now_ns();
+    u.deps_root = root, u.deps_git = git().gen(), u.deps_ns = now_ns();
     cpp_job([root](std::stop_token stop) -> std::function<void(App&)> {
         if (stop.stop_requested()) return {};
         auto deps = std::make_shared<std::vector<ArchDep>>(arch_deps(arch_files(root, 20000, true)));
@@ -3420,11 +3426,11 @@ void App::inspector_symbol_more(InspectorFacts& f) {
 
     // Its value while the program is stopped: the debugger's, its type,
     // where it is and how big, and whether it changed since the stop before.
-    if (debug_stopped() && !f.word.empty() && !f.callable && !typeish) {
-        const std::string key = f.word + "\x1f" + std::to_string(debug_stops());
+    if (debug().stopped() && !f.word.empty() && !f.callable && !typeish) {
+        const std::string key = f.word + "\x1f" + std::to_string(debug().stops());
         if (u.live_key != key) {
             u.live_value.clear(), u.live_type.clear(), u.live_addr.clear(), u.live_size.clear(), u.live_why.clear();
-            const u64 gen = debug_stops();
+            const u64 gen = debug().stops();
             const std::string word = f.word;
             auto set = [this, key](std::string LabUi::*field) {
                 return [this, key, field](bool ok, std::string value, std::string) {
@@ -3487,7 +3493,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     }
 
     // Its cost in the profile whose times are in the code.
-    if (const Profile* p = prof_shown(); p && p->weight && (f.callable || f.kind.empty())) {
+    if (const Profile* p = profiling().prof_shown(); p && p->weight && (f.callable || f.kind.empty())) {
         u32 best = ~0u;
         int best_fit = 0;
         for (u32 k = 0; k < p->funcs.size(); ++k) {
@@ -3552,9 +3558,9 @@ void App::inspector_symbol_more(InspectorFacts& f) {
 
     // The code the compiler made of it: instructions (from the file's
     // assembly tab), the GPU's registers and occupancy (a kernel's).
-    if (f.callable && (c_family(f.lang) || (native_lang(f.lang) && remark_insns >= 0) || isa_resources_of(f.path))) {
+    if (f.callable && (c_family(f.lang) || (native_lang(f.lang) && remark_insns >= 0) || assembly().isa_resources_of(f.path))) {
         u32 insns = 0;
-        if (const Doc* at = asm_tab_of(&f.d); at && at->asmv && body) {
+        if (const Doc* at = assembly().asm_tab_of(&f.d); at && at->asmv && body) {
             const AsmTab& a = *at->asmv;
             for (size_t k = 0; k < a.line.size(); ++k) {
                 if (a.line[k] < ext.first || a.line[k] > ext.second) continue;
@@ -3567,7 +3573,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             }
         }
         const KernelResources* kr = nullptr;
-        if (const std::vector<KernelResources>* res = isa_resources_of(f.path))
+        if (const std::vector<KernelResources>* res = assembly().isa_resources_of(f.path))
             for (const KernelResources& r : *res)
                 if (last_name(demangled(r.name)) == f.word) kr = &r;
         f.head("Generated code", insns ? "from the assembly tab" : remark_insns >= 0 ? "from the remarks" : "");
@@ -3580,7 +3586,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             if (kr->scratch > 0) f.kv("scratch", std::to_string(kr->scratch) + " bytes a lane", kTAmber);
             if (kr->vgpr_spill > 0 || kr->sgpr_spill > 0) f.kv("spills", std::to_string(std::max(0, kr->vgpr_spill)) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr_spill)) + " SGPR", kTRed);
         }
-        if (c_family(f.lang)) f.cmd(asm_tab_of(&f.d) ? "Go to the assembly" : "Open the assembly", "", "asm");
+        if (c_family(f.lang)) f.cmd(assembly().asm_tab_of(&f.d) ? "Go to the assembly" : "Open the assembly", "", "asm");
     }
 
     // Its bytes in the program: where the linker put it, how big it is,
@@ -3818,7 +3824,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 f.kv("its line", b.commits[b.lines[def_line]].author + ", " + ago_text(b.commits[b.lines[def_line]].time), kTMuted);
             f.cmd(body ? "History of its lines" : "History of this line", "git log -L", "hist:" + std::to_string(first) + ":" + std::to_string(last));
         }
-    } else if (gitui_ && cfg_.git && !f.d.ed.path.empty() && !git_root().empty() && f.path.starts_with(git_root() + "/")) {
+    } else if (cfg_.git && !f.d.ed.path.empty() && !git().root().empty() && f.path.starts_with(git().root() + "/")) {
         f.head("History");
         f.note("Asking git who changed it\xE2\x80\xA6");
     }
@@ -3849,7 +3855,7 @@ void App::inspector_file_more(InspectorFacts& f) {
             }
             if (cf->includes) f.kv("include dirs", std::to_string(cf->includes));
             // (How long it takes to parse, by the build's times open in a tab.)
-            if (const Profile* bt = prof_build_times()) {
+            if (const Profile* bt = profiling().prof_build_times()) {
                 u64 total = 0;
                 u32 units = 0;
                 for (const ProfileFunc& pf : bt->funcs)

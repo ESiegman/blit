@@ -822,7 +822,7 @@ if(BLIT_DEV)
     # 538), and a compiler run from a case writes curly quotes where the
     # machine's own locale has straight ones.
     get_property(blit_tests DIRECTORY PROPERTY TESTS)
-    set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0)
+    set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0 BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false)
     if(NOT APPLE)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()

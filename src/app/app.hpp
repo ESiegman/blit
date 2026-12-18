@@ -47,7 +47,6 @@
 
 namespace blit {
 
-std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
@@ -57,6 +56,8 @@ struct HdlIndex;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
+class ProfileFeature;
+class AsmFeature;
 class MutationFeature;
 class KicadFeature;
 class CxxToolsFeature;
@@ -158,11 +159,40 @@ class PlotsFeature;
 class MatlabFeature;
 class NotebookFeature;
 class PrFeature;
+class GitFeature;
 class GitMoreFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
 class MachineFeature;
+class PdfFeature;
+class TableFeature;
+class InstanceFeature;
+class ShareFeature;
+class RemoteFeature;
+class DiredFeature;
+class HistoryFeature;
+class DocsFeature;
+class DiagFeature;
+class SerialFeature;
+class FirmwareFeature;
+class FlashFeature;
+class RttFeature;
+class EmbFeature;
+class ImagesFeature;
+class MarkdownFeature;
+class LeaderFeature;
+class DesktopFeature;
+class LspFeature;
+class DebugFeature;
+class TermsFeature;
+class FindFeature;
+class SnippetsFeature;
+class VimFeature;
+struct FindBox;
+class PluginsFeature;
+class StudioFeature;
+struct ScriptUi;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -178,9 +208,6 @@ struct KcValue;
 struct BoardAction;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
-
-// The Markdown preview's inks for a theme (appmarkdown.cpp).
-void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
 struct Options {
     const char* file = nullptr;
@@ -239,14 +266,6 @@ enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
 struct EspPart;        // an ESP32 partition (espparts.hpp)
 struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
-// A line of a rebase tab's to-do, read: its action, the commit (an index of
-// the tab's; none for an exec or a break, kept as it is written), and a
-// reworded commit's new subject.
-struct RebaseLine {
-    std::string action;
-    size_t item = ~size_t{0};
-    std::string reword, verbatim;
-};
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
@@ -268,6 +287,7 @@ class SerialTab;     // a serial monitor's tab (serialtab.hpp)
 class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
+struct FrameRow;     // a serial port's decoded frame (embcheck.hpp)
 class Lsp;           // the language servers' client (lsp.hpp)
 enum class LspPlaceKind : u8;
 struct LspWorkspaceEdit;
@@ -307,6 +327,7 @@ enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
+struct UiChrome;  // its colours (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
@@ -315,9 +336,6 @@ class Value;
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
-u64 resident_bytes();       // this process's resident memory now, and the most it has been (appdiag.cpp; 0: not known here)
-u64 peak_resident_bytes();
-u64 own_memory_bytes();     // resident, without files' pages mapped (a Mac's footprint)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
@@ -435,11 +453,7 @@ struct AppWindow {
 // three lines around each; style 1 what is now and was not, 2 what was and
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
-struct ResultReplace {
-    VimPattern pattern;
-    std::string with;
-    bool rules = false;
-};
+struct ResultReplace;  // a search's replace, for a results tab (appfindbox.hpp)
 
 class App {
 public:
@@ -456,17 +470,8 @@ private:
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
     bool build_live() const;
-    bool firmware_busy() const;
-    bool serial_ports_busy() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
-    bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
-    void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
-    // A board session holds the probe that a flash or a Board action needs:
-    // asked first, "Stop debugging, WHAT" (and debug again, `again`); then
-    // `go` once the probe is let go of. False: no session holds it, go now.
-    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
-    bool md_busy() const;
     bool project_busy() const;
     void handle(const SDL_Event& e);
     void handle_event(const SDL_Event& e);
@@ -506,19 +511,7 @@ private:
     u64 offset_at_point(float x, float y) const;
     void point_line_col(float x, float y, u64* line, u32* col) const;
     void caret_marks(FrameDesc& fd);
-    struct SnippetRun;
-    std::shared_ptr<SnippetRun> snippet_;  // a snippet being filled in (appsnippet.cpp)
-    std::vector<GridDeco> snippet_decos_;
-    bool snippet_live();
-    void snippet_end();
-    void snippet_pop();  // the snippet in front done: the one it was put in (if any) goes on
-    void snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected);
-    void snippet_go(size_t k);
-    bool snippet_key(const SDL_KeyboardEvent& k);
-    void snippet_pick();
-    void snippet_marks(FrameDesc& fd);
-    std::string snippet_dump();
-    u32 vim_feed(const VimKey& v);
+    SnippetsFeature& snippets();  // a snippet being filled in, one's own put in (appsnippet.hpp)
     void edit_key(const SDL_KeyboardEvent& k, i64 page);
     void caret_add_match(bool every, bool skip = false);
     void caret_pop();               // the caret added last taken back (Cmd+U)
@@ -573,9 +566,6 @@ private:
     // its database, or a workload folder beside it compared by
     // rocprof-compute's analyze -p BASE -p THIS on that machine, whose
     // database then opens (apptable.cpp).
-    void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
-    void compute_compare_done();  // (Wake::kCompare)
-    bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
     // A Verilog file list's own problems, in the Problems tab under its
     // name: read as it is opened and saved (apphdl.cpp).
     // The working folder's file list (files.f, rtl.f, ...), as last read
@@ -605,60 +595,14 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    std::shared_ptr<ImageView> picture_view(const std::string& name);
-    std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
-    bool debug_board_stopped();
-    std::string debug_fault_title();
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
     // each with its target: kept for the Inspector's "what the optimiser did".
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
-    // Embedded tools (appemb.cpp, embcheck.hpp): a serial port's binary
-    // frames and send macros (.blit/serial.json, blit.serial.decoder); DWT's
-    // cycle count to the next stop; an STM32H7's DMA buffers checked against
-    // its RAMs, its data cache and its MPU regions; the clock tree; the GPIO
-    // pins at each stop; the udev rules and groups on Linux; CubeMX's USER
-    // CODE blocks (marked, an edit outside them warned of, a generation
-    // previewed); a linker script's outline, definitions and regions.
-    struct EmbUi;
-    std::shared_ptr<EmbUi> embui_;
-    EmbUi& emb();
-    void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
-    void debug_under_reset();       // "Debug the board, connecting under reset": flashed (if it is) and debugged so (appflash.cpp)
-    void serial_frames_pick();      // "Decode the port's frames..."
-    void serial_frames_show();      // "Show the port's frames" (a table)
-    void serial_macro_pick();       // "Send a macro..."
-    bool serial_macro_key(const SDL_KeyboardEvent& k);  // a macro's key, in a serial tab
-    void serial_macro_send(Doc& d, const std::string& name);
-    void emb_tick();                // (Lua decoders given what came; macros sent every so often)
-    int emb_wait_ms();
-    void cycles_start();            // "Count cycles to the next stop (DWT)"
-    void cycles_stopped();          // (a board's stop: the count read)
-    void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
-    void cycles_measure(int which);  // "Measure cycles over the selected lines" (0), "…from this line" (1), "…to this line" (2)
-    void cycles_measure_begin();
-    void cycles_measure_end();
-    void cycles_measure_stop();
-    void cycles_marks(FrameDesc& fd);  // (the count said after the second line)
-    void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
-    void clock_tree_show();         // "Show the clock tree"
-    void gpio_show();               // "Show the GPIO pins"
-    const struct Svd* debug_svd_now();  // the board's SVD, if it has one (appdebug.cpp)
-    void emb_stopped(bool stopped); // (a board's session stopped, or ended: the GPIO and clock tabs read again)
-    bool emb_key(const SDL_KeyboardEvent& k);
-    void perms_check();             // "Check the probe and serial port permissions"
-    u32 cubemx_gutter(const Doc& d, u64 line);  // a line in a USER CODE block of a generated file: its mark
-    void cubemx_edited(Doc& d, u64 start);      // (an edit: outside the blocks, warned of once)
-    void cubemx_preview();          // "Preview CubeMX's generation" (into a folder of its own, then compared)
-    bool ldscript_outline();        // a linker script's MEMORY regions and SECTIONS, as the outline
-    bool ldscript_definition();     // its symbol, region or section at the cursor: where it is defined
-    std::vector<std::string> ldscript_hover(u64 off);  // a region's origin, length and use (the newest map's): the hover's lines
-    void ldscript_completions(std::vector<CompletionItem>* out);  // its own names, and ld's keywords and functions, first in the list
-    std::string emb_dump(const std::string& what);
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
     // (The Inspector's: where the program's sizes, as last read, put a
@@ -695,17 +639,12 @@ private:
     std::map<std::string, std::vector<std::string>> run_args_;
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
-    void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
-    std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
-    std::string prof_target() const;
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a
     // character taken (true), and the closers put in, kept in step with what
     // is typed between them.
     bool pair_text(const char* text);
     bool pair_key(const SDL_KeyboardEvent& k);
-    bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (applsp.cpp)
-    void complete_path();
+    bool ctrl_x_key(const SDL_KeyboardEvent& k);  // Vim's Ctrl-X in Insert mode, then Ctrl-F: a path completed (appsource.cpp)
     bool ctrl_x_ = false;
     void pairs_follow(u64 cursor_before, u64 size_before, u64 rev_before);
     // Without Vim, by the language's indentation rules (appedit.cpp): Enter
@@ -759,6 +698,7 @@ private:
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
+    bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in (app.cpp; a later `blit`'s, dropped on the window)
     void open_named(std::string name);
     bool save();  // false: not written (nor on its way to another machine)
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
@@ -766,7 +706,7 @@ private:
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
     void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
-    void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
+    void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
     void request_quit();
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
@@ -795,13 +735,6 @@ private:
     void ruler_layout(const TextView& v);
     void ruler_notes(FrameDesc& fd);
     std::string ruler_dump();  // (the tests: the marks of the split in front, row:kind)
-    // Find in this file's matches, while its box is open on that document (appfind.cpp).
-    const std::vector<u64>* find_file_matches(u64 doc);
-    // And in a terminal's stored lines: a count that changes with what is
-    // lit (0: nothing), and the matches on the rows on show from `top` (a
-    // row's number, as TermLines counts them), for a view `cols` wide.
-    u64 find_term_key(u64 doc);
-    void find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out);
     bool fold_mouse_down(const SDL_MouseButtonEvent& b);  // a click on a folded line's mark or note opens it
     std::string fold_dump();  // (the tests: what is folded in the file in front, and the rows on show)
     void measure_widest();  // finds out how wide the widest line is, if that is not known
@@ -809,111 +742,13 @@ private:
     double max_scroll_x() const;
     u32 indent_step();
 
-    // The language server's part of the editor (applsp.cpp).
-    struct Assist;
-    enum : u32 { kPopCompletion = 1, kPopHover = 2, kPopSignature = 4, kPopAll = 7 };
-    void start_lsp();
-    void stop_lsp(bool keep_server = false);  // keep_server: the next file may be one for it too
-    void sync_lsp();
-    void lsp_close(u32 what);
-    void hover_quiet();
-    void request_completion(char trigger, bool again = false);
-    bool filter_completions();
-    void accept_completion();
-    bool completion_is_typed();
-    void show_hover(u64 off, bool at_cursor);
-    int lsp_wait_ms() const;
-    void lsp_tick();
-    void lsp_mouse(float x, float y);
-    void goto_definition();
-    void go_back();
-    void lsp_typed(std::string_view text);
-    // Completion where no server completes the file: its words and one's
-    // own snippets (applsp.cpp).
-    bool own_completion() const;
-    bool code_file() const;
-    void own_completions(u64 start, u64 cur);
-    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
-    const std::vector<CompletionItem>& comp_items() const;
-    void comp_kernel(u64 anchor, std::vector<CompletionItem> items);  // a notebook's kernel's completions, shown with the rest
-    // A plugin's completions (blit.complete) for the word at `anchor` in
-    // buffer `doc`, shown with the rest; and its words in the hover box.
-    void comp_script(u64 doc, u64 anchor, const std::string& source, std::vector<CompletionItem> items);
-    struct HoverLine {
-        std::string text;
-        u32 ink = 0, style = 0;
-        bool rule = false;
-    };
-    void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
-    u64 comp_items_serial() const;
-    bool lsp_key(const SDL_KeyboardEvent& k);
-    bool lsp_completing() const;  // a completion list is open
-    void lsp_after_key(SDL_Keycode key);
-    bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
-    bool lsp_click(float x, float y, bool cmd);
-    // gx and Cmd+click: the server's document link at offset, else (gx) the
-    // address or file name written there, (a click) the definition.
-    void lsp_link(u64 offset, std::string word, bool click);
-    void link_follow(const LspLink& l);
-    void link_unlinked(u64 offset, std::string word, bool click);
+    // What the language servers' part (LspFeature, applsp.hpp) leaves App:
+    // the system's opener, the plugins'
+    // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
-    void lsp_decorate(const GridSpec& g);
-    void lsp_layout(int w, int h, FrameDesc& fd);
-    void lsp_forgive();  // servers that failed may be tried again
-    u32 lsp_popups_open() const;  // how many popups the last layout drew
-    // Every tab with text a server could have is open on one (didOpen and
-    // didClose follow the tabs); and a document about to go is let go of.
-    void lsp_reconcile();
-    void lsp_forget(const Doc& d);
-    void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
-    // Shift+F12 (Vim's gr): the references to the name at the cursor, in a
-    // list; F4 / Shift+F4 step through them while it is the last list made.
-    void lsp_references();
-    bool lsp_step(int by);
-    // Finding one's way (applsp.cpp): implementations, type definitions and
-    // declarations (one gone to, several listed as references are); the
-    // header for a source file or the source for a header; the file's
-    // outline; the project's symbols, asked for as they are typed.
-    void lsp_places(LspPlaceKind kind);
-    void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
-    void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
-    void lsp_switch_header();
-    std::string other_half(const std::string& path) const;
-    void other_half_open(const std::string& path);  // (another machine's looked for on an errand there)
-    void lsp_outline();
-    // The file's outline in the box, `pick` (a symbol's offset; ~0: the one
-    // the cursor is in) chosen to start with.
-    void outline_show(std::vector<LspSymbol> list, u64 pick);
-    static std::vector<LspSymbol> tree_symbols(const Doc& d, const SyntaxStructure& s);
-    void lsp_find_symbols();
-    void lsp_go_symbol(size_t i);  // (one of the project's symbols last found)
-    // Search everywhere's symbols: the server asked for those with `typed`
-    // in them, and what it last found, as a name and what it is and where.
-    void lsp_everywhere_ask(const std::string& typed);
-    std::vector<std::pair<std::string, std::string>> lsp_symbol_rows() const;
-    bool lsp_uses_shown() const;
-    std::string lsp_uses_dump();  // (the tests: the uses marked in the split in front, as line:column ranges)
-    void lsp_rename();   // F2
-    void lsp_rename_checked(const std::vector<LspPlace>& found, bool defined);  // (where the name is declared or defined, while the server knows the open files only)
-    // Option+Shift+F: the selection's lines, or the whole file (Vim's gq: lines l0 to l1).
-    void lsp_format();
-    void lsp_format_lines(u64 l0, u64 l1);
-    void lsp_format_on_save();  // before the file in front is written, with lsp.format_on_save on
-    void lsp_actions();  // Option+Enter: the fixes and refactorings at the cursor, in a menu
-    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said);  // a workspace edit made, as Replace in files does
-    Doc* lsp_edit_doc(const std::string& path);  // the tab a file a workspace edit changes is open in, if any
-    u32 lsp_gutter(const Doc& d, u64 line);  // a mark beside a problem the server has a fix for
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
-    void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
-    static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
-    std::string lsp_dump();  // (tests) the servers, and each tab's place on one
-    std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
-    std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
-    std::string completion_dump();  // (tests) the completion list's rows, as label and detail
-    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
-    std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -999,11 +834,6 @@ private:
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
-    static std::string ask_key(bool program, const std::string& host, const std::string& prompt);  // (what its answer is kept by in the keychain)
-    const std::set<std::string>& asks_kept();          // (appremote.cpp: programs' questions kept in the keychain from the box)
-    void ask_kept(const std::string& key, bool kept);  // (and one kept there, or taken out)
-    std::set<std::string> asks_kept_;
-    bool asks_kept_read_ = false;
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
@@ -1015,9 +845,7 @@ private:
     // shows what each is. At most 16 colours apart; the rest none.
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
-    void remote_asks();
     void save_named(const std::string& path, u64 doc);
-    void remember_place();  // where the cursor is now is somewhere to come back to
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
     void find_for_split(Pane* p);
     // A list of blit's own whose rows are tried out as the choice moves
@@ -1035,69 +863,11 @@ private:
     void find_headings(std::vector<bool> heads);
     void find_on_alt(std::function<bool(SDL_Keycode)> fn);
     void find_filter_by(std::function<std::string(const std::string&)> fn);
-    // Reference counts and the servers' code lenses after their lines (applsp.cpp).
-    void lens_marks(FrameDesc& fd);
-    void lens_saved();
-    bool lens_click(const SDL_MouseButtonEvent& b);
-    void lens_do(u64 doc, size_t k);  // a document's k-th lens carried out (its command run, or its references shown)
-    void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
-    bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
-    void lsp_run_command();
-    // The Docs tab (appdocs.cpp): hover and man pages, a history of pages.
-    // (docs_markdown, a free function: Markdown made easy to read as text.)
-    Doc* docs_tab(bool make);
-    void docs_show(Doc& d);
-    void docs_replace(const std::string& title, std::string markdown);  // (an open page made again, unfocused)
-    void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
-    bool docs_key(const SDL_KeyboardEvent& k);
-    void docs_from_hover(const std::string& word);
-    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
-    bool docs_k();
-    bool hover_to_docs();
-    bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
-    void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
-    void pydoc_open(const std::string& name);
-    void docs_search();
-    void docs_url(const std::string& url, bool known_host = false);
-    bool sphinx_lookup(const std::string& name);
-    std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
-    void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
-    bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
-    void man_done();  // (Wake::kDocs)
-    bool man_busy() const;
-    bool markdown_outline();
-    struct ManJob;
-    void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
-    std::vector<std::shared_ptr<ManJob>> man_jobs_;
-    // "Search the documentation": what each row of its list opens (the
-    // DevDocs sets', the docsets' entries, then the man pages), once read.
-    struct DocsChoice {
-        std::vector<std::string> names;
-        std::vector<std::pair<std::string, std::string>> sets;
-        std::vector<std::pair<size_t, std::string>> docsets;
-    };
-    std::shared_ptr<DocsChoice> docs_choice_;
-    std::string man_host_;  // (where the Docs tab's last man page came from)
-    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
-    void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
-    std::string lens_dump();
-    bool lens_waiting() const;
-    bool lsp_asking() const;
-    bool lsp_waiting() const;  // a file waits for its server (its project's environment)
-    std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
-    std::string git_root() const;
-    std::string git_folder() const;
-    std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     // The workbench (milestone 24). A database's query buffer (appsql.cpp):
     // a .sql file in the cache whose first line names the database, Cmd+Enter
     // running the statement at the cursor into its table tab (apptable.cpp).
-    static std::string sql_buffer_db(const Doc& d);
-    void sql_buffer_open(const std::string& db = {});
-    bool sql_key(const SDL_KeyboardEvent& k);
-    void table_query(const std::string& db, const std::string& sql);
-    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
     // JSON as a tree (appjson.cpp).
     // The system log, followed (applog.cpp).
     // The containers tab (appcontainers.cpp).
@@ -1107,19 +877,8 @@ private:
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     // LaTeX and Typst (apptex.cpp).
-    std::string tex_root_of(const std::string& full, std::string* program);
-    void tex_build();
-    void tex_build_root(const std::string& file);
-    void tex_show_pdf(const std::string& root, bool built);
-    void tex_saved(const std::string& path);
-    void tex_forward();
-    void tex_inverse(const std::string& pdf, int page, double x, double y);
-    void pdf_go_point(const std::string& full, int page, double y);
-    std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
-    std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
     // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
     u64 compare_open(const std::string& how, const std::vector<std::string>& files);
-    u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
@@ -1135,8 +894,6 @@ private:
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
     bool results_save(Doc& d);    // its changed lines written to their files
-    bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
-    bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
     std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
     // The quickfix list (appnav.cpp): Search in files' hits once they are
     // kept (the box shut, or a hit opened), the build's problems as a build
@@ -1303,15 +1060,6 @@ private:
     u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
-    // Local history (apphistory.cpp).
-    std::string history_folder(const Doc& d) const;
-    bool history_wanted(const Doc& d) const;
-    u64 history_written() const;  // versions written to the local history so far, this session
-    void history_keep_doc(Doc& d, bool saved, std::string text);
-    void history_before_save(Doc& d);
-    void history_saved(Doc& d);
-    void history_tick();
-    void history_show();
     // The clipboard (appclip.cpp): what is copied is kept in its history
     // (a list to paste from), on Linux the PRIMARY selection follows what is
     // selected and the middle button pastes it, and at quit the clipboard is
@@ -1341,8 +1089,6 @@ private:
     void hex_goto();
     void hex_struct(const std::string& spec);
     void hex_unlay();  // the struct no longer drawn over the bytes
-    std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
-    std::vector<std::string> lsp_headers_missing();  // (headers on the cursor's line not found, in a firmware project: a library offered for each)
     // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
@@ -1355,14 +1101,7 @@ private:
     void undo_restore(Doc& d);
     void undo_tree_show();
     void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
-    void history_try(int i);
-    void history_close_tab();
-    void history_put_back(int i);
-    std::string history_dump();
-    std::shared_ptr<struct HistoryWork> history_work_;
-    std::shared_ptr<struct HistoryView> history_view_;
     // Peek (apppeek.cpp).
-    void peek_open();
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
     void peek_place(Pane& p, Pane& host);
     void peek_close();
@@ -1372,14 +1111,6 @@ private:
     Pane* peek_pane() const;
     u64 peek_ = 0;
     bool peek_pending_ = false;
-    // Call and type hierarchies (applsp.cpp).
-    void hier_show(u8 kind);
-    void hier_take();
-    void hier_open(size_t i);
-    bool hier_side(int index, bool right);
-    void hier_go(int index);
-    std::vector<std::string> hier_texts();
-    std::string hier_dump();
     void find_set_rows(std::vector<std::string> items, size_t at);
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved,
                            std::function<void(int)> chose, std::function<void()> cancelled);
@@ -1423,7 +1154,6 @@ private:
     void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
-    void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
     std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
@@ -1435,22 +1165,6 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
-    // Changes made to many files at once (Replace in files, a rename's
-    // workspace edit): the text each file not open had before and has after,
-    // and the undo states of each open one, so that "Undo the last change to
-    // files" puts all of them back (appfind.cpp).
-    struct FilesUndo {
-        std::string what;  // ("the replace in files", "the rename")
-        struct File {
-            std::string path, before, after;
-        };
-        std::vector<File> files;
-        struct Open {
-            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
-            bool saved = false;                  // (and saved after, as it had no changes of its own)
-        };
-        std::vector<Open> open;
-    };
     FilesUndo files_undo_;
     // Those files not open written (as safewrite.hpp says). all: each looked
     // at first, and none written if one cannot be, and those written put
@@ -1460,27 +1174,20 @@ private:
     void files_undo();
     static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
-    // The box that finds in the file in front (kFindFile), with "Replace
-    // with" under it if asked; Search in files with that field (Cmd+Shift+H);
-    // the next (1) or previous (-1) match of what the box looked for last;
-    // and what it is looking for, to be lit up in the file (null: nothing).
-    void find_file_open(bool replace, const std::string& typed);  // appfind.cpp
-    void find_replace_in_files();                // appfind.cpp
-    void find_file_step(int by);                 // appfind.cpp
-    const VimPattern* find_highlight() const;  // appfind.cpp
-    // The box's toggles: regular expressions (Option+R), exact case
+    // Finding in the file in front and Search in files, and replacing
+    // there: the box's purposes that are FindFeature's (appfind.hpp,
+    // appfindfile.cpp). The box's toggles: regular expressions (Option+R), exact case
     // (Option+C), whole words (Option+W), the case of each match kept when
     // replacing (Option+P), and in Search in files vendored code left out
     // (Option+V).
     enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
-    void find_toggle(int which);                 // appfind.cpp
     // Search in files' scope (every file, the changed ones, the open ones,
     // a folder: the box opens with it), the next one (Option+S), and its In
     // files field of globs (Option+G).
     enum : int { kScopeAll, kScopeChanged, kScopeOpen, kScopeFolder };
-    void find_scope(int scope, const std::string& folder = {});  // appfind.cpp
-    void find_scope_next();                      // appfind.cpp
-    void find_globs();                           // appfind.cpp
+    FindFeature& finding();
+    FindBox& find_state();                       // appfind.cpp: the box's state, lent (AppCore::find_state)
+    void find_say(const std::string& text);      // appfind.cpp: a word said as the box says it
     // Vendored and generated code (appfind.cpp): why a file is that (""
     // if it is not), noted on a document as it opens, a word on why an edit
     // is refused (true: it was), and the person's leave to change it.
@@ -1540,42 +1247,19 @@ private:
     bool fx_live_ = true;     // things move; false: they are drawn where they end up (scripted runs)
     bool fx_moving_ = false;  // something is on its way: frames follow one another
 
-    // Modal editing (appvim.cpp).
-    struct VimUi;
+    // Modal editing: VimFeature (appvim.hpp) has the keys, the bottom line,
+    // the matches lit, :!, the command-line window; App keeps the engine
+    // (vim_) and carries out what it asks for after keys (appvim.cpp).
+    VimFeature& modal();
     void vim_create();
-    void vim_attach();
-    // A project's Vim state (registers, macros, history, marks, the jumps),
-    // as its state file has it (appvim.cpp; written and read by appsession.cpp).
-    std::string vim_state_text();
-    void vim_state_take(std::string_view text);
-    void vim_doc_closed(const Doc& d);
-    void vim_marks_in(Doc& d);  // the marks kept for its file, given to it
+    void vim_attach();     // (these five ask VimFeature)
     void vim_language();
-    std::string indent_unit();
     bool vim_selection(u64* lo, u64* hi) const;
-    bool vim_key(const SDL_KeyboardEvent& k);
-    bool vim_owns_key(const SDL_KeyboardEvent& k);  // a Ctrl key that is Vim's before it is the editor's (kCtrlShared)
-    // Whose a chord is, pressed in the tab in front, when not the editor's:
-    // "Vim's in Normal mode", "the terminal program's"; "" when it is the
-    // editor's (as it always is where Cmd is the editor's key). The command
-    // search shows such keys after the ones that work.
-    std::string key_taken_by(const SDL_KeyboardEvent& k);
-    void vim_text(const char* text);
-    void vim_after(u32 result);
     void vim_mouse();
     int vim_px() const;
-    void vim_layout(int w, int h, FrameDesc& fd);
-    // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
-    void vim_alternate(i64 n);
-    void vim_shell(const VimRequest& q);
-    void vim_cmdwin_open(char kind, const std::string& typed);
-    bool vim_cmdwin_run();  // Enter in it: its line run (false: this is no command-line window)
-    void vim_shell_done();  // (Wake::kShell)
-    bool vim_shell_busy() const;
-    bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
-    void vim_float(std::string title, std::vector<std::string> lines);
-    std::string vim_float_dump() const;  // (the tests' floatdump)
-    bool vim_complete(int by);  // Tab (1) or Shift+Tab (-1) on the command line: a command's name, a file's
+    std::string indent_unit();
+    void vim_after(u32 result);
+    bool vim_list(const VimRequest& q);  // :ls :b :cd :windo, blit's :Calc and the like; false: not one of them
     std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.
@@ -1623,16 +1307,6 @@ private:
     struct SessionUi;
     struct Session;
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
-    // "Edit the folder as text" (appdired.cpp): a folder's entries a line
-    // each, saving the tab doing what the edit asks (renames, moves, the
-    // Trash, new files and folders), once asked.
-    void dired_here();
-    void dired_open(const std::string& dir);
-    void dired_read(Doc& d);
-    bool dired_apply(Doc& d);
-    bool dired_key(const SDL_KeyboardEvent& k);
-    void dired_forget(const Doc& d);  // (the tab going)
-    std::atomic<int> dired_busy_{0};  // folders being read or changed
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes
@@ -1646,8 +1320,6 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
-    u64 term_guess_due_ns_ = 0;  // (a terminal's predictive echo: a frame then, for the guesses whose echo has not come)
-    int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
@@ -1677,52 +1349,16 @@ private:
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed
 
-    // Files on other machines (appremote.cpp): read on a thread of their
-    // own, while their tab is already there.
-    struct RemoteUi;  // (remotefiles.hpp: the threads that read, write and list files there; RemoteUi, what is done with that)
-    void remote_start();
-    void remote_load(const Doc& d, bool reload);
-    void remote_sync();
-    bool remote_busy() const;  // (scripted runs: something is still on its way)
-    void find_remote_ready();
+    // Files on other machines (appremote.cpp, a class of its own: RemoteFeature).
+    bool remote_busy() const;  // (scripted runs: something is still on its way, or a folder tab read or changed)
+    void find_remote_ready();  // (appfind.cpp) a folder there listed: the box that opens files asks again
+    // (app.cpp) A file from another machine is in its tab: what opening a
+    // file starts (its line gone to, its colours, its server, the session's
+    // place in it, the recent files, the scripts told).
     void remote_opened(Pane& p, Doc& d, bool fresh);
-    void remote_reconnect();
-    void remote_log();
-    void remote_settings();  // the agent's times and the host table, from the settings, for the connections
-    // A machine's own colour (remote.host_colors), as red, green and blue
-    // from 0 to 1: its settings' (remote.hosts.NAME.color), else one made
-    // from its name. false: none (this machine, or colours off).
-    bool host_rgb(const std::string& host, float rgb[3]) const;
-    static std::string doc_host(const Doc& d);  // the machine a tab is on: its file's, its terminal's ("": this one)
-    std::string host_colors_dump() const;  // (tests) each machine of the tabs, with its colour as #RRGGBB
-    // (appremote.cpp) Saves made while a machine could not be reached: kept,
-    // and made once it is back (asked first if the file changed there meanwhile).
-    bool remote_save_queued(u64 doc) const;
-    std::string remote_queue_dump() const;  // (tests) the files whose saves wait for their machine
-    // (appremotemore.cpp) More for other machines: the room left on its
-    // disk (df, quota) looked at as it connects; Slurm's interactive
-    // allocation, in a terminal; files carried between this machine and
-    // another (dropped on the tree, or "Download…").
-    void remote_room_check(const std::string& host);
-    void slurm_salloc();
-    bool remote_drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
-    void remote_upload(const std::string& from, const std::string& dir);
-    void remote_download();
     std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
-    std::vector<std::string> room_said_;  // (tests) what the room check said
     // (appforward.cpp) The Ports tab: every port reached, and those listening
     // on the project's machine; new ones found there offered as they come.
-    // (appdebug.cpp) A bundle of the debug session's state for sharing.
-    void debug_bundle();
-    // A copy of a file saved on another machine, or on this one from another
-    // ("Save a copy on…"): read and written on a thread of its own, and said.
-    // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
-    void copy_pick(bool here);
-    void copy_file(const std::string& from, const std::string& to);
-    void copy_sync();
-    std::mutex copy_mu_;
-    std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
-    std::atomic<int> copies_{0};                          // copies on their way
     // A thread of the copies' kind (a copy, a folder tab read or changed, a
     // machine's room looked at), kept until it ends: those that have are
     // let go as the next starts, and all are stopped and joined as blit
@@ -1742,34 +1378,10 @@ private:
         std::shared_ptr<std::atomic<bool>> ended;
         std::jthread thread;
     };
-    std::vector<CopyThread> copy_threads_;  // (after main_ and copy_said_, which they write to: joined before those go)
-    std::string remote_log_text() const;
+    std::vector<CopyThread> copy_threads_;  // (after main_, which they post to: joined before it goes)
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
     bool remote_quit_jobs();
-    void remote_stop_agent();  // the agent on the front tab's machine stopped, with all it runs (asked first)
-    // Saving one: the text as it is, written there on a thread of its own
-    // while typing goes on; closing its tab, or quitting, waits for that in a
-    // box that says so (true: it waits; Esc calls the close or quit off).
-    void remote_save(Doc& d, bool over = false);  // (over: written even if it has changed there since it was read)
-    void remote_compare(const Doc& d);           // read there for "Compare with disk"
-    bool remote_saving(u64 doc) const;       // a save of it is under way
-    bool remote_saving_all(const Doc& d) const;  // and nothing but that has changed it
-    void remote_saved();
-    void remote_forget(u64 doc);  // its text is about to go: a save of it takes its own copy first
-    bool remote_hold_close(size_t i);
-    bool remote_hold_quit(bool asked);
-    void remote_hold_box(u8 what, u64 doc);
-    // A folder there, for the box that opens files: true with its entries,
-    // false while they are on their way (find_remote_ready() is called when they come).
-    bool remote_listing(const std::string& dir, std::vector<RemoteEntry>* out);
-    bool remote_listing_busy() const;
-    // An errand to another machine for the main thread (a file looked for
-    // there, a report read back), run on a thread of its own in the order
-    // asked: `work` returns what the main thread then does (remote_sync).
-    void remote_errand(RemoteErrand work);
-    std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
-    void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     bool panel_busy() const;  // (apppanel.cpp) the file tree is reading folders, or changing another machine's files
     // Archives as folders (apparchive.cpp): a file of one opened (taken out
     // to the cache first), and all of one taken out to a folder asked for,
@@ -1777,272 +1389,29 @@ private:
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
-    struct ProfUi;
-    void prof_start();
-    void prof_record(bool built = false);  // (built: the folder's build first has been done)
-    void prof_stop();
-    void prof_sync();
-    void prof_open(std::shared_ptr<Profile> p);
-    std::string prof_kept_folder() const;
-    void prof_list_kept();
-    void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
-    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
-    bool prof_gpu_known() const;     // (that, for the tests: known now)
-    void prof_kind_default();         // the kind to record, as whether it has the GPU's code says
-    std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
-    void prof_keep(const std::shared_ptr<Profile>& p);
-    void prof_open_kept(const std::string& path);
-    void prof_thread(struct ProfView& v, int i);
-    void prof_take_profile(std::shared_ptr<struct Profile> p);
-    void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
-    void prof_open_pick();  // "Open a profile…"
-    void prof_attach_pick();  // "Attach the profiler to a running program…"
-    void prof_attach(i64 pid, const std::string& name);
-    void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
-    void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
-    void prof_insns();  // "Show the profiled function's instructions by cost" (I)
-    void prof_compare_pick();
-    void prof_narrow(struct ProfView& v);
-    void prof_mouse_up();
-    void prof_set_stretch(double t0, double t1);
-    void prof_view_init(struct ProfView& v);
-    void prof_flip(struct ProfView& v);
-    void prof_relations(struct ProfView& v);
-    bool prof_pick(const std::string& section, u32 n);
-    void prof_do(u32 row);
-    void prof_panel_draw(struct TextBox& box, bool focused);
-    void prof_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    bool prof_panel_key(const SDL_KeyboardEvent& k);
-    void prof_layout(FrameDesc& fd);
-    void prof_marks(FrameDesc& fd);
-    bool prof_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool prof_mouse_down(const SDL_MouseButtonEvent& b);
-    bool prof_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool prof_wheel(const SDL_MouseWheelEvent& w);
-    bool prof_key(const SDL_KeyboardEvent& k);
-    void prof_go_to(const Profile& p, u32 func);
-    u64 prof_definition(const Doc& d, const ProfileFunc& f) const;
-    void prof_set(const std::string& what, const std::string& value);
-    bool prof_busy() const;
-    std::string prof_dump();
-    std::string prof_note(bool sum = false);  // (the profile in front's note: what its heading warns of)
-    std::string prof_levels();  // (its flame graph's levels in view, of how many)
     void panel_show_profile();
 
-    // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
-    // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
-    void md_open();
-    void md_present();             // presentation mode on a Markdown file: its preview in its own split, in front
-    bool md_slide(Doc& view, int by);  // presenting a preview: to the next (1) or the one before (-1) of its slides (--- between them, else its headings)
     // The project's shape (apparch.cpp, archmodel.hpp): what changes with
     // the file in front, files that change together with no link, the
     // folders' dependency matrix, the code against a sketch of its
     // architecture, the hotspot map, docs' code references that went stale,
     // and decision records with the code that cites them.
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
-    void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
-    void lsp_rename_preview();       // a rename whose edits are a results tab first
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits; ELF files;
     // undefined references; two compilers' assembly.
-    void compilers_compare();
-    void compilers_compare_with(const std::vector<std::string>& compilers);
-    void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
-    void compilers_remove();  // the column in front (or one chosen) taken out
-    std::vector<std::string> compilers_found();
-    Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
-    void asm_open(bool preprocessed = false);
-    void asm_options();
-    void asm_mangled();
-    void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
-    void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
-    void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
-    void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
-    Doc* asm_tab_of(Doc* d);
-    void analyze(bool whole);
-    void asm_ask(Doc& d);
-    void asm_saved(const std::string& path);
-    void asm_marks(FrameDesc& fd);
-    std::string asm_dump(const std::string& arg = {});
-    void asm_take();
-    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
     // its kernels' resources after their definitions, PC samples beside it.
-    void isa_fill(Doc& d);
-    void isa_resources_seen(const std::vector<struct KernelResources>& res);
-    void isa_marks(FrameDesc& fd);
-    bool isa_key(const SDL_KeyboardEvent& k);
-    void isa_binary_pick();
-    void isa_binary_open(const std::string& program, const std::string& arch);
-    void isa_binary_ask(Doc& d);
-    void isa_build_output(u64 term, const std::string& dir);
-    std::string isa_dump();
-    std::string isa_labels_dump();
-    std::shared_ptr<struct IsaUi> isa_;
-    const std::vector<struct KernelResources>* isa_resources_of(const std::string& file);  // (a file's kernels' resources, if known)
     // The GPU's smaller tools (appgpukit.cpp): the project's ROCm, GPU
     // architectures, GPUs and clangd's view of HIP files; the occupancy
     // calculator and the architectures' figures; the ISA compared; hipify
     // shown first and the porting lint; parameter sweeps.
-    std::shared_ptr<struct GpuKitUi> gpukit_;
-    std::string gpu_choice_root() const;
-    std::string gpu_project_arch() const;
-    std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
-    void gpu_rocm_choose();
-    void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
-    void gpu_archs_choose();
-    void gpu_hip_pass_toggle();
-    std::string gpu_hip_pass(std::string* arch);
-    void gpu_devices_choose();
-    void gpu_devices_set(const std::string& root, std::string ids);
-    std::string gpu_devices_chosen() const;
-    void isa_occupancy();
-    void isa_occupancy_show(const std::string& line);
-    void gpu_specs();
-    void gpu_specs_fill();
-    void isa_made(u64 doc, const std::string& text);
-    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
-    void isa_compare_before();
-    void isa_compare_kernels();
-    std::string isa_insn_note(const std::string& line);
-    std::string isa_insn_doc(const std::string& line, std::string* mnemonic);
-    void hipify_preview();
-    bool gpukit_key(const SDL_KeyboardEvent& k);
-    void port_lint();
-    void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
-    void sweep_ask(bool kernels = false);
-    bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
-    void sweep_start(const struct Sweep& sw, const std::string& pattern);
-    void sweep_stop();
-    bool sweep_running() const;
-    void sweep_end();  // (as blit goes: stopped, and its thread joined)
-    void sweep_fill();
-    void sweep_done();
-    std::string sweep_pareto_dump();
-    std::string gpukit_dump(const std::string& what);
-    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
-    const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
-    void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
-    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
-    void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
-    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
-    std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
-    std::shared_ptr<struct TraceUi> traceui_;
-    void trace_pick();
-    void trace_open(const std::string& path);
-    void trace_memory();
-    void triton_pick();
-    void triton_open(const TritonKernel& k);
-    bool trace_loading() const;
-    void trace_layout(FrameDesc& fd);
-    void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
-    void trace_go_source(struct TraceTab& t);
-    void trace_range_profile(struct TraceTab& t);
-    bool trace_key(const SDL_KeyboardEvent& k);
-    bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
-    bool trace_wheel(const SDL_MouseWheelEvent& w);
-    std::string trace_dump(const std::string& what);
-    std::vector<GridDeco> asm_decos_[kMaxViews];
-    std::array<u64, 4> asm_seen_{};
-    void md_layout(FrameDesc& fd);
-    bool md_hit(int px, int py, Pane** pane, u32* row, u32* col);
-    bool md_key(const SDL_KeyboardEvent& k);
-    bool md_wheel(const SDL_MouseWheelEvent& w);
-    bool md_mouse_down(const SDL_MouseButtonEvent& b);
-    std::string md_dump(int how = 0);  // (for the tests: its rows as text; 1: with each run's colour; 2: and its style, tone and link)
-    bool md_link_point(std::string_view link, float* x, float* y);
-    std::string md_top_dump();
-    static bool md_notebook(const Doc& d);  // (a notebook's view)
-    u32 nb_view_room(const Doc& src);
-    std::string md_diagram_dump();  // (for the tests: where the preview's diagrams' parts are)
-    void md_set_today(i64 day);     // (for the tests: the date diagrams are drawn for)
-    struct MdWorker;  // draws previews on a thread of its own, so that typing never waits for one
-    void md_sync();   // (event 20: a preview has been drawn)
-    void md_wait();   // (for the tests: until every preview asked for is drawn)
-    void md_unmade();  // (the diagrams' pictures no preview names, let go of)
 
-    // Pictures (appimage.cpp): the store (picturestore.hpp) that reads image
-    // files and puts them on the GPU, for an image file's tab (imagetabs.hpp),
-    // the Markdown preview and notebooks; made when one is first asked for.
-    struct Pictures;
-    Pictures& pictures();
-    void svg_preview();   // an SVG's picture beside its text
-    void preview_open();  // Cmd+Shift+V: that, or the Markdown preview
-    const PictureInfo* picture(const std::string& path);  // (PictureStore::get, and the rest as it has them)
-    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false);
-    size_t pictures_unmade(const std::function<bool(const std::string&)>& named);
-    u32 picture_gpu(const std::string& path, double w, double h);  // (in the frame being drawn)
-    void picture_sync();
-    void picture_drawn();  // (after a frame drawn: no animation on show in it, its timer let go)
-    void picture_recheck();
-    void picture_wait();
-    bool pictures_busy() const;
-    u64 pictures_gen() const;  // counts up whenever a picture has been read (or could not be)
-    bool image_open(const std::string& full, bool data = false);  // data: read as data, in the inspector (inspect.hpp)
-    bool image_open_view(const std::string& full, std::shared_ptr<ImageView> view);
-    bool picture_open_remote(const std::string& overview, InspectRemote remote);  // (a remote kernel's array: its overview, its parts fetched as they come on show)
-    void image_layout(FrameDesc& fd);
-    bool image_hit(int px, int py, Pane** pane);
-    bool image_key(const SDL_KeyboardEvent& k);
-    bool image_wheel(const SDL_MouseWheelEvent& w);
-    bool image_pinch(float by);
-    bool image_mouse_down(const SDL_MouseButtonEvent& b);
-    bool image_mouse_motion(const SDL_MouseMotionEvent& m);
-    void image_mouse_up();
-    std::string image_dump();
-    std::string picture_frames(int ms);  // (for the tests: frames drawn in `ms` milliseconds of the main loop)
 
-    // PDFs (apppdf.cpp; pdftabs.hpp): in a tab of their own, pages drawn on a thread of their own.
-    struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
-    std::vector<PdfView*> pdf_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
-    bool pdf_open(const std::string& full);
-    void pdf_show(int page, const std::string& find);
-
-    // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
-    void pdf_sync();
-    void pdf_recheck();
-    void pdf_layout(FrameDesc& fd);
-    bool pdf_hit(int px, int py, Pane** pane);
-    bool pdf_key(const SDL_KeyboardEvent& k);
-    void pdf_page_ask();  // (`:` and "Go to page…": a page asked for)
-    bool pdf_wheel(const SDL_MouseWheelEvent& w);
-    bool pdf_pinch(float by);
-    bool pdf_mouse_down(const SDL_MouseButtonEvent& b);
-    bool pdf_mouse_motion(const SDL_MouseMotionEvent& m);
-    void pdf_mouse_up();
-    bool pdfs_busy() const;
-    void pdf_wait();
-    std::string pdf_dump();
-    std::string pdf_dump_more(std::string_view what);
-    std::string pdf_page_rect(int page);
-    bool pdf_text(const char* text);  // a password typed, or what to find
-    // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own, read and ordered on workers.
-    struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
-    std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
-    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
-    // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
-    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
-    // TensorBoard's logs (a folder's events files, its runs its folders):
-    // their scalars by step in the table view, to plot (apptable.cpp).
-    void tensorboard_pick();
-    void tensorboard_open(const std::string& dir);
-    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter = {}, u64 in_doc = 0);  // rows from elsewhere (a kernel's frame); enter: Enter on a row, given its first cell; in_doc: in that tab, in place of what it had
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
-    void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
-    void table_sync();
-    void table_layout(FrameDesc& fd);
-    bool table_hit(int px, int py, Pane** pane);
-    bool table_key(const SDL_KeyboardEvent& k);
-    bool table_wheel(const SDL_MouseWheelEvent& w);
-    bool table_mouse_down(const SDL_MouseButtonEvent& b);
-    bool table_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool tables_busy() const;
-    void table_wait();
-    std::string table_dump(std::string_view what = {});
     bool text_open_ = false;  // (open_path, this once: a CSV or TSV file's text, not its table)
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
@@ -2081,7 +1450,6 @@ private:
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
-    void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
@@ -2091,10 +1459,9 @@ private:
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
     // Terminals (appterm.cpp): a tab running a shell, here or on another
-    // machine (termtabs.hpp: what they show and are asked; Terms lends them
-    // the app's services).
-    struct Terms;
-    Terms& terms();
+    // machine (termtabs.hpp: what they show and are asked; TermsFeature,
+    // appterm.hpp, has them and lends them the app's services).
+    TermsFeature& terms();
     std::vector<TermView*> term_views() const;  // those in front of their splits
     // A terminal tab in dir (the working folder when none): a login shell, or
     // `command` run by sh, whose tab stays when it ends and says how (and
@@ -2106,140 +1473,19 @@ private:
     // What a task's or a run's crash dumps are decoded with: the ELF of its
     // run configuration's board (else the newest the build made), and its
     // panic formats (appcrash.cpp).
-    i64 term_pid(u64 doc);          // its program's process here, while it runs (0: there, ended, or none)
-    std::string term_tty(u64 doc);  // its terminal's device here ("/dev/ttys003"; "": there, or none)
-    void term_stop(u64 doc, bool hard);  // its program ended (hard: killed), its tab and text kept, saying it was stopped
     // A serial monitor's tab (appterm.cpp): a terminal whose program is the
     // device on a port, in the terminals' split (its crash dumps decoded as
     // `crash` says); a tab's, if it is one; every one, hidden ones too; and
     // bytes to a terminal's program, as typed.
     u64 term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
     u64 term_put_monitor(std::shared_ptr<TermView> v, const std::string& title, bool focus);  // (in the terminals' split)
-    std::shared_ptr<SerialTab> term_serial(const Doc& d);
-    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> term_serials();
-    void term_send(const Doc& d, std::string_view bytes);
     // A board's stream's tab (appterm.cpp, linktab.hpp): an RTT channel, its
     // semihosting output; a tab's, if it is one; every one; and any monitor
     // tab's stream (a serial port's or a link's).
     u64 term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus);
-    std::shared_ptr<LinkTab> term_link(const Doc& d);
-    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
-    std::shared_ptr<StreamTab> term_stream(const Doc& d);
-    // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
-    // devices' ports (listed on a worker), the board's monitor in one step,
-    // and the commands on the tab in front (else one on show): speed and
-    // framing, what Return sends, times, hex, a log, a file sent, DTR and
-    // RTS, resets, a break. Flashing lets go of the board's port and gives
-    // it back (serial_release, serial_reclaim: appflash.cpp).
-    struct SerialUi;
-    std::shared_ptr<SerialUi> serialui_;  // (made the first time)
-    void serial_pick();
-    void serial_sync();
-    // The docked picker, along the bottom: the Serial button with no board's port (appserial.cpp).
-    void serial_dock_show(bool on);
-    bool serial_dock_on() const;
-    void serial_dock_rescan();
-    int serial_dock_px() const;
-    void serial_dock_open();
-    void serial_dock_layout(int w, int h, FrameDesc& fd);
-    bool serial_dock_in(int px, int py);
-    bool serial_dock_hover(int px, int py);
-    bool serial_dock_mouse_down(int px, int py, int clicks);
-    void serial_dock_act(int kind, int arg, int clicks);
-    std::string serial_dock_dump();
-    void serial_settle();  // (the tests: the listing waited for)
-    void serial_board();
-    SerialPortId serial_port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine
-    // A serial tab opened, its crash dumps decoded with the ELF and patterns
-    // of `board` (the run configuration whose board's monitor it is), else
-    // of the one whose board's port it is, else with the newest ELF.
-    void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board);
-    std::shared_ptr<SerialTab> serial_here(Doc** doc = nullptr, bool say = true);  // (say: none is said)
-    void serial_speed_pick();
-    void serial_return_pick();
-    void serial_stamps();
-    void serial_hex();
-    void serial_log_pick();
-    void serial_log_stop();
-    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
-    void stream_plot_stop();
-    void stream_plot_save();  // as CSV
-    void stream_plot_news(const Doc& d);
-    void serial_send_pick();
-    void serial_line(bool dtr);
-    void serial_reset(bool esp);
-    void serial_break();
-    void serial_release(const Board& b);
-    void serial_reclaim();
-    std::string serial_dump();  // (the tests: the tab in front, and the picker's last rows)
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
-    // Two blits editing the same files (appshare.cpp, share.hpp): "Share
-    // this session…" listens (only then, and only until sharing stops)
-    // behind a one-time token, "Join a shared session…" connects with the
-    // join string; the host's files are the guests' tabs, edits go both
-    // ways through the host, each one's cursor is drawn in the others'
-    // views, and one can follow another.
-    struct ShareUi;
-    struct ShareListen;
-    std::shared_ptr<ShareUi> share_;  // (made the first time)
-    struct ShareHow {
-        u16 port = 0;
-        bool lan = false, unix_socket = false;
-        std::string ssh;  // a host: its loopback reaches the listener here (through blit's agent there)
-    };
-    void share_pick();
-    bool share_start(const ShareHow& how);
-    void share_join_pick();
-    bool share_join(const std::string& join);
-    void share_stop();
-    void share_follow_pick();
-    void share_follow(const std::string& name);  // ("": no longer)
-    void share_term();     // the terminal in front shown to the guests, read only (or no longer)
-    void share_copy_join();
-    std::string share_join_string() const;  // (the host's; "" while not known)
-    void share_sync();     // (Wake::kShare: guests come, messages, links gone)
-    void share_tick();     // (each turn: what changed here sent, the files shared now)
-    void share_follow_step();  // (between frames: the view taken to the one followed)
-    void share_marks(FrameDesc& fd);  // the others' cursors and selections, with their names
-    void share_edited(u64 doc, const TextEdit& e);
-    bool share_save(Doc& d);           // a guest's copy saved: the host asked to save it
-    bool share_owned(const Doc& d) const;  // a guest's copy of a host's file (its saving is the host's)
-    std::string share_word() const;    // (the status bar's)
-    std::string share_dump();          // (the tests: who, what files, where each is)
-    std::string share_file_text(const std::string& name);  // (the tests: a shared file's text here)
-    bool share_settled(const std::string& want);
-    void share_hold(bool on);
-    void share_state(std::string* role, std::string* join, std::string* host, std::vector<std::string>* peers, std::vector<std::string>* files) const;  // (blit.share.state)  // (the tests: messages left waiting, to make edits concurrent)
-    // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
-    // rtt.hpp): planned for its preset, served with its debug session (the
-    // plan made again as it starts) or by its tool alone ("Open the board's
-    // RTT"); OpenOCD's channels found through its Tcl port, probe-rs's as
-    // DAP events (rtt_sync, on the main thread); the monitor tab in front.
-    struct RttUi;
-    std::shared_ptr<RttUi> rttui_;
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
-    void rtt_serve(const BuildTask& c, const std::string& elf, const BoardStreams& s);
-    u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
-    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
-    void rtt_open();
-    void swo_show();
-    std::string swo_dump();
-    u64 swo_doc_ = 0;
-    void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
-    // A board on another machine (its ELF there): made ready on a worker
-    // (its ELF fetched here, its streams' files there), then `then`.
-    void rtt_far(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then);
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go);
-    std::string rtt_readable(const std::string& elf);
-    void rtt_stop();
-    void rtt_probe_rs(const BuildTask& c, const std::string& elf);
-    void rtt_sync();
-    void rtt_show(u64 doc);
-    std::optional<BuildTask> rtt_config(const std::string& name);
-    std::shared_ptr<StreamTab> stream_here(Doc** doc = nullptr, bool say = true);
-    std::string rtt_dump();
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
@@ -2247,23 +1493,8 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
-    void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
-    void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
-    void value_plot();                                              // "Plot the array at the cursor" (paused Python)
-    void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
-    void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
-    void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
-    // The notebook tab a tab is of (itself, or the one whose view it is: appmarkdown.cpp).
-    Doc* nb_of(Doc& d);
-    // Its view (appmarkdown.cpp): the notebook drawn beside its script.
-    void nb_view_toggle();
-    bool nb_command_mode();  // (Escape in a notebook's script: the keyboard to its view, where Jupyter's command keys act on the cell)
-    void nb_view_close(u64 source);
-    std::string nb_view_dump();
-    bool nb_view_point(u32 row, float* x, float* y);
     // Projection boxes (appproj.cpp): a Python function's example call run
     // as typing pauses, the values each line set beside it.
     // Code variants (appvariant.cpp, variants.hpp), and where a file came
@@ -2283,56 +1514,28 @@ private:
     bool dock_hidden() const;      // hidden, with what it had
     Pane* open_target();           // where a file or a view opened now goes: the split in front, not the terminals' (appterm.cpp)
     void dock_hide();
+    void each_tab_any(const std::function<void(Doc&)>& each);  // every tab, the hidden terminals' split's too
+    Doc* find_doc_any(u64 id);                                 // a tab by its id, the hidden terminals' split's too
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
-    size_t term_busy_count();       // programs still running in terminals, hidden ones too
     void term_sync();
     void term_layout(FrameDesc& fd);
-    bool term_key(const SDL_KeyboardEvent& k);
-    bool term_text(const char* text);
     bool term_hit(int px, int py, Pane** pane);
     bool term_mouse_down(const SDL_MouseButtonEvent& b);
     bool term_mouse_motion(const SDL_MouseMotionEvent& m);
     void term_mouse_up();
     bool term_wheel(const SDL_MouseWheelEvent& w);
-    std::string term_dump();
-    std::string term_dim_dump();  // (tests: the rows written dim, every cell with something in it)
-    bool term_wait(const std::string& text);
-    bool term_wait_last(const std::string& text);  // (tests: the last row with anything on it is that, trimmed: a fresh prompt)
-    bool term_wait_front(const std::string& text);  // (the tests: the program in front of the terminal's shell is that one, 10 s at most)
-    // A terminal's stored lines, taken again if they have changed since
-    // `out` was (false: they have not); its view scrolled to show one of
-    // them (~0: back to the screen); and they, as a tab of text to read.
-    bool term_lines(const Doc& d, TermLines* out);
-    void term_view_line(const Doc& d, u64 line);
-    void term_lines_tab();
-    void term_report_problems(u64 doc = 0);  // what a terminal printed read as a build's output: a sanitizer's report, as problems (appterm.cpp)
-    bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
-    void term_end();
-    // Its shell's commands (OSC 133): the prompt before or after the one
-    // gone to last; what that one printed, selected; for the tests, the marks.
-    void term_prompt(int by);
-    void term_select_output();
+    void term_end();  // (the tests: the program of the terminal in front, else the hidden split's, ended, 10 s at most)
     // Copy mode, Vim's Normal mode over the terminal in front's lines (Ctrl+\ Ctrl+N).
     void term_copy_mode();
-    // A paste of several lines into a shell asked about first (terminal.paste_confirm).
-    void term_paste_ask(u64 doc, const std::string& text);
-    // Typing broadcast to several terminals: the one in front on or off, all of them, none.
-    void term_broadcast(int how);  // 0 the one in front toggled, 1 every terminal, -1 none
-    void term_broadcast_to(const TermView& from, std::string_view bytes);
     // The lines selected (else the cursor's) to the terminal last used (else a new one), and run.
     void term_send_lines();
     u64 term_last_ = 0;  // the terminal that last had the keyboard
     Doc* term_front_or_last();
-    std::vector<Doc*> term_all();  // every terminal tab, the hidden split's too
-    Doc* term_doc(u64 id);         // a terminal tab by its id, the hidden split's too
     void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
-    std::vector<std::string> term_env(const std::string& dir);  // what a new terminal's shell is given: the project's, the preset's, .env's, the run configuration's
-    std::string term_marks_dump();
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.
     void term_follow(const std::string& path = {});
-    void term_open_uri(const std::string& uri, const std::string& dir);  // Cmd+click on a link in a terminal (OSC 8)
 
     // Every command and its keys (appcommands.cpp): the command search, and
     // the keys for what had none.
@@ -2353,13 +1556,11 @@ private:
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
-    std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
-    std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
-    // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
+    // The keys' conflicts (appcommands.cpp).
     std::string keys_conflict_text();
     void keys_conflicts();
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
-    // Messages muted by kind (notify.muted): a kind is the message's first
+    // Messages muted by kind (notify.muted, applua.cpp): a kind is the message's first
     // line with its numbers, paths and quoted words made general.
     static std::string notify_kind(const std::string& text);
     bool notify_muted(const std::string& text) const;
@@ -2367,7 +1568,7 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // A folder's own files wait for trust (trust.hpp, appsession.cpp): offered once a run,
     // without stopping anything, in a message whose button opens a box with
     // Trust and Not now; trusted, they are read again.
     void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
@@ -2377,7 +1578,7 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
-    // Layouts by name (appdiag.cpp): the splits, their tabs, the side panel
+    // Layouts by name (appsession.cpp): the splits, their tabs, the side panel
     // and the dock, kept per project folder in blit's cache (not in the
     // project); "debug" switched in while a debug session runs (layout.debug).
     std::vector<std::string> layout_names();
@@ -2393,34 +1594,18 @@ private:
     bool layout_applying_ = false;        // (session_apply: the files not in the layout stay, in the split with the keyboard)
     bool layout_debugging_ = false;       // (the debug layout is in, since a session began)
     std::string layout_before_debug_;     // (what to go back to when it ends)
-    // The self-diagnostics view, the background jobs, the slow-operation log.
-    struct SlowOp {
-        i64 when_ms = 0;
-        double ms = 0;
-        std::string what;
-    };
-    std::vector<SlowOp> slow_ops_;  // (the last 200)
-    void slow_note(const std::string& what, u64 ns);
+    // The background jobs; an event taken in, timed (app.cpp: the slow ones
+    // logged by DiagFeature, appdiag.hpp).
     void handle_timed(const SDL_Event& e);
-    std::string diag_text();
-    void diag_show();
     struct JobItem {
         std::string what;
         std::function<void()> cancel;  // (null: cannot be stopped from here)
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
-    std::string net_log_text();
-    void net_log_show();
-    // The language servers: all of them, each with its state, log and restart; the files they could not read.
-    std::string lsp_servers_text();
-    void lsp_servers_show();
-    void lsp_servers_choose();
-    std::string index_failures_text();
-    void index_failures_show();
-    // The file (or folder) shown in the system's file manager.
+    // The file (or folder) shown in the system's file manager (appdesktop.cpp).
     void reveal_in_file_manager(const std::string& path);
-    // The instance socket's scripts (blit --remote-*): a command run, Lua
+    // The instance socket's scripts (blit --remote-*, appinstance.cpp): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
@@ -2428,7 +1613,6 @@ private:
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
-    std::vector<std::string> lsp_failed() const;     // the servers that would not start, or died (applsp.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);
@@ -2438,9 +1622,7 @@ private:
     void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
-    void prof_toggle_labels();
 
-    // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
     // The features that are classes of their own (appcore.hpp), each
     // owning its state and reaching the rest of blit through AppCore, which
     // App lends them (App::Lent); made together when one is first asked for.
@@ -2454,6 +1636,8 @@ private:
     UlpFeature& ulp();
     SpiceFeature& spice();
     WokwiFeature& wokwi();
+    ProfileFeature& profiling();
+    AsmFeature& assembly();
     MutationFeature& mutation();
     KicadFeature& kicad();
     CxxToolsFeature& cxx_tools();
@@ -2555,43 +1739,51 @@ private:
     MatlabFeature& matlab();
     NotebookFeature& notebooks();
     PrFeature& prs();
+    GitFeature& git();
     GitMoreFeature& git_more();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();
     MachineFeature& machine();
+    PdfFeature& pdfs();
+    TableFeature& tables();
+    InstanceFeature& instances();
+    ShareFeature& sharing();
+    RemoteFeature& remote();
+    DiredFeature& dired();
+    HistoryFeature& history();
+    DocsFeature& docs();
+    DiagFeature& diag();
+    SerialFeature& serial_mon();
+    FirmwareFeature& firmware();
+    FlashFeature& flashing();
+    RttFeature& rtt();
+    EmbFeature& embedded();
+    ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
+    MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
+    LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
+    LspFeature& lsp();            // (applsp.hpp: the language servers' part of the editor)
+    StudioFeature& studio();      // (appstudio.hpp: the studio frame: toolbar, strips, the run chooser)
+    PluginsFeature& plugins();    // (appplugins.hpp: what plugins add to the window, their reloads, the right-click menus)
+    const PluginsFeature& plugins() const;
+    DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
-    struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
-    Debugger& dbg() const;  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
-    void debug_create();
-    bool debug_stopped() const;
-    u64 debug_stops() const;  // (one stop told from the next)
-    std::vector<u32> debug_temp_lines(const std::string& path) const;
-    bool debug_stop_place(std::string* path, u32* line) const;
-    u32 debug_gutter(const Doc& d, u64 line);
-    bool debug_gutter_click(const SDL_MouseButtonEvent& b);
-    void debug_session_take(const std::vector<std::string>& lines);
-    std::vector<u64> debug_break_lines(const Doc& d);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
-    void debug_start();
-    bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
-    void debug_periph_open();  // "Show the peripherals" (a board's SVD)
-    bool debug_periph_key(const SDL_KeyboardEvent& k);
-    bool debug_live_key(const SDL_KeyboardEvent& k);
-    void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
-    std::vector<DebugProbeNote> debug_probe_notes(u32 vi) const;
-    u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
-    std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
-    Doc* debug_tab(u64& id, const char* title);
-    void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
-    void debug_target(std::string* program, std::string* args, std::string* cwd) const;
-    void debug_marks(FrameDesc& fd);
-    void debug_wait(const std::string& state);
+    DebugFeature& debug();        // (appdebug.hpp: breakpoints, a session, the Debug tab, the debug console)
+    const DebugFeature& debug() const;
+    Debugger& dbg() const;        // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void panel_show_debug();
-    // The debug console, a tab in the terminals' split: what the debugger
-    // says, and its command line.
-    void debug_console(bool toggle);
-    bool debug_console_doc(const Doc& d) const;
+    // A view's tab (the debugger's, the features' AppCore::view_open):
+    // brought to the front by its document's id, made beside the one in
+    // front if it is not open; given its text, coloured in runs, its cursor
+    // on a line (apptabs.cpp).
+    Doc* view_tab(u64& id, const char* title);
+    void view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
+    // A terminal tab in the terminals' split, the keyboard left where it
+    // was (a debugged program's input and output); a terminal's program
+    // ended: told, once, by term_sync.
+    u64 term_docked(const std::string& dir, const std::string& command, const std::string& title);
+    std::unordered_map<u64, std::function<void(int status)>> term_ended_;
 
     // Building (appbuild.cpp, build.cpp): what the working folder builds
     // with, the Build tab, the Run button at the top right, and the output
@@ -2688,7 +1880,6 @@ private:
     std::string script_gpu_insn(const std::string& mnemonic);  // init.lua's blit.gpu.insns: words of your own for an instruction ("" none)
     std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host);  // init.lua's blit.gpu.engines[host] ("here": this machine)  // the built-in kinds it kept, and its own
     bool script_project_create(const std::string& kind, const std::string& dir, const ProjectValues& values, std::string* open, std::string* then, std::string* err);
-    void lsp_forget_failed(const std::string& suffix);  // (applsp.cpp) servers that failed there may be tried again
 
     // The status bar along the bottom (appstatus.cpp).
     struct StatusUi;
@@ -2702,50 +1893,18 @@ private:
     void status_pick(int what);
     void set_line_ends(Doc& d, bool crlf);
     void set_language(Doc& d, const std::string& lang);
-    GitSummary git_summary() const;
-    const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
-    const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
-    const std::vector<GitBranch>* git_branches_known() const;  // its branches
-    const std::vector<GitStash>* git_stashes_known() const;    // and its stashes
-    void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
-    void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
-    std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
-    u64 git_asked_ = 0;
-    // (appgit.cpp) A change of branch asked for here lately (not in a
-    // terminal), taken; the kind of server origin is on (git.forge and
-    // git.forges, else as its URL says: forge_of).
-    void git_switch_mark();
-    bool git_switched_here();
-    std::string git_forge() const;
-    void vim_marks(FrameDesc& fd);
-    std::string vim_dump();
-    std::string vim_line_dump() const;
 
-    // Git (appgit.cpp).
-    struct GitUi;  // (gitpanel.hpp: the Git tab and what git says; GitUi lends it the app's services, and has the marks in the text)
-    void git_create();
-    void git_follow();
-    void sync_git();
-    void git_want(Doc& d);
+    // Git's own is GitFeature (appgit.hpp); App keeps git itself (git_) and
+    // what a file's tab shows of it. Files changed on disk and a question
+    // asked in a dialog box (appdesktop.cpp).
     bool blame_shown(const Doc& d) const { return cfg_.git && d.blame_on; }
-    int git_wait_ms() const;
-    void git_tick();
-    void git_do(u32 action, const std::string& arg = {});
-    void git_open_text(std::vector<std::string> args, const std::string& title);
     void reload_changed();
     void reread(Pane& p, Doc& d, const std::string* bytes);
     // A file blit has just written (a report): its tab, if one is open, shows
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
-    void git_note(FrameDesc& fd);
     bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (Return is `no`'s where enter_yes is false, as for trusting a folder, or yes loses something: confirm_destructive)
     static bool confirm_destructive(std::string_view yes);  // (its Return is Cancel's: a habit's Enter never does it)
-    void git_rows();
-    void git_panel_draw(struct TextBox& box, bool focused);
-    bool git_panel_key(const SDL_KeyboardEvent& k);
-    bool git_panel_text(std::string_view text);
-    void git_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
-    void git_panel_wheel(float dy);
     void panel_show_git();
     void panel_show_problems();
     const std::string* panel_root() const;  // the working directory, once there is one; else null
@@ -2755,91 +1914,7 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
-    std::string git_dump();
-    void git_command(std::string_view name, const std::string& arg);  // an action by its name ("stage", "push")
-    // Diff tabs whose changes can be staged a hunk or a line at a time, in
-    // one column or two; and the offer a change's mark in the gutter makes.
-    void git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0);
-    void git_view_ask(Doc& d, bool again);
-    void git_view_set(Pane& p, Doc& d, GitResult& r);
-    void git_view_want(Doc& d);
-    void git_view_note(FrameDesc& fd);
-    void git_offer_layout(FrameDesc& fd);
-    bool git_view_key(const SDL_KeyboardEvent& k);  // (appcommands.cpp's command_key asks first)
-    bool git_gutter_click(const SDL_MouseButtonEvent& b);  // (apptabs.cpp's tabs_mouse_down asks first)
-    std::string git_graph_dump();
-    void git_rebase_open(const std::string& base);
-    void git_rebase_lay(Doc& d);
-    void git_rebase_colour(Doc& d);
-    bool git_rebase_parse(const Doc& d, std::vector<RebaseLine>* out, std::string* why) const;
-    bool git_rebase_key(const SDL_KeyboardEvent& k);
-    void git_rebase_start();
-    std::string git_rebase_dump();
-    void git_merge_open(const std::string& full);
-    void git_merge_lay(Doc& d, i64 chunk);
-    bool git_merge_key(const SDL_KeyboardEvent& k);
-    void git_merge_take(u8 take, bool all_simple);
-    void git_merge_save();
-    std::string git_merge_dump();
-    std::string git_searched() const;  // what History is searched for
-    std::string git_upstream() const;  // the branch the one checked out follows, if any
-    void git_history(bool lines);
-    void git_history_of(const Doc& d, u64 first, u64 last);  // (lines first..last, from 0: git log -L's)
-    void git_permalink();  // a web link to the lines chosen, on the clipboard
-    void git_compare_pick();
     std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
-    void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
-    void git_compare(const std::string& rev, const std::string& rel);
-    // The whole project's diff (appgit.cpp): against a commit (the files as
-    // they are), or a branch's since it left another (`base`...HEAD).
-    void git_project_pick(bool branch);
-    void git_project_diff(const std::string& rev, bool branch);
-    bool git_view_goto_file(Doc& d);  // Enter in such a tab: the file at the line the cursor is on
-    // A picture's diff (a changed PNG, an EXR): its two versions compared in
-    // the inspector (inspect.hpp) rather than as text: the one at the
-    // commit (or in the index) got with git show into blit's cache, against
-    // the file (or the index's). False where it is not a picture's diff.
-    bool git_picture_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel);
-    struct PicDiff {
-        std::string a, b, name_a, name_b;
-        int waiting = 0, got = 0;
-    };
-    std::map<u64, PicDiff> pic_diffs_;  // (a picture's diff tab, by its document: what git show is still to give it)
-    void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
-    std::string git_commit_at(const Doc& d);
-    void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
-    // A file's changes since the last commit (appgit.cpp): the cursor to the
-    // next (n > 0) or one before (n < 0), a change's old text in a box under
-    // it, and a change put back as it was committed.
-    void git_change_go(i64 n);
-    // Blame (appgit.cpp): the commit that last changed the cursor's line,
-    // shown; the file as that commit's parent had it, blamed, in a tab.
-    void git_blame_commit();
-    void git_blame_back();
-    void git_blame_then(Doc& d);
-    void git_blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame = true);  // (blame false: the file as it was, read only, with no blame column)
-    // What git bisect run runs (appgit.cpp): a task of the folder's or a
-    // command typed, decided by its exit status or by the benchmark results
-    // it writes compared with a run kept (blit --bisect-bench).
-    void git_bisect_pick();
-    // A diff or a merge tab's code given its syntax colours, worked out on
-    // a thread of their own and taken once its text is still the same
-    // (in one column every line of code: the sign and the gutter say what
-    // changed; elsewhere the code that did not change).
-    void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
-    void git_colours_take();
-    bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
-    bool gitui_scanning() const;        // (a commit waits for its changes to be looked at for secrets, or a git job on a worker is not done)
-    u32 git_jobs_ = 0;                  // (git's work on cpp_job's workers not yet heard: a hook looked for, files staged again)
-    void git_before_show();
-    void git_revert_here();
-    void git_before_layout(FrameDesc& fd);
-    std::string git_before_dump();
-    void git_view_toggle();           // a diff tab in two columns, or back in one
-    void git_message_changed();
-    std::string git_view_dump();
-    std::string git_field_dump();
-    std::string git_note_dump();
     void messages_show();
 
     // Splits (appsplit.cpp).
@@ -2980,17 +2055,9 @@ private:
     // The Pro Studio frame (appstudio.cpp): the toolbar along the top, the
     // tool window strip down the left, the tool windows' headers, the run
     // configuration and target chooser; drawn by UiPaint in the UI face.
-    struct Studio;
-    struct Chrome {  // the frame's colours, from the theme (rgba)
-        float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
-            green[4], red[4], amber[4], shadow[4];
-        float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
-        float wash[4];     // the accent, faint, over chrome: behind what is lit
-        float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
-        bool dark = true;
-    };
-    std::shared_ptr<Studio> studio_;
-    UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
+    using Chrome = UiChrome;  // the frame's colours, from the theme (uipaint.hpp)
+    UiPaint* ui_ = nullptr;  // (the studio frame's painter, StudioFeature's, once there is a font)
+    std::pair<u32, u32> problem_counts();  // the build's and the language servers' errors and warnings, as the status bar counts them
     bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)
     int toolbar_px() const;
     int strip_px() const;
@@ -2998,27 +2065,13 @@ private:
     int chrome_left() const; // where the splits start: right of the strip and the side panel
     int pt(float points) const;
     Chrome chrome() const;
-    void studio_begin(int w, int h, FrameDesc& fd);
-    void studio_layout(int w, int h, FrameDesc& fd);
-    void studio_end(int w, int h, FrameDesc& fd);
-    void studio_end_layout(int w, int h, FrameDesc& fd);  // the chooser and the tooltip, over everything
-    void ui_cells(FrameDesc& fd);
-    void ui_view_layout(FrameDesc& fd, const TextView& v);  // a ui_face doc's text, as a popup of its cells for ui_cells  // the chrome's popups (Popup::ui): their words in the UI face over their cells
-    void studio_choose(int row);
     void studio_tabs(FrameDesc& fd, bool focused, bool keys);  // a split's tab bar, its labels in the UI face (after its box)
     void studio_crumbs(FrameDesc& fd, bool focused);           // and its path bar
     int rstrip_px() const;
-    bool studio_mouse_down(const SDL_MouseButtonEvent& b);
-    bool studio_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool studio_key(const SDL_KeyboardEvent& k);
-    void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
-    std::string studio_dump();       // (tests) what the toolbar shows
     std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
     std::string ui_cut_dump();       // (tests) the chrome's text the last frame cut short with an ellipsis (appstudio.cpp)
     bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
-    void studio_card_menu(size_t card, int x, int y);
-    void studio_tool(int tool);  // a strip's tool shown or hidden (appstudio.cpp)  // a Targets card's menu, hung from (x, y)
 
 public:  // (the leader's menu and the card painters ask these from outside the class)
 
@@ -3029,10 +2082,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     // stops.
     struct LabUi;
     std::shared_ptr<LabUi> lab_;
-    struct TargetChoice {
-        u8 kind;  // 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA, 4 a GPU, 5 another machine
-        std::string name, detail;
-    };
+    using TargetChoice = blit::TargetChoice;  // (appcore.hpp)
     void lab_ensure();
     void lab_rescan();
     void lab_follow();
@@ -3070,11 +2120,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_key(const SDL_KeyboardEvent& k);
     bool right_text(std::string_view t);
     std::string right_dump();
-    void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
     void dock_terminal();
     int dock_tool();
-    void history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);  // (apphistory.cpp)
-    void history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
     bool lab_ready(int kind) const;
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
     bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
@@ -3121,28 +2168,6 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void inspector_deps_ask(const std::string& root);
     void events_tick();
 
-    // The leader (appleader.cpp): a key (editor.leader, Space unless set)
-    // that opens a menu of every command by mnemonic, and what can follow
-    // Vim's own prefixes once they have waited.
-    struct LeaderUi;
-    std::shared_ptr<LeaderUi> leader_;
-    bool leader_open() const;
-    bool leader_ready();
-    void leader_begin();
-    void leader_end();
-    void leader_take(const std::string& key);
-    bool leader_text(const char* text);
-    bool leader_key(const SDL_KeyboardEvent& k);
-    void leader_press(const std::string& keys);  // (tests, screenshots)
-    void leader_buffers();
-    std::string leader_dump(bool want_box = false);
-    std::string leader_check();
-    int leader_wait_ms() const;
-    void leader_layout(int w, int h, FrameDesc& fd);
-    void leader_toggle();  // the menu opened (or shut) whatever the mode: its chord, the toolbar's button
-    bool leader_mouse_down(const SDL_MouseButtonEvent& b);  // a click on its card (or off it, which shuts it)
-    bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
     bool command_builtin(std::string_view title) const;  // (one of blit's own, not a plugin's)
 
@@ -3154,24 +2179,9 @@ private:
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
-    struct ScriptUi;  // (named outside: the plugins' helpers in appplugin.cpp)
-    struct DesktopUi;  // (and the system's dialogs' answers, on SDL's thread: appdesktop.cpp)
-    // The command menu's keys of the plugins' (blit.menu), for appleader.cpp.
-    struct ScriptMenuKey {
-        std::string keys, label, command, vim;
-        bool group = false, fn = false;
-    };
-    std::vector<ScriptMenuKey> script_menu_keys() const;
-    u64 script_menu_gen() const;
-    void script_menu_run(const std::string& keys);
-    // The command menu's own tree (appleader.cpp), in the order it is
-    // written, for the menu bar: each key path, its words, and the command
-    // it runs (none: a group, or Vim's keys, or a function of blit's).
-    struct CommandLeaf {
-        std::string keys, label, command;
-        bool group = false;
-    };
-    static std::vector<CommandLeaf> command_tree();
+    using ScriptUi = blit::ScriptUi;  // (editor/scripthooks.hpp; lent to the plugins' part as AppCore::script_ui)
+    // The command menu's keys of the plugins' (blit.menu), for appleader.cpp through AppCore.
+    using ScriptMenuKey = blit::ScriptMenuKey;
     // Whether a command is offered where the keyboard is now: the wave
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).
@@ -3218,48 +2228,18 @@ public:
     const std::string& command_title(size_t id) const;
 private:
     friend struct ScriptApi;
-    // Right-click menus (appplugin.cpp): one at a time, over everything.
-    // An item without a label is a rule between the ones on either side.
-    struct ContextItem {
-        std::string label, keys;
-        std::function<void()> run;
-    };
-    struct ContextMenu;
-    std::shared_ptr<ContextMenu> context_;
-    // What a plugin's item is told of where the menu was opened (a table of
-    // these): a buffer, a line, a path.
-    using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
-    void context_open(std::string where, int x, int y, std::vector<ContextItem> items);  // x, y: the window's pixels
-    void context_close(std::string_view where = {});  // (only if it is that one's: "" any)
-    bool context_is(std::string_view where) const;
-    bool context_key(const SDL_KeyboardEvent& k);
-    bool context_mouse_down(const SDL_MouseButtonEvent& b);
-    bool context_mouse_motion(const SDL_MouseMotionEvent& m);
-    void context_layout(int w, int h, FrameDesc& fd);
-    std::string context_dump() const;  // (tests) "menu WHERE: item | item (keys) | >chosen", or "no menu"
-    bool context_pick(std::string_view label);  // (tests) the item with that label run, as a click would
-    void editor_context(float mx, float my);     // the editor's: at the mouse (as SDL gives it)
-    bool context_text_ = false;                  // (the text of a key the menu took: not typed)
-    // What a plugin shows beside a file in the tree (blit.tree.decorate).
-    struct ScriptTreeDeco {
-        std::string text, owner;
-        u32 ink = 0, name_ink = 0;
-        bool name = false;  // whether name_ink is the name's
-    };
-    // A plugin's document (blit.doc.new): in a tab of the split in front
-    // ("tab"), a split to the right or below ("right", "below"), or the dock
-    // along the bottom with the terminals ("bottom"). Its id, 0 if not made.
-    // The plugins' completion and hover sources (appplugin.cpp): whether any
-    // is for the file in front, and asked (`anchor`: the word's start).
-    bool script_sources(bool hover) const;
-    void script_complete_ask(u64 anchor);
-    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse);
-    u64 script_doc_open(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus);
-    bool script_doc_show(u64 id, bool focus);
-    const ScriptTreeDeco* script_tree_deco(const std::string& path) const;
-    u64 script_tree_gen() const;
-    // The plugins' items for a menu (blit.menu.context), those whose `when` says so.
-    std::vector<ContextItem> script_context(std::string_view where, std::vector<ContextField> ctx);
+    // What the plugins add to the window, and the right-click menus: the
+    // plugins' part (PluginsFeature, appplugins.hpp), its types appcore.hpp's.
+    using ContextItem = blit::ContextItem;
+    using ContextField = blit::ContextField;
+    using ScriptTreeDeco = blit::ScriptTreeDeco;
+    using ScriptIcon = blit::ScriptIcon;
+    using ScriptButton = blit::ScriptButton;
+    using ScriptStatus = blit::ScriptStatus;
+    // A plugin's document opened where it asks ("tab", "right", "below",
+    // "bottom"), and its tab shown (apptabs.cpp; for AppCore).
+    u64 doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus);
+    bool doc_show_tab(u64 id, bool focus);
     bool script_ensure();  // a Lua state, made now if there is none (for :lua)
     void script_start();   // at startup: init.lua and the plugins, if there are any
     void script_started(bool fresh);
@@ -3269,12 +2249,15 @@ private:
     // (budget_ms: a shorter time than script.timeout_ms for this call, one
     // on the way of typing: script.input_timeout_ms. 0: the usual.)
     bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    // init.lua's serial decoders (blit.serial.decoder): their names; bytes
+    // given to one (applua.cpp): 1, else 0 if it failed, -1 if none is named so.
+    std::vector<std::string> script_serial_decoders();
+    int script_serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used);
     // A handler's, a timer's or a source's call counted (`fails`: its
     // failures in a row): true when it has failed often enough to be
     // turned off now (said); a plugin whose functions keep failing is
     // unloaded.
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
-    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's (appplugin.cpp)
     bool script_file(const std::string& path);
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
@@ -3283,50 +2266,6 @@ private:
     void plugin_load(const std::string& name);
     void script_run_dir(const std::string& dir);
     bool script_has_command(std::string_view name) const;  // a script's :Name
-    // Plugins taken out and run again alone, everything they made going
-    // with them (appplugin.cpp).
-    bool plugin_load_dir(const std::string& name, const std::string& dir, bool by_path);
-    void plugin_teardown(const std::string& owner);
-    bool plugin_reload(const std::string& name, bool announce = true);  // now, or once no script runs
-    bool plugin_unload(const std::string& name);
-    void plugin_pending();             // the reloads asked for while a script ran
-    bool plugin_check_disk();          // plugins whose files changed on disk: run again
-    std::string plugin_of_path(const std::string& path) const;  // the loaded plugin a file is in ("" none)
-    void plugin_commands();            // :PlugReload, :PlugUnload, :PlugLoad
-    void plugin_choose(int what);      // a picker of the plugins: 0 reload, 1 unload
-    // A plugin's panels, toolbar buttons, status items and menu keys (appplugin.cpp).
-    u32 script_panel_count(bool right) const;               // the panels on that side
-    std::string script_panel_id(bool right, u32 i) const;   // the i-th of them
-    std::string script_panel_title(const std::string& id) const;
-    std::string script_panel_icon(const std::string& id) const;
-    std::string script_panel_badge(const std::string& id, u32* ink) const;
-    bool script_panel_show(const std::string& id, bool focus);
-    bool script_panel_hide(const std::string& id);
-    bool script_panel_shown(const std::string& id) const;
-    struct ScriptIcon {
-        u32 row, col;
-        int icon;  // (UiIcon)
-        u32 ink;
-    };
-    // Its cells; with `icons` (the studio frame's), the rows' icons to draw over them, two columns each.
-    void script_panel_draw(const std::string& id, struct TextBox& box, bool focused, std::vector<ScriptIcon>* icons = nullptr);
-    bool script_panel_key(const std::string& id, const SDL_KeyboardEvent& k);
-    void script_panel_click(const std::string& id, int row, int col, const SDL_MouseButtonEvent& b);
-    void script_panel_act(const std::string& id, int action);   // a header button
-    u32 script_panel_actions(const std::string& id, std::vector<std::pair<std::string, std::string>>* out) const;  // (icon, tip) each
-    void script_panel_render(const std::string& id, bool force);  // render() called, if it has one and is due
-    void script_panel_call(const std::string& id, int which, u32 row);  // 0 open, 1 select, 2 menu
-    void script_theme_seen();     // ColorScheme, when the theme in use is another
-    void script_panels_seen();    // PanelShow and PanelHide for the panels whose showing changed
-    u64 script_panels_gen() const;
-    void script_toolbar_click(u32 i);
-    void script_status_click(const std::string& id);
-    std::string script_panel_dump(const std::string& id);
-    std::string script_ui_dump();  // (tests) the panels, toolbar, status items and menu keys
-    void plugin_stop(const std::string& name);
-    bool plugin_load_named(const std::string& what, const std::string& as, std::string* err);  // by its name in plugins/, or its folder
-    bool script_panel_text(const std::string& id, std::string_view text);
-    void script_panel_pick(const std::string& id, u32 row, int how);  // a row clicked: 0 chosen, 1 opened, 2 its menu
     // The side panel's tab of a plugin's (apppanel.cpp), and the right strip's tool window (appright.cpp).
     std::vector<std::pair<u32, std::string>> panel_tab_list() const;  // every tab: built-in ones, then the plugins' (with their ids)
     void panel_open_script(const std::string& id, bool focus);
@@ -3334,21 +2273,6 @@ private:
     bool panel_script_showing(const std::string& id) const;
     void right_show_script(const std::string& id);
     void right_focus(bool on);
-    struct ScriptButton {
-        std::string icon, text, tip;
-        u32 ink = 0;
-        bool lit = false, enabled = true;
-    };
-    std::vector<ScriptButton> script_buttons() const;
-    struct ScriptStatus {
-        std::string id, text;
-        u32 ink = 0, style = 0;
-        bool left = false;
-        int priority = 4;
-        bool clickable = false;
-    };
-    std::vector<ScriptStatus> script_status_items() const;
-    u64 script_status_gen() const;
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     void plug_install();
     void plug_update();
@@ -3442,9 +2366,9 @@ private:
     bool drive_begin();  // (the tests: what blit prints taken from the start, appdrive.cpp)
     int run_drive();              // --drive: commands from stdin, answers on stdout (appdrive.cpp)
     std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
-    std::string term_state_json(const Doc& d);  // (appterm.cpp) a terminal tab's size and rows, as members
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
+    std::string picture_frames(int ms);  // (for the tests, appbench.cpp: frames drawn in `ms` milliseconds of the main loop)
     friend struct Bench;
 
     static bool SDLCALL event_watch(void* self, SDL_Event* e);
@@ -3452,11 +2376,11 @@ private:
     Options opt_;
     SDL_Window* win_ = nullptr;
     std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
-    std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
-    std::shared_ptr<Pdfs> pdfs_;  // (after gpu_ too)
-    std::shared_ptr<Tables> tables_;
+    struct ViewsGone {  // (the features' tabs' views let go here: after gpu_ too)
+        App* app;
+        ~ViewsGone();
+    } views_gone_{this};
     std::shared_ptr<Waves> waves_;  // (and this)
-    std::shared_ptr<MdWorker> md_worker_;
     std::unique_ptr<Font> font_;
     // The fonts of the sizes zoomed splits have (appzoom.cpp), each with a
     // page of the renderer's atlas, and when each was last used.
@@ -3474,58 +2398,27 @@ private:
     std::vector<std::unique_ptr<Pane>> panes_;
     std::unique_ptr<SplitNode> split_;
     std::shared_ptr<TermDock> dock_;  // (after panes_: a hidden terminals' split goes first)
-    std::shared_ptr<Terms> terms_;    // (made the first time)
+    struct TermsGone {  // (the terminals' engine let go of here, where App's own was: before the terminals' split and the splits)
+        App* app;
+        ~TermsGone();
+    } terms_gone_{this};
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
     std::unique_ptr<Lsp> lsp_;
-    Doc* lsp_doc_ = nullptr;  // the document the language server is following, if any
-    u64 lsp_marks_gen_ = 0;   // counts up whenever lsp_gutter()'s marks may have changed
     std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
-    std::shared_ptr<GitUi> gitui_;
     std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
-    u64 vim_doc_ = 0;         // which document that was when Vim last looked
-    u64 vim_pane_ = 0;        // and in which split (a file two splits show: its selection is drawn in that one)
-    std::shared_ptr<VimUi> vimui_;
     std::shared_ptr<StatusUi> status_;
     std::shared_ptr<StartUi> start_;
     std::shared_ptr<Commands> commands_;
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
-    std::shared_ptr<DebugUi> debugui_;
+    struct DebugGone {  // (the debugger let go of here, where App's own was: before the splits and their documents)
+        App* app;
+        ~DebugGone();
+    } debug_gone_{this};
     std::shared_ptr<BuildUi> buildui_;
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.
-    // Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp):
-    // its image found and hashed on a worker, then the tool run as a task;
-    // the image each board was last flashed with, for "only if changed".
-    struct FlashUi;
-    std::shared_ptr<FlashUi> flashui_;  // (made the first time)
-    // (then: what waits for it, told whether it went well or was not needed;
-    // config: a finder's Flash task, whose firmware it flashes: firmware_board)
-    void flash_board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
-    bool flash_busy() const;  // an image being found, or a flash running
-    void flash_sync();
-    void flash_ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
-    void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
-    bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
-    std::string flash_dump();              // (the tests: the board's flash object as read)
-    // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:
-    // build.hpp's BuildTask::action): Flash, through flash_board, and
-    // Monitor, the board's serial port in a serial tab (with no port known,
-    // the one plugged in that its chip could be on, or a choice of them).
-    // Their firmware is on the board of the run configuration that has one,
-    // if one does, with what that board does not say from the finder's.
-    struct FirmwareUi;
-    std::shared_ptr<FirmwareUi> firmwareui_;  // (made the first time)
-    BuildTask firmware_board(const BuildTask& task);
-    void firmware_monitor(const BuildTask& task);
-    void firmware_sync();
-    void firmware_settle();  // (the tests: the ports listed, waited for)
-    // A finder's task run on the board by its own tool (PlatformIO's upload):
-    // the serial tabs let go of for it given back once its run has ended
-    // (doc: its run's terminal).
-    void firmware_holding(u64 doc);
-    void firmware_ended(u64 doc);
     // Simulation runs (appsim.cpp, simrun.hpp): as one ends, the dump it
     // wrote found on a worker and opened in the wave tab (or read again);
     // "Open the last run's waves".
@@ -3546,66 +2439,27 @@ private:
     // the report in front, else of the last FPGA build.
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
-    std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
-    bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
-    std::shared_ptr<RemoteUi> remote_;
-    // Saving as root (appdesktop.cpp): the file in front written by pkexec,
-    // sudo or a Mac's administrator prompt, on a thread; and the system's
-    // own dialogs for opening and saving (files.native_dialogs).
-    std::shared_ptr<DesktopUi> desktop_;
-    void save_sudo();
-    void sudo_done();  // (Wake::kDesktop)
-    bool native_dialog(int mode);  // (kFindOpen, kFindFolder, kFindSave for the document in front: false if blit's box is to ask)
-    void dialogs_done();
-    bool sudo_busy() const;
-    bool save_denied(const Doc& d);  // (a save refused for want of permission: saving as root offered)
-    // An input method's text being composed (fcitx5, IBus; appdesktop.cpp):
-    // drawn where it goes, underlined, at the cursor of the text or the
-    // terminal that has the keyboard, and the system told where that is so
-    // that its list of candidates opens there.
-    std::string ime_text_;           // (empty: nothing being composed)
-    i32 ime_start_ = 0, ime_len_ = 0;  // (the part the method has chosen, in characters)
-    int ime_px_[3] = {-1, -1, 0};    // the text's cursor as laid out this frame: x, y, height (px); -1: none
-    SDL_Rect ime_area_{-1, -1, 0, 0};  // where the system was last told it is (points)
-    std::vector<u32> ime_cells_;     // (its cells, as drawn this frame)
-    void ime_edit(const SDL_TextEditingEvent& e);
+    struct RemoteGone {  // (the files on other machines let go here, with their connections: before the documents, whose text a save there reads, and before profiling's recordings there)
+        App* app;
+        ~RemoteGone();
+    } remote_gone_{this};
     static SDL_KeyboardEvent latin_key(const SDL_KeyboardEvent& k);
-    // The desktop's own settings (appdesktop.cpp): whether it asks for less
-    // motion (GNOME's enable-animations off, KDE's animation speed 0, a Mac's
-    // Reduce motion), looked at on a thread as blit starts and comes to the
-    // front; look.reduce_motion says whether that counts.
-    std::atomic<int> system_motion_{-1};  // 1: reduced; 0: not; -1: not known yet
-    std::atomic<bool> motion_probing_{false};
-    std::jthread motion_probe_;
-    void desktop_probe();
+    // Whether the desktop asks for less motion (DesktopFeature::probe:
+    // GNOME's enable-animations off, KDE's animation speed 0, a Mac's Reduce
+    // motion) counts: look.reduce_motion.
     void doctor();                 // blit --doctor's report, after --info's
     void wayland_frames_check();   // (before SDL starts: XWayland where Wayland would give the window no frame, GNOME without libdecor)
     std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
-    bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
+    bool motion_reduced() const;  // (appcore.cpp)
     bool animations_on() const { return cfg_.look_animations && !motion_reduced(); }
-    void ime_layout(FrameDesc& fd);
-    std::string ime_dump() const;  // (tests)
-    struct CompareUi;
-    std::shared_ptr<CompareUi> compare_;
-    // A C or C++ source clangd has without a compile command for it: said
-    // once (applsp.cpp).
-    void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
-    void lsp_restart();  // every server stopped and started again for the open files
-    std::pair<u32, bool> format_indent();
-    void lsp_tags(FrameDesc& fd);  // code not needed faded, deprecated code struck through (applsp.cpp)
-    void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
-    void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
-    void lsp_restart_one();  // the front file's server (or the one it went without) started again
-    void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
-    void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
-    void lsp_log();      // the front file's server's log, opened
-    void lsp_log_of(const std::string& name);  // a server's log, by name, opened
+    // A file formatted by its language's program (appsource.cpp).
+    std::pair<u32, bool> format_indent();  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
     bool format_program_spec(const Doc& d, struct EngineSpec* spec);
     void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
@@ -3629,23 +2483,14 @@ private:
     void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
     void cpp_take();
     bool cpp_busy() const;
+    // A C or C++ source clangd has without a compile command for it: said
+    // once (appsource.cpp).
     void cdb_check(const std::string& path);
     void cdb_forget();
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;
-    // Files on disk made, changed or taken away, for the servers that watch
-    // them (workspace/didChangeWatchedFiles): the folders the watcher heard
-    // compared with how they were, on a thread (applsp.cpp).
-    void lsp_files_watch();  // (on Lsp::kWatchers) the servers' folders seen as they are
-    void lsp_files_heard(const std::vector<std::string>& dirs, const std::vector<std::string>& trees);
-    void lsp_files_done();  // (Wake::kLspFiles)
-    struct FilesUi;
-    std::shared_ptr<FilesUi> files_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news
-    u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
-    u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)
-    std::unique_ptr<Assist> assist_;  // popups and squiggles; see applsp.cpp
     std::unique_ptr<GrammarInstaller> grammars_;
     std::shared_ptr<Side> side_;  // the side panel; see apppanel.cpp
     std::shared_ptr<Drag> drag_;  // a divider, tab, tab group or file being dragged; see appsplit.cpp
@@ -3684,13 +2529,12 @@ private:
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved
     bool saving_all_ = false;        // (Save all: a second file to ask about waits for the first's answer)
-    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (apphistory.cpp)
+    std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (appdesktop.cpp)
     u64 close_after_ask_ = 0;        // the tab that closes once its save's question is answered "Save over it"
     bool quit_after_ask_ = false;    // and quitting, once each file asked about is
     bool lsp_pending_ = false;  // start a language server after the next frame
     bool grammars_pending_ = false;  // and see whether a grammar should be fetched
     u64 grammars_gen_ = 0;           // counts up whenever a grammar has been installed (the status bar's "no colours")
-    u32 popups_drawn_ = 0;
 
     bool title_modified_ = false;
     std::string title_path_ = "\x01";
@@ -3701,20 +2545,6 @@ private:
     // Startup timeline (steady clock ns), for --bench startup.
     u64 t_sdl_ = 0, t_window_ = 0, t_gpu_ = 0, t_font_ = 0, t_file_ = 0;
     u64 t_script_ns_ = 0;  // how long init.lua and the plugins took
-
-    // Files a later `blit` hands over, and folders dropped on the window
-    // (appinstance.cpp).
-    void instance_start();
-    void instance_stop();
-    void instance_remote_edits();
-    void instance_take();         // (user event 21) the files handed over are opened
-    void instance_check_waits();  // the askers whose tabs have all closed are told
-    bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in
-    void install_command();       // `blit` on the PATH: a link to this program
-    std::mutex instance_mu_;
-    std::vector<InstanceAsk> instance_in_;     // handed over, not opened yet (under instance_mu_)
-    std::vector<InstanceAsk> instance_waits_;  // opened; their askers wait for the tabs to close
-    std::unique_ptr<InstanceServer> instance_;  // (declared after what it fills, so it goes first)
 };
 
 }  // namespace blit

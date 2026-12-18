@@ -17,6 +17,9 @@
 // thread while the window starts. Only a blit
 // with a window of its own keeps sessions, as with `recent`, unless
 // BLIT_RECENT_FILE names a file for scripted runs (the sessions go beside it).
+//
+// Also the folder's own: trusting it (its own files wait until it is
+// trusted), .blit/local.lua kept out of git, and layouts kept by name.
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -39,12 +42,23 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appterm.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
+#include "appmarkdown.hpp"
+#include "appremote.hpp"
 #include "apppython.hpp"
 #include "appscratch.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
+#include "fsio.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
+#include "scripthooks.hpp"
+#include "trust.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
 
@@ -508,7 +522,7 @@ bool App::project_open(const std::string& path) {
     SessionUi& u = *session_;
     const std::string dir = folder_key(path);
     if (dir.empty()) return false;
-    remote_unreached_drop(dir);
+    remote().unreached_drop(dir);
     const bool same = dir == u.folder;
     if (!same) session_save();
     panel_set_workdir(dir);
@@ -522,7 +536,7 @@ bool App::project_open(const std::string& path) {
     // (Its breakpoints and watches too: another project's main.c stopped in
     // this one's, matched by the file's name, and a folder with no session
     // kept the last folder's.)
-    debug_session_take({});
+    debug().session_take({});
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     // Its Vim state (registers, marks, history, jumps), if it has one: before
@@ -530,7 +544,7 @@ bool App::project_open(const std::string& path) {
     if (cfg_.modal) {
         const auto vim_wrote = u.vim_wrote.find(dir);
         const std::string vim = vim_wrote != u.vim_wrote.end() ? vim_wrote->second : read_file(vim_state_file(u.dir, dir));
-        if (!vim.empty()) vim_state_take(vim);
+        if (!vim.empty()) modal().state_take(vim);
     }
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
@@ -631,7 +645,7 @@ std::string App::session_text(const std::string& extra) {
         }
     // The terminals' shells (not a task's, a monitor's, a followed file's or
     // the Python console), by the folder each is in now: opened there again.
-    for (Doc* d : term_all())
+    for (Doc* d : terms().all())
         if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
             if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) out += "term\t" + dir + "\n";
     // The arguments each run configuration was run with.
@@ -653,7 +667,7 @@ std::string App::session_text(const std::string& extra) {
 
 // ---------------------------------------------------------------- layouts
 
-// A layout by name (appdiag.cpp keeps them): of a session's lines, those
+// A layout by name (layouts by name, below): of a session's lines, those
 // of the arrangement (the splits, their files, the side panel), and
 // whether the terminals' split is on show.
 std::string App::layout_text() {
@@ -752,7 +766,7 @@ void App::session_save(SaveWhy why) {
         }
     if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
     std::string text = session_text(lines);
-    std::string vim = cfg_.modal ? vim_state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
+    std::string vim = cfg_.modal ? modal().state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
     const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && texts.empty() && keep == u.snap_files &&
                       (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
     u.snaps = why == kSaveAway ? std::map<u64, SessionUi::Kept>{} : std::move(snaps);
@@ -962,8 +976,8 @@ void App::session_apply(Session& st) {
     const size_t files = Session::prune(st.root, seen);
     if (files > 0) {
         windows_fold();  // (other windows' tabs back in the first window, which the session then arranges: appwindows.cpp)
-        stop_lsp();
-        lsp_close(kPopAll);
+        lsp().stop_lsp();
+        lsp().lsp_close(LspFeature::kPopAll);
         drag_cancel();
         // The terminals' split along the bottom is put away whole while the
         // arrangement changes (its programs keep running), and back after.
@@ -1118,7 +1132,7 @@ void App::session_apply(Session& st) {
             if (p->doc && p->doc->nb && !p->floating && p.get() != dock_pane()) notebooks.push_back(p.get());
         for (Pane* p : notebooks) {
             pane_ = p;
-            md_open();
+            markdown().open();
         }
         if (!notebooks.empty()) {
             pane_ = notebooks.back();
@@ -1138,14 +1152,14 @@ void App::session_apply(Session& st) {
     // shells running already (brought from the folder before).
     if (!st.terms.empty()) {
         bool shells = false;
-        for (Doc* d : term_all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
+        for (Doc* d : terms().all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
         if (!shells) term_restore(st.terms);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) builds().build_choose(st.build);
-        debug_session_take(st.debug);
+        debug().session_take(st.debug);
         python().session_take(st.python);
         pins_ = std::move(st.pins);
         for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
@@ -1247,6 +1261,300 @@ bool App::session_dropped(u64 doc, const std::string& why) {
         notify(why, 1);
     }
     return true;
+}
+
+// ---------------------------------------------------------------- trusting a folder
+
+namespace {
+
+// What of a folder's own waits for it to be trusted (trust.hpp), what it
+// has of it, as the message says it. Any thread: a folder on another
+// machine is looked at there.
+std::vector<std::string> held_files(const std::string& dir) {
+    std::vector<std::string> out;
+    const bool here = !is_remote(dir);
+    auto is_file = [&](const std::string& rel) { return fs_kind(dir + "/" + rel) == 1; };
+    for (const char* f : {".blit/init.lua", ".blit/local.lua", ".blit/env", ".blit/run.json", ".blit/tasks.json"})
+        if ((here || (std::string_view(f) != ".blit/init.lua" && std::string_view(f) != ".blit/local.lua")) && is_file(f)) out.emplace_back(f);
+    if (is_file(".vscode/tasks.json") || is_file(".vscode/launch.json")) out.emplace_back(".vscode's tasks");
+    for (const char* v : {".venv", "venv"})
+        if (is_file(std::string(v) + "/bin/python")) {
+            out.push_back(std::string(v) + "'s Python");
+            break;
+        }
+    for (const char* f : {".gdbinit", ".lldbinit"})
+        if (is_file(f)) out.emplace_back(f);
+    // (Its git's: hooks it would run, and programs its own settings name.)
+    if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
+        bool hooks = false;
+        for (const DirEntry& e : list_dir(top + "/.git/hooks")) hooks |= !e.dir && !e.name.ends_with(".sample");
+        std::string config;
+        bool runs = false;
+        if (fs_read(top + "/.git/config", &config, 1u << 20)) {
+            for (char& c : config) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (const char* k : {"fsmonitor", "hookspath", "pager", "sshcommand", "askpass", "helper", "textconv", "external", "driver", "clean", "smudge", "process", "program",
+                                  "uploadpack", "receivepack", "editor", "gitproxy"})
+                runs |= config.find(k) != std::string::npos;
+        }
+        if (hooks) out.emplace_back("its git hooks");
+        if (runs) out.emplace_back("programs its .git/config names");
+    }
+    return out;
+}
+
+std::string listed(const std::vector<std::string>& files) {
+    std::string list;
+    for (size_t i = 0; i < files.size(); ++i) list += (i == 0 ? "" : i + 1 == files.size() ? " and " : ", ") + files[i];
+    return list;
+}
+
+// The start of a file, for the box that asks: what it would run.
+std::string file_head(const std::string& path) {
+    std::string text;
+    if (!fs_read(path, &text, 4096)) return {};
+    std::string out;
+    int lines = 0;
+    for (size_t at = 0; at < text.size() && lines < 12; ++lines) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        out += "    " + text.substr(at, std::min<size_t>(nl - at, 100)) + "\n";
+        at = nl + 1;
+        if (lines == 11 && at < text.size()) out += "    \xE2\x80\xA6\n";
+    }
+    return out;
+}
+
+}  // namespace
+
+// Once a folder is the one worked in: one not trusted (or whose .blit files
+// changed since it was) that has something of its own that waits is
+// offered, in a message (nothing waits on it). A folder on another machine
+// is looked at there first, on a thread.
+void App::trust_check(const std::string& dir) {
+    if (dir.empty()) return;
+    const std::string top = trust_top(dir);
+    if (folder_trust_asked(top)) return;
+    if (!is_remote(dir)) return trust_offer(dir, held_files(dir));
+    folder_trust_later(top);  // (asked once, whatever the thread finds)
+    copy_thread([this, dir](std::stop_token) {
+        std::vector<std::string> files = folder_held_back(dir) || !folder_scripts_ok(dir) ? held_files(dir) : std::vector<std::string>{};
+        main_.post([this, dir, files = std::move(files)] {
+            if (const std::string* root = panel_root(); root && *root == dir) trust_offer(dir, files, true);
+        });
+    });
+}
+
+// Asked once a run, in a message with a button that opens a box saying what
+// would run, with Trust and Not now: nothing is trusted by a click on the
+// message itself. Letting it go is "not now".
+void App::trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked) {
+    const std::string top = trust_top(dir);
+    if (!looked && folder_trust_asked(top)) return;
+    const bool held = folder_held_back(dir);
+    std::vector<std::string> files = found;
+    if (!held) {
+        if (folder_scripts_ok(dir)) return;
+        // (Trusted, but its .blit/init.lua or .blit/env changed since: those.)
+        std::erase_if(files, [](const std::string& f) { return f != ".blit/init.lua" && f != ".blit/env"; });
+    }
+    folder_trust_later(top);
+    if (files.empty()) return;
+    const std::string text = held ? top + " is not trusted, so blit runs none of its own files: " + listed(files) +
+                                        ". Trust\xE2\x80\xA6 shows them, with Trust and Not now (\"Trust this folder\" in the command search asks again)."
+                                  : dir + "/" + listed(files) + " changed since you trusted the folder, so it waits. Trust\xE2\x80\xA6 shows it, with Trust and Not now.";
+    notify_act(text, kWarn, "Trust\xE2\x80\xA6", [this, dir, files] { trust_ask(dir, files); });
+}
+
+// The box the message opens: what trusting the folder would let run, the
+// start of its .blit/init.lua and .blit/env shown; Trust or Not now.
+void App::trust_ask(const std::string& dir, const std::vector<std::string>& files) {
+    const std::string top = trust_top(dir);
+    const bool held = folder_held_back(dir);
+    std::string asked = held ? "Trust " + top + "?\n\nUntil you do, blit runs none of its own files. Trusting it lets these run, now and from now on:\n\n"
+                             : "Trust " + dir + "'s changed files?\n\nThey changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n";
+    for (const std::string& f : files) asked += "  " + f + "\n";
+    for (const char* f : {".blit/init.lua", ".blit/env"})
+        if (std::ranges::find(files, std::string(f)) != files.end())
+            if (const std::string head = file_head(dir + "/" + f); !head.empty()) asked += "\n" + std::string(f) + ":\n" + head;
+    asked += "\nTrust it only if you know where it came from: these can run any program as you.";
+    if (!confirm(asked, "Trust", "Not now", false)) return;
+    trust_folder(dir);
+}
+
+// Trusted: remembered (trust.hpp), the folder worked in's own .blit files
+// as they are now with it, and what waited read now.
+void App::trust_folder(const std::string& dir) {
+    const std::string top = trust_top(dir);
+    folder_trust(top);
+    folder_scripts_approve(dir);
+    project_env_forget(top);
+    if (const std::string* root = panel_root(); root && (*root == top || root->starts_with(top + "/"))) {
+        folder_scripts_approve(*root);
+        project_env_forget(*root);
+        project_lua_.clear();
+        if (script_) project_script(*root);
+    }
+    build_changed();
+    python().again(true);              // (its .venv's Python, now that it may be run)
+    if (cfg_.git) git_->refresh();  // (git with the folder's own settings and hooks)
+    notify("Trusted " + top + ": its own files run from now on");
+}
+
+void App::trust_here() {
+    const std::string* root = panel_root();
+    if (!root || root->empty()) return notify("Open a folder first", kWarn);
+    if (!folder_held_back(*root) && folder_scripts_ok(*root)) return notify(*root + " is trusted already");
+    trust_folder(*root);
+}
+
+// .blit/local.lua is the user's own, for this machine: offered to be kept
+// out of git (a line in .blit/.gitignore) when git would commit it.
+void App::local_ignored_check(const std::string& dir) {
+    if (folder_work_tree(dir).empty()) return;
+    script_run({"git", "check-ignore", "-q", ".blit/local.lua"}, dir, [this, dir](int code, const std::string&, const std::string&) {
+        if (code != 1) return;  // (0: ignored; else not git's to say)
+        notify_act(dir + "/.blit/local.lua is not ignored by git: it would be committed with the project", kWarn, "Ignore it", [this, dir] {
+            std::string was, err;
+            fs_read(dir + "/.blit/.gitignore", &was);
+            if (!was.empty() && !was.ends_with("\n")) was += "\n";
+            if (!fs_write(dir + "/.blit/.gitignore", was + "local.lua\n", &err)) return notify("Could not write .blit/.gitignore: " + err, kError);
+            notify("local.lua is in .blit/.gitignore now");
+        });
+    });
+}
+
+// Made with a line on what it is, and .blit/.gitignore made to leave it out.
+void App::local_settings_open() {
+    const std::string* root = panel_root();
+    if (!root || root->empty() || is_remote(*root)) return notify("Open a folder of this machine first", kWarn);
+    const std::string dir = *root + "/.blit", file = dir + "/local.lua";
+    std::string err;
+    if (fs_kind(file) != 1) {
+        if (!fs_mkdirs(dir, &err) ||
+            !fs_write(file, "-- This project's settings for you alone (kept out of git: .blit/.gitignore). Read after .blit/init.lua, over it.\n-- blit.opt.editor.tab_width = 4\n", &err))
+            return notify("Could not make " + file + ": " + err, kError);
+        std::string ignore;
+        fs_read(dir + "/.gitignore", &ignore);
+        if (ignore.find("local.lua") == std::string::npos) {
+            if (!ignore.empty() && !ignore.ends_with("\n")) ignore += "\n";
+            (void)fs_write(dir + "/.gitignore", ignore + "local.lua\n", &err);  // (a convenience: local.lua is written either way)
+        }
+    }
+    open_path(file.c_str());
+}
+
+// ---------------------------------------------------------------- layouts by name
+
+namespace {
+
+// Where a project's layouts are kept: blit's cache, by a hash of the folder.
+std::string layouts_dir(const std::string& folder) {
+    u64 h = 1469598103934665603ull;
+    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    char name[32];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(h));
+    return cache_dir() + "/layouts/" + name;
+}
+
+bool layout_name_ok(const std::string& name) {
+    if (name.empty() || name.size() > 60 || name[0] == '.') return false;
+    for (const char c : name)
+        if (c == '/' || c == '\\' || c == '\n' || static_cast<unsigned char>(c) < 0x20) return false;
+    return true;
+}
+
+}  // namespace
+
+std::vector<std::string> App::layout_names() {
+    std::vector<std::string> out;
+    const std::string* root = panel_root();
+    for (const FsEntry& e : fs_list(layouts_dir(root ? *root : std::string())))
+        if (!e.dir && e.name.ends_with(".layout")) out.push_back(e.name.substr(0, e.name.size() - 7));
+    return out;
+}
+
+bool App::layout_save(const std::string& name) {
+    if (!layout_name_ok(name)) return notify("A layout's name is a word or a few, with no slash", 1), false;
+    const std::string* root = panel_root();
+    const std::string dir = layouts_dir(root ? *root : std::string());
+    std::string err;
+    if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/" + name + ".layout", layout_text(), &err)) return notify("The layout could not be kept: " + err, kError), false;
+    notify("Layout \"" + name + "\" kept");
+    return true;
+}
+
+bool App::layout_restore(const std::string& name) {
+    const std::string* root = panel_root();
+    std::string text;
+    if (!layout_name_ok(name) || !fs_read(layouts_dir(root ? *root : std::string()) + "/" + name + ".layout", &text)) return notify("No layout called \"" + name + "\"", 1), false;
+    if (!layout_apply_text(text)) return notify("The layout \"" + name + "\" could not be read", 1), false;
+    return true;
+}
+
+bool App::layout_delete(const std::string& name) {
+    const std::string* root = panel_root();
+    if (!layout_name_ok(name)) return false;
+    return ::unlink((layouts_dir(root ? *root : std::string()) + "/" + name + ".layout").c_str()) == 0;
+}
+
+void App::layout_save_ask() {
+    find_choose(kFindInput, "Keep the layout as", {}, [this](const std::string& name) {
+        if (!name.empty()) layout_save(name);
+    });
+}
+
+void App::layout_choose() {
+    const std::vector<std::string> names = layout_names();
+    if (names.empty()) return notify("No layouts kept for this folder yet (Keep the layout as\xE2\x80\xA6)");
+    find_choose_item("Layout", names, [this, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size()) layout_restore(names[static_cast<size_t>(i)]);
+    });
+}
+
+void App::layout_delete_choose() {
+    const std::vector<std::string> names = layout_names();
+    if (names.empty()) return notify("No layouts kept for this folder");
+    find_choose_item("Forget the layout", names, [this, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size() && layout_delete(names[static_cast<size_t>(i)])) notify("Forgot the layout \"" + names[static_cast<size_t>(i)] + "\"");
+    });
+}
+
+// A debug session begun: the layout called "debug" (one kept for the
+// folder; else the side panel on its Debug tab), the one before kept; the
+// session ended: that one back. layout.debug off: neither.
+void App::layout_debug_follow() {
+    if (!debug().made()) return;
+    const bool on = cfg_.layout_debug && dbg().debug_running();
+    if (on == layout_debugging_) return;
+    layout_debugging_ = on;
+    if (on) {
+        layout_before_debug_ = layout_text();
+        const std::vector<std::string> names = layout_names();
+        if (std::ranges::find(names, std::string("debug")) != names.end()) {
+            layout_restore("debug");
+        } else {
+            bool open = false;
+            std::string tab;
+            int cols = 0;
+            panel_session(&open, &tab, &cols);
+            panel_session_set(true, "Debug", cols);
+            place_panes(px_w_, px_h_);
+        }
+    } else if (!layout_before_debug_.empty()) {
+        // (The layout before back, but the file and line the session
+        // stopped at kept in front: ending the session is no jump away
+        // from where it was looked at.)
+        std::string path;
+        u64 at = 0;
+        if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug().console_doc(*pane_->doc))
+            path = pane_->doc->ed.path, at = pane_->doc->ed.cursor();
+        layout_apply_text(std::exchange(layout_before_debug_, std::string()));
+        if (!path.empty() && open_path(path.c_str()) && pane_->doc && !pane_->doc->loading) {
+            pane_->doc->ed.move_to(std::min<u64>(at, pane_->doc->ed.buf.size()), false);
+            scroll_to_cursor(true);
+        }
+    }
+    dirty_ = true;
 }
 
 }  // namespace blit

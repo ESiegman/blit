@@ -33,6 +33,7 @@ fi
 mkdir -p $data
 printf 'blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.tab_bar = false\nblit.opt.editor.line_numbers = false\nblit.opt.editor.indent_guides = false\n' >$data/bench.lua
 export BLIT_INIT=$PWD/$data/bench.lua
+export BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false  # (no Finder, browser or administrator prompt while it runs)
 scen() { python3 bench/scenarios.py run --build $build --data $data "$@" >>"$out"; }
 
 [ -f $data/log-1g.txt ] || $bench gen $data

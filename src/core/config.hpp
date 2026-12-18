@@ -413,7 +413,7 @@ struct Config {
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
     float script_input_timeout_ms = 200;  // and a handler on the way of typing (CursorMoved, TextChanged, completion and hover sources), sooner
 
-    // [notify], [layout], [trust], [diag] (appdiag.cpp, applua.cpp).
+    // [notify], [layout], [trust], [diag] (applua.cpp, appsession.cpp, appdiag.cpp).
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()
     float notify_job_seconds = 10;    // a test run, task or job longer than this that ends behind another window says so in a system notification
     bool layout_debug = true;         // the "debug" layout (or else the debugger's tabs) switched in while a debug session runs, and back after

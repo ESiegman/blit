@@ -6,6 +6,7 @@
 // sending those very keys through on_key, so the list cannot say a key does
 // something it does not. The commands added here (moving a tab to another
 // split, resizing splits ...) have their keys handled here, by command_key.
+// The keys that shadow one another are reported here too.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -18,6 +19,30 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
+#include "appfind.hpp"
+#include "appterm.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
+#include "appdesktop.hpp"
+#include "appleader.hpp"
+#include "appemb.hpp"
+#include "apprtt.hpp"
+#include "appflash.hpp"
+#include "appserial.hpp"
+#include "appgit.hpp"
+#include "appremote.hpp"
+#include "appshare.hpp"
+#include "appinstance.hpp"
+#include "appdiag.hpp"
+#include "appdocs.hpp"
+#include "apphistory.hpp"
+#include "appdired.hpp"
+#include "appprofile.hpp"
+#include "appasm.hpp"
+#include "apptable.hpp"
+#include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "apptest.hpp"
@@ -120,6 +145,8 @@
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
@@ -516,7 +543,7 @@ void App::Commands::show_tab(App& a, int tab, bool toggle) {
 // bottom line says why.
 bool App::Commands::git_ready(App& a) {
     if (!a.cfg_.git) a.notify("Git is off (git.enabled in Settings)");
-    else if (const GitSummary s = a.git_summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
+    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
     else return true;
     return false;
 }
@@ -529,7 +556,7 @@ void App::Commands::find_next(App& a, bool forward) {
     if (!d.has_own_text()) return;
     if (a.panel_has_keyboard()) a.panel_focus(false);
     Editor& ed = d.ed;
-    a.lsp_close(kPopAll);
+    a.lsp().lsp_close(LspFeature::kPopAll);
     if (a.cfg_.modal) {
         a.vim_attach();
         const char* keys = forward ? "n" : "N";
@@ -545,7 +572,7 @@ void App::Commands::find_next(App& a, bool forward) {
         a.vim_after(Vim::kHandled);
         return;
     }
-    a.find_file_step(forward ? 1 : -1);
+    a.finding().file_step(forward ? 1 : -1);
 }
 
 void App::commands_create() {
@@ -577,11 +604,11 @@ void App::commands_create() {
         own(std::move(title), std::move(keys), [this, which] { Commands::show_tab(*this, which, true); });
     };
     // A git action, as the Git tab has it: the Git tab shows how it goes.
-    auto git = [&](std::string title, std::string_view action) {
+    auto git_action = [&](std::string title, std::string_view action) {
         own(std::move(title), {}, [this, action] {
             if (!Commands::git_ready(*this)) return;
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command(action, {});
+            git().command(action, {});
         });
     };
     // One that asks for a name first, in the box that finds things.
@@ -591,7 +618,7 @@ void App::commands_create() {
             find_choose(kFindInput, prompt, {}, [this, action](const std::string& name) {
                 if (name.empty()) return;
                 Commands::show_tab(*this, Commands::kGit, false);
-                git_command(action, name);
+                git().command(action, name);
             });
         });
     };
@@ -599,7 +626,7 @@ void App::commands_create() {
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
-        if (!native_dialog(kFindFolder)) find_open(kFindFolder);
+        if (!desktop().native_dialog(kFindFolder)) find_open(kFindFolder);
     });
     own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folders().add(); });
     own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folders().remove(); });
@@ -612,19 +639,19 @@ void App::commands_create() {
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archives().extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
-    own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
-    own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
-    own("Show the remote log", {}, [this] { remote_log(); });
+    own("Reconnect to the servers that dropped", {}, [this] { remote().reconnect(); });
+    own("Stop the agent on the server", {}, [this] { remote().stop_agent(); });
+    own("Show the remote log", {}, [this] { remote().log(); });
     own("Open in the dev container", {}, [this] { dev_container().open(false); });
     own("Rebuild the dev container", {}, [this] { dev_container().open(true); });
     sent("Save", {key(SDLK_S, kP)});
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
-    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
-    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
+    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(true); });
+    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(false); });
     own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
-    own("Edit the folder as text", {}, [this] { dired_here(); });
+    own("Edit the folder as text", {}, [this] { dired().here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
-    own("Save with sudo", {}, [this] { save_sudo(); });
+    own("Save with sudo", {}, [this] { desktop().save_sudo(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
     own("Open init.lua", {}, [this] { open_config(); });
@@ -647,34 +674,34 @@ void App::commands_create() {
     sent("Search in files", {key(SDLK_F, kP | kS)});
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
-    own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
+    own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { finding().replace_in_files(); });
     // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
     own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
     own("Edit the pinned files", {}, [this] { pins_edit(); });
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
-    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(kToggleRegex); }});
-    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(kToggleCase); }});
-    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { find_toggle(kToggleWord); }});
+    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { finding().toggle(kToggleRegex); }});
+    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { finding().toggle(kToggleCase); }});
+    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { finding().toggle(kToggleWord); }});
     // (These keys only in the box: Option and the letter types a character elsewhere.)
-    own("Replace: keep each match's case (on or off)", {}, [this] { find_toggle(kToggleKeepCase); });
-    own("Search in files: leave vendored code out (on or off)", {}, [this] { find_toggle(kToggleVendor); });
-    own("Search in files: only some files (globs)", {}, [this] { find_globs(); });
-    own("Search in files: in the changed files", {}, [this] { find_scope(kScopeChanged); });
-    own("Search in files: in the open files", {}, [this] { find_scope(kScopeOpen); });
-    own("Search in files: in every file", {}, [this] { find_scope(kScopeAll); });
+    own("Replace: keep each match's case (on or off)", {}, [this] { finding().toggle(kToggleKeepCase); });
+    own("Search in files: leave vendored code out (on or off)", {}, [this] { finding().toggle(kToggleVendor); });
+    own("Search in files: only some files (globs)", {}, [this] { finding().globs(); });
+    own("Search in files: in the changed files", {}, [this] { finding().scope(kScopeChanged); });
+    own("Search in files: in the open files", {}, [this] { finding().scope(kScopeOpen); });
+    own("Search in files: in every file", {}, [this] { finding().scope(kScopeAll); });
     own("Search in files: in a folder\xE2\x80\xA6", {}, [this] {
         const std::string* root = panel_root();
         find_choose(kFindFolder, "Search in", (root ? *root : default_workdir()) + "/", [this](const std::string& path) {
-            if (!path.empty()) find_scope(kScopeFolder, path);
+            if (!path.empty()) finding().scope(kScopeFolder, path);
         });
     });
     own("Find the next match", {mac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     own("Find the previous match", {mac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
-    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp_step(1)) find_step(1); });
-    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp_step(-1)) find_step(-1); });
+    own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) finding().step(1); });
+    own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) finding().step(-1); });
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
@@ -780,15 +807,15 @@ void App::commands_create() {
     sent("Show what this is", also({key(SDLK_I, kP)}, {key(SDLK_I, kP | kS)}));
     sent("Go to the definition", {key(SDLK_F12)});
     sent("Find references", {key(SDLK_F12, kS)});
-    own("Go to the implementation", {key(SDLK_F12, kP)}, [this] { lsp_places(Lsp::kImplementation); });
-    own("Go to the type definition", {key(SDLK_F12, kP | kS)}, [this] { lsp_places(Lsp::kTypeDefinition); });
-    own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { peek_open(); });
-    own("Go to the declaration", {}, [this] { lsp_places(Lsp::kDeclaration); });
-    own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
+    own("Go to the implementation", {key(SDLK_F12, kP)}, [this] { lsp().lsp_places(Lsp::kImplementation); });
+    own("Go to the type definition", {key(SDLK_F12, kP | kS)}, [this] { lsp().lsp_places(Lsp::kTypeDefinition); });
+    own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { lsp().peek_open(); });
+    own("Go to the declaration", {}, [this] { lsp().lsp_places(Lsp::kDeclaration); });
+    own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp().lsp_switch_header(); });
     own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
     own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
-    own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
-    own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
+    own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp().lsp_outline(); });
+    own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp().lsp_find_symbols(); });
     own("Reopen the last finder", {}, [this] { find_resume(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
@@ -808,19 +835,19 @@ void App::commands_create() {
     sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
     own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
     sent("Fixes and refactorings here (code actions)", {key(SDLK_RETURN, kA)});  // (Cmd+. stops the build)
-    own("Show the calls to this function", {}, [this] { hier_show(Lsp::kCallsIn); });
-    own("Show the calls from this function", {}, [this] { hier_show(Lsp::kCallsOut); });
-    own("Show the supertypes of this type", {}, [this] { hier_show(Lsp::kSupertypes); });
-    own("Show the subtypes of this type", {}, [this] { hier_show(Lsp::kSubtypes); });
+    own("Show the calls to this function", {}, [this] { lsp().hier_show(Lsp::kCallsIn); });
+    own("Show the calls from this function", {}, [this] { lsp().hier_show(Lsp::kCallsOut); });
+    own("Show the supertypes of this type", {}, [this] { lsp().hier_show(Lsp::kSupertypes); });
+    own("Show the subtypes of this type", {}, [this] { lsp().hier_show(Lsp::kSubtypes); });
     sent("Go back", {mac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
-    own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
-    own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
-    own("Restart the language server", {}, [this] { lsp_restart(); });
-    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
-    own("Show the language server's log", {}, [this] { lsp_log(); });
+    own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
+    own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });
+    own("Restart the language server", {}, [this] { lsp().lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp().lsp_restart_one(); });
+    own("Show the language server's log", {}, [this] { lsp().lsp_log(); });
     own("Show the schematic", {}, [this] { hdl().schematic_open(); });
     own("Show the state machines", {}, [this] { hdl().schematic_open(true); });
     own("Show the name at the cursor in the schematic", {}, [this] { hdl().schematic_here(); });
@@ -888,9 +915,9 @@ void App::commands_create() {
     own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); });
-    own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
+    own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); });
     own("CI: Show the runs", {}, [this] { ci().runs(); });
-    own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
+    own("Query this database in a buffer", {}, [this] { tables().sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_trees().tree_open(); });
     own("Show the system log", {}, [this] { system_log().open(); });
     own("Read the file as a log", {}, [this] { system_log().file_open(); });
@@ -898,7 +925,7 @@ void App::commands_create() {
     own("Show the machine", {}, [this] { machine().choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
-    own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
+    own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
@@ -944,33 +971,46 @@ void App::commands_create() {
     own("Keep the layout as\xE2\x80\xA6", {}, [this] { layout_save_ask(); });
     own("Switch to a layout\xE2\x80\xA6", {}, [this] { layout_choose(); });
     own("Forget a layout\xE2\x80\xA6", {}, [this] { layout_delete_choose(); });
-    own("Show blit's own state", {}, [this] { diag_show(); });
+    own("Show blit's own state", {}, [this] { diag().state_show(); });
     own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
-    own("Show the network log", {}, [this] { net_log_show(); });
-    own("Show the language servers", {}, [this] { lsp_servers_show(); });
-    own("Show a language server's log\xE2\x80\xA6", {}, [this] { lsp_servers_choose(); });
-    own("Show the files the language servers could not read", {}, [this] { index_failures_show(); });
+    own("Show the network log", {}, [this] { diag().net_log_show(); });
+    own("Show the language servers", {}, [this] { diag().servers_show(); });
+    own("Show a language server's log\xE2\x80\xA6", {}, [this] { diag().servers_choose(); });
+    own("Show the files the language servers could not read", {}, [this] { diag().failures_show(); });
     own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->ed.path); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
-        find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
+        find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { docs().man_open(name); });
     });
     own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
-        find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs_url(url); });
+        find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
     });
     own("Show the hover in the Docs tab", {}, [this] {
-        if (!hover_to_docs()) notify("No hover open at the cursor", 1);
+        if (!lsp().hover_to_docs()) notify("No hover open at the cursor", 1);
     });
-    own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp_run_command(); });
+    own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp().lsp_run_command(); });
     own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
     own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
     // Markdown.
     // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
-    own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_open(); });
+    own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] {
+        // Cmd+Shift+V: an SVG's picture, a notebook's view (shown or closed),
+        // or a Markdown preview (of a Markdown file, or a new one of no
+        // language yet). Anything else is refused on the bottom line: a
+        // report or a log drawn as Markdown is mangled.
+        const Doc& d = *pane_->doc;
+        if ((d.image && ImageTabs::source(*d.image)) || (!d.image && !d.md && ImageTabs::is_svg_path(d.ed.path))) images().svg_preview();
+        else if (d.nb || MarkdownFeature::notebook(d)) markdown().nb_view_toggle();
+        else if (fpga_reports().here()) fpga_reports().tables();  // (an FPGA tool's report: its tables)
+        else if (d.has_own_text() && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_trees().tree_open();  // (JSON: as a tree)
+        else if (d.has_own_text() && docset_pages().is_markup_path(d.ed.path)) docset_pages().markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
+        else if (d.md || (d.has_own_text() && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) markdown().open();
+        else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, another markup, a notebook or an SVG");
+    });
     own("Distraction-free mode (on or off)", {}, [this] { focus_toggle(kFocusPlain); });
     own("Presentation mode (on or off)", {}, [this] { focus_toggle(kFocusShow); });
     own("Soft wrap (on or off)", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
-    own("Show the file's local history", {}, [this] { history_show(); });
+    own("Show the file's local history", {}, [this] { history().show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
     own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
@@ -985,12 +1025,12 @@ void App::commands_create() {
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
     own("Highlight this large file anyway", {}, [this] { syntax_force(); });
-    own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
+    own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
-    own("Show the assembly beside the file", {}, [this] { asm_open(); });
+    own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
     own("Show CMake's cache", {}, [this] { cxx_tools().cmake_cache_show(); });
-    own("Debug the CMake configure", {}, [this] { cmake_debug(); });
+    own("Debug the CMake configure", {}, [this] { debug().cmake_configure(); });
     own("Show the CMake variable's value", {}, [this] { cxx_tools().cmake_variable_show(); });
     own("Work out the generator expression", {}, [this] { cxx_tools().genex_eval_here(); });
     own("Show the CMake targets and their sources", {}, [this] { cxx_tools().cmake_targets_show(); });
@@ -999,9 +1039,9 @@ void App::commands_create() {
     own("Inspect an ELF file", {}, [this] { cxx_tools().elf_inspect(); });
     own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { cxx_tools().elf_compare(); });
     own("Find the library that defines the undefined symbol", {}, [this] { cxx_tools().link_symbol_find(); });
-    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
-    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
-    own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });
+    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { assembly().compilers_compare(); });
+    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { assembly().compilers_add(); });
+    own("Remove the compiler from the comparison", {}, [this] { assembly().compilers_remove(); });
     own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
     own("Show this file's compile command", {}, [this] { clang_tools().compile_command_show(); });
     own("Choose the header's context\xE2\x80\xA6", {}, [this] { clang_tools().header_context_pick(); });
@@ -1013,33 +1053,33 @@ void App::commands_create() {
     own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
     own("Apply the compiler's fix", {}, [this] { clang_tools().build_fix_apply(); });
     own("Show the problem's line in the build output", {}, [this] { clang_tools().build_output_show(); });
-    own("Add the missing #include", {}, [this] { lsp_actions_only(2); });
+    own("Add the missing #include", {}, [this] { lsp().lsp_actions_only(2); });
     own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
-    own("Refactor\xE2\x80\xA6", {}, [this] { lsp_actions_only(1); });
-    own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp_rename_preview(); });
-    own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
-    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
-    own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Refactor\xE2\x80\xA6", {}, [this] { lsp().lsp_actions_only(1); });
+    own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp().lsp_rename_preview(); });
+    own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
+    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
+    own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
     own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
-    own("Run the static analyzer on the file", {}, [this] { analyze(false); });
-    own("Run the static analyzer on the project", {}, [this] { analyze(true); });
+    own("Run the static analyzer on the file", {}, [this] { assembly().analyze(false); });
+    own("Run the static analyzer on the project", {}, [this] { assembly().analyze(true); });
     own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
-    own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
-    own("Compare the ISA with its build before", {}, [this] { isa_compare_before(); });
-    own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { isa_compare_kernels(); });
-    own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { isa_occupancy(); });
-    own("Show the GPU architectures' figures", {}, [this] { gpu_specs(); });
-    own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { gpu_rocm_choose(); });
-    own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { gpu_archs_choose(); });
-    own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { gpu_devices_choose(); });
-    own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { gpu_hip_pass_toggle(); });
-    own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
-    own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
+    own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { assembly().isa_binary_pick(); });
+    own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
+    own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { assembly().isa_compare_kernels(); });
+    own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { assembly().isa_occupancy(); });
+    own("Show the GPU architectures' figures", {}, [this] { assembly().gpu_specs(); });
+    own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { assembly().gpu_rocm_choose(); });
+    own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { assembly().gpu_archs_choose(); });
+    own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { assembly().gpu_devices_choose(); });
+    own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { assembly().gpu_hip_pass_toggle(); });
+    own("Port the file from CUDA (hipify, shown first)", {}, [this] { assembly().hipify_preview(); });
+    own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { assembly().port_lint(); });
     own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); });
     own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); });
-    own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
-    own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(true); });
-    own("Stop the sweep", {}, [this] { sweep_stop(); });
+    own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(); });
+    own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); });
+    own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });
@@ -1055,8 +1095,8 @@ void App::commands_create() {
     own("Show what is in the wheel", {}, [this] { py_tools().py_wheel_contents(); });
     own("Go to the pytest fixture", {}, [this] { py_tools().py_fixture_goto(); });
     own("Strip notebook outputs in commits", {}, [this] { py_tools().nb_strip_filter(); });
-    own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
-    own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
+    own("Open the terminal's lines as text", {}, [this] { terms().lines_tab(); });
+    own("Read the terminal's report as problems", {}, [this] { terms().report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)
     auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
@@ -1064,24 +1104,24 @@ void App::commands_create() {
         cmd.term = true;
         c.push_back(std::move(cmd));
     };
-    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { term_prompt(-1); });
-    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
-    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
+    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { terms().prompt(-1); });
+    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { terms().prompt(1); });
+    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
     own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
-    own("Broadcast typing to this terminal (on or off)", {}, [this] { term_broadcast(0); });
-    own("Broadcast typing to every terminal", {}, [this] { term_broadcast(1); });
-    own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
+    own("Broadcast typing to this terminal (on or off)", {}, [this] { terms().broadcast(0); });
+    own("Broadcast typing to every terminal", {}, [this] { terms().broadcast(1); });
+    own("Stop broadcasting typing", {}, [this] { terms().broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
-    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
-    own("Open the board's serial monitor", {}, [this] { serial_board(); });
-    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_speed_pick(); });
-    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_return_pick(); });
-    own("Show or hide the serial port's times", {}, [this] { serial_stamps(); });
-    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
-    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
-    own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
-    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });
+    own("Open the board's serial monitor", {}, [this] { serial_mon().board(); });
+    own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_mon().speed_pick(); });
+    own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_mon().return_pick(); });
+    own("Show or hide the serial port's times", {}, [this] { serial_mon().stamps(); });
+    own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_mon().hex(); });
+    own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(); });
+    own("Stop logging the serial port", {}, [this] { serial_mon().log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { serial_mon().plot(); });
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2().stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); });
@@ -1099,61 +1139,61 @@ void App::commands_create() {
     own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); });
     // Embedded tools (appemb.cpp).
-    own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
-    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
-    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
-    own("Show the port's frames", {}, [this] { serial_frames_show(); });
-    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
-    own("Count cycles between stops (DWT), or stop counting", {}, [this] { cycles_start(); });
-    own("Measure cycles over the selected lines (DWT)", {}, [this] { cycles_measure(0); });
-    own("Measure cycles from this line (DWT)", {}, [this] { cycles_measure(1); });
-    own("Measure cycles to this line (DWT)", {}, [this] { cycles_measure(2); });
-    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
-    own("Show the clock tree", {}, [this] { clock_tree_show(); });
-    own("Show the GPIO pins", {}, [this] { gpio_show(); });
+    own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { flashing().debug_under_reset(); });
+    own("Decode the port's frames\xE2\x80\xA6", {}, [this] { embedded().frames_pick(); });
+    own("Show the port's frames", {}, [this] { embedded().frames_show(); });
+    own("Send a macro to the port\xE2\x80\xA6", {}, [this] { embedded().macro_pick(); });
+    own("Count cycles between stops (DWT), or stop counting", {}, [this] { embedded().cycles_start(); });
+    own("Measure cycles over the selected lines (DWT)", {}, [this] { embedded().cycles_measure(0); });
+    own("Measure cycles from this line (DWT)", {}, [this] { embedded().cycles_measure(1); });
+    own("Measure cycles to this line (DWT)", {}, [this] { embedded().cycles_measure(2); });
+    own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { embedded().dma_check(); });
+    own("Show the clock tree", {}, [this] { embedded().clock_tree_show(); });
+    own("Show the GPIO pins", {}, [this] { embedded().gpio_show(); });
     own("Show the PIO state machines", {}, [this] { pio().show(); });
-    own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
-    own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
+    own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); });
+    own("Preview CubeMX's generation", {}, [this] { embedded().cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
-    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
-    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
-    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
-    own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
-    own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });
-    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_reset(true); });
-    own("Reset the board through DTR (Arduino)", {}, [this] { serial_reset(false); });
-    own("Send a break to the serial port", {}, [this] { serial_break(); });
+    own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); });
+    own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); });
+    own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); });
+    own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); });
+    own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); });
+    own("Reset the board through DTR (Arduino)", {}, [this] { serial_mon().reset(false); });
+    own("Send a break to the serial port", {}, [this] { serial_mon().send_break(); });
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });
     own("Show the ports", {}, [this] { forwards().ports_open(); });
     // Two blits editing the same files (appshare.cpp).
-    own("Share this session\xE2\x80\xA6", {}, [this] { share_pick(); });
-    own("Join a shared session\xE2\x80\xA6", {}, [this] { share_join_pick(); });
-    own("Stop sharing, or leave the shared session", {}, [this] { share_stop(); });
-    own("Follow someone in the session\xE2\x80\xA6", {}, [this] { share_follow_pick(); });
-    own("Show the terminal to the session's guests, or stop", {}, [this] { share_term(); });
-    own("Copy the join string", {}, [this] { share_copy_join(); });
-    own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
-    own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
-    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
+    own("Share this session\xE2\x80\xA6", {}, [this] { sharing().pick(); });
+    own("Join a shared session\xE2\x80\xA6", {}, [this] { sharing().join_pick(); });
+    own("Stop sharing, or leave the shared session", {}, [this] { sharing().stop(); });
+    own("Follow someone in the session\xE2\x80\xA6", {}, [this] { sharing().follow_pick(); });
+    own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
+    own("Copy the join string", {}, [this] { sharing().copy_join(); });
+    own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
+    own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
+    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug().bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
-    own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Open the board's RTT", {}, [this] { rtt().open(); });
     own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); });
     own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
-    own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
-    own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
+    own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); });
+    own("Stop the board's RTT server", {}, [this] { rtt().stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
     in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
-    own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
-    own("Plot the array at the cursor", {}, [this] { value_plot(); });
+    own("Show the value at the cursor", {}, [this] { debug().value_at_cursor(); });
+    own("Plot the array at the cursor", {}, [this] { debug().value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
     own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
-    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
-    own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
-    own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
-    own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
-    own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
+    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
+    own("Show the array at the cursor as a picture", {}, [this] { debug().array_picture(); });
+    own("Show the value at the cursor in its own view", {}, [this] { debug().value_view(false); });
+    own("Show the value at the cursor as a graph of its links", {}, [this] { debug().value_view(true); });
+    own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_runs().show_results(); });
@@ -1200,7 +1240,7 @@ void App::commands_create() {
     own("Run the Simulink model (sim)", {}, [this] { slx().run(); });
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
     own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
-    own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
+    own("Show the threads by stack and their locks", {}, [this] { debug().threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { fpga_msgs().lint_waive(); });
     own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
@@ -1247,7 +1287,7 @@ void App::commands_create() {
     own("Restart the kernel", {}, [this] { notebooks().restart(); });
     own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { notebooks().choose_kernel(); });
     // Debugging.
-    own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
+    own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug().start(); });
     own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
     own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });
     own("Pause the program being debugged", {key(SDLK_F6)}, [this] { dbg().debug_command("pause"); });
@@ -1269,7 +1309,7 @@ void App::commands_create() {
 #endif
     own("Step out", {key(SDLK_F11, kS)}, [this] { dbg().debug_command("stepOut"); });
     own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { dbg().debug_evaluate(); });
-    own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
+    own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug().console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
     own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
@@ -1281,10 +1321,10 @@ void App::commands_create() {
     own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
     own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); });
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
-    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flash_board(FlashMode::kFlash, false); });
-    own("Flash anyway", {}, [this] { flash_board(FlashMode::kFlash, true); });
-    own("Program the FPGA (SRAM)", {}, [this] { flash_board(FlashMode::kSram, false); });
-    own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
+    own("Flash the board", {key(SDLK_B, mac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); });
+    own("Flash anyway", {}, [this] { flashing().board(FlashMode::kFlash, true); });
+    own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); });
+    own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); });
     own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
@@ -1351,10 +1391,10 @@ void App::commands_create() {
     // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
     own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
-    own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
+    own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippets().pick(); });
     own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
-    own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
-    own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
+    own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
+    own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
     own("Leave one caret", {}, [this] {
         if (cfg_.modal) vim_->end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
@@ -1373,9 +1413,9 @@ void App::commands_create() {
     own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); });
     own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); });
     own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); });
-    own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
-    own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
-    own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
+    own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
+    own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); });
+    own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { assembly().triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
     own("Fetch the Git LFS file", {}, [this] { lfs().fetch(false); });
     own("Fetch the Git LFS files", {}, [this] { lfs().fetch(true); });
@@ -1384,7 +1424,7 @@ void App::commands_create() {
     own("Show the Git LFS files and locks", {}, [this] { lfs().show(); });
     own("Show the TODOs", {}, [this] { todos().show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
-    own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
+    own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab().mrs(); });
     own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); });
@@ -1417,12 +1457,12 @@ void App::commands_create() {
     own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
-    own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
+    own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { dbg().debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { dbg().debug_fault_open(); });
-    own("Show the peripherals", {}, [this] { debug_periph_open(); });
+    own("Show the peripherals", {}, [this] { debug().periph_open(); });
     own("Watch live\xE2\x80\xA6", {}, [this] { dbg().debug_live_add(); });
-    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug_probe_here(); });
+    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug().probe_here(); });
     own("Remove the probes", {}, [this] { dbg().debug_probes_clear(); });
     own("Show the live watch", {}, [this] { dbg().debug_live_open(); });
     own("Plot the live watch (or stop plotting it)", {}, [this] { dbg().debug_live_plot(); });
@@ -1464,73 +1504,73 @@ void App::commands_create() {
         if (!panel_px()) panel_toggle();
         panel_show_tests();
     });
-    own("Put the blit command on the PATH", {}, [this] { install_command(); });
+    own("Put the blit command on the PATH", {}, [this] { instances().install_command(); });
     // Profiling.
     own("Record a profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_record();
+        profiling().prof_record();
     });
     own("Record a memory profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_set("kind", "memory");
-        prof_record();
+        profiling().prof_set("kind", "memory");
+        profiling().prof_record();
     });
     own("Record a profile of the Profile tab's program's waiting", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
-        prof_set("kind", "waiting");
-        prof_record();
+        profiling().prof_set("kind", "waiting");
+        profiling().prof_record();
     });
-    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
+    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
     own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
     own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz().open_pick(); });
-    own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
-    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { prof_energy(); });
-    own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
-    own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
-    own("Show the CPU topology", {}, [this] { cpu_topology(); });
-    own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
+    own("Count the Profile tab's program's events (perf stat)", {}, [this] { profiling().prof_stat(); });
+    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { profiling().prof_energy(); });
+    own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { profiling().prof_topdown(); });
+    own("Show the profile's OpenMP regions", {}, [this] { profiling().prof_openmp(); });
+    own("Show the CPU topology", {}, [this] { profiling().cpu_topology(); });
+    own("Show the profiled function's instructions by cost", {}, [this] { profiling().prof_insns(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });
     own("Open a crash\xE2\x80\xA6", {}, [this] { cpp_depth().crash_pick(); });
     own("Show vcpkg's state", {}, [this] { cpp_depth().vcpkg_state_open(build_root()); });
     own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { cpp_depth().vcpkg_chain_pick(); });
-    own("Stop recording", {}, [this] { prof_stop(); });
-    own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
+    own("Stop recording", {}, [this] { profiling().prof_stop(); });
+    own("Show or hide inline performance labels", {}, [this] { profiling().prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});
     sent("Zoom the flame graph out", {key(SDLK_ESCAPE)});
     // The wave tab's (its keys are its own there: wavetabs.cpp).
     for (int i = 0; const WaveTabs::Command& w : WaveTabs::commands())
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
-    git("Git: Commit", "commit");
-    git("Git: Amend the last commit", "amend");
-    git("Git: Pull", "pull");
-    git("Git: Push", "push");
-    git("Git: Fetch", "fetch");
-    git("Git: Stage all", "stageall");
+    git_action("Git: Commit", "commit");
+    git_action("Git: Amend the last commit", "amend");
+    git_action("Git: Pull", "pull");
+    git_action("Git: Push", "push");
+    git_action("Git: Fetch", "fetch");
+    git_action("Git: Stage all", "stageall");
     git_named("Git: New branch\xE2\x80\xA6", "New branch", "branch");
     own("Git: Switch branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Switch to branch", "switch");
+        if (Commands::git_ready(*this)) git().branch_pick("Switch to branch", "switch");
     });
-    git("Git: Stash", "stash");
-    git("Git: Pop the latest stash", "pop");
+    git_action("Git: Stash", "stash");
+    git_action("Git: Pop the latest stash", "pop");
     own("Git: Rebase onto branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Rebase onto branch", "rebase");
+        if (Commands::git_ready(*this)) git().branch_pick("Rebase onto branch", "rebase");
     });
     own("Git: Merge another branch\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_branch_pick("Merge branch", "merge");
+        if (Commands::git_ready(*this)) git().branch_pick("Merge branch", "merge");
     });
     git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
-    git("Git: Continue the rebase or cherry-pick", "continue");
+    git_action("Git: Continue the rebase or cherry-pick", "continue");
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) prs().list();
     });
-    git("Git: Update the submodules", "submodules");
+    git_action("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command
     // or a task, ended; in History, g, b and s mark the commit picked.)
-    git("Git: Bisect: start", "bisect");
+    git_action("Git: Bisect: start", "bisect");
     // (Of the commit checked out, as they say: not of the one picked in
     // History, which g, b and s there are for.)
     for (const auto& [title, verb] : {std::pair{"Git: Bisect: the commit checked out is good", "good"}, std::pair{"Git: Bisect: the commit checked out is bad", "bad"},
@@ -1538,57 +1578,57 @@ void App::commands_create() {
         own(title, {}, [this, v = std::string(verb)] {
             if (!Commands::git_ready(*this)) return;
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command(v, "HEAD");
+            git().command(v, "HEAD");
         });
-    git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
-    git("Git: Bisect: end", "bisectreset");
+    git_action("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
+    git_action("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
     // unstages them; in a file, these take the change the cursor is on.)
     own("Git: Stage the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_stage_here(true);
+        if (Commands::git_ready(*this)) git().stage_here(true);
     });
     own("Git: Unstage the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_stage_here(false);
+        if (Commands::git_ready(*this)) git().stage_here(false);
     });
     // (A file's changes since the last commit: gone through, each's old text shown, put back.)
-    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git_change_go(1); });
-    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git_change_go(-1); });
+    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git().change_go(1); });
+    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git().change_go(-1); });
     own("Git: Show the old text of the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_before_show();
+        if (Commands::git_ready(*this)) git().before_show();
     });
     own("Git: Revert the change at the cursor", {}, [this] {
-        if (Commands::git_ready(*this)) git_revert_here();
+        if (Commands::git_ready(*this)) git().revert_here();
     });
     own("Git: Show all the changes", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_diff("HEAD", false);
+        if (Commands::git_ready(*this)) git().project_diff("HEAD", false);
     });
     own("Git: Compare the project with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_pick(false);
+        if (Commands::git_ready(*this)) git().project_pick(false);
     });
     own("Git: Compare the branch with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_project_pick(true);
+        if (Commands::git_ready(*this)) git().project_pick(true);
     });
     own("Git: Show the commit of the line", {}, [this] {
-        if (Commands::git_ready(*this)) git_blame_commit();
+        if (Commands::git_ready(*this)) git().blame_commit();
     });
     own("Git: Blame the line's commit's parent", {}, [this] {
-        if (Commands::git_ready(*this)) git_blame_back();
+        if (Commands::git_ready(*this)) git().blame_back();
     });
-    own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
+    own("Git: Diffs in two columns or one", {}, [this] { git().view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {
         if (!Commands::git_ready(*this)) return;
-        find_choose(kFindInput, "Search the history", git_searched(), [this](const std::string& text) {
+        find_choose(kFindInput, "Search the history", git().searched(), [this](const std::string& text) {
             Commands::show_tab(*this, Commands::kGit, false);
-            git_command("find", text);
+            git().command("find", text);
         });
     });
     own("Git: Compare the file with\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_compare_pick();
+        if (Commands::git_ready(*this)) git().compare_pick();
     });
     own("Git: History of all branches", {}, [this] {
         if (!Commands::git_ready(*this)) return;
         Commands::show_tab(*this, Commands::kGit, false);
-        git_command("allbranches", {});
+        git().command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
@@ -1596,19 +1636,19 @@ void App::commands_create() {
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
         if (pane_->doc->ed.path.empty()) return notify("Not a file in the repository");
-        git_merge_open(full_path(pane_->doc->ed.path));
+        git().merge_open(full_path(pane_->doc->ed.path));
     });
     own("Git: Resolve the simple conflicts", {}, [this] {
-        if (Commands::git_ready(*this)) git_merge_take(0, true);
+        if (Commands::git_ready(*this)) git().merge_take(0, true);
     });
     own("Git: The file's history", {}, [this] {
-        if (Commands::git_ready(*this)) git_history(false);
+        if (Commands::git_ready(*this)) git().history(false);
     });
     own("Git: The history of the lines chosen", {}, [this] {
-        if (Commands::git_ready(*this)) git_history(true);
+        if (Commands::git_ready(*this)) git().history(true);
     });
     own("Git: Copy a link to the lines on the server", {}, [this] {
-        if (Commands::git_ready(*this)) git_permalink();
+        if (Commands::git_ready(*this)) git().permalink();
     });
     own("Git: Where HEAD has been (reflog)\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().reflog();
@@ -1629,7 +1669,7 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) git_more().patches_in();
     });
     own("Git: Stop applying the mailbox (am --abort)", {}, [this] {
-        if (Commands::git_ready(*this)) git_act({"am", "--abort"}, "Abort applying patches");
+        if (Commands::git_ready(*this)) git().act({"am", "--abort"}, "Abort applying patches");
     });
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
         if (Commands::git_ready(*this)) git_more().ci_failed_logs();
@@ -1645,17 +1685,17 @@ void App::commands_create() {
     own("Git: Discard the file's changes", {}, [this] {
         if (Commands::git_ready(*this)) git_more().discard_front();
     });
-    git("Git: Unstage all", "unstageall");
-    git("Git: Stash including new files", "stashall");
-    git("Git: Stash, keeping what is staged", "stashkeep");
-    git("Git: Force push (with lease)", "forcepush");
+    git_action("Git: Unstage all", "unstageall");
+    git_action("Git: Stash including new files", "stashall");
+    git_action("Git: Stash, keeping what is staged", "stashkeep");
+    git_action("Git: Force push (with lease)", "forcepush");
     for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
                                       std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
         own(title, {}, [this, v = std::string(verb)] {
             if (Commands::git_ready(*this)) git_more().stash_pick(v);
         });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
-    own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
+    own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader().toggle(); });
     for (u32 i = 0; i < c.size(); ++i) commands_->by_title.emplace(c[i].title, i);  // (the first of a title, as the search finds it)
     // What each needs to be offered, by its name (kNeeds), and the wave
     // tab's, the terminals' and the cells' as their helpers made them.
@@ -1786,8 +1826,8 @@ u32 App::front_have() const {
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
-    if (self.serial_here(nullptr, false)) have |= kNeedSerial | kNeedStream;
-    else if (self.stream_here(nullptr, false)) have |= kNeedStream;
+    if (self.serial_mon().here(nullptr, false)) have |= kNeedSerial | kNeedStream;
+    else if (self.serial_mon().stream_here(nullptr, false)) have |= kNeedStream;
     if (front.has_own_text()) have |= kNeedText;
     return have;
 }
@@ -1845,8 +1885,8 @@ void App::find_in_file(bool replace) {
     Doc& d = *pane_->doc;
     if (d.term) {  // a terminal: the box, over the lines it keeps (never Vim's /: its keys are the program's)
         if (panel_has_keyboard()) panel_focus(false);
-        lsp_close(kPopAll);
-        find_file_open(false, {});
+        lsp().lsp_close(LspFeature::kPopAll);
+        finding().file_open(false, {});
         return;
     }
     if (!d.has_own_text() || d.ed.buf.size() == 0) return;  // (the start screen's empty file too)
@@ -1860,20 +1900,31 @@ void App::find_in_file(bool replace) {
     std::string what = hi > lo ? ed.buf.text(lo, std::min<u64>(hi - lo, 400)) : std::string();
     what.resize(std::min(what.size(), what.find_first_of("\r\n")));
     if (what.empty()) what = word_at(ed.buf, ed.cursor());
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     if (cfg_.modal && !replace) {
         if (find_open_) find_close(false);
         vim_->open_command(ed, '/', regex_escape(what), true);
         vim_after(Vim::kHandled);
         return;
     }
-    find_file_open(replace, what);
+    finding().file_open(replace, what);
 }
 
 // The commands' keys this file handles (the others are their owners').
 bool App::command_key(const SDL_KeyboardEvent& k) {
     if (!commands_) return false;
-    if (git_view_key(k)) return true;  // a diff tab's own keys, and those of what a change's mark offers (appgit.cpp)
+    // The box a change's mark offers and its old text's (appgit.cpp); the
+    // settings screen's keys, a folder's listing's, and a merge's, a
+    // rebase's, a blame's or a diff tab's own (appgit.cpp).
+    if (git().boxes_key(k)) return true;
+    const bool text_keys = !find_open_ && !panel_has_keyboard();
+    if (text_keys && pane_->doc->settings) {
+        if (settings_key(k)) return true;
+    } else if (text_keys && pane_->doc->dired) {
+        if (dired().key(k)) return true;
+    } else if (git().view_key(k)) {
+        return true;
+    }
     const u8 m = mods_of(k.mod);
     const SDL_Keycode key = key_of(k);
     // init.lua's keys (blit.keys) first, whoever had them before; and a key
@@ -2007,7 +2058,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
     *out = event(found->keys[0]);
     if (!pane_ || !pane_->doc) return true;  // (asked while a split is being made: nothing in it for Vim yet)
     for (const Chord& ch : found->keys)
-        if (const SDL_KeyboardEvent e = event(ch); !vim_owns_key(e)) {
+        if (const SDL_KeyboardEvent e = event(ch); !modal().owns_key(e)) {
             *out = e;
             break;
         }
@@ -2078,7 +2129,7 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
                 e.key = ch.key;
                 e.mod = keymod_of(ch.mods);
                 e.down = true;
-                return key_taken_by(e).empty();
+                return modal().key_taken_by(e).empty();
             });
         for (const Chord& ch : keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)
@@ -2442,11 +2493,11 @@ void App::menu_create() {
             if (title == t) return sub;
         return nullptr;
     };
-    const std::vector<CommandLeaf> tree = command_tree();
+    const std::vector<LeaderFeature::CommandLeaf> tree = LeaderFeature::command_tree();
     auto group_name = [&](const std::string& keys) {
         for (const auto& [k, n] : kNames)
             if (keys == k) return std::string(n);
-        for (const CommandLeaf& l : tree)
+        for (const LeaderFeature::CommandLeaf& l : tree)
             if (l.group && l.keys == keys) {
                 std::string n = l.label;
                 for (char& ch : n)
@@ -2456,7 +2507,7 @@ void App::menu_create() {
             }
         return keys;
     };
-    auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const CommandLeaf& l) { return l.group && l.keys == keys; }); };
+    auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const LeaderFeature::CommandLeaf& l) { return l.group && l.keys == keys; }); };
 
     const auto& all = commands_->all;
     std::vector<char> used(all.size(), 0);
@@ -2501,7 +2552,7 @@ void App::menu_create() {
             if (sub) g.erase(0, 1);
             const bool root = g == "^";
             const std::string base = sub ? name + "/" + group_name(g) : name;
-            for (const CommandLeaf& l : tree) {
+            for (const LeaderFeature::CommandLeaf& l : tree) {
                 if (l.group) continue;
                 if (root ? l.keys.size() != 1 : (l.keys.size() <= g.size() || !l.keys.starts_with(g))) continue;
                 std::string menu = base;
@@ -2599,5 +2650,153 @@ void App::keys_show() {
     for (const auto& [keys, title] : rows) out += keys + std::string(widest + 3 - width_of(keys), ' ') + title + "\n";
     text_tab("Keys", out);
 }
+
+// ---------------------------------------------------------------- a tab of text, and the keys' conflicts
+
+bool vim_takes_ctrl(SDL_Keycode key, bool insert);  // (appvim.cpp)
+SDL_KeyboardEvent press_of(const MapKey& m);  // (applua.cpp)
+
+// A tab of text to read, made again in place when one of that title is
+// already open (a report asked for twice is one tab).
+void App::text_tab(const std::string& title, const std::string& text) {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->read_only && p->docs[i]->title == title && p->docs[i]->ed.path.empty()) {
+                Doc& d = *p->docs[i];
+                d.ed.open_bytes({}, text);
+                d.ed.mark_saved();
+                focus_pane(p.get());
+                tab_show(i);
+                dirty_ = true;
+                return;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = d->report = d->no_numbers = true;  // (a report: read as one)
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    tab_show(pane_->tab + 1);
+}
+
+namespace {
+
+std::string modes_text(u8 modes) {
+    std::string out;
+    for (const auto& [bit, letter] : {std::pair{Keymaps::kNormal, 'n'}, {Keymaps::kInsert, 'i'}, {Keymaps::kVisual, 'v'}, {Keymaps::kPending, 'o'}, {Keymaps::kCommand, 'c'}})
+        if (modes & bit) out += letter;
+    return out;
+}
+
+std::string who(const std::string& owner) { return owner.empty() ? std::string("init.lua") : "plugin " + owner; }
+
+std::string where(const Keymaps::Map& m) {
+    std::string w = m.context.empty() ? modes_text(m.modes) : "in " + m.context;
+    if (m.buf) w += ", one buffer's";
+    return w;
+}
+
+std::string what(const Keymaps::Map& m) {
+    if (m.fn >= 0) return m.desc.empty() ? std::string("a function") : m.desc;
+    return m.keys + (m.desc.empty() ? "" : "  (" + m.desc + ")");
+}
+
+}  // namespace
+
+// Every binding that shadows another, by kind: the mappings (init.lua's,
+// the plugins', a project's) against one another, against blit's commands
+// and Vim's own keys, and the \ menu's keys.
+std::string App::keys_conflict_text() {
+    std::string out = "Key conflicts: what each binding below takes from another. (The one named first wins.)\n";
+    size_t found = 0;
+    auto section = [&](const char* title, const std::string& body) {
+        if (body.empty()) return;
+        out += "\n" + std::string(title) + "\n" + body;
+        found += static_cast<size_t>(std::count(body.begin(), body.end(), '\n'));
+    };
+    std::vector<Keymaps::Map> maps;
+    std::vector<Keymaps::Replaced> replaced;
+    if (script_) maps = script_->maps.all(), replaced = script_->maps.replaced();
+    // Mappings of the same keys made over one another (the later one is the one left).
+    {
+        std::string body;
+        for (const Keymaps::Replaced& r : replaced)
+            body += "  " + key_notation(r.lhs) + " (" + (r.context.empty() ? modes_text(r.modes) : "in " + r.context) + ")  " + who(r.now) + " over " + who(r.was) +
+                    (r.was_desc.empty() ? "" : " (it was: " + r.was_desc + ")") + "\n";
+        section("Mappings made over another's", body);
+    }
+    // A mapping that is the start of a longer one waits for the next key
+    // (keys.timeout_ms) before it runs.
+    {
+        std::string body;
+        for (const Keymaps::Map& a : maps)
+            for (const Keymaps::Map& b : maps) {
+                if (&a == &b || a.lhs.size() >= b.lhs.size() || a.context != b.context || (a.buf && b.buf && a.buf != b.buf)) continue;
+                if (a.context.empty() && !(a.modes & b.modes)) continue;
+                if (!std::equal(a.lhs.begin(), a.lhs.end(), b.lhs.begin())) continue;
+                char ms[32];
+                std::snprintf(ms, sizeof ms, "%g", static_cast<double>(cfg_.key_timeout_ms));
+                body += "  " + key_notation(a.lhs) + " (" + where(a) + ", " + who(a.owner) + ") waits " + ms + " ms for " + key_notation(b.lhs) + " (" + who(b.owner) + ")\n";
+            }
+        section("Mappings that start longer ones", body);
+    }
+    // A mapping's first key that is one of blit's commands: the mapping has it first.
+    {
+        std::string body;
+        for (const Keymaps::Map& m : maps) {
+            const MapKey& k = m.lhs.front();
+            if (k.kind == MapKey::kChar && !(k.mods & (MapKey::kCtrl | MapKey::kAlt | MapKey::kCmd))) continue;
+            const SDL_KeyboardEvent e = press_of(k);
+            const std::vector<std::string> cmds = commands_with_key(e);
+            if (cmds.empty()) continue;
+            std::string names;
+            for (const std::string& c : cmds) names += (names.empty() ? "" : ", ") + ("\"" + c + "\"");
+            body += "  " + key_notation(m.lhs) + " (" + where(m) + ", " + who(m.owner) + ": " + what(m) + ") over blit's " + chord_text(e.key, e.mod) + ": " + names + "\n";
+        }
+        section("Mappings over blit's commands", body);
+    }
+    // Over Vim's own keys (with modes on): a character's command in Normal
+    // mode, a Ctrl key Vim has.
+    if (cfg_.modal) {
+        std::string body;
+        for (const Keymaps::Map& m : maps) {
+            if (!m.context.empty() || m.lhs.size() != 1) continue;
+            const MapKey& k = m.lhs.front();
+            for (const auto& [bit, insert] : {std::pair{Keymaps::kNormal, false}, {Keymaps::kInsert, true}}) {
+                if (!(m.modes & bit)) continue;
+                bool vims = false;
+                if (k.kind == MapKey::kChar && k.mods == MapKey::kCtrl) vims = vim_takes_ctrl(static_cast<SDL_Keycode>(k.ch), insert);
+                else if (!insert && k.kind == MapKey::kChar && !k.mods && k.ch > ' ' && k.ch < 127 && !std::strchr("\\_", static_cast<char>(k.ch)))
+                    vims = true;  // (in Normal mode nearly every character is one of Vim's commands)
+                if (vims) body += "  " + key_notation(m.lhs) + " (" + (insert ? "Insert" : "Normal") + " mode, " + who(m.owner) + ": " + what(m) + ") over Vim's own " + key_notation(m.lhs) + "\n";
+            }
+        }
+        section("Mappings over Vim's keys", body);
+    }
+    // The \ menu: the plugins' keys over blit's, and mappings that start with
+    // the menu's key (the menu opens first: they never run).
+    {
+        const std::string body = leader().conflicts();
+        section("The command menu (\\)", body);
+    }
+    // blit's own: two commands on one chord (one of them runs where the other is not handled).
+    section("blit's commands sharing a chord", [&] {
+        std::string body, all = command_clashes();
+        for (size_t at = 0; at < all.size();) {
+            size_t nl = all.find('\n', at);
+            if (nl == std::string::npos) nl = all.size();
+            body += "  " + all.substr(at, nl - at) + "\n";
+            at = nl + 1;
+        }
+        return body;
+    }());
+    // The desktop's and the input method's keys over blit's (GNOME's workspaces, IBus's emoji).
+    section("The desktop's keys (blit never sees these)", desktop().key_clashes());
+    if (!found) out += "\nNo binding shadows another.\n";
+    out += "\nTo give a command other keys, or none: blit.keys[\"Show Build\"] = \"<C-S-y>\" (or false) in init.lua.\n";
+    out += "\nContexts: blit.map(mode, keys, what, { context = \"terminal\" }) maps keys only where that has the keyboard (see the manual's Keys).\n";
+    return out;
+}
+
+void App::keys_conflicts() { text_tab("Key conflicts", keys_conflict_text()); }
 
 }  // namespace blit

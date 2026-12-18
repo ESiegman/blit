@@ -25,6 +25,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "appdesktop.hpp"
 #include "render.hpp"
 
 namespace blit {
@@ -169,7 +170,7 @@ bool App::window_event(const SDL_Event& e) {
                 if (Pane* p = last_in(w->id)) focus_pane(p);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            ime_text_.clear();
+            desktop().ime_clear();
             drag_cancel();
             text_press_ = false;
             break;

@@ -10,6 +10,9 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "appterm.hpp"
+#include "applsp.hpp"
+#include "apptable.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
@@ -101,7 +104,7 @@ struct App::Waves final : WaveTabs::Host {
     }
     void open_rows(const std::string& name, std::string tsv) override {
         auto bytes = std::make_shared<std::string>(std::move(tsv));
-        app.table_open_source(name, [bytes](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
+        app.tables().open_source(name, [bytes](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(*bytes, "rows.tsv", stop, [](u64, u64) {}, no);
         });
         if (app.pane_ && app.pane_->doc && app.pane_->doc->table) TableTabs::plot_when_read(*app.pane_->doc->table, 0, {1});
@@ -165,7 +168,7 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
     size_t at = pane_->tab + 1;
     if (reuse) {
-        stop_lsp();
+        lsp().stop_lsp();
         forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
         at = pane_->tab;
         pane_->docs[pane_->tab] = std::move(fresh);
@@ -292,7 +295,7 @@ bool App::wave_key(const SDL_KeyboardEvent& k) {
     if (cfg_.modal && k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const WaveTabs::Key took = waves_->tabs.key(*pane_->doc->wave, k, cfg_.modal);
     if (took == WaveTabs::Key::kNotMine) return false;
-    term_drop_text_ = true;  // (a key's text is not typed after it)
+    terms().drop_text();  // (a key's text is not typed after it)
     dirty_ = true;
     if (took == WaveTabs::Key::kLastRun) sim_runs().last_waves();
     return true;

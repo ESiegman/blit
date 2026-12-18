@@ -1,0 +1,89 @@
+#pragma once
+// The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
+// beside a Markdown file that shows it drawn, Mermaid diagrams and all,
+// drawn on a thread of its own so that typing never waits for it; a
+// notebook's view (nbview.cpp), which is one of these beside the script of
+// its cells; presenting a Markdown file slide by slide. Its pictures are
+// the pictures' (appimage.hpp). A feature of its own, through AppCore.
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include <SDL3/SDL_events.h>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+struct FrameDesc;
+
+class MarkdownFeature {
+public:
+    explicit MarkdownFeature(AppCore& core);
+    ~MarkdownFeature();
+    MarkdownFeature(const MarkdownFeature&) = delete;
+    MarkdownFeature& operator=(const MarkdownFeature&) = delete;
+
+    // The file in front shown drawn, in a tab in a split to its right (or
+    // that tab brought to the front, if there is one); from the preview,
+    // back to its file. Presentation mode on a Markdown file: its preview
+    // in its own split, in front (the file's id, whose tab comes back
+    // after: 0, none presented); presenting a preview: to the next (1) or
+    // the one before (-1) of its slides (--- between them, else its
+    // headings).
+    void open();
+    u64 present();
+    bool slide(Doc& view, int by);
+
+    // The previews on show drawn (their text handed to the worker when it
+    // changed); the keys, the wheel and a click, for the one they are for.
+    void layout(FrameDesc& fd);
+    bool key(const SDL_KeyboardEvent& k);
+    bool wheel(const SDL_MouseWheelEvent& w);
+    bool mouse_down(const SDL_MouseButtonEvent& b);
+
+    // Rows the worker has drawn taken into their previews (Wake::kMarkdown);
+    // the diagrams' pictures no preview names let go of; whether the worker
+    // has work not yet taken in; until every preview's text has been drawn
+    // as it is now (the tests).
+    void sync();
+    void unmade();
+    bool busy() const;
+    void wait();
+
+    // A notebook's view: whether a tab is one; the notebook a tab is of
+    // (itself, or the one its view shows; null: neither); Escape in its
+    // script: the keyboard to its view, in command mode there; Cmd+Shift+V
+    // in a notebook: its view shown beside it, else closed; its views
+    // closed; the columns its outputs have.
+    static bool notebook(const Doc& d);
+    Doc* nb_of(Doc& d);
+    bool nb_command_mode();
+    void nb_view_toggle();
+    void nb_view_close(u64 source);
+    u32 nb_view_room(const Doc& src);
+
+    // For the tests: the preview in front's rows as text (1: with each
+    // run's colour; 2: and its style, tone and link); where a link is on
+    // screen; its first row; a notebook view's rows, a place on one; where
+    // the diagrams' parts are; the date diagrams are drawn for.
+    std::string dump(int how = 0);
+    bool link_point(std::string_view link, float* x, float* y);
+    std::string top_dump();
+    std::string nb_view_dump();
+    bool nb_view_point(u32 row, float* x, float* y);
+    std::string diagram_dump();
+    void set_today(i64 day);
+
+private:
+    struct Worker;
+    Worker& worker();
+    // The preview under a point: its split, its tab, the row and column of
+    // its cells there, and its split's bottom.
+    Doc* hit(int px, int py, Pane** split, u32* row, u32* col, int* bottom);
+
+    AppCore& core_;
+    std::shared_ptr<Worker> worker_;
+};
+
+}  // namespace blit

@@ -9,10 +9,19 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdebug.hpp"
+#include "appplugins.hpp"
+#include "applsp.hpp"
+#include "appmarkdown.hpp"
+#include "appemb.hpp"
+#include "appgit.hpp"
+#include "appremote.hpp"
+#include "appshare.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
+#include "highlight.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "tabbar.hpp"
@@ -215,7 +224,7 @@ void App::show_also(Pane* from, size_t index) {
     const bool reuse = f.ed.path.empty() && !f.ed.modified() && f.ed.buf.size() == 0 && !f.read_only && f.title.empty() && !f.term && views_of(&f) == 1;
     size_t at = pane_->tab + 1;
     if (reuse) {
-        stop_lsp();
+        lsp().stop_lsp();
         forget_doc(pane_->doc);
         at = pane_->tab;
         pane_->docs[at] = std::move(d);
@@ -240,7 +249,7 @@ void App::tab_show(size_t i) {
         return;
     }
     if (pane_->doc) {
-        stop_lsp(true);  // it listens to the document in front; its server may do for the next one
+        lsp().stop_lsp(true);  // it listens to the document in front; its server may do for the next one
         if (views_of(pane_->doc) > 1) {  // (another split shows it too: its view here is kept here)
             Pane::Place& at = pane_->places[pane_->doc->id];
             at.scroll_x = pane_->target_x, at.scroll_y = pane_->target_y, at.scrolled = true;
@@ -300,13 +309,13 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         pane_->places.erase(d->id);
         if (d->placed == pane_->id) d->placed = 0;  // (whichever split shows it next takes its own place)
         if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // (another window's last: it closes)
-            stop_lsp();
+            lsp().stop_lsp();
             remove_pane(pane_);
             return true;
         }
         const bool front = d == pane_->doc;
         if (front) {
-            stop_lsp(true);
+            lsp().stop_lsp(true);
             pane_->doc = nullptr;
         }
         pane_->docs.erase(pane_->docs.begin() + static_cast<std::ptrdiff_t>(i));
@@ -321,8 +330,8 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         return true;
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
-    if (!force && remote_hold_close(i)) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
-    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !share_owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
+    if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
         const std::string what = "Save the changes to " + name + " before closing it?";
@@ -354,7 +363,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
                 return false;
             }
             save();
-            if (remote_hold_close(i)) return false;  // (to another machine: it closes once that is written)
+            if (i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // (to another machine: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
                 if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
                 return false;
@@ -364,9 +373,9 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     const bool front = pane_->docs[i].get() == pane_->doc;
     const u64 notebook = pane_->docs[i]->nb ? pane_->docs[i]->id : 0;  // (a notebook's view goes with it)
     if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
-        stop_lsp();
+        lsp().stop_lsp();
         remove_pane(pane_);
-        if (notebook) nb_view_close(notebook);
+        if (notebook) markdown().nb_view_close(notebook);
         return true;
     }
     if (pane_->docs.size() == 1) {
@@ -376,17 +385,17 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             return true;
         }
         forget_doc(pane_->doc);
-        stop_lsp();
+        lsp().stop_lsp();
         pane_->doc = nullptr;
         pane_->docs.clear();
         add_doc(0);
         tab_show(0);
-        if (notebook) nb_view_close(notebook);
+        if (notebook) markdown().nb_view_close(notebook);
         return true;
     }
     forget_doc(pane_->docs[i].get());
     if (front) {
-        stop_lsp();
+        lsp().stop_lsp();
         pane_->doc = nullptr;
     }
     pane_->docs.erase(pane_->docs.begin() + static_cast<std::ptrdiff_t>(i));  // its syntax worker stops with it
@@ -397,7 +406,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             if (pane_->docs[k].get() == pane_->doc) pane_->tab = k;
     }
     pane_->bar->reveal = true;
-    if (notebook) nb_view_close(notebook);
+    if (notebook) markdown().nb_view_close(notebook);
     dirty_ = true;
     return true;
 }
@@ -411,7 +420,7 @@ void App::renamed_on_disk(const std::string& from, const std::string& to) {
         const std::string full = full_path(d->ed.path);
         if (full != from && !full.starts_with(from + "/")) continue;
         if (d.get() == pane_->doc) {
-            stop_lsp();  // the server knows the file by its name
+            lsp().stop_lsp();  // the server knows the file by its name
             lsp_pending_ = true;
         }
         d->ed.path = to + full.substr(from.size());
@@ -467,10 +476,10 @@ bool App::tabs_key(const SDL_KeyboardEvent& k) {
 
 bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (script_sign_click(b)) return true;  // a plugin's sign, where no breakpoint or test is drawn over it: SignClick (applua.cpp)
-    if (debug_gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
+    if (debug().gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
-    if (lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
-    if (git_gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
+    if (lsp().lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
+    if (git().gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
     TabBar& t = *pane_->bar;
     const int bar = tabs_px();
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
@@ -478,7 +487,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     const int cw = font_->cell_w();
     const int col = static_cast<int>(std::floor(static_cast<double>(px - pane_->x0 - look().edge) / cw)) + t.scroll;
     panel_focus(false);
-    lsp_close(kPopAll);
+    lsp().lsp_close(LspFeature::kPopAll);
     dirty_ = true;
     for (size_t i = 0; i < t.spans.size() && i < pane_->docs.size(); ++i) {
         const TabBar::Span& s = t.spans[i];
@@ -497,7 +506,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
                                  size_t at = 0;
                                  if (find_doc(doc, &where, &at) && where == pane_) tab_close(at);
                              }});
-            context_open("tab", px, py, std::move(items));
+            plugins().context_open("tab", px, py, std::move(items));
         } else if (b.button == SDL_BUTTON_LEFT) {
             tab_show(i);
             t.pressed = true;
@@ -643,9 +652,9 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         mix(ui_ && studio_on() ? 7 : 3);
         mix(cfg_.host_colors);
         for (const std::shared_ptr<Doc>& d : pane_->docs) {
-            if (const std::string host = doc_host(*d); !host.empty()) {  // (its machine's colour, which the settings may change)
+            if (const std::string host = RemoteFeature::doc_host(*d); !host.empty()) {  // (its machine's colour, which the settings may change)
                 float rgb[3] = {};
-                host_rgb(host, rgb);
+                remote().host_rgb(host, rgb);
                 for (const float f : rgb) mix(static_cast<u64>(f * 255));
             }
             mix(d->id);
@@ -709,9 +718,9 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         // in one split have one each; more share the last).
         std::vector<std::string> hosts;
         auto tone_of = [&](const Doc& d) -> u32 {
-            const std::string host = doc_host(d);
+            const std::string host = RemoteFeature::doc_host(d);
             float rgb[3];
-            if (host.empty() || !host_rgb(host, rgb)) return 0;
+            if (host.empty() || !remote().host_rgb(host, rgb)) return 0;
             auto it = std::ranges::find(hosts, host);
             if (it == hosts.end()) {
                 if (hosts.size() < 7) hosts.push_back(host);
@@ -844,8 +853,8 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     };
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
-    const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp_marks_gen_ * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+    const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
@@ -933,12 +942,12 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                 if (cols > widest + 1 && digits <= widest) end = row + (cols - 1 - widest) + digits;
             }
             for (u64 n = number; n > 0 && end > row; n /= 10) *--end = static_cast<u32>('0' + n % 10) | ink;
-            if (const u32 mark = debug_gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
+            if (const u32 mark = debug().gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
             else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
-            else if (const u32 fix = lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
+            else if (const u32 fix = lsp().lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
             else if (const u32 sign = script_gutter(doc, at)) row[0] = sign;  // a plugin's sign (blit.mark)
-            else if (const u32 user = cubemx_gutter(doc, at)) row[0] = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
+            else if (const u32 user = embedded().cubemx_gutter(doc, at)) row[0] = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
             // Blame: who and when, on the first line of each run of lines
             // from one commit (and on the top row, whatever it is).
             if (blame && static_cast<u64>(line) < blame->lines.size() && cols > kBlameCols) {
@@ -1042,6 +1051,99 @@ bool App::doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh) {
     pick_theme();
     dirty_ = true;
     return true;
+}
+
+// A plugin's document (blit.doc.new, through the plugins' part): a tab in
+// the split in front, a split to the right or below, or the dock.
+u64 App::doc_open_where(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus) {
+    Pane* const editing = pane_;
+    Pane* into = where == "right" ? split_pane(editing, kEdgeRight) : where == "below" ? split_pane(editing, kEdgeBottom) : where == "bottom" ? dock_show(editing) : editing;
+    if (!into) into = editing;  // (no room for another split)
+    pane_ = into;
+    Doc* d = add_doc(into->docs.empty() ? 0 : into->tab + 1);
+    d->title = title;
+    d->read_only = read_only;
+    d->lang = lang;
+    d->ed.open_bytes({}, std::string(text));
+    d->ed.mark_saved();
+    const u64 id = d->id;
+    for (size_t i = 0; i < into->docs.size(); ++i)
+        if (into->docs[i].get() == d) tab_show(i);
+    if (!lang.empty()) start_syntax(0);
+    bool editing_still = false;
+    for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
+    focus_pane(focus ? into : editing_still ? editing : panes_.front().get());
+    dirty_ = true;
+    return id;
+}
+
+// Its tab in front (the dock shown again, if it is there and hidden).
+bool App::doc_show_tab(u64 id, bool focus) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (!find_doc(id, &p, &at)) return false;
+    Pane* const editing = pane_;
+    pane_ = p;
+    tab_show(at);
+    focus_pane(focus ? p : editing);
+    dirty_ = true;
+    return true;
+}
+
+// A view's tab, the debugger's or a feature's (by its document's id, which is set when it is
+// made) brought to the front; made, beside the one in front, if it is not open.
+Doc* App::view_tab(u64& id, const char* title) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (Doc* d = id ? find_doc(id, &p, &at) : nullptr) {
+        focus_pane(p);
+        tab_show(at);
+        panel_focus(false);
+        return d;
+    }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->no_numbers = true;  // (a view, not a file: no line numbers; nor a place and a language in the status bar)
+    id = d->id;
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    return d;
+}
+// Such a tab given its text, coloured in runs (from off[i] on, style[i]: 3 the
+// accent, 4 quieter), its cursor on `line` (where it was, for -1), `col` along it.
+void App::view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col_at) {
+    const u64 was = d.ed.buf.line_of(d.ed.cursor()), col = d.ed.cursor() - d.ed.buf.line_start(was);
+    if (!text.empty() && text.back() == '\n') text.pop_back();
+    d.measurer = {};  // (it may be reading the text that goes)
+    d.ed.open_bytes({}, text);
+    d.ed.mark_saved();
+    auto h = std::make_unique<Highlights>();
+    h->base = 0;
+    h->end = text.size();
+    h->off = std::move(off);
+    h->style = std::move(style);
+    h->seal();
+    d.marks = std::move(h);
+    d.style_bits[3] = kInkAccent << kCellInkShift;
+    d.style_bits[4] = kInkMuted << kCellInkShift;
+    d.widest_rev = d.indent_rev = ~0ull;
+    const u64 to = std::min<u64>(line >= 0 ? static_cast<u64>(line) : was, d.ed.buf.line_count() - 1);
+    const u64 start = d.ed.buf.line_start(to);
+    d.ed.move_to(std::min<u64>(start + (line >= 0 ? col_at : col), d.ed.line_end(to)), false);
+    Pane* where = nullptr;
+    find_doc(d.id, &where);
+    if (where) {
+        where->cache_rev = ~0ull;
+        if (where->doc == &d) {
+            Pane* const keep = pane_;
+            pane_ = where;
+            scroll_to_cursor();
+            pane_ = keep;
+        }
+    }
+    ++debug_gen_;
+    dirty_ = true;
 }
 
 }  // namespace blit

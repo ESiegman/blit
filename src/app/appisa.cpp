@@ -13,11 +13,15 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appasm.hpp"
 #include "appgpu.hpp"
+#include "build.hpp"
+#include "doc.hpp"
+#include "mainqueue.hpp"
 #include "strutil.hpp"
 #include "asm.hpp"
 #include "asmtab.hpp"
@@ -113,23 +117,23 @@ constexpr int kColumns = 34;  // "  31.2% ███▍    80%  ALU dependency   
 
 // The kernels' resources found by a compile (or read from a program): the
 // labels after their definitions.
-void App::isa_resources_seen(const std::vector<KernelResources>& res) {
+void AsmFeature::isa_resources_seen(const std::vector<KernelResources>& res) {
     IsaUi& u = ui(isa_);
     std::map<std::string, std::vector<KernelResources>> fresh;
     for (const KernelResources& r : res)
         if (!r.file.empty() && r.line) fresh[full_path(r.file)].push_back(r);
     for (auto& [file, list] : fresh) u.by_file[file] = std::move(list);
     ++u.gen;
-    dirty_ = true;
+    core_.redraw();
 }
 
 // The tab's text from what was made: each kernel's heading with its
 // resources, and (with a GPU PC-sample profile shown) each instruction's
 // samples before it; toned by kind when asked.
-void App::isa_fill(Doc& d) {
+void AsmFeature::isa_fill(Doc& d) {
     AsmTab& t = *d.asmv;
     const AsmView& v = t.made;
-    const Profile* p = prof_shown();
+    const Profile* p = core_.profile_shown();
     const IsaSamples* samples = p && p->isa ? p->isa.get() : nullptr;
     t.samples = samples;
     // Each line's start in what was made.
@@ -251,7 +255,7 @@ void App::isa_fill(Doc& d) {
             }
             break;
         }
-    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), at, 0);
+    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
     d.style_bits[6] = (kInkDiagnostic + 1) << kCellInkShift;  // (a hot instruction's share)
     d.style_bits[7] = (kInkDiagnostic + 1) << kCellInkShift;  // (a kernel that spills or uses scratch)
     // The tones: memory in the warning's ink, waits in the error's, the matrix cores in the accent, ...
@@ -270,12 +274,12 @@ void App::isa_fill(Doc& d) {
 // Each view of a source file with kernels whose resources are known: the
 // label after each one's definition (one note to a line: what was there
 // first stays), and the ISA tabs refilled when the profile shown changes.
-void App::isa_marks(FrameDesc& fd) {
+void AsmFeature::isa_marks(FrameDesc& fd) {
     // An ISA tab's cursor line: what its instruction does, beside it.
-    Font& fnt = *font_;
+    Font& fnt = core_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || !d->asmv || !d->asmv->gpu || d->asmv->asking) continue;
         IsaUi& u = ui(isa_);
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
@@ -303,19 +307,19 @@ void App::isa_marks(FrameDesc& fd) {
     }
     if (!isa_) return;
     IsaUi& u = *isa_;
-    const Profile* p = prof_shown();
+    const Profile* p = core_.profile_shown();
     const void* s = p && p->isa ? static_cast<const void*>(p->isa.get()) : nullptr;
     if (s != u.samples_seen) {
         u.samples_seen = s;
-        for (const std::unique_ptr<Pane>& pn : panes_)
-            for (const std::shared_ptr<Doc>& d : pn->docs)
-                if (d->asmv && d->asmv->gpu && !d->asmv->asking && d->asmv->samples != s) isa_fill(*d);
+        core_.each_tab([&](Doc& d, bool) {
+            if (d.asmv && d.asmv->gpu && !d.asmv->asking && d.asmv->samples != s) isa_fill(d);
+        });
     }
     if (u.by_file.empty()) return;
-    Font& font = *font_;
+    Font& font = core_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        Doc* d = find_doc(g.doc);
+        Doc* d = core_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->loading || d->asmv) continue;
         const auto f = u.by_file.find(full_path(d->ed.path));
         if (f == u.by_file.end()) continue;
@@ -352,28 +356,27 @@ void App::isa_marks(FrameDesc& fd) {
 }
 
 // The ISA tab's keys (in Vim's Normal mode, or any time without it).
-bool App::isa_key(const SDL_KeyboardEvent& k) {
-    Doc* d = pane_->doc;
+bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
+    Doc* d = core_.front_doc();
     if (!d || !d->asmv || !d->asmv->gpu) return false;
     AsmTab& t = *d->asmv;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
-    if (cfg_.modal) {
-        vim_attach();
-        const Vim::Mode m = vim_->mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_->visual() || vim_->awaiting_char() || !vim_->showcmd().empty()) return false;
+    if (core_.config().modal) {
+        core_.vim_attach();
+        if (!core_.vim_at_rest()) return false;
     }
     // ]s and [s: the next and previous hottest instruction (the tab's own ] and [; Vim's would look for a misspelt word).
     const int bracket = std::exchange(isa_bracket_, 0);
     if ((k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) && !(k.mod & SDL_KMOD_SHIFT)) {
         isa_bracket_ = k.key == SDLK_RIGHTBRACKET ? 1 : -1;
-        return term_drop_text_ = true;
+        return core_.key_taken(), true;
     }
     if (bracket && k.key == SDLK_S && !(k.mod & SDL_KMOD_SHIFT)) {
         const bool down = bracket > 0;
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
         if (t.weight.empty() || std::all_of(t.weight.begin(), t.weight.end(), [](u64 w) { return w == 0; })) {
-            notify("No samples on these instructions: open a profile of GPU PC samples first");
-            return term_drop_text_ = true;
+            core_.notify("No samples on these instructions: open a profile of GPU PC samples first");
+            return core_.key_taken(), true;
         }
         // The hottest first, then the next hottest, ...: the next of them that way from the cursor's.
         std::vector<size_t> order;
@@ -385,11 +388,11 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         if (at == order.end()) to = down ? order.front() : order.back();
         else if (down) to = at + 1 == order.end() ? order.front() : *(at + 1);
         else to = at == order.begin() ? order.back() : *(at - 1);
-        remember_place();
+        core_.remember_place();
         d->ed.move_to(d->ed.buf.line_start(to), false);
-        scroll_to_cursor();
-        dirty_ = true;
-        return term_drop_text_ = true;
+        core_.cursor_shown();
+        core_.redraw();
+        return core_.key_taken(), true;
     }
     if (bracket) return false;
     if (k.mod & SDL_KMOD_SHIFT) {
@@ -399,16 +402,16 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
         std::string mnemonic;
         const std::string doc = isa_insn_doc(d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row)), &mnemonic);
-        const Profile* p = prof_shown();
+        const Profile* p = core_.profile_shown();
         if (!p || !p->isa) {
-            if (!doc.empty()) return notify(mnemonic + ": " + doc), term_drop_text_ = true;
-            return notify(mnemonic.empty() ? std::string("No instruction on this line") : mnemonic + ": not one blit has words for"), true;
+            if (!doc.empty()) return core_.notify(mnemonic + ": " + doc), core_.key_taken(), true;
+            return core_.notify(mnemonic.empty() ? std::string("No instruction on this line") : mnemonic + ": not one blit has words for"), true;
         }
         const u32 line = row < t.line.size() ? t.line[row] : 0;
         std::string file = t.path;
         if (!t.files.empty()) file = row < t.file_of.size() && t.file_of[row] >= 0 ? t.files[static_cast<size_t>(t.file_of[row])] : std::string();
         const auto* by_insn = line_samples(p->isa.get(), file, line);
-        if (!by_insn) return notify(doc.empty() ? std::string("No samples on this line") : mnemonic + ": " + doc), true;
+        if (!by_insn) return core_.notify(doc.empty() ? std::string("No samples on this line") : mnemonic + ": " + doc), true;
         std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));
         if (const size_t bar_at = l.find("\xE2\x94\x82 "); bar_at != std::string::npos) l = l.substr(bar_at + 4);
         if (const size_t sc = l.find("  ;"); sc != std::string::npos) l = l.substr(0, sc);
@@ -432,29 +435,29 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         const std::string head = what + ": " + std::to_string(sum.samples) + (cycles ? " cycles" : sum.samples == 1 ? " sample" : " samples") + (by.empty() ? "" : cycles ? ", most of them " + top_stall(sum) : ", most stalled on " + top_stall(sum));
         if (!doc.empty()) detail += mnemonic + ": " + doc + "\n";
         if (!detail.empty() && detail.back() == '\n') detail.pop_back();
-        notify(head, 0, detail.empty() ? std::string() : head + "\n" + detail);
-        return term_drop_text_ = true;
+        core_.notify(head, 0, detail.empty() ? std::string() : head + "\n" + detail);
+        return core_.key_taken(), true;
     }
     if (k.key == SDLK_T) {
         t.tones = !t.tones;
         isa_fill(*d);
-        notify(t.tones ? "Toned by kind: VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour" : "Tones off");
-        return term_drop_text_ = true;
+        core_.notify(t.tones ? "Toned by kind: VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour" : "Tones off");
+        return core_.key_taken(), true;
     }
     if (k.key == SDLK_A || k.key == SDLK_D) {
         if (!t.program.empty() && k.key == SDLK_A) {
-            if (t.archs.size() < 2) return notify("The program has code for " + (t.archs.empty() ? std::string("no other GPU") : t.archs.front() + " only")), true;
+            if (t.archs.size() < 2) return core_.notify("The program has code for " + (t.archs.empty() ? std::string("no other GPU") : t.archs.front() + " only")), true;
             const auto at = std::find(t.archs.begin(), t.archs.end(), t.arch);
             isa_binary_open(t.program, at == t.archs.end() || at + 1 == t.archs.end() ? t.archs.front() : *(at + 1));
-            return term_drop_text_ = true;
+            return core_.key_taken(), true;
         }
-        if (t.archs.size() < 2) return notify("The file's compile command names " + (t.archs.empty() ? std::string("no architecture") : "only " + t.archs.front()) + ": blit.opt.gpu.arch names another"), true;
+        if (t.archs.size() < 2) return core_.notify("The file's compile command names " + (t.archs.empty() ? std::string("no architecture") : "only " + t.archs.front()) + ": blit.opt.gpu.arch names another"), true;
         const auto at = std::find(t.archs.begin(), t.archs.end(), t.arch);
         const std::string next = at == t.archs.end() || at + 1 == t.archs.end() ? t.archs.front() : *(at + 1);
         if (k.key == SDLK_A) {
             t.arch = next;
             asm_ask(*d);
-            return term_drop_text_ = true;
+            return core_.key_taken(), true;
         }
         // d: this ISA against the next architecture's, in a comparison tab.
         IsaUi& u = ui(isa_);
@@ -463,49 +466,51 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         u.compare_arch = t.arch;
         t.arch = next;
         asm_ask(*d);
-        return term_drop_text_ = true;
+        return core_.key_taken(), true;
     }
     return false;
 }
 
 // "Show a program's GPU code (ISA)…": its code objects' architectures
 // listed on its machine, then the first's (or blit.opt.gpu.arch's) ISA.
-void App::isa_binary_pick() {
-    const std::string start = build_root();
-    find_choose(kFindOpen, "Show a program's GPU code", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
-        if (!path.empty()) isa_binary_open(full_path(path), cfg_.gpu_arch);
+void AsmFeature::isa_binary_pick() {
+    const std::string start = core_.build_root();
+    core_.ask_file("Show a program's GPU code", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+        if (!path.empty()) isa_binary_open(full_path(path), core_.config().gpu_arch);
     });
 }
 
-void App::isa_binary_open(const std::string& program, const std::string& arch) {
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->asmv && p->docs[i]->asmv->program == program) {
-                Doc& d = *p->docs[i];
-                Pane* const keep = pane_;
-                pane_ = p.get();
-                tab_show(i);
-                pane_ = keep;
-                if (!arch.empty()) d.asmv->arch = arch;
-                asm_ask(d);
-                return;
-            }
-    Doc* d = add_doc(pane_->tab + 1);
+void AsmFeature::isa_binary_open(const std::string& program, const std::string& arch) {
+    Pane* had_in = nullptr;
+    Doc* had = nullptr;
+    core_.each_tab_split([&](Pane* p, Doc& x, bool) {
+        if (!had && x.asmv && x.asmv->program == program) had_in = p, had = &x;
+    });
+    if (had) {
+        Doc& d = *had;
+        Pane* const keep = core_.keys_split();
+        core_.split_lend(had_in);
+        core_.show_doc(d.id);
+        core_.split_lend(keep);
+        if (!arch.empty()) d.asmv->arch = arch;
+        asm_ask(d);
+        return;
+    }
+    Doc* d = core_.new_doc();
     d->title = "ISA: " + file_name(program);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->program = program;
     d->asmv->gpu = true;
     d->asmv->arch = arch;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == d) tab_show(i);
+    core_.show_doc(d->id);
     asm_ask(*d);
 }
 
 // A program's ISA made on its machine: its code objects' architectures
 // listed (the first, or the one asked for, taken out and disassembled with
 // its notes), all with ROCm's LLVM programs.
-void App::isa_binary_ask(Doc& d) {
+void AsmFeature::isa_binary_ask(Doc& d) {
     AsmTab& t = *d.asmv;
     std::string host, there;
     const bool far = split_remote(t.program, &host, &there);
@@ -520,8 +525,8 @@ void App::isa_binary_ask(Doc& d) {
                        "a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
                        "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; ");
     }
-    host_run(host, with_rocm_path({"sh", "-c", script}), far ? parent_of(there) : parent_of(t.program), [this, id, host, far](int code, const std::string& out, const std::string& err) {
-        Doc* const tab = find_doc(id);
+    core_.host_run(host, with_rocm_path({"sh", "-c", script}), far ? parent_of(there) : parent_of(t.program), [this, id, host, far](int code, const std::string& out, const std::string& err) {
+        Doc* const tab = core_.find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         a.asking = false;
@@ -546,7 +551,7 @@ void App::isa_binary_ask(Doc& d) {
             if (code == 127 || why.find("not found") != std::string::npos)
                 why = not_installed("clang-offload-bundler", host) + " (ROCm's LLVM: nor in /opt/rocm/llvm/bin)\n" + why;
             a.line.clear();
-            debug_tab_fill(*tab, why.empty() ? "The program's GPU code could not be read." : why, {0}, {4}, 0, 0);
+            core_.view_fill(tab->id, why.empty() ? "The program's GPU code could not be read." : why, {0}, {4}, 0, 0);
             return;
         }
         const size_t split = out.find("\n--- notes");
@@ -565,18 +570,18 @@ void App::isa_binary_ask(Doc& d) {
         if (a.made.text.empty()) a.made.text = "(no code)", a.made.line = {0}, a.made.off = {0}, a.made.style = {4};
         a.samples = nullptr;
         isa_fill(*tab);
-        dirty_ = true;
+        core_.redraw();
     });
 }
 
 // A build's run has ended: clang's kernel resource remarks in what it
 // printed (-Rpass-analysis=kernel-resource-usage, the HIP template's
 // "resources" switch) become the labels after the kernels' definitions.
-void App::isa_build_output(u64 term, const std::string& dir) {
-    const Doc* d = find_doc(term);
+void AsmFeature::isa_build_output(u64 term, const std::string& dir) {
+    const Doc* d = core_.find_doc(term);
     if (!d || !d->term) return;
     TermLines lines;
-    if (!term_lines(*d, &lines)) return;
+    if (!core_.term_lines(*d, &lines)) return;
     if (lines.text.find("kernel-resource-usage") == std::string::npos) return;
     std::vector<KernelResources> res = read_resource_remarks(lines.text);
     std::string host, there;
@@ -594,14 +599,14 @@ void App::isa_build_output(u64 term, const std::string& dir) {
 // One that failed, with a GPU's failure in what it printed: the kernel's
 // log too (gpu_kernel_log), and rocr-debug-agent's dump, where it ran
 // with it ("capture": "rocm"), opened (gpu_dump_after).
-void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) {
+void AsmFeature::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) {
     const bool failed = status != 0 && !stopped;
     std::string dump = failed ? gpu_dump_of(cmd) : std::string();
-    main_.post([this, term, dir, failed, started_at, dump = std::move(dump)] {
+    core_.main_queue().post([this, term, dir, failed, started_at, dump = std::move(dump)] {
         isa_build_output(term, dir);
-        gpu_dumps().hipify_output(term);
+        core_.hipify_output(term);
         if (failed) gpu_kernel_log(term, dir, started_at);
-        if (!dump.empty()) gpu_dumps().dump_after(dir, dump);
+        if (!dump.empty()) core_.gpu_dump_after(dir, dump);
     });
 }
 
@@ -609,15 +614,15 @@ void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd
 // since it began (on its machine), as a problem of the run's, its telling
 // line (a fault, a reset, a timeout) its message and every line a note
 // under it. Where the log cannot be read, a warning that says why.
-void App::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
-    const Doc* d = find_doc(term);
+void AsmFeature::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
+    const Doc* d = core_.find_doc(term);
     if (!d || !d->term) return;
     TermLines lines;
-    if (!term_lines(*d, &lines) || !gpu_failure_seen(lines.text)) return;
+    if (!core_.term_lines(*d, &lines) || !gpu_failure_seen(lines.text)) return;
     std::string host, there;
     split_remote(dir, &host, &there);
-    host_run(host, {"sh", "-c", kernel_log_script(started_at)}, "/", [this, term, host, started_at](int, const std::string& out, const std::string&) {
-        if (!find_doc(term)) return;
+    core_.host_run(host, {"sh", "-c", kernel_log_script(started_at)}, "/", [this, term, host, started_at](int, const std::string& out, const std::string&) {
+        if (!core_.tab_open(term)) return;
         const KernelLog k = read_kernel_log(out, started_at);
         if (k.read && k.lines.empty()) return;
         BuildProblem p;
@@ -633,20 +638,20 @@ void App::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
             p.message = "GPU driver: " + (two == std::string::npos ? first : first.substr(two + 2));
             for (const std::string& l : k.lines) p.notes.push_back({std::string(), 0, 0, l});
         }
-        build_found(term, {std::move(p)});
+        core_.run_problems(term, {std::move(p)});
     });
 }
 
-const std::vector<KernelResources>* App::isa_resources_of(const std::string& file) {
+const std::vector<KernelResources>* AsmFeature::isa_resources_of(const std::string& file) {
     if (!isa_) return nullptr;
     const auto f = isa_->by_file.find(file);
     return f == isa_->by_file.end() ? nullptr : &f->second;
 }
 
 // For the tests: the front file's kernel labels, "line: label" each ("none").
-std::string App::isa_labels_dump() {
-    if (!isa_ || !pane_->doc || pane_->doc->ed.path.empty()) return "none";
-    const auto f = isa_->by_file.find(full_path(pane_->doc->ed.path));
+std::string AsmFeature::isa_labels_dump() {
+    if (!isa_ || !core_.front_doc() || core_.front_doc()->ed.path.empty()) return "none";
+    const auto f = isa_->by_file.find(full_path(core_.front_doc()->ed.path));
     if (f == isa_->by_file.end()) return "none";
     std::string out;
     for (const KernelResources& r : f->second) out += (out.empty() ? "" : " | ") + std::to_string(r.line) + ": " + resource_label(r);
@@ -654,18 +659,17 @@ std::string App::isa_labels_dump() {
 }
 
 // For the tests: the ISA tab's title, then its lines (the first 400 of them).
-std::string App::isa_dump() {
+std::string AsmFeature::isa_dump() {
     bool pending = false;  // (an assembly tab whose command is still being looked for, on a worker: whether it is the GPU's is not known yet)
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs) {
-            if (d->asmv && !d->asmv->gpu && d->asmv->asking) pending = true;
-            if (!d->asmv || !d->asmv->gpu) continue;
-            if (d->asmv->asking) return "asking";
-            std::string out = d->title + "\n";
-            const u64 n = std::min<u64>(400, d->ed.buf.line_count());
-            for (u64 l = 0; l < n; ++l) out += d->ed.buf.text(d->ed.buf.line_start(l), d->ed.line_end(l) - d->ed.buf.line_start(l)) + "\n";
-            return out;
-        }
+    for (Doc* d : core_.open_docs()) {
+        if (d->asmv && !d->asmv->gpu && d->asmv->asking) pending = true;
+        if (!d->asmv || !d->asmv->gpu) continue;
+        if (d->asmv->asking) return "asking";
+        std::string out = d->title + "\n";
+        const u64 n = std::min<u64>(400, d->ed.buf.line_count());
+        for (u64 l = 0; l < n; ++l) out += d->ed.buf.text(d->ed.buf.line_start(l), d->ed.line_end(l) - d->ed.buf.line_start(l)) + "\n";
+        return out;
+    }
     return pending ? "asking" : "no ISA";
 }
 
@@ -676,30 +680,30 @@ namespace blit {
 // "Show a Triton kernel's GPU code…": the kernels in Triton's cache,
 // newest first; the one chosen in an ISA tab beside the Python it was
 // written in (its .amdgcn's lines tied to the Python's by their .loc).
-void App::triton_pick() {
+void AsmFeature::triton_pick() {
     const std::string cache = triton_cache_dir();
     std::vector<TritonKernel> ks = triton_kernels(cache);
-    if (ks.empty()) return notify("No Triton kernels in " + cache + ": Triton compiles a kernel on its first call, so run the program once", 1);
+    if (ks.empty()) return core_.notify("No Triton kernels in " + cache + ": Triton compiles a kernel on its first call, so run the program once", 1);
     std::vector<std::string> items;
     for (const TritonKernel& k : ks) items.push_back(triton_label(k));
-    find_choose_item("Triton kernels (" + cache + ")", items, [this, ks = std::move(ks)](int i) {
+    core_.choose("Triton kernels (" + cache + ")", items, [this, ks = std::move(ks)](int i) {
         if (i >= 0 && static_cast<size_t>(i) < ks.size()) triton_open(ks[static_cast<size_t>(i)]);
     });
 }
 
-void App::triton_open(const TritonKernel& k) {
-    if (k.assembly.empty()) return notify("Triton kept no assembly for " + k.name, 1);
-    if (!k.assembly.ends_with(".amdgcn")) return notify(k.name + " is for an NVIDIA GPU (its PTX): blit's ISA tab reads AMD's", 1);
+void AsmFeature::triton_open(const TritonKernel& k) {
+    if (k.assembly.empty()) return core_.notify("Triton kept no assembly for " + k.name, 1);
+    if (!k.assembly.ends_with(".amdgcn")) return core_.notify(k.name + " is for an NVIDIA GPU (its PTX): blit's ISA tab reads AMD's", 1);
     u64 source = 0;
-    if (!k.source.empty() && fs_kind(k.source) == 1 && open_path(k.source.c_str())) {
-        source = pane_->doc ? pane_->doc->id : 0;
-        if (k.line) show_place(k.line - 1, 0);
+    if (!k.source.empty() && fs_kind(k.source) == 1 && core_.open_file(k.source.c_str())) {
+        source = core_.front_doc() ? core_.front_doc()->id : 0;
+        if (k.line) core_.place_shown(k.line - 1, 0);
     }
-    Pane* const editing = pane_;
-    Pane* into = source ? split_pane(editing, kEdgeRight) : nullptr;
+    Pane* const editing = core_.keys_split();
+    Pane* into = source ? core_.split_beside(editing) : nullptr;
     if (!into) into = editing;
-    pane_ = into;
-    Doc* d = add_doc(pane_->tab + 1);
+    core_.split_lend(into);
+    Doc* d = core_.new_doc();
     d->title = "ISA: " + k.name + (k.arch.empty() ? std::string() : " (" + k.arch + ")");
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
@@ -708,9 +712,8 @@ void App::triton_open(const TritonKernel& k) {
     d->asmv->listing = k.assembly;
     d->asmv->gpu = true;
     d->asmv->arch = k.arch;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == d) tab_show(i);
-    focus_pane(editing);
+    core_.show_doc(d->id);
+    core_.keys_back(editing);
     asm_ask(*d);
 }
 

@@ -7,6 +7,8 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
 #include "lsp.hpp"
 #include "textbox.hpp"
 
@@ -24,7 +26,7 @@ bool App::wrap_wanted(const Pane& p, const Doc* doc) const {
     const Doc& d = *doc;
     if (d.drawn_over() || d.marks || d.loading || d.ed.buf.size() > kLargest) return false;
     if (d.wrap_choice >= 0) return d.wrap_choice == 1;
-    if (debug_console_doc(d)) return true;  // (the debug console: a long value, an error, read whole)
+    if (debug().console_doc(d)) return true;  // (the debug console: a long value, an error, read whole)
     if (cfg_.soft_wrap) return true;
     if (cfg_.soft_wrap_languages.empty()) return false;
     std::string lang;
@@ -67,7 +69,7 @@ void App::wrap_sync(Pane& p) {
         std::vector<Wrap::Hint> h;
         if (hints) {
             h.reserve(hints->size());
-            for (const InlayHint& x : *hints) h.push_back({x.off, std::max<u32>(1, width_of(hint_text(x)))});
+            for (const InlayHint& x : *hints) h.push_back({x.off, std::max<u32>(1, width_of(lsp().hint_text(x)))});
         }
         // A server answers for the lines near the view only, so its new
         // hints give rows to some lines and take them from others above

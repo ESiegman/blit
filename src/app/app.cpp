@@ -1,8 +1,38 @@
 #include <SDL3/SDL.h>
 
 #include "builds.hpp"
+#include "appstudio.hpp"
+#include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
+#include "appterm.hpp"
+#include "appdebug.hpp"
+#include "applsp.hpp"
+#include "appdesktop.hpp"
+#include "appleader.hpp"
+#include "appimage.hpp"
+#include "appmarkdown.hpp"
+#include "appgit.hpp"
+#include "json.hpp"
+#include "applua.hpp"
+#include "appemb.hpp"
+#include "apprtt.hpp"
+#include "appflash.hpp"
+#include "appfirmware.hpp"
+#include "appserial.hpp"
+#include "appremote.hpp"
+#include "appshare.hpp"
+#include "appdiag.hpp"
+#include "notify.hpp"
+#include "appdocs.hpp"
+#include "apphistory.hpp"
+#include "appdired.hpp"
+#include "appprofile.hpp"
+#include "appasm.hpp"
+#include "apptable.hpp"
+#include "apppdf.hpp"
 #include "apptest.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
@@ -18,6 +48,7 @@
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
+#include "appinstance.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
@@ -58,7 +89,9 @@
 #include "appstack.hpp"
 #include "debugger.hpp"
 #include "process.hpp"
+#include "engine.hpp"
 #include "gitpanel.hpp"
+#include "git.hpp"
 #include "grammars.hpp"
 #include "loginpath.hpp"
 #include "lfs.hpp"
@@ -78,6 +111,7 @@
 #include "datafile.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
+#include "watch.hpp"
 #include "wavetabs.hpp"
 
 #include <algorithm>
@@ -97,6 +131,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
 #include "wake.hpp"
@@ -303,7 +338,7 @@ int App::run(const Options& opt) {
     watch_quit_signals();
     loop();
     clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
-    instance_stop();  // (those waiting on their tabs are told)
+    instances().stop();  // (those waiting on their tabs are told)
     session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
@@ -356,9 +391,9 @@ bool App::init(std::string* err) {
     std::string file_err;
     bool file_ok = true;
     std::jthread loader;
-    remote_start();  // (a file on another machine is opened once the window is up)
-    prof_start();
-    debug_create();
+    remote().start();  // (a file on another machine is opened once the window is up)
+    profiling().prof_start();
+    debug().create();
     build_create();
     testing().create();
     commands_create();
@@ -528,13 +563,13 @@ bool App::init(std::string* err) {
     }
     pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * text_cw();
     if (opt_.select_all) pane_->doc->ed.select_all();
-    if (pane_->doc->nb) md_open();  // (a notebook: drawn beside its script)
+    if (pane_->doc->nb) markdown().open();  // (a notebook: drawn beside its script)
     if (win_) {
         SDL_StartTextInput(win_);
         SDL_AddEventWatch(event_watch, this);
     }
     desktop_sync();
-    desktop_probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
+    desktop().probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
@@ -555,8 +590,8 @@ bool App::init(std::string* err) {
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
-    instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instance_start();  // (files from a later `blit` come here)
+    instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
+    instances().start();  // (files from a later `blit` come here)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
@@ -639,7 +674,7 @@ void App::pick_theme() {
         for (const std::unique_ptr<AppWindow>& w : windows_)
             if (w->font) w->font->set_gamma(text_gamma_);
     }
-    script_theme_seen();
+    plugins().script_theme_seen();
     guide_inks_ = static_cast<u32>(std::min<size_t>(tc.guides.size(), kInkGuides));
     // The documents on show (the one in front in each split) share the
     // palette: each colour any of them uses gets one ink.
@@ -923,7 +958,7 @@ void App::apply_config(Config next) {
     trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) own_crashes().start();
     if (python_changed) python().pin();  // (every folder's Python looked for again)
-    remote_settings();  // (the next connection's hello says the times)
+    remote().settings();  // (the next connection's hello says the times)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
     vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
     for (size_t at = 0; at <= cfg_.clipboard.size();) {
@@ -942,8 +977,8 @@ void App::apply_config(Config next) {
             start_syntax(0);
         });
     if (lsp_changed) {
-        stop_lsp();
-        lsp_forgive();
+        lsp().stop_lsp();
+        lsp().lsp_forgive();
         lsp_pending_ = true;
     }
     if (grammars_changed) {
@@ -1028,6 +1063,59 @@ bool npy_as_table(const std::string& full) {
 
 }  // namespace
 
+// A file at a line (and column), or a folder to work in. False when it could
+// not be opened.
+bool App::open_place(const OpenAsk& f) {
+    if (f.path.empty()) return false;
+    if (!is_remote(f.path)) {
+        if (struct stat st; ::stat(f.path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            if (!project_open(full_path(f.path)) && !panel_px()) panel_toggle();  // (the folder, shown)
+            dirty_ = true;
+            return true;
+        }
+    }
+    if (!open_path(f.path.c_str())) return false;
+    if (f.line > 0) show_place(f.line - 1, f.col > 0 ? f.col - 1 : 0);
+    return true;
+}
+
+// A file from another machine is in its tab: what opening a file starts.
+void App::remote_opened(Pane& p, Doc& d, bool fresh) {
+    d.loading = d.read_only = false;
+    Pane* const focused = pane_;
+    Doc* const front = p.doc;
+    pane_ = &p;
+    p.doc = &d;
+    if (d.goto_line != ~0ull) {  // a line it was opened to go to (a search's)
+        Editor& ed = d.ed;
+        const u64 line = std::min<u64>(d.goto_line, ed.buf.line_count() - 1), start = ed.buf.line_start(line);
+        // (A language server's column may count UTF-16 units: a byte for each would fall short past
+        // letters outside ASCII, even inside one.)
+        ed.move_to(d.goto_utf16 ? Lsp::offset_at(ed.buf, static_cast<u32>(line), d.goto_col, true) : std::min(start + d.goto_col, ed.line_end(line)), false);
+        d.goto_line = ~0ull;
+        d.goto_utf16 = false;
+        if (&d == front) {
+            if (pane_ == focused) vim_mouse();
+            const double ch = text_ch();
+            p.target_y = std::clamp(static_cast<double>(line) * ch - (view_h() - ch) / 2, 0.0, std::max(max_scroll_y(), 0.0));
+        } else {
+            d.scroll_y = std::max(0.0, static_cast<double>(line) * text_ch() - view_h() / 2);
+        }
+    }
+    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(text_ch()));
+    p.doc = front;
+    pane_ = focused;
+    p.cache_rev = ~0ull;
+    if (&d == pane_->doc) {
+        lsp_pending_ = true;
+        grammars_pending_ = true;
+    }
+    if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
+    if (script_) script_opened(d.id, fresh);
+    if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
+    snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
+}
+
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
 // a PDF or the like is gone to where it is instead); else in a new tab next
@@ -1037,7 +1125,7 @@ bool npy_as_table(const std::string& full) {
 // said so (another machine's, when its answer comes), and no tab is left.
 bool App::open_path(const char* p, bool must_exist) {
     const std::string full = full_path(p);
-    remote_unreached_drop(full);
+    remote().unreached_drop(full);
     Pane* where = nullptr;
     size_t have = 0;
     if (!text_open_ && find_open(full, &where, &have)) {
@@ -1060,19 +1148,19 @@ bool App::open_path(const char* p, bool must_exist) {
     LfsPointer lfs;
     const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
     if (!pointer) {
-    if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
-    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
-    if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
-    if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
-    if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
+    if (!text_open_ && TableTabs::is_data_path(full)) return tables().open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
+    if (ImageTabs::is_data_path(full)) return images().open(full, true);  // a picture read as data: the inspector (inspect.hpp)
+    if (ImageTabs::is_picture_path(full)) return images().open(full);   // a picture: in a tab of its own (appimage.cpp)
+    if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
-    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
-    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
-    if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
-    if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
+    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
+    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
+    if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
+    if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
-    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
     if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
@@ -1114,7 +1202,7 @@ bool App::open_path(const char* p, bool must_exist) {
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
     size_t at = pane_->tab + 1;
     if (reuse) {
-        stop_lsp();
+        lsp().stop_lsp();
         forget_doc(pane_->doc);  // (before it goes: nothing may still point at it)
         at = pane_->tab;
         pane_->docs[pane_->tab] = std::move(fresh);
@@ -1142,9 +1230,9 @@ bool App::open_path(const char* p, bool must_exist) {
     pick_theme();
     dirty_ = true;
     if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
-    if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
+    if (remote) this->remote().load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
-    if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
+    if (pane_->doc->nb && !restoring_) markdown().open();  // (a notebook: drawn beside its script)
     hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
@@ -1187,7 +1275,7 @@ void App::open_config() {
 }
 
 void App::open_setting(const std::string& key) {
-    remember_place();  // (Ctrl-O comes back from it)
+    lsp().remember_place();  // (Ctrl-O comes back from it)
     open_config();
     Editor& ed = pane_->doc->ed;
     if (pane_->doc->loading || full_path(ed.path) != full_path(init_path_)) return;
@@ -1248,8 +1336,8 @@ void App::open_setting(const std::string& key) {
 }
 
 bool App::save() {
-    if (share_save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
-    if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (sharing().save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
+    if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
@@ -1303,15 +1391,15 @@ bool App::save() {
         focus_pane(where);
         tab_show(at);
     }
-    lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
+    lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
-        history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
-        history_saved(*pane_->doc);
-        remote_save(*pane_->doc, over);
+        history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
+        history().saved(*pane_->doc);
+        remote().save(*pane_->doc, over);
         return true;
     }
-    history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
+    history().before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
     std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
@@ -1323,13 +1411,13 @@ bool App::save() {
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
-        if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+        if (!desktop().save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_->attached()) {
         lsp_->did_save();
     } else {
         lsp_pending_ = true;  // a new file has a name now: a server can have it
     }
-    if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
+    if (saved) lsp().lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
         pane_->doc->disk_moved = pane_->doc->gone = false;
@@ -1341,13 +1429,13 @@ bool App::save() {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
-        asm_saved(path);     // (its assembly made again)
+        assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
-        lens_saved();        // (and what refers to what counted again)
+        lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
-        tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
-        history_saved(*pane_->doc);  // (a version kept in its local history)
+        history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
     }
@@ -1360,7 +1448,7 @@ bool App::save() {
 void App::save_as() {
     const Doc& d = *pane_->doc;
     if (d.read_only || d.drawn_over()) return;  // (no text of its own to write)
-    if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
+    if (!is_remote(d.ed.path) && desktop().native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
     save_as_box();
 }
 
@@ -1432,6 +1520,89 @@ void App::save_docs(const std::vector<u64>& wanted) {
     }
 }
 
+// Quitting: programs the agents there keep working (a build, a profiling
+// run, a cell, a program in front of a terminal's shell) are kept running
+// or ended, as asked. (Those not working end anyway, and an agent with
+// nothing working ends with blit.)
+bool App::remote_quit_jobs() {
+    std::vector<std::pair<std::string, int>> jobs;
+    int total = 0;
+    for (const std::shared_ptr<Remote>& r : Remote::all())
+        if (const int n = r->working(); n > 0) jobs.emplace_back(r->host(), n), total += n;
+    remote().keep_working(false);
+    if (!total) return true;
+    std::string what;
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        const auto& [host, n] = jobs[i];
+        what += i == 0 ? "" : i + 1 == jobs.size() ? " and " : ", ";
+        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + host : std::to_string(n) + " on " + host;
+    }
+    what += total == 1 ? ": keep it running, or end it?" : ": keep them running, or end them?";
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Keep Running"},
+        {0, 2, total == 1 ? "End It" : "End Them"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+    };
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_WARNING;
+    box.window = win_;
+    box.title = "blit";
+    box.message = what.c_str();
+    box.numbuttons = 3;
+    box.buttons = buttons;
+    int hit = 0;
+#if BLIT_DEV
+    if (!win_) hit = answer_keep_ ? 1 : 2, asked_ = what;  // scripted runs have nobody to ask (the tests read what was asked)
+    else
+#endif
+    SDL_ShowMessageBox(&box, &hit);
+    if (hit == 0) return false;
+    remote().keep_working(hit == 1);
+    return true;
+}
+
+bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired"); }
+
+void App::copy_thread(std::function<void(std::stop_token)> work) {
+    std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
+    auto ended = std::make_shared<std::atomic<bool>>(false);
+    copy_threads_.push_back({ended, std::jthread([ended, work = std::move(work)](std::stop_token stop) {
+                                 work(stop);
+                                 ended->store(true);
+                             })});
+}
+
+void App::copy_threads_end() {
+    for (CopyThread& c : copy_threads_) c.thread.request_stop();
+    copy_threads_.clear();  // (each joined: a copy stops between its parts, a folder's listing as it ends)
+}
+
+void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
+    if (host.empty()) return script_run(std::move(argv), std::move(cwd), std::move(done));
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {  // (in a folder not trusted: git.hpp)
+        const std::vector<std::string> guard = git_guard("git", remote_prefix(host) + cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = std::move(argv);
+    spec.cwd = std::move(cwd);
+    auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+    auto self = std::make_shared<std::shared_ptr<Engine>>();
+    *self = Engine::run(
+        std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+        [this, out, err, done = std::move(done), self](const EngineExit& x) {
+            const int code = x.started ? x.code : -1;
+            if (code < 0 && !x.error.empty()) err->append(x.error);
+            main_.post([this, code, out, err, done, self] {
+                std::erase(host_runs_, *self);
+                self->reset();  // (it held itself, through this)
+                done(code, *out, *err);
+            });
+        });
+    host_runs_.push_back(*self);
+}
+
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
@@ -1440,17 +1611,17 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch().kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
     // Programs still running in terminals end with blit: the question counts them.
-    const size_t busy = term_busy_count();
+    const size_t busy = terms().busy_count();
     const std::string running = busy == 1 ? "1 program is still running in a terminal."
                                           : std::to_string(busy) + " programs are still running in terminals.";
     if (!unsaved) {
         if (busy && !confirm(running + (busy == 1 ? " Quit and end it?" : " Quit and end them?"), "Quit")) return;
-        if (remote_hold_quit(true)) return;
+        if (remote().hold_quit(true)) return;
         running_ = false;
         return;
     }
@@ -1493,7 +1664,7 @@ void App::request_quit() {
 #endif
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 2) {
-        if (remote_hold_quit(false)) return;  // (saves already under way are still waited for)
+        if (remote().hold_quit(false)) return;  // (saves already under way are still waited for)
         quit_discard_ = true;  // (no snapshot of what was not saved)
         running_ = false;
     } else if (hit == 1) {
@@ -1516,7 +1687,7 @@ void App::request_quit() {
                     quit_after_ask_ = true;
                     continue;
                 }
-                if (pane_->doc->ed.modified() && !remote_saving(pane_->doc->id)) {  // it would not save: stay
+                if (pane_->doc->ed.modified() && !remote().saving(pane_->doc->id)) {  // it would not save: stay
                     quit_after_ask_ = false;
                     return;
                 }
@@ -1524,14 +1695,14 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;
                 save();
                 return;
             }
-        if (remote_hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
+        if (remote().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
         running_ = false;
     }
 }
@@ -2029,7 +2200,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // window's side panel, toolbar, strips and status bar; and what
     // follows the cursor, only where the keyboard is.)
     const bool first = chrome_here(), keys = !keys_;
-    studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
+    studio().studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
     if (first) {
         lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
         events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
@@ -2039,7 +2210,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
-    ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
+    desktop().ime_cursor(-1, -1, 0);  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
@@ -2062,69 +2233,69 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
     splits_layout(w, h, fd);
     if (first) start_layout(fd);
-    prof_layout(fd);  // (a profile's tab, over its pane's text area)
-    trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
+    profiling().prof_layout(fd);  // (a profile's tab, over its pane's text area)
+    profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
-    md_layout(fd);    // (and a Markdown preview's)
-    image_layout(fd);  // (and an image file's)
-    pdf_layout(fd);    // (and a PDF's)
-    table_layout(fd);  // (and a table's)
+    markdown().layout(fd);    // (and a Markdown preview's)
+    images().layout(fd);  // (and an image file's)
+    pdfs().layout(fd);    // (and a PDF's)
+    tables().layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
-    if (keys) ime_layout(fd);      // (what an input method is composing, at the cursor)
+    if (keys) desktop().ime_layout(fd);      // (what an input method is composing, at the cursor)
     if (first) {
         build_layout(w, fd);  // the Run button, over the top right tab bar's end
-        vim_layout(w, h, fd);
+        modal().layout(w, h, fd);
         panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
         lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
         right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
-        serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
+        serial_mon().dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
         status_layout(w, h, fd);
-        studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
+        studio().studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     }
-    if (keys) lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
+    if (keys) lsp().lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
-    git_note(fd);
-    vim_marks(fd);
+    git().note(fd);
+    modal().marks(fd);
     caret_marks(fd);  // the other carets, and what each has selected
-    share_marks(fd);  // the others in a shared session: their cursors, selections and names
-    snippet_marks(fd);  // a snippet's stops still to come
-    asm_marks(fd);      // the lines of a file and of its assembly that go together
+    sharing().marks(fd);  // the others in a shared session: their cursors, selections and names
+    snippets().marks(fd);  // a snippet's stops still to come
+    assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
-    cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
+    embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_boxes().marks(fd);     // a Python function's values as its example ran
-    lens_marks(fd);     // how many references each definition on show has
+    lsp().lens_marks(fd);     // how many references each definition on show has
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
-        history_tick();     // (typed in for a while: a version of it kept)
+        history().tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
     }
     spelling().marks(fd);    // words not known, underlined
     if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
-    prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
-    isa_marks(fd);   // GPU kernels' registers and memory after their definitions
+    profiling().prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
+    assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
         hdl().schematic_wave_follow();
         plots().size();  // (the size a figure is drawn at: the Plots tab's)
     }
-    debug_marks(fd);  // and where the program being debugged has stopped
+    debug().marks(fd);  // and where the program being debugged has stopped
     if (keys) {
-        context_layout(w, h, fd);
-        leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
+        plugins().context_layout(w, h, fd);
+        leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
         if (find_open_) find_layout(w, h, fd);
     }
     splits_carry_layout(w, h, fd);
-    if (first) studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
-    studio_end(w, h, fd);
+    if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
+    studio().studio_end(w, h, fd);
     if (first) fx_end_layout();
 }
 
@@ -2200,7 +2371,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.highlights = p.doc->marks.get();
         g.style_bits = p.doc->style_bits;
     }
-    if (frames_ > 1) git_want(*p.doc);  // (not before the first frame is out)
+    if (frames_ > 1) git().want(*p.doc);  // (not before the first frame is out)
     if (cfg_.indent_guides && guide_inks_ && !p.doc->marks) {  // (not in a diff: its first column is +, - or a space)
         g.guide_step = indent_step();
         g.guide_inks = guide_inks_;
@@ -2238,7 +2409,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         const double left = static_cast<double>(p.text_x + pad_x_ - sx), top = static_cast<double>(p.text_y - sy);
         const double cx = left + at[0], cy = top + at[1];
         if (cy > p.text_y - ch && cy < p.y1 && cx >= p.text_x && cx < p.x1) {
-            ime_px_[0] = static_cast<int>(left + x), ime_px_[1] = static_cast<int>(top + y), ime_px_[2] = static_cast<int>(ch);  // (where it belongs, not where it has got to)
+            desktop().ime_cursor(static_cast<int>(left + x), static_cast<int>(top + y), static_cast<int>(ch));  // (where it belongs, not where it has got to)
             v.cursor_block = on_char && !under;
             v.cursor[0] = static_cast<float>(cx);
             v.cursor[1] = static_cast<float>(cy);
@@ -2285,7 +2456,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     tabs_layout(px_w_, px_h_, fd, focused);
     crumbs_layout(fd, focused);
     sticky_layout(fd, v);
-    if (p.doc->ui_face) ui_view_layout(fd, v);
+    if (p.doc->ui_face) studio().ui_view_layout(fd, v);
     ruler_layout(v);
 }
 
@@ -2355,7 +2526,7 @@ void App::device_recover() {
     device_box_said_ = false;
     frames_failed_ = 0;
     window_lost_ = false;
-    picture_sync();  // (the pictures made again on the new device: PictureStore::sync)
+    images().sync();  // (the pictures made again on the new device: PictureStore::sync)
     std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_->driver());
     notify(std::string("The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again") +
                (gpu_->software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
@@ -2391,7 +2562,7 @@ Renderer::Result App::frame(FrameStats* st) {
 
     for_each_pane([this] { sync_syntax(); });
     desktop_sync();
-    sync_lsp();
+    lsp().sync_lsp();
     matlab().tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
@@ -2410,7 +2581,7 @@ Renderer::Result App::frame(FrameStats* st) {
         r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
     }
     if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
-    if (r == Renderer::kDrawn) picture_drawn();
+    if (r == Renderer::kDrawn) images().drawn();
     if (r == Renderer::kLost || window_lost_) {
         device_recover();
     } else if (r == Renderer::kFailed) {
@@ -2435,14 +2606,14 @@ Renderer::Result App::frame(FrameStats* st) {
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
     if (lsp_pending_) {  // and so may a language server
         lsp_pending_ = false;
-        start_lsp();
+        lsp().start_lsp();
     }
     if (grammars_pending_) {
         grammars_pending_ = false;
         want_grammars();
     }
     undo_later_take();  // (and the undo histories a session's tabs came back without)
-    git_follow();  // and git, about the file in front
+    git().follow();  // and git, about the file in front
     builds().build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
@@ -2521,11 +2692,11 @@ void App::handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_SYSTEM_THEME_CHANGED:
             pick_theme();
-            desktop_probe();
+            desktop().probe();
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             front_ = true;
-            desktop_probe();  // (its reduced motion, changed while blit was behind)
+            desktop().probe();  // (its reduced motion, changed while blit was behind)
             Remote::nudge();  // (a connection being made again by itself: tried now, the network may be back)
             panel_refresh();  // files that came or went
             find_stale();
@@ -2538,7 +2709,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
             behind_due_ns_ = now_ns() + 2'000'000'000ull;  // (and open files changed meanwhile read again: reload_behind)
-            ime_text_.clear();
+            desktop().ime_clear();
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
@@ -2548,30 +2719,30 @@ void App::handle_event(const SDL_Event& e) {
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_EDITING:
-            ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
+            desktop().ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_INPUT:
-            ime_text_.clear();  // (what was composed, committed)
+            desktop().ime_clear();  // (what was composed, committed)
             typed_text(e.text.text);  // the finder box, the side panel, a mapping, or the text (applua.cpp)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             on_wheel(e.wheel);
             break;
         case SDL_EVENT_PINCH_UPDATE:
-            if (!image_pinch(e.pinch.scale) && !pdf_pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
+            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (e.button.button == SDL_BUTTON_LEFT) text_press_ = false;
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
-            if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
-            if (leader_mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
+            if (plugins().context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
+            if (leader().mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
-                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
+                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (applua.cpp)
                 if (toast_mouse_down(e.button)) break;  // a message's button (Install), its close button (appinstall.cpp)
                 if (status_mouse_down(e.button)) break;
-                if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
+                if (studio().studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
                 if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
                     jump_if_moved(from);
                     break;
@@ -2579,12 +2750,12 @@ void App::handle_event(const SDL_Event& e) {
                 if (start_mouse_down(e.button)) break;
                 if (build_mouse_down(e.button)) break;  // the Run button
             }
-            if (prof_mouse_down(e.button)) break;  // a profile's tab
-            if (trace_mouse_down(e.button)) break;  // a trace's
-            if (md_mouse_down(e.button)) break;    // a Markdown preview
-            if (image_mouse_down(e.button)) break;  // an image file's tab
-            if (pdf_mouse_down(e.button)) break;    // a PDF's
-            if (table_mouse_down(e.button)) break;  // a table's
+            if (profiling().prof_mouse_down(e.button)) break;  // a profile's tab
+            if (profiling().trace_mouse_down(e.button)) break;  // a trace's
+            if (markdown().mouse_down(e.button)) break;    // a Markdown preview
+            if (images().mouse_down(e.button)) break;  // an image file's tab
+            if (pdfs().mouse_down(e.button)) break;    // a PDF's
+            if (tables().mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
             if (term_mouse_down(e.button)) break;  // a terminal's
             if (splits_mouse_down(e.button)) break;  // a divider
@@ -2599,12 +2770,12 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             splits_mouse_up(e.button);  // lets go of whatever was being carried
-            prof_mouse_up();  // a stretch of a profile's timeline
+            profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
             tabs_mouse_up();
             term_mouse_up();
-            image_mouse_up();
-            pdf_mouse_up();
+            images().mouse_up();
+            pdfs().mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
@@ -2621,23 +2792,23 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.motion.x;
             mouse_y_ = e.motion.y;
             if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
-            if (context_mouse_motion(e.motion)) break;
-            if (leader_mouse_motion(e.motion)) break;
+            if (plugins().context_mouse_motion(e.motion)) break;
+            if (leader().mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
-            if (image_mouse_motion(e.motion) || pdf_mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
+            if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
-            table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
+            if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
-            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio_mouse_motion(e.motion)) break;
+            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || (chrome_here() && (panel_mouse_motion(e.motion) || start_mouse_motion(e.motion))) ||
-                 prof_mouse_motion(e.motion)))
+                 profiling().prof_mouse_motion(e.motion)))
                 break;
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
-            if (e.drop.data && remote_drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
+            if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -2652,7 +2823,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLsp)) {  // the language server has sent something
-                sync_lsp();
+                lsp().sync_lsp();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCpp)) {  // a C or C++ tool's results read on a worker
@@ -2664,7 +2835,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLspFiles)) {  // files the servers watch changed
-                lsp_files_done();
+                lsp().lsp_files_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPlots)) {  // a figure shown by a Python process
@@ -2681,13 +2852,13 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
-                vim_shell_done();
+                modal().shell_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
                 packs().done();
-                man_done();
+                docs().man_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
@@ -2745,12 +2916,12 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
-                compute_compare_done();
+                tables().compute_compare_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
-                sudo_done();
-                dialogs_done();
+                desktop().sudo_done();
+                desktop().dialogs_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
@@ -2774,7 +2945,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGit)) {  // git has finished something
-                sync_git();
+                git().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWidest)) {  // a file's widest line has been found
@@ -2786,16 +2957,16 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRemote)) {  // a connection to another machine, or a file from one, has news
-                remote_sync();
+                remote().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProfile)) {  // a recording of a program has news (or has run a while longer)
-                prof_sync();
+                profiling().prof_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTerm)) {  // a terminal's program has written something, or ended
                 term_sync();
-                share_tick();  // (a terminal shown to a shared session's guests: sent again)
+                sharing().tick();  // (a terminal shown to a shared session's guests: sent again)
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDebug)) {  // the debugger has said something
@@ -2823,7 +2994,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kAsm)) {  // a file's assembly has been read
-                asm_take();
+                assembly().asm_take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
@@ -2831,15 +3002,15 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read
-                picture_sync();
+                images().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPdf)) {  // a PDF has been read, or a page of one drawn
-                pdf_sync();
+                pdfs().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTable)) {  // a table has been read, or its rows ordered, found in or counted
-                table_sync();
+                tables().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWave)) {  // a dump has been read further, a tile of its waves painted, or its view read
@@ -2871,11 +3042,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
-                instance_take();
+                instances().take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kMarkdown)) {  // a Markdown preview has been drawn
-                md_sync();
+                markdown().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
@@ -2891,7 +3062,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
-                flash_sync();
+                flashing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
@@ -2899,11 +3070,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
-                serial_sync();
+                serial_mon().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kShare)) {  // a shared session has news (appshare.cpp)
-                share_sync();
+                sharing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kForward)) {  // a port on another machine reached here has something to say (appforward.cpp)
@@ -2911,11 +3082,11 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
-                rtt_sync();
+                rtt().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFirmware)) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
-                firmware_sync();
+                firmware().sync();
                 break;
             }
             break;
@@ -2927,8 +3098,8 @@ void App::handle_event(const SDL_Event& e) {
 
 // Typed text into the document: Vim's, or typed as it is.
 void App::on_text(const char* text) {
-    if (term_text(text)) return;  // (to a terminal in front)
-    if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
+    if (terms().text(text)) return;  // (to a terminal in front)
+    if (pdfs().text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     if (matlab().console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
@@ -2940,10 +3111,10 @@ void App::on_text(const char* text) {
             const u64 line = ed.buf.line_of(ed.sel_min());
             if (pair_text(text)) {  // ("{}" under a bare if, as without Vim: out to it; a closer stepped over: as the cursor moving on, the signature asked again)
                 if (closer && ed.buf.size() != size) closer_out(line);
-                return lsp_after_key(SDLK_RIGHT);
+                return lsp().lsp_after_key(SDLK_RIGHT);
             }
         }
-        vim_text(text);
+        modal().text(text);
         pairs_follow(cursor, size, rev);
         return;
     }
@@ -2958,7 +3129,7 @@ void App::on_text(const char* text) {
             if (closer) closer_out(ed.buf.line_of(at));
         });
         scroll_to_cursor();
-        lsp_typed(text);
+        lsp().lsp_typed(text);
         return;
     }
     const bool closer = closer_coming(text);
@@ -2968,7 +3139,7 @@ void App::on_text(const char* text) {
             if (ed.buf.size() != size) closer_out(line);  // ("{}" under a bare if: the brace goes out to it)
             pane_->doc->ed.end_group();
         }
-        return lsp_after_key(SDLK_RIGHT);
+        return lsp().lsp_after_key(SDLK_RIGHT);
     }
     const u64 at = ed.sel_min();
     pane_->doc->ed.insert(text);
@@ -2978,24 +3149,24 @@ void App::on_text(const char* text) {
     }
     pairs_follow(cursor, size, rev);
     scroll_to_cursor();
-    lsp_typed(text);
+    lsp().lsp_typed(text);
 }
 
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
-    term_drop_text_ = false;  // (only the text a key itself brings is dropped)
-    context_text_ = false;
-    if (context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
-    if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
+    terms().keep_text();  // (only the text a key itself brings is dropped)
+    plugins().context_text_clear();
+    if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
+    if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
-    if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
+    if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
-        if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
-        if (trace_key(k)) return;  // a trace's (apptrace.cpp)
-        if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
+        if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
+        if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
+        if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
@@ -3007,7 +3178,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
-        if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
+        if (tables().sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
@@ -3016,18 +3187,18 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (machine().key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
-        if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
-        if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
+        if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
+        if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
-        if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
+        if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
-        if (image_key(k)) return;  // an image file's (appimage.cpp)
-        if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
-        if (table_key(k)) return;  // a table's (apptable.cpp)
+        if (images().key(k)) return;  // an image file's (appimage.cpp)
+        if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
+        if (tables().key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
-            term_drop_text_ = true;
+            terms().drop_text();
             return;
         }
         // Ctrl+Shift+G, the Git tab, is not the terminal's either (appcommands.cpp).
@@ -3040,22 +3211,22 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
             dbg().debug_running() && command_key(k))
             return;
-        if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
-        if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
+        if (embedded().macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
+        if (terms().key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (dbg().debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (matlab().console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (dbg().debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (dbg().debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
-        if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
-        if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
+        if (debug().periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (debug().live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_view().key(k)) return;    // the sizes' tree (appsize.cpp)
         if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
-        if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
+        if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
@@ -3065,11 +3236,11 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && doc_comments().key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
-    if (vim_owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
-        vim_key(k);
+    if (modal().owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
+        modal().key(k);
         return;
     }
-    if (!find_open_ && lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
+    if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands added in appcommands.cpp
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
@@ -3092,7 +3263,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     }
     if (splits_key(k)) return; // a new split, or the keyboard to another one
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
-    if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
+    if (k.key == SDLK_ESCAPE && snippets().active()) snippets().end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
     if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_->placed() != ~0ull)) && (!cfg_.modal || (vim_->mode() == Vim::kNormal && !vim_->pending() && vim_->showcmd().empty()))) {
         if (cfg_.modal) vim_->end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
@@ -3102,17 +3273,17 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     }
     // With Vim, Esc is Vim's whatever else is open: it shuts the popups too.
     if (cfg_.modal && k.key == SDLK_ESCAPE) {
-        lsp_close(kPopAll);
-        if (vim_key(k)) return;
+        lsp().lsp_close(LspFeature::kPopAll);
+        if (modal().key(k)) return;
     }
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
-    if (lsp_key(k)) return;    // a popup, or a language-server command, took it
-    if (snippet_key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
+    if (lsp().lsp_key(k)) return;    // a popup, or a language-server command, took it
+    if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
-    if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
+    if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
+        if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || modal().complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where
@@ -3141,7 +3312,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (cmd && !typing && vim_->mode() != Vim::kCommand &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER))
             return;
-        if (vim_key(k)) return;
+        if (modal().key(k)) return;
         if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
             return;  // (a chord Vim did not take: not the plain editor's either)
@@ -3153,7 +3324,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (fixed && (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB)) return (void)vendor_refuse(*pane_->doc);
     if (cmd) {
         // Whatever these do, the popups were about the text as it was.
-        if (k.key == SDLK_V || k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y || k.key == SDLK_A) lsp_close(kPopAll);
+        if (k.key == SDLK_V || k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y || k.key == SDLK_A) lsp().lsp_close(LspFeature::kPopAll);
         switch (k.key) {
             case SDLK_A:
                 pane_->doc->ed.clear_carets();
@@ -3218,7 +3389,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (kMac && cmd && (k.key == SDLK_UP || k.key == SDLK_DOWN)) pane_->doc->ed.clear_carets();
     pane_->doc->ed.each_caret([&] { edit_key(k, page); });
     scroll_to_cursor();
-    lsp_after_key(k.key);
+    lsp().lsp_after_key(k.key);
 }
 
 // A key that moves or edits, at the caret (on_key runs it at each).
@@ -3295,12 +3466,12 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
     if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
     if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
-    if (prof_wheel(w)) return;   // or over a profile's tab
-    if (trace_wheel(w)) return;  // or a trace's
-    if (md_wheel(w)) return;     // or a Markdown preview
-    if (image_wheel(w)) return;  // or an image file's tab
-    if (pdf_wheel(w)) return;    // or a PDF's
-    if (table_wheel(w)) return;  // or a table's
+    if (profiling().prof_wheel(w)) return;   // or over a profile's tab
+    if (profiling().trace_wheel(w)) return;  // or a trace's
+    if (markdown().wheel(w)) return;     // or a Markdown preview
+    if (images().wheel(w)) return;  // or an image file's tab
+    if (pdfs().wheel(w)) return;    // or a PDF's
+    if (tables().wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (term_wheel(w)) return;   // or a terminal's
     Pane* const focused = pane_;
@@ -3312,7 +3483,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
 
 void App::wheel_pane(const SDL_MouseWheelEvent& w) {
     if (tabs_wheel(w)) return;   // over the tab bar
-    lsp_close(kPopHover);        // a hover popup belongs to where the mouse was
+    lsp().lsp_close(LspFeature::kPopHover);        // a hover popup belongs to where the mouse was
     if (w.x != 0) measure_widest();  // sideways: how far is there to go?
     // SDL reports whole notches for wheels and fractions for touchpads.
     // A fraction puts us in 1:1 pixel mode for a moment, so the odd whole
@@ -3353,10 +3524,10 @@ void App::drag_thumb(float y) {
 }
 
 void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
-    if (b.button == SDL_BUTTON_RIGHT && b.y * density_ >= pane_->text_y) return editor_context(b.x, b.y);  // its menu (appplugin.cpp)
+    if (b.button == SDL_BUTTON_RIGHT && b.y * density_ >= pane_->text_y) return plugins().editor_context(b.x, b.y);  // its menu (appplugin.cpp)
     if (b.button == SDL_BUTTON_MIDDLE && b.x * density_ >= pane_->text_x && b.y * density_ >= pane_->text_y && clip_primary_paste(offset_at_point(b.x, b.y))) return;  // (Linux: PRIMARY pasted there)
     if (b.button != SDL_BUTTON_LEFT) return;
-    if (lsp_click(b.x, b.y, SDL_GetModState() & kCmd)) return;
+    if (lsp().lsp_click(b.x, b.y, SDL_GetModState() & kCmd)) return;
     if (minimap_mouse(b.x, b.y, true)) return;  // the minimap: the view goes there (appminimap.cpp)
     // The strip along the right edge is the scroll bar.
     if (max_scroll_y() > 0 && b.x * density_ >= pane_->x1 - 12 * scale_) {
@@ -3400,8 +3571,8 @@ void App::on_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (!dragging_) {
         // Hover text is for the split the language server is in.
         const int px = static_cast<int>(m.x * density_), py = static_cast<int>(m.y * density_);
-        if (pane_at(px, py) == pane_ && py >= pane_->text_y) lsp_mouse(m.x, m.y);
-        else lsp_close(kPopHover);
+        if (pane_at(px, py) == pane_ && py >= pane_->text_y) lsp().lsp_mouse(m.x, m.y);
+        else lsp().lsp_close(LspFeature::kPopHover);
         return;
     }
     pane_->doc->ed.move_to(offset_at_point(m.x, m.y), true);
@@ -3452,14 +3623,14 @@ bool App::loop_once(int block_ms) {
         // (While frames follow one another, a cursor gliding, a box fading,
         // a spinner: the mouse's hover and the Inspector's question still
         // come when they are due, not once everything has stopped moving.)
-        lsp_tick();
+        lsp().lsp_tick();
         lab_tick();
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3468,11 +3639,11 @@ bool App::loop_once(int block_ms) {
             while (SDL_PollEvent(&e)) handle_timed(e);
         }
         device_tick();  // (no device: tried again; no image of the window had: a frame tried again)
-        lsp_tick();
-        git_tick();
+        lsp().lsp_tick();
+        git().tick();
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
-        if (term_guess_due_ns_ && now_ns() >= term_guess_due_ns_) term_guess_due_ns_ = 0, dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
+        if (terms().guesses_due(now_ns())) dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
         if (spelling().wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)
@@ -3485,18 +3656,18 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
-        if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
+        if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
-    emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough
-        slow_note("plugins' timers and events", now_ns() - t0);
+        diag().slow_note("plugins' timers and events", now_ns() - t0);
     }
-    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appdiag.cpp)
+    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();
         const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
@@ -3520,12 +3691,12 @@ bool App::loop_once(int block_ms) {
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
         frame();
-        slow_note("drawing a frame", now_ns() - t0);
+        diag().slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
         gpu_->release();
     }
-    if (!instance_waits_.empty()) instance_check_waits();
+    if (instances().waiting()) instances().check_waits();
     return happened;
 }
 
@@ -3571,30 +3742,30 @@ std::vector<std::string> App::busy_now() const {
     add(build_busy(), "build");
     add(grammars_->busy(), "grammars");
     add(build_first_busy(), "build first");
-    add(pictures_busy(), "pictures");
-    add(pdfs_busy(), "pdfs");
-    add(tables_busy(), "tables");
+    add(feature_busy("pictures"), "pictures");
+    add(feature_busy("pdfs"), "pdfs");
+    add(feature_busy("tables"), "tables");
     add(waves_busy(), "waves");
     add(feature_busy("simulations"), "simulations");
     add(feature_busy("fpga"), "fpga results");
     add(feature_busy("tcl"), "tcl");
-    add(md_busy(), "markdown");
+    add(feature_busy("markdown"), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");
-    add(remote_busy() || remote_listing_busy(), "remote");
-    add(!git_->idle() || git_due_ns_ != 0, "git");
+    add(remote_busy() || feature_busy("remote listing"), "remote");
+    add(!git_->idle() || feature_busy("git due"), "git");
     add(feature_busy("python"), "python");
     add(project_busy(), "project");
-    add(prof_busy(), "profile");
+    add(feature_busy("profile"), "profile");
     add(feature_busy("design there"), "design there");
-    add(man_busy(), "man page");
+    add(feature_busy("man page"), "man page");
     add(feature_busy("probes"), "probes");
-    add(flash_busy(), "flash");
-    add(firmware_busy(), "firmware");
-    add(serial_ports_busy(), "serial ports");
+    add(feature_busy("flash"), "flash");
+    add(feature_busy("firmware"), "firmware");
+    add(feature_busy("serial ports"), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(feature_busy("capture"), "capture");
-    add(sudo_busy(), "saving as root");
+    add(feature_busy("saving as root"), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");
@@ -3603,8 +3774,8 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("ble"), "ble");
-    add(debug_board_ending(), "board debugger");
-    add(vim_shell_busy(), "shell");
+    add(debug().board_ending(), "board debugger");
+    add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
@@ -3633,7 +3804,7 @@ void App::glyph_marks(FrameDesc& fd) {
         Doc* d = find_doc(v.grid.doc);
         if (!d || d->machine || d->drawn_over() || d->loading) continue;
         // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
-        for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
+        for (const Debugger::ProbeNote& n : debug().probe_notes(vi)) {
             if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;
             const i64 r0 = v.grid.row_of(n.line);
             if (r0 < 0) continue;
@@ -3786,6 +3957,276 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
         k = t;
     }
 
+}
+
+// ---------------------------------------------------------------- jobs, and the system's notifications of them
+
+void App::job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) {
+    if (front_ || cfg_.notify_job_seconds <= 0) return;
+    if (started_ns && static_cast<double>(now_ns() - started_ns) * 1e-9 < static_cast<double>(cfg_.notify_job_seconds)) return;
+    if (notify_missing().empty()) system_notify(title, body, doc);
+}
+
+// What is working in the background that can be stopped from here, and
+// the rest of what is working (busy_now's words), which cannot.
+std::vector<App::JobItem> App::jobs_list() {
+    std::vector<JobItem> out;
+    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
+    if (debug().made() && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
+    if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
+    if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
+    if (script_ && script_->jobs && script_->jobs->running() > 0)
+        out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
+                           if (script_ && script_->jobs) script_->jobs->stop_all();
+                       }});
+    for (const std::string& b : busy_now())
+        if (b != "build" && b != "profile") out.push_back({"Working: " + b, nullptr});
+    return out;
+}
+
+void App::jobs_cancel_choose() {
+    std::vector<JobItem> all = jobs_list();
+    std::erase_if(all, [](const JobItem& j) { return !j.cancel; });
+    if (all.empty()) return notify("Nothing in the background that can be stopped");
+    std::vector<std::string> names;
+    for (const JobItem& j : all) names.push_back("Stop: " + j.what);
+    find_choose_item("Stop a background job", names, [all](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
+    });
+}
+
+// ---------------------------------------------------------------- the slow operations, timed (the log is DiagFeature's)
+
+// An event taken in, timed: one that held the main thread past diag.slow_ms
+// goes in the log, by what it was.
+void App::handle_timed(const SDL_Event& e) {
+    const u64 t0 = now_ns();
+    handle(e);
+    const u64 took = now_ns() - t0;
+    if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
+    std::string what;
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN: what = "the key " + chord_text(e.key.key, e.key.mod); break;
+        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + std::string(e.text.text ? e.text.text : "") + "\""; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: what = "a click"; break;
+        case SDL_EVENT_MOUSE_WHEEL: what = "scrolling"; break;
+        case SDL_EVENT_MOUSE_MOTION: what = "the mouse moving"; break;
+        case SDL_EVENT_DROP_FILE: what = "a file dropped"; break;
+        default:
+            if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) what = "the window changing";
+            else if (e.type >= SDL_EVENT_USER) what = "a worker's news (wake " + std::to_string(e.user.code) + ")";
+            else what = "an event (" + std::to_string(e.type) + ")";
+            break;
+    }
+    diag().slow_note(what, took);
+}
+
+// ---------------------------------------------------------------- stdin's text, and scripts' asks (instance.hpp)
+
+// A new tab with the text in it, never saved: closing it asks, as an
+// untitled file's does.
+void App::text_new(const std::string& text) {
+    if (Pane* to = open_target(); to && to != pane_) focus_pane(to);
+    Doc* d = add_doc(pane_->tab + 1);
+    tab_show(pane_->tab + 1);
+    if (!text.empty()) {
+        d->ed.replace(0, 0, text);
+        d->ed.move_to(0, false);
+    }
+    pane_->target_y = pane_->scroll_y = 0;
+    dirty_ = true;
+}
+
+namespace {
+
+// A Lua value as JSON (tables to 8 deep: a list where it is one, else an
+// object of its string keys).
+void lua_json(lua_State* L, int i, json::Writer& w, int depth = 0) {
+    i = lua_absindex(L, i);
+    switch (lua_type(L, i)) {
+        case LUA_TBOOLEAN: w.value(static_cast<bool>(lua_toboolean(L, i))); return;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, i)) w.value(static_cast<i64>(lua_tointeger(L, i)));
+            else w.value(static_cast<double>(lua_tonumber(L, i)));
+            return;
+        case LUA_TSTRING: {
+            size_t n = 0;
+            const char* p = lua_tolstring(L, i, &n);
+            w.value(std::string_view(p, n));
+            return;
+        }
+        case LUA_TTABLE: {
+            if (depth > 8 || !lua_checkstack(L, 4)) {
+                w.null();
+                return;
+            }
+            const lua_Unsigned n = lua_rawlen(L, i);
+            if (n > 0) {
+                w.begin_array();
+                for (lua_Unsigned k = 1; k <= n; ++k) {
+                    lua_rawgeti(L, i, static_cast<lua_Integer>(k));
+                    lua_json(L, -1, w, depth + 1);
+                    lua_pop(L, 1);
+                }
+                w.end_array();
+                return;
+            }
+            w.begin_object();
+            lua_pushnil(L);
+            while (lua_next(L, i)) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    size_t kn = 0;
+                    const char* k = lua_tolstring(L, -2, &kn);
+                    w.key(std::string_view(k, kn));
+                    lua_json(L, -1, w, depth + 1);
+                }
+                lua_pop(L, 1);
+            }
+            w.end_object();
+            return;
+        }
+        default: w.null(); return;
+    }
+}
+
+}  // namespace
+
+// What blit is like now, for a script: the folder, the files open (each
+// split's), the one in front and its cursor, what is working.
+std::string App::remote_state_json() {
+    json::Writer w;
+    w.begin_object();
+    w.member("ok", true);
+    const std::string* root = panel_root();
+    w.member("folder", root ? *root : std::string());
+    w.key("files").begin_array();
+    for (size_t pi = 0; pi < panes_.size(); ++pi) {
+        const Pane& p = *panes_[pi];
+        for (size_t i = 0; i < p.docs.size(); ++i) {
+            const Doc& d = *p.docs[i];
+            w.begin_object();
+            w.member("path", d.ed.path);
+            if (!d.title.empty()) w.member("title", d.title);
+            w.member("split", static_cast<u64>(pi));
+            w.member("front", &p == pane_ && i == p.tab);
+            w.member("modified", d.ed.modified());
+            w.member("terminal", d.term != nullptr);
+            w.end_object();
+        }
+    }
+    w.end_array();
+    const Doc& d = *pane_->doc;
+    const u64 cur = std::min(d.ed.cursor(), d.ed.buf.size());
+    const u64 line = d.ed.buf.line_of(cur);
+    w.key("cursor").begin_object();
+    w.member("path", d.ed.path);
+    w.member("line", line + 1);
+    w.member("col", cur - d.ed.buf.line_start(line) + 1);
+    w.end_object();
+    w.key("busy").begin_array();
+    for (const std::string& b : busy_now()) w.value(b);
+    w.end_array();
+    w.key("jobs").begin_array();
+    for (const JobItem& j : jobs_list()) w.value(j.what);
+    w.end_array();
+    w.end_object();
+    return w.out;
+}
+
+// A script's ask through the instance socket (blit --remote-*), answered
+// as a line of JSON: {"ok": true, ...} or {"ok": false, "error": why}.
+std::string App::remote_answer(const InstanceAsk& ask) {
+    auto failed = [](const std::string& why) {
+        json::Writer w;
+        w.begin_object().member("ok", false).member("error", why).end_object();
+        return w.out;
+    };
+    if (!ask.query.empty()) {
+        if (ask.query == "state") return remote_state_json();
+        if (ask.query == "network") {
+            json::Writer w;
+            w.begin_object().member("ok", true).key("requests").begin_array();
+            for (const NetRequest& r : net_log_entries()) w.begin_object().member("when_ms", r.when_ms).member("what", r.what).member("where", r.where).end_object();
+            w.end_array().end_object();
+            return w.out;
+        }
+        return failed("unknown query \"" + ask.query + "\" (state, network)");
+    }
+    if (!ask.command.empty()) {
+        if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"
+            if (!cfg_.modal) return failed("Ex commands need Vim's modes (editor.modal)");
+            vim_attach();
+            vim_->ex(pane_->doc->ed, ask.command.substr(1));
+            vim_after(Vim::kHandled);
+        } else if (!command_run_named(ask.command)) {
+            return failed("no command called \"" + ask.command + "\"");
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).member("command", ask.command).end_object();
+        dirty_ = true;
+        return w.out;
+    }
+    if (!ask.eval.empty()) {
+        // (Lua, as init.lua runs: the socket is this account's alone, and
+        // so is what it runs. "return " is tried first, so that an
+        // expression gives its value.)
+        if (!script_ensure()) return failed("Lua could not be started");
+        lua_State* L = script_->L;
+        const int top = lua_gettop(L);
+        std::string code = "return " + ask.eval;
+        if (luaL_loadbufferx(L, code.data(), code.size(), "=remote", "t") != LUA_OK) {
+            lua_pop(L, 1);
+            if (luaL_loadbufferx(L, ask.eval.data(), ask.eval.size(), "=remote", "t") != LUA_OK) {
+                const std::string why = lua_tostring(L, -1) ? lua_tostring(L, -1) : "cannot load";
+                lua_settop(L, top);
+                return failed(why);
+            }
+        }
+        const size_t errors = script_->messages.size();
+        if (!script_call(0, 1, "remote")) {
+            const std::string why = script_ && script_->messages.size() > errors ? script_->messages.back() : std::string("error");
+            if (script_ && script_->L) lua_settop(script_->L, top);
+            return failed(why.substr(0, why.find("\nstack traceback:")));
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).key("value");
+        lua_json(L, -1, w);
+        w.end_object();
+        lua_settop(L, top);
+        dirty_ = true;
+        return w.out;
+    }
+    return failed("nothing asked");
+}
+
+App::App()
+    : gpu_(std::make_unique<Renderer>()),
+      lsp_(std::make_unique<Lsp>()),
+      git_(std::make_unique<Git>()),
+      vim_(std::make_unique<Vim>()),
+      grammars_(std::make_unique<GrammarInstaller>()) {
+    splits_create();
+    // (Git in a folder not trusted runs none of what its own .git/config and hooks name: git.hpp.)
+    git_trust_check([](const std::string& root) { return folder_held_back(root); });
+    vim_create();
+    fx_create();
+    find_create();
+    tabs_create();
+    panel_create();
+}
+// (Git goes before the documents do, and by then its worker has stopped: no
+// document needs to tell it anything on the way out.)
+App::~App() {
+    if (features_) updates().timer_stop();  // (appupdate.cpp: the hourly look for a release)
+    // (The wave views changed by hand since the last frame drew them: kept
+    // all the same, by the views' thread before it stops.)
+    waves_keep();
+    // (The threads that hand their news to the main thread through main_,
+    // capturing this: stopped and joined while all they touch is here.)
+    assembly().sweep_end();
+    copy_threads_end();
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) d->git = nullptr;
 }
 
 }  // namespace blit

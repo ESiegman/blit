@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -198,7 +199,7 @@ bool App::pair_text(const char* text) {
     pair_doc_ = d.id;
     pair_rev_ = ed.revision();
     scroll_to_cursor();
-    lsp_typed(text);
+    lsp().lsp_typed(text);
     return true;
 }
 

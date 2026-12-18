@@ -12,11 +12,13 @@
 // database's table tab, which is made, under the buffer, if it is not open.
 #include <SDL3/SDL.h>
 
-#include "app.hpp"
+#include "apptable.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "tabletabs.hpp"
 #include <functional>
+#include <memory>
 
 namespace blit {
 
@@ -97,7 +99,7 @@ std::string sql_statement_at(std::string_view text, size_t at) {
 }
 
 // The database a query buffer names on its first line ("": not one).
-std::string App::sql_buffer_db(const Doc& d) {
+std::string TableFeature::sql_buffer_db(const Doc& d) {
     if (!d.ed.path.ends_with(".sql") || d.table || d.term) return {};
     const u64 end = d.ed.buf.size() < 4096 ? d.ed.buf.size() : 4096;
     std::string head = d.ed.buf.text(0, end);
@@ -110,10 +112,10 @@ std::string App::sql_buffer_db(const Doc& d) {
 
 // "Query this database in a buffer": the buffer of the database whose table
 // tab is in front (or the one `db` names), beside it.
-void App::sql_buffer_open(const std::string& db_given) {
+void TableFeature::sql_buffer_open(const std::string& db_given) {
     std::string db = db_given;
-    if (db.empty() && pane_->doc && pane_->doc->table && TableTabs::is_db_path(pane_->doc->ed.path)) db = pane_->doc->ed.path;
-    if (db.empty()) return notify("No database's tab in front (a SQLite file opened as its tables)", 1);
+    if (db.empty() && core_.front_doc() && core_.front_doc()->table && TableTabs::is_db_path(core_.front_doc()->ed.path)) db = core_.front_doc()->ed.path;
+    if (db.empty()) return core_.notify("No database's tab in front (a SQLite file opened as its tables)", 1);
     std::string safe = db.substr(db.find_last_of('/') + 1);
     for (char& c : safe)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') c = '_';
@@ -125,42 +127,31 @@ void App::sql_buffer_open(const std::string& db_given) {
                                  "\n-- " + std::string(kPrimaryMod == SDL_KMOD_GUI ? "Cmd" : "Ctrl") +
                                  "+Enter runs the statement the cursor is in; its rows open in the database's table tab. Nothing is written to it.\n\n"
                                  "SELECT name, type FROM sqlite_schema ORDER BY name;\n";
-        if (!fs_mkdirs(dir, &err) || !fs_write(path, text, &err)) return notify("Could not make the query buffer: " + err, 1);
+        if (!fs_mkdirs(dir, &err) || !fs_write(path, text, &err)) return core_.notify("Could not make the query buffer: " + err, 1);
     }
-    // (beside the table: a split to its right, made if there is none)
-    Pane* const from = pane_;
-    Pane* into = nullptr;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (p.get() != from && p.get() != dock_pane() && !p->floating) into = p.get();
-    if (!into && (into = split_pane(from, kEdgeRight))) {  // (a new split: an empty file in it, which the buffer takes the place of)
-        pane_ = into;
-        add_doc(0);
-        tab_show(0);
-        pane_ = from;
-    }
-    if (into) focus_pane(into);
-    open_path(path.c_str());
+    core_.keys_to_split_beside();  // (beside the table: a split to its right, made if there is none)
+    core_.open_file(path);
     // (the cursor on its last statement)
-    if (Doc* d = pane_->doc; d && d->ed.path == path) {
+    if (Doc* d = core_.front_doc(); d && d->ed.path == path) {
         const u64 n = d->ed.buf.line_count();
         d->ed.move_to(d->ed.buf.line_start(n > 1 && d->ed.buf.line_start(n - 1) == d->ed.buf.size() ? n - 2 : n - 1), false);
-        scroll_to_cursor();
+        core_.cursor_shown();
     }
 }
 
 // Cmd+Enter in a query buffer: its statement at the cursor, run.
-bool App::sql_key(const SDL_KeyboardEvent& k) {
+bool TableFeature::sql_key(const SDL_KeyboardEvent& k) {
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT)) || !(k.mod & kPrimaryMod)) return false;
-    if (!pane_->doc) return false;
-    const std::string db = sql_buffer_db(*pane_->doc);
+    if (!core_.front_doc()) return false;
+    const std::string db = sql_buffer_db(*core_.front_doc());
     if (db.empty()) return false;
-    Doc& d = *pane_->doc;
+    Doc& d = *core_.front_doc();
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string sql = sql_statement_at(text, d.ed.cursor());
-    term_drop_text_ = true;
-    if (sql.empty()) return notify("No statement at the cursor"), true;
-    table_query(db, sql);
-    dirty_ = true;
+    core_.key_taken();
+    if (sql.empty()) return core_.notify("No statement at the cursor"), true;
+    query(db, sql);
+    core_.redraw();
     return true;
 }
 

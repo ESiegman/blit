@@ -35,6 +35,17 @@ enum class UiIcon : u8 {
 // One of them by its name ("server", "chart", "refresh"), for a plugin's button: -1 for none (appplugin.cpp).
 int ui_icon_named(std::string_view name);
 
+// The frame's colours, from the theme (rgba): what the chrome is drawn in
+// (App::chrome, appstudio.cpp).
+struct UiChrome {
+    float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
+        green[4], red[4], amber[4], shadow[4];
+    float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
+    float wash[4];     // the accent, faint, over chrome: behind what is lit
+    float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
+    bool dark = true;
+};
+
 class UiPaint {
 public:
     UiPaint();

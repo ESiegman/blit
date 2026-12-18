@@ -6,7 +6,7 @@
 // machine); those on the web stay a link, unless markdown.web_pictures says
 // to fetch them (appimage.cpp keeps them in blit's cache).
 //
-// The text is drawn into rows on a thread of its own (MdWorker): a key
+// The text is drawn into rows on a thread of its own (Worker): a key
 // typed in the file only copies the text and hands it over, and the
 // preview takes the new rows on a frame soon after. (Drawn in the frame, a
 // README of 1,600 lines made each key cost 1.7 ms instead of 41 µs.) Code
@@ -41,7 +41,11 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appmarkdown.hpp"
+#include "doc.hpp"
+#include "fsio.hpp"
+#include "keymods.hpp"
+#include "appdocs.hpp"
 #include "appnotebook.hpp"
 #include "apparch.hpp"
 #include "grammars.hpp"
@@ -70,7 +74,7 @@ struct MdDiagramPicture {
 };
 
 struct MdView {
-    std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, App::glyph_line)
+    std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, AppCore::glyph_line)
     u64 source = 0;  // the document it shows
     bool notebook = false;  // a notebook's view (the source is the script of its cells)
     std::vector<MdRow> rows;
@@ -318,7 +322,7 @@ void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]) {
     for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, ink[i]);
 }
 
-struct App::MdWorker {
+struct MarkdownFeature::Worker {
     struct Job {
         u64 view = 0;  // the preview's document
         u64 rev = 0, pictures = 0;
@@ -380,10 +384,10 @@ struct App::MdWorker {
     std::stop_token stop;  // (the worker's: a diagram being laid out gives up when blit quits)
     std::jthread worker;
 
-    MdWorker() {
+    Worker() {
         worker = std::jthread([this](std::stop_token st) { run(st); });
     }
-    ~MdWorker() {
+    ~Worker() {
         worker.request_stop();
         cv.notify_all();
         if (worker.joinable()) worker.join();
@@ -452,7 +456,7 @@ struct App::MdWorker {
         return pic;
     }
 
-    static Done draw(Job& j, std::map<std::string, std::vector<u8>>* coloured = nullptr, MdWorker* self = nullptr, NbCache* nb = nullptr) {
+    static Done draw(Job& j, std::map<std::string, std::vector<u8>>* coloured = nullptr, Worker* self = nullptr, NbCache* nb = nullptr) {
         Done d;
         d.view = j.view, d.rev = j.rev, d.pictures = j.pictures, d.width = j.width, d.tall = j.tall;
         const NbPictureFn sized = [&](const std::string& s, u32 room, u32 want_w, u32 want_h, MdPic* out) {
@@ -561,168 +565,171 @@ struct App::MdWorker {
 };
 
 // Rows the worker has drawn, into their previews; pictures they name, asked for.
-void App::md_sync() {
-    if (!md_worker_) return;
-    std::vector<MdWorker::Done> done;
+void MarkdownFeature::sync() {
+    if (!worker_) return;
+    std::vector<Worker::Done> done;
     {
-        std::lock_guard l(md_worker_->mu);
-        done.swap(md_worker_->done);
+        std::lock_guard l(worker_->mu);
+        done.swap(worker_->done);
     }
-    for (MdWorker::Done& d : done) {
-        Doc* doc = find_doc(d.view);
+    for (Worker::Done& d : done) {
+        Doc* doc = core_.find_doc(d.view);
         if (!doc || !doc->md) continue;
         MdView& v = *doc->md;
         v.rows = std::move(d.rows);
         v.heads = std::move(d.heads);
         v.diagrams = std::move(d.diagrams);
-        for (const auto& [name, pic] : v.diagrams) picture_made(name, pic->rgba.data(), pic->w, pic->h);
+        for (const auto& [name, pic] : v.diagrams) core_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
         ++v.renders;
         v.fresh = true;
         for (const std::string& path : d.wanted) {
             if (std::ranges::find(v.pics, path) != v.pics.end()) continue;
             v.pics.push_back(path);
             // (one read already, by another preview or a tab: drawn again with it now)
-            if (picture(path)->state != PictureInfo::kReading) v.asked_pictures = ~0ull;
+            if (core_.picture(path)->state != PictureInfo::kReading) v.asked_pictures = ~0ull;
         }
-        dirty_ = true;
+        core_.redraw();
     }
     // A diagram's pictures that no preview shows any more (each version of
     // one being typed in is a picture of its own, megabytes on the GPU),
     // let go of now rather than a minute later.
-    if (!done.empty()) md_unmade();
+    if (!done.empty()) unmade();
 }
 
 // The diagrams' pictures no preview names, let go of.
-void App::md_unmade() {
-    pictures_unmade([&](const std::string& name) {
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (const std::shared_ptr<Doc>& d : p->docs)
-                if (d->md && d->md->diagrams.count(name)) return true;
-        return false;
+void MarkdownFeature::unmade() {
+    std::vector<const MdView*> views;
+    core_.each_tab([&](Doc& d, bool) {
+        if (d.md) views.push_back(d.md.get());
     });
+    core_.pictures_unmade([&](const std::string& name) { return std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
 }
 
 // For the tests: frames until every preview's text has been drawn as it is now (10 s at most).
-void App::md_wait() {
+void MarkdownFeature::wait() {
     // (A preview drawn asks for its next rows, and for the pictures in
     // them, as it is drawn: until the worker has drawn all it was asked
     // for, the pictures asked for have come, and a frame asks for no more.)
-    settle_until([&] { return !md_busy() && !pictures_busy() && !dirty_; }, 20'000);
-    frame();  // (the rows that came, put in the cells: what a click lands on)
+    core_.settle_until([&] { return !busy() && !core_.pictures_busy() && !core_.redraw_due(); }, 20'000);
+    core_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
+}
+
+MarkdownFeature::MarkdownFeature(AppCore& core) : core_(core) {}
+MarkdownFeature::~MarkdownFeature() = default;
+
+MarkdownFeature::Worker& MarkdownFeature::worker() {
+    if (!worker_) worker_ = std::make_shared<Worker>();
+    return *worker_;
+}
+
+// A tab that shows a view of `source`'s (a notebook's view only, or any), first found (0: none).
+static u64 view_of(AppCore& core, u64 source, bool notebook) {
+    u64 found = 0;
+    core.each_tab([&](Doc& d, bool) {
+        if (!found && d.md && d.md->source == source && (!notebook || d.md->notebook)) found = d.id;
+    });
+    return found;
 }
 
 // The front file shown drawn, in a tab in a split to its right (or that
 // tab brought to the front, if there is one); from the preview, back to its file.
-void App::md_open() {
-    Doc& src = *pane_->doc;
+void MarkdownFeature::open() {
+    Doc* const front = core_.front_doc();
+    if (!front) return;
+    Doc& src = *front;
     if (src.md) {
         Pane* p = nullptr;
         size_t at = 0;
-        if (find_doc(src.md->source, &p, &at)) {
-            focus_pane(p);
-            tab_show(at);
-        }
+        if (core_.tab_find(src.md->source, &p, &at)) core_.tab_focus_at(p, at);
         return;
     }
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->md && p->docs[i]->md->source == src.id) {
-                Pane* const editing = pane_;
-                pane_ = p.get();
-                tab_show(i);
-                focus_pane(editing);
-                dirty_ = true;
-                return;
-            }
+    if (const u64 shown = view_of(core_, src.id, false)) {
+        core_.tab_to_front(shown);
+        core_.redraw();
+        return;
+    }
     const u64 id = src.id;
     const bool notebook = src.nb != nullptr;
     const std::string name = src.ed.path.empty() ? std::string("untitled") : src.ed.path.substr(src.ed.path.find_last_of('/') + 1);
-    Pane* const editing = pane_;
+    Pane* const editing = core_.keys_split();
     Pane* into = nullptr;
     if (notebook)  // (with another notebook's view: beside it)
-        for (const std::unique_ptr<Pane>& p : panes_)
-            if (p.get() != editing && !p->floating && std::ranges::any_of(p->docs, [](const std::shared_ptr<Doc>& d) { return d->md && d->md->notebook; })) into = p.get();
-    if (!into) into = split_pane(editing, kEdgeRight);
+        core_.each_tab_split([&](Pane* p, Doc& d, bool) {
+            if (p != editing && d.md && d.md->notebook && !core_.split_floating(p)) into = p;
+        });
+    if (!into) into = core_.split_beside(editing);
     if (!into) into = editing;
-    pane_ = into;
-    Doc* d = add_doc(pane_->tab + 1);
+    Doc* d = core_.new_doc_in(into);
     d->title = (notebook ? "Notebook: " : "Preview: ") + name;
     d->read_only = true;
     d->md = std::make_shared<MdView>();
     d->md->source = id;
     d->md->notebook = notebook;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == d) tab_show(i);
-    focus_pane(editing);
-    dirty_ = true;
+    core_.keys_back(editing);
+    core_.redraw();
 }
 
 // The notebook a tab is of: itself, or the one a notebook's view shows (null: neither).
-Doc* App::nb_of(Doc& d) {
+Doc* MarkdownFeature::nb_of(Doc& d) {
     if (d.nb) return &d;
     if (!d.md || !d.md->notebook) return nullptr;
-    Doc* src = find_doc(d.md->source);
+    Doc* src = core_.find_doc(d.md->source);
     return src && src->nb ? src : nullptr;
+}
+
+// Escape in a notebook's script (Jupyter's way out of edit mode): the
+// keyboard to its view, if it has one open, in command mode there.
+bool MarkdownFeature::nb_command_mode() {
+    const Doc* const d = core_.front_doc();
+    if (!d || !d->nb) return false;
+    Pane* p = nullptr;
+    size_t at = 0;
+    const u64 view = view_of(core_, d->id, true);
+    if (!view || !core_.tab_find(view, &p, &at)) return false;
+    core_.tab_focus_at(p, at);
+    core_.redraw();
+    return true;
 }
 
 // Cmd+Shift+V in a notebook (its script, or its view): the view shown
 // beside the script if it is not, else closed.
-// Escape in a notebook's script (Jupyter's way out of edit mode): the
-// keyboard to its view, if it has one open, in command mode there.
-bool App::nb_command_mode() {
-    const Doc& d = *pane_->doc;
-    if (!d.nb) return false;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->md && p->docs[i]->md->notebook && p->docs[i]->md->source == d.id) {
-                Pane* const editing = pane_;
-                pane_ = p.get();
-                tab_show(i);
-                pane_ = editing;
-                focus_pane(p.get());
-                dirty_ = true;
-                return true;
-            }
-    return false;
-}
-
-void App::nb_view_toggle() {
-    const Doc& d = *pane_->doc;
-    const u64 source = d.md ? d.md->source : d.id;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& v : p->docs)
-            if (v->md && v->md->notebook && v->md->source == source) return nb_view_close(source);
-    md_open();
+void MarkdownFeature::nb_view_toggle() {
+    const Doc* const d = core_.front_doc();
+    if (!d) return;
+    const u64 source = d->md ? d->md->source : d->id;
+    if (view_of(core_, source, true)) return nb_view_close(source);
+    open();
 }
 
 // The views of a notebook closed (their split too, if nothing else is in
 // it); the keyboard stays where it was, if that is still there.
-void App::nb_view_close(u64 source) {
-    Pane* const editing = pane_;
-    for (;;) {
-        Pane* where = nullptr;
-        size_t at = 0;
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (size_t i = 0; i < p->docs.size() && !where; ++i)
-                if (p->docs[i]->md && p->docs[i]->md->notebook && p->docs[i]->md->source == source) where = p.get(), at = i;
-        if (!where) break;
-        Pane* const was = pane_;
-        pane_ = where;
-        tab_close(at, true);
-        if (pane_ == where && was != where) pane_ = was;  // (the split stayed: back to the one that had the keyboard)
-    }
-    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == editing; })) focus_pane(editing);
-    dirty_ = true;
+void MarkdownFeature::nb_view_close(u64 source) {
+    std::vector<u64> views;
+    core_.each_tab([&](Doc& d, bool) {
+        if (d.md && d.md->notebook && d.md->source == source) views.push_back(d.id);
+    });
+    core_.tabs_close(views);
 }
 
-void App::md_layout(FrameDesc& fd) {
-    Font& font = *font_;
+void MarkdownFeature::layout(FrameDesc& fd) {
+    Font& font = core_.font();
     const int cw = font.cell_w(), ch = font.cell_h();
-    const ThemeColors& tc = cfg_.theme(dark());
-    for (const std::unique_ptr<Pane>& pane : panes_) {
-        if (!pane->doc || !pane->doc->md || fd.popup_count >= std::size(fd.popups)) continue;
-        MdView& v = *pane->doc->md;
-        const int x = pane->x0, y = pane->text_y, w = pane->x1 - pane->x0, h = pane->y1 - pane->text_y;
+    const ThemeColors& tc = core_.theme_colors();
+    struct Shown {
+        Pane* split;
+        Doc* doc;
+        int x, y, w, h;
+    };
+    std::vector<Shown> shown;
+    core_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
+        if (d.md) shown.push_back({p, &d, x, y, w, h});
+    });
+    Pane* const keys = core_.keys_split();
+    for (const Shown& on : shown) {
+        if (fd.popup_count >= std::size(fd.popups)) continue;
+        Pane* const pane = on.split;
+        MdView& v = *on.doc->md;
+        const int x = on.x, y = on.y, w = on.w, h = on.h;
         if (w < cw * 8 || h < ch * 2) continue;
         const u32 cols = static_cast<u32>(w / cw), all_rows = static_cast<u32>(h / ch);
         const u32 rows = all_rows > kTop + 1 ? all_rows - kTop : all_rows;  // (the text's, under the clear row)
@@ -730,27 +737,28 @@ void App::md_layout(FrameDesc& fd) {
         v.x = x, v.y = y, v.cols = cols, v.shown = rows;
         v.pad_x = (w - static_cast<int>(cols) * cw) / 2;
         v.pad_y = (h - static_cast<int>(all_rows) * ch) / 2;
-        if (v.coloured != &tc || !std::equal(theme_.bg, theme_.bg + 3, v.coloured_bg)) {  // (the theme's colours, looked up when it changes)
-            colours(tc, theme_.bg, v);
+        if (v.coloured != &tc || !std::equal(core_.theme_bg(), core_.theme_bg() + 3, v.coloured_bg)) {  // (the theme's colours, looked up when it changes)
+            colours(tc, core_.theme_bg(), v);
             v.coloured = &tc;
-            std::copy(theme_.bg, theme_.bg + 3, v.coloured_bg);
+            std::copy(core_.theme_bg(), core_.theme_bg() + 3, v.coloured_bg);
         }
         // Drawn again when the text or the width changes.
         Pane* src_pane = nullptr;
         size_t src_at = 0;
-        Doc* src = find_doc(v.source, &src_pane, &src_at);
+        Doc* src = core_.tab_find(v.source, &src_pane, &src_at) ? core_.find_doc(v.source) : nullptr;
         const u32 width = cols > 2 * kMargin + 12 ? cols - 2 * kMargin : cols;
         u64 nb_gen = 0;  // (a notebook's outputs: how many times they have changed)
-        if (v.notebook && src) notebooks().model(*src, &nb_gen);
+        if (v.notebook && src) core_.nb_model(*src, &nb_gen);
         // How its diagrams look: the colours, the font, the display's density.
         u64 look = 1469598103934665603ull;
         {
             auto mix = [&](const void* p, size_t n) {
                 for (size_t i = 0; i < n; ++i) look = (look ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
             };
-            mix(v.palette, sizeof v.palette), mix(theme_.bg, sizeof(float) * 3), mix(font.path().data(), font.path().size());
+            mix(v.palette, sizeof v.palette), mix(core_.theme_bg(), sizeof(float) * 3), mix(font.path().data(), font.path().size());
             const float px = font.px();
-            mix(&px, sizeof px), mix(&density_, sizeof density_);
+            const float dens = core_.density();
+            mix(&px, sizeof px), mix(&dens, sizeof dens);
             static const u64 fallbacks = [] {  // (the same while blit runs: worked out once, not each frame)
                 u64 k = 1469598103934665603ull;
                 for (const FontFile& f : font_fallbacks())
@@ -760,13 +768,13 @@ void App::md_layout(FrameDesc& fd) {
             mix(&fallbacks, sizeof fallbacks);
         }
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
-        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || pictures_gen() != v.asked_pictures || cfg_.markdown_web_pictures != v.asked_web ||
+        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || core_.pictures_gen() != v.asked_pictures || core_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
-            if (!md_worker_) md_worker_ = std::make_shared<MdWorker>();
+            worker();
             v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
-            MdWorker::Job j;
-            j.view = pane->doc->id;
-            j.rev = src->ed.revision(), j.pictures = pictures_gen(), j.width = width, j.tall = rows;
+            Worker::Job j;
+            j.view = on.doc->id;
+            j.rev = src->ed.revision(), j.pictures = core_.pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
             // Graphviz's DOT (.dot, .gv): drawn as the flowchart it says (dot.hpp), or why not.
             if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {
@@ -781,20 +789,20 @@ void App::md_layout(FrameDesc& fd) {
                 j.text = page.empty() ? "*" + why + "*\n" : page;
             }
             j.base = v.base;
-            j.web = cfg_.markdown_web_pictures;
-            j.density = density_, j.cw = cw, j.ch = ch;
+            j.web = core_.config().markdown_web_pictures;
+            j.density = core_.density(), j.cw = cw, j.ch = ch;
             for (const std::string& path : v.pics) {
-                const PictureInfo* p = picture(path);
+                const PictureInfo* p = core_.picture(path);
                 j.known[path] = {p->state == PictureInfo::kReady, p->full_w, p->full_h, p->state == PictureInfo::kFailed};
             }
-            j.colour = cfg_.syntax;
-            j.syntax.parser_dirs = cfg_.parser_dirs;
-            j.syntax.query_dirs = cfg_.query_dirs;
-            j.syntax.parsers = grammar_parsers(grammar_list(cfg_.grammars));
-            j.grammars = cfg_.grammars;
-            if (v.notebook && !notebooks().model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
+            j.colour = core_.config().syntax;
+            j.syntax.parser_dirs = core_.config().parser_dirs;
+            j.syntax.query_dirs = core_.config().query_dirs;
+            j.syntax.parsers = grammar_parsers(grammar_list(core_.config().grammars));
+            j.grammars = core_.config().grammars;
+            if (v.notebook && !core_.nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
             for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
-            std::copy(theme_.bg, theme_.bg + 3, j.palette.bg);
+            std::copy(core_.theme_bg(), core_.theme_bg() + 3, j.palette.bg);
             j.font_path = font.path(), j.font_index = font.index(), j.font_px = font.px();
             j.fallbacks = font_fallbacks();
             if (v.glyphs_font != j.font_path || v.glyphs == MdView::kNoGlyphs) {  // (looked up when the font changes)
@@ -810,23 +818,23 @@ void App::md_layout(FrameDesc& fd) {
             // are written out as it is drawn.)
             const bool first = v.renders == 0 && v.rows.empty() && !v.notebook;
             if (first) {
-                MdWorker::Done d = MdWorker::draw(j);
-                std::lock_guard l(md_worker_->mu);
-                md_worker_->done.push_back(std::move(d));
+                Worker::Done d = Worker::draw(j);
+                std::lock_guard l(worker_->mu);
+                worker_->done.push_back(std::move(d));
             }
             const bool fences = j.text.find("```") != std::string::npos || j.text.find("~~~") != std::string::npos;
             if (!first || v.notebook || (fences && (j.colour || j.text.find("mermaid") != std::string::npos))) {
-                std::lock_guard l(md_worker_->mu);
-                md_worker_->todo[j.view] = std::move(j);
-                ++md_worker_->posted;
-                md_worker_->cv.notify_all();
+                std::lock_guard l(worker_->mu);
+                worker_->todo[j.view] = std::move(j);
+                ++worker_->posted;
+                worker_->cv.notify_all();
             }
-            if (v.renders == 0) md_sync();
+            if (v.renders == 0) sync();
         }
         const bool fresh = v.fresh;
         v.fresh = false;
         // Scrolled to where the file's cursor is, while the file is being worked on (not the preview).
-        if (src && src_pane && src_pane->doc == src && pane.get() != pane_ && v.notebook) {
+        if (src && src_pane && core_.split_doc(src_pane) == src && pane != keys && v.notebook) {
             // A notebook's: to the cell the cursor is in, from its top when
             // it fits (and as the cursor moves in it, only when its row is
             // not on show; with rows drawn again, the cell's top kept at
@@ -849,7 +857,7 @@ void App::md_layout(FrameDesc& fd) {
                 }
                 v.followed_head = head;
             }
-        } else if (src && src_pane && src_pane->doc == src && pane.get() != pane_) {
+        } else if (src && src_pane && core_.split_doc(src_pane) == src && pane != keys) {
             const u64 line = src->ed.buf.line_of(src->ed.cursor());
             if (line != v.followed || fresh) {
                 const bool moved = line != v.followed;
@@ -907,15 +915,15 @@ void App::md_layout(FrameDesc& fd) {
         q.cols = v.box.cols, q.rows = v.box.rows;
         q.cells = v.box.cells.data();
         q.border_px = 0;
-        q.bg = theme_.bg;
+        q.bg = core_.theme_bg();
         q.palette = &v.palette[0][0];
         q.tones = &v.tones[0][0];
-        if (ui_ && ui_->ok()) {  // (bars and sparklines of block characters, drawn)
-            ui_->after(fd.popup_count);
-            ui_->clip(x, y, x + w, y + h);
+        if (UiPaint* const ui = core_.painter(); ui && ui->ok()) {  // (bars and sparklines of block characters, drawn)
+            ui->after(fd.popup_count);
+            ui->clip(x, y, x + w, y + h);
             for (u32 r = 0; r < v.row_texts.size() && r < v.box.rows; ++r)
-                if (!v.row_texts[r].empty()) glyph_line(v.row_texts[r], x + v.pad_x, y + v.pad_y + static_cast<int>(r) * ch, cw, ch);
-            ui_->unclip();
+                if (!v.row_texts[r].empty()) core_.glyph_line(v.row_texts[r], x + v.pad_x, y + v.pad_y + static_cast<int>(r) * ch, cw, ch);
+            ui->unclip();
         }
         // The pictures on show, over the rows kept for them (each from its
         // first row, or the first row shown if that is above the view).
@@ -927,14 +935,14 @@ void App::md_layout(FrameDesc& fd) {
                 std::string path;
                 if (const auto made = v.diagrams.find(pic.src); made != v.diagrams.end()) {  // (a diagram's)
                     path = pic.src;
-                    p = picture_made(path, made->second->rgba.data(), made->second->w, made->second->h);
+                    p = core_.picture_made(path, made->second->rgba.data(), made->second->w, made->second->h);
                 } else {
-                    path = picture_source(v.base, pic.src, cfg_.markdown_web_pictures);
+                    path = picture_source(v.base, pic.src, core_.config().markdown_web_pictures);
                     if (path.empty()) continue;
-                    p = picture(path);
+                    p = core_.picture(path);
                 }
                 if (p->state != PictureInfo::kReady) continue;
-                const u32 image = picture_gpu(path, pic.w, pic.h);
+                const u32 image = core_.picture_gpu(path, pic.w, pic.h);
                 PictureDraw& d = fd.pictures[fd.picture_count++];
                 d = PictureDraw{};
                 d.image = image;
@@ -950,18 +958,20 @@ void App::md_layout(FrameDesc& fd) {
     }
 }
 
-bool App::md_hit(int px, int py, Pane** pane, u32* row, u32* col) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md) continue;
-        const MdView& v = *p->doc->md;
-        if (px < v.x || py < v.y || px >= p->x1 || py >= p->y1 || !v.cols) continue;
-        const int c = (px - v.x - v.pad_x) / font_->cell_w(), r = (py - v.y - v.pad_y) / font_->cell_h();
-        *pane = p.get();
+Doc* MarkdownFeature::hit(int px, int py, Pane** split, u32* row, u32* col, int* bottom) {
+    Doc* found = nullptr;
+    core_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
+        if (found || !d.md) return;
+        const MdView& v = *d.md;
+        if (px < v.x || py < v.y || px >= x + w || py >= y + h || !v.cols) return;
+        const int c = (px - v.x - v.pad_x) / core_.font().cell_w(), r = (py - v.y - v.pad_y) / core_.font().cell_h();
+        found = &d;
+        if (split) *split = p;
         *row = static_cast<u32>(std::max(0, r));
         *col = static_cast<u32>(std::max(0, c));
-        return true;
-    }
-    return false;
+        if (bottom) *bottom = y + h;
+    });
+    return found;
 }
 
 // A notebook's view with the keyboard is in Jupyter's command mode: its
@@ -974,35 +984,37 @@ bool App::md_hit(int px, int py, Pane** pane, u32* row, u32* col) {
 // Presentation mode on a Markdown file (or its preview): the preview, in
 // the file's own split as a tab in front of it, so the window shows the
 // rendered document, not its source; its tab is put back after.
-void App::md_present() {
-    Doc& d = *pane_->doc;
-    if (d.md) return;  // (the preview in front already)
-    if (d.drawn_over() || file_language() != "markdown") return;
+u64 MarkdownFeature::present() {
+    Doc* const front = core_.front_doc();
+    if (!front || front->md) return 0;  // (the preview in front already)
+    Doc& d = *front;
+    if (d.drawn_over() || core_.front_language() != "markdown") return 0;
     const u64 id = d.id;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)  // (its preview a tab of this split already)
-        if (pane_->docs[i]->md && pane_->docs[i]->md->source == id && !pane_->docs[i]->md->notebook) {
-            focus_md_source_ = id;
-            tab_show(i);
-            return;
-        }
+    Pane* const here = core_.keys_split();
+    u64 shown = 0;
+    core_.each_tab_split([&](Pane* p, Doc& t, bool) {  // (its preview a tab of this split already)
+        if (!shown && p == here && t.md && t.md->source == id && !t.md->notebook) shown = t.id;
+    });
+    if (shown) {
+        core_.tab_shown_there(shown);
+        return id;
+    }
     const std::string name = d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
-    Doc* v = add_doc(pane_->tab + 1);
+    Doc* v = core_.new_doc_in(here);
     v->title = "Preview: " + name;
     v->read_only = true;
     v->md = std::make_shared<MdView>();
     v->md->source = id;
-    for (size_t i = 0; i < pane_->docs.size(); ++i)
-        if (pane_->docs[i].get() == v) tab_show(i);
-    focus_md_source_ = id;
-    dirty_ = true;
+    core_.redraw();
+    return id;
 }
 
 // Slides: the rows a `---` line starts (a thematic break, outside the
 // front matter and code), else those of its headings of the first two
 // levels; the preview's top put at the next one, or the one before.
-bool App::md_slide(Doc& view, int by) {
+bool MarkdownFeature::slide(Doc& view, int by) {
     MdView& v = *view.md;
-    Doc* src = find_doc(v.source);
+    Doc* src = core_.find_doc(v.source);
     if (!src || v.rows.empty()) return false;
     const std::string text = src->ed.buf.text(0, src->ed.buf.size());
     std::vector<u32> breaks, heads;
@@ -1044,81 +1056,82 @@ bool App::md_slide(Doc& view, int by) {
     if (to == v.top) return true;
     v.top = to;
     v.at_cell = false;
-    dirty_ = true;
+    core_.redraw();
     return true;
 }
 
-bool App::md_key(const SDL_KeyboardEvent& k) {
-    if (pane_->doc->md && pane_->doc->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-        MdView& v = *pane_->doc->md;
+bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* const front = core_.front_doc();
+    if (!front) return false;
+    if (front->md && front->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
+        MdView& v = *front->md;
         Pane* p = nullptr;
         size_t at = 0;
-        Doc* src = find_doc(v.source, &p, &at);
+        Doc* src = core_.tab_find(v.source, &p, &at) ? core_.find_doc(v.source) : nullptr;
         static u64 d_at = 0;  // (when d was last pressed: d d deletes)
         const bool shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL;
         const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
         // (Done on the script, in its split, the keyboard staying here.)
         auto on_script = [&](auto fn) {
-            if (!src || !p || p->doc != src) return false;
-            Pane* const view = pane_;
-            pane_ = p;
+            if (!src || !p || core_.split_doc(p) != src) return false;
+            Pane* const view = core_.keys_split();
+            core_.split_lend(p);
             fn();
-            pane_ = view;
-            term_drop_text_ = true;
-            dirty_ = true;
+            core_.split_lend(view);
+            core_.key_taken();
+            core_.redraw();
             return true;
         };
-        if (enter && shift && !ctrl) return on_script([&] { notebooks().run_cell(); });
-        if (enter && ctrl && !shift) return on_script([&] { notebooks().cell(CellOp::kRunStay); });
+        if (enter && shift && !ctrl) return on_script([&] { core_.nb_run_cell(); });
+        if (enter && ctrl && !shift) return on_script([&] { core_.nb_cell(CellOp::kRunStay); });
         if (enter && !shift && !ctrl) {  // (edit mode: the script, at the cell)
             if (!src || !p) return false;
-            focus_pane(p);
-            tab_show(at);
-            if (cfg_.modal) vim_attach();
+            core_.tab_focus_at(p, at);
+            if (core_.config().modal) core_.vim_attach();
             return true;
         }
         if (!ctrl) {
             const u64 now = SDL_GetTicks();
             switch (k.key) {
-                case SDLK_A: return !shift && on_script([&] { notebooks().cell(CellOp::kInsertAbove); });
-                case SDLK_B: return !shift && on_script([&] { notebooks().cell(CellOp::kInsertBelow); });
-                case SDLK_M: return !shift && on_script([&] { notebooks().cell(CellOp::kMarkdown); });
-                case SDLK_Y: return !shift && on_script([&] { notebooks().cell(CellOp::kCode); });
-                case SDLK_J: return !shift && on_script([&] { notebooks().cell(CellOp::kNext); });
-                case SDLK_K: return !shift && on_script([&] { notebooks().cell(CellOp::kPrevious); });
+                case SDLK_A: return !shift && on_script([&] { core_.nb_cell(CellOp::kInsertAbove); });
+                case SDLK_B: return !shift && on_script([&] { core_.nb_cell(CellOp::kInsertBelow); });
+                case SDLK_M: return !shift && on_script([&] { core_.nb_cell(CellOp::kMarkdown); });
+                case SDLK_Y: return !shift && on_script([&] { core_.nb_cell(CellOp::kCode); });
+                case SDLK_J: return !shift && on_script([&] { core_.nb_cell(CellOp::kNext); });
+                case SDLK_K: return !shift && on_script([&] { core_.nb_cell(CellOp::kPrevious); });
                 case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
                 case SDLK_D:
                     if (shift) return false;
                     if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
                         d_at = 0;
-                        return on_script([&] { notebooks().cell(CellOp::kDelete); });
+                        return on_script([&] { core_.nb_cell(CellOp::kDelete); });
                     }
-                    term_drop_text_ = true;
+                    core_.key_taken();
                     return true;
                 default: break;
             }
         }
     }
-    if (!pane_->doc->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (!front->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     // (Presenting: a slide at a time, as a presentation's keys go.)
-    if (focus_mode_ == kFocusShow && !pane_->doc->md->notebook) {
+    if (core_.presenting() && !front->md->notebook) {
         switch (k.key) {
             case SDLK_RIGHT:
             case SDLK_PAGEDOWN:
             case SDLK_SPACE:
             case SDLK_N:
-                if (md_slide(*pane_->doc, (k.key == SDLK_SPACE && (k.mod & SDL_KMOD_SHIFT)) ? -1 : 1)) return term_drop_text_ = true, true;
+                if (slide(*front, (k.key == SDLK_SPACE && (k.mod & SDL_KMOD_SHIFT)) ? -1 : 1)) return core_.key_taken(), true;
                 break;
             case SDLK_LEFT:
             case SDLK_PAGEUP:
             case SDLK_BACKSPACE:
             case SDLK_P:
-                if (md_slide(*pane_->doc, -1)) return term_drop_text_ = true, true;
+                if (slide(*front, -1)) return core_.key_taken(), true;
                 break;
             default: break;
         }
     }
-    MdView& v = *pane_->doc->md;
+    MdView& v = *front->md;
     const u32 page = v.shown > 3 ? v.shown - 2 : 1;
     const u32 last = static_cast<u32>(v.rows.size());
     switch (k.key) {
@@ -1138,74 +1151,76 @@ bool App::md_key(const SDL_KeyboardEvent& k) {
         case SDLK_ESCAPE: {  // back to its file
             Pane* p = nullptr;
             size_t at = 0;
-            if (!find_doc(v.source, &p, &at)) return false;
-            focus_pane(p);
-            tab_show(at);
+            if (!core_.tab_find(v.source, &p, &at)) return false;
+            core_.tab_focus_at(p, at);
             break;
         }
         default: return false;
     }
-    term_drop_text_ = true;  // (a letter's text is not typed after it)
+    core_.key_taken();  // (a letter's text is not typed after it)
     v.at_cell = false;
-    dirty_ = true;
+    core_.redraw();
     return true;
 }
 
-bool App::md_wheel(const SDL_MouseWheelEvent& w) {
-    Pane* pane = nullptr;
+bool MarkdownFeature::wheel(const SDL_MouseWheelEvent& w) {
+    float mx = 0, my = 0;
+    core_.mouse_at(&mx, &my);
     u32 row = 0, col = 0;
-    if (!md_hit(static_cast<int>(mouse_x_ * density_), static_cast<int>(mouse_y_ * density_), &pane, &row, &col)) return false;
-    MdView& v = *pane->doc->md;
+    Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr, &row, &col, nullptr);
+    if (!d) return false;
+    MdView& v = *d->md;
     const bool precise = w.y != std::floor(w.y);
     v.wheel -= w.y * (precise ? 1.0 : 3.0);
     const int step = static_cast<int>(v.wheel);
     v.wheel -= step;
     v.top = static_cast<u32>(std::clamp(static_cast<i64>(v.top) + step, i64{0}, static_cast<i64>(v.rows.size())));
     v.at_cell = false;  // (scrolled by hand: where it is left)
-    dirty_ = true;
+    core_.redraw();
     return true;
 }
 
 // A click on the preview gives it the keyboard; on a link, follows it: a
 // web address in the browser, a file beside the source in a tab.
-bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
+bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     Pane* pane = nullptr;
     u32 row = 0, col = 0;
-    if (!md_hit(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_), &pane, &row, &col)) return false;
-    MdView& v = *pane->doc->md;
-    dirty_ = true;
+    int bottom = 0;
+    Doc* const d = hit(static_cast<int>(b.x * core_.density()), static_cast<int>(b.y * core_.density()), &pane, &row, &col, &bottom);
+    if (!d) return false;
+    MdView& v = *d->md;
+    core_.redraw();
     const bool on_link = std::ranges::any_of(v.hits, [&](const MdView::Hit& h) { return h.row == row && col >= h.c0 && col < h.c1; });
     if (v.notebook && b.button == SDL_BUTTON_LEFT && !on_link) {
         // A notebook's cell: the script's cursor to the line it is of (its
         // first, for its outputs and what is between cells), the keyboard
         // to the script, the view staying where it is.
-        const u32 all_rows = static_cast<u32>((pane->y1 - v.y) / font_->cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
+        const u32 all_rows = static_cast<u32>((bottom - v.y) / core_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
         Pane* p = nullptr;
         size_t at = 0;
-        Doc* src = find_doc(v.source, &p, &at);
+        Doc* src = core_.tab_find(v.source, &p, &at) ? core_.find_doc(v.source) : nullptr;
         if (!src || row < top_row || v.top + row - top_row >= v.rows.size()) return true;
         u64 line = v.rows[v.top + row - top_row].line;
         const auto in = std::upper_bound(v.heads.begin(), v.heads.end(), line);
         const u64 head = in == v.heads.begin() ? 0 : *(in - 1);
         for (const CellLines& c : notebook_cell_lines(src->ed.buf.text(0, src->ed.buf.size())))
             if (c.head == head && (line < c.first || line >= c.end)) line = c.first;
-        focus_pane(p);
-        tab_show(at);
+        core_.tab_focus_at(p, at);
         Editor& ed = src->ed;
         line = std::min<u64>(line, ed.buf.line_count() ? ed.buf.line_count() - 1 : 0);
-        if (cfg_.modal) vim_attach();
+        if (core_.config().modal) core_.vim_attach();
         ed.move_to(ed.buf.line_start(line), false);
-        scroll_to_cursor();
+        core_.cursor_shown();
         v.followed = line, v.followed_head = head, v.at_cell = false;  // (it stays as it is: the click was on what is on show)
         return true;
     }
-    focus_pane(pane);
+    core_.keys_back(pane);
     if (b.button != SDL_BUTTON_LEFT) return true;
     for (const MdView::Hit& h : v.hits) {
         if (h.row != row || col < h.c0 || col >= h.c1) continue;
         const std::string& link = h.link;
         if (link.starts_with("http://") || link.starts_with("https://") || link.starts_with("mailto:")) {
-            open_link(link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (a documentation page in the Docs tab)
+            core_.open_link(link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (a documentation page in the Docs tab)
         } else if (link.starts_with('#')) {
             // A place in it, its row to the top: the row of that name (a
             // footnote's text), the first row with a mark of a footnote
@@ -1229,20 +1244,32 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
             }
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
-            notebooks().trace_go(v.source, link);  // (a notebook's traceback: the place it names)
+            core_.nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (link.starts_with("blit-arch:")) {
-            arch().link(link);  // (an architecture report's: what is behind a cell or an edge)
-        } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
+            core_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
+        } else if (Doc* src = core_.find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
             // (file#L12: at its line 12)
             const size_t hash = link.find("#L");
-            if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) go_to_place(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
-            else open_path(path.c_str());
+            if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) core_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
+            else core_.open_file(path);
         }
         break;
     }
     return true;
+}
+
+// The preview in front of its split (the first there is; `notebook`: a
+// notebook's view only), and its split's bottom (null: none on show).
+static const MdView* front_view(AppCore& core, bool notebook, int* bottom = nullptr) {
+    const MdView* found = nullptr;
+    core.each_split([&](Pane*, Doc& d, int, int y, int, int h) {
+        if (found || !d.md || (notebook && !d.md->notebook)) return;
+        found = d.md.get();
+        if (bottom) *bottom = y + h;
+    });
+    return found;
 }
 
 // The preview in front (the first there is), its rows as text (for the
@@ -1250,11 +1277,11 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
 // ("[#rrggbb]text"); with 2, in its style, tone and link too
 // ("[#rrggbb bi t1 >link]text": bold, italic, struck, underlined), a row
 // with an id after that ("#id ").
-std::string App::md_dump(int how) {
-    md_wait();
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md) continue;
-        const MdView& v = *p->doc->md;
+std::string MarkdownFeature::dump(int how) {
+    wait();
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, false, &bottom)) {
+        const MdView& v = *view;
         std::string out;
         for (const MdRow& r : v.rows) {
             if (!how) {
@@ -1287,14 +1314,14 @@ std::string App::md_dump(int how) {
 // For the tests: where the preview in front shows a link that goes to
 // `link` (the middle of its first cell, in the window's points; false: none
 // on show), and the first row it shows, as text.
-bool App::md_link_point(std::string_view link, float* x, float* y) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md) continue;
-        const MdView& v = *p->doc->md;
+bool MarkdownFeature::link_point(std::string_view link, float* x, float* y) {
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, false, &bottom)) {
+        const MdView& v = *view;
         for (const MdView::Hit& h : v.hits) {
             if (h.link != link) continue;
-            *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(h.c0) * font_->cell_w() + font_->cell_w() / 2) / density_);
-            *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(h.row) * font_->cell_h() + font_->cell_h() / 2) / density_);
+            *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(h.c0) * core_.font().cell_w() + core_.font().cell_w() / 2) / core_.density());
+            *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(h.row) * core_.font().cell_h() + core_.font().cell_h() / 2) / core_.density());
             return true;
         }
         return false;
@@ -1302,39 +1329,40 @@ bool App::md_link_point(std::string_view link, float* x, float* y) {
     return false;
 }
 
-std::string App::md_top_dump() {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md) continue;
-        const MdView& v = *p->doc->md;
+std::string MarkdownFeature::top_dump() {
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, false, &bottom)) {
+        const MdView& v = *view;
         return "top " + std::to_string(v.top) + ": " + (v.top < v.rows.size() ? md_row_text(v.rows[v.top]) : std::string()) + "\n";
     }
     return "no preview\n";
 }
 
-bool App::md_notebook(const Doc& d) { return d.md && d.md->notebook; }
+bool MarkdownFeature::notebook(const Doc& d) { return d.md && d.md->notebook; }
 
 // The columns a notebook's view (the first) draws its outputs in, by the
 // width it last had (0: it has none, or has not been drawn yet).
-u32 App::nb_view_room(const Doc& src) {
+u32 MarkdownFeature::nb_view_room(const Doc& src) {
     u64 gen = 0;
     std::shared_ptr<const std::vector<NotebookCell>> cells;
-    if (!notebooks().model(src, &gen, &cells)) return 0;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->md && d->md->notebook && d->md->source == src.id && d->md->asked_width) return nb_room(d->md->asked_width, *cells);
-    return 0;
+    if (!core_.nb_model(src, &gen, &cells)) return 0;
+    u32 room = 0;
+    core_.each_tab([&](Doc& d, bool) {
+        if (!room && d.md && d.md->notebook && d.md->source == src.id && d.md->asked_width) room = nb_room(d.md->asked_width, *cells);
+    });
+    return room;
 }
 
 // For the tests: where the notebook's view shows its row `row` (from 0),
 // in the window's points (its middle, a few columns in). False: not on show.
-bool App::nb_view_point(u32 row, float* x, float* y) {
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md || !p->doc->md->notebook) continue;
-        const MdView& v = *p->doc->md;
-        const u32 all_rows = static_cast<u32>((p->y1 - v.y) / font_->cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
+bool MarkdownFeature::nb_view_point(u32 row, float* x, float* y) {
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, true, &bottom)) {
+        const MdView& v = *view;
+        const u32 all_rows = static_cast<u32>((bottom - v.y) / core_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
         if (row < v.top || row >= v.top + v.shown) return false;
-        *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(kMargin + 12) * font_->cell_w()) / density_);
-        *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(row - v.top + top_row) * font_->cell_h() + font_->cell_h() / 2) / density_);
+        *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(kMargin + 12) * core_.font().cell_w()) / core_.density());
+        *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(row - v.top + top_row) * core_.font().cell_h() + core_.font().cell_h() / 2) / core_.density());
         return true;
     }
     return false;
@@ -1343,11 +1371,11 @@ bool App::nb_view_point(u32 row, float* x, float* y) {
 // For the tests: the notebook's view (the first there is, once drawn): the
 // first row on show and the script's line it is of, then each row, as the
 // line (from 1) it is of and its text (a picture by its file's name).
-std::string App::nb_view_dump() {
-    md_wait();
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md || !p->doc->md->notebook) continue;
-        const MdView& v = *p->doc->md;
+std::string MarkdownFeature::nb_view_dump() {
+    wait();
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, true, &bottom)) {
+        const MdView& v = *view;
         std::string out = "top " + std::to_string(v.top) + " @" + std::to_string(v.top < v.rows.size() ? v.rows[v.top].line + 1 : 0) + "\n";
         for (const MdRow& r : v.rows) {
             MdRow named = r;
@@ -1361,32 +1389,31 @@ std::string App::nb_view_dump() {
 
 // The date the preview's diagrams are drawn for, from now on (for the
 // tests: a Gantt chart's today marker on a day of their own).
-void App::md_set_today(i64 day) {
-    if (!md_worker_) md_worker_ = std::make_shared<MdWorker>();
-    md_worker_->day = day;
+void MarkdownFeature::set_today(i64 day) {
+    worker().day = day;
 }
 
 // The preview in front's Mermaid diagrams, laid out as its worker lays
 // them out (for the tests): each one's size in points (or why it is not a
 // picture), then where its nodes, subgraphs and labels are, and points
 // along each edge, its ends first and last.
-std::string App::md_diagram_dump() {
-    md_wait();
-    for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->md) continue;
-        const MdView& v = *p->doc->md;
-        const Doc* src = find_doc(v.source);
+std::string MarkdownFeature::diagram_dump() {
+    wait();
+    int bottom = 0;
+    if (const MdView* const view = front_view(core_, false, &bottom)) {
+        const MdView& v = *view;
+        const Doc* src = core_.find_doc(v.source);
         if (!src) return "no file\n";
         DiagramFont f;
-        f.open(font_->path(), font_->index(), font_fallbacks());
+        f.open(core_.font().path(), core_.font().index(), font_fallbacks());
         DiagramStyle st;
         st.font = &f;
-        const float density = std::max(1.0f, static_cast<float>(density_));
-        st.size = font_->px() / density;
-        st.room = static_cast<float>(v.asked_width) * static_cast<float>(font_->cell_w()) / density;
+        const float density = std::max(1.0f, static_cast<float>(core_.density()));
+        st.size = core_.font().px() / density;
+        st.room = static_cast<float>(v.asked_width) * static_cast<float>(core_.font().cell_w()) / density;
         for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, st.palette.ink[i]);
-        std::copy(theme_.bg, theme_.bg + 3, st.palette.bg);
-        st.today = md_worker_ ? md_worker_->today() : diagram_today();
+        std::copy(core_.theme_bg(), core_.theme_bg() + 3, st.palette.bg);
+        st.today = worker_ ? worker_->today() : diagram_today();
         std::string text = src->ed.buf.text(0, src->ed.buf.size());
         if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {  // (as the preview has it: the flowchart it says)
             std::string why;
@@ -1394,7 +1421,7 @@ std::string App::md_diagram_dump() {
             text = chart.empty() ? std::string() : "```mermaid\n" + chart + "```\n";
         }
         if (src->ed.path.ends_with(".bd")) text = bd_markdown(text, nullptr);
-        std::string out = "laid out " + std::to_string(md_worker_ ? md_worker_->laid.load() : 0) + "\n", block;
+        std::string out = "laid out " + std::to_string(worker_ ? worker_->laid.load() : 0) + "\n", block;
         // The pictures on show: their sizes and a hash of their pixels (the
         // same on every system, for the same font file).
         std::vector<std::string> pics;
@@ -1407,7 +1434,7 @@ std::string App::md_diagram_dump() {
         }
         std::sort(pics.begin(), pics.end());
         for (const std::string& l : pics) out += l;
-        out += "kept " + std::to_string(pictures_unmade([](const std::string&) { return true; })) + "\n";  // (made pictures held, none let go)
+        out += "kept " + std::to_string(core_.pictures_unmade([](const std::string&) { return true; })) + "\n";  // (made pictures held, none let go)
         bool in = false;
         int n = 0;
         for (size_t at = 0; at < text.size();) {
@@ -1443,10 +1470,10 @@ std::string App::md_diagram_dump() {
     return "no preview\n";
 }
 
-bool App::md_busy() const {
-    if (!md_worker_) return false;
-    std::lock_guard l(md_worker_->mu);
-    return !md_worker_->todo.empty() || md_worker_->busy || !md_worker_->done.empty();  // (done: drawn, not yet taken: the view is still the old one)
+bool MarkdownFeature::busy() const {
+    if (!worker_) return false;
+    std::lock_guard l(worker_->mu);
+    return !worker_->todo.empty() || worker_->busy || !worker_->done.empty();  // (done: drawn, not yet taken: the view is still the old one)
 }
 
 }  // namespace blit

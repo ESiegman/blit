@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appspell.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
@@ -738,7 +739,7 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
             break;
         default: return false;
     }
-    if (k.key == SDLK_D || k.key == SDLK_O) term_drop_text_ = true;  // (only these make text, which would be typed; another's flag would eat the next key's)
+    if (k.key == SDLK_D || k.key == SDLK_O) terms().drop_text();  // (only these make text, which would be typed; another's flag would eat the next key's)
     dirty_ = true;
     return true;
 }
