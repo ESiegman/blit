@@ -12,6 +12,8 @@
 #include "appleader.hpp"
 #include "appdesktop.hpp"
 #include "applsp.hpp"
+#include "appdebug.hpp"
+#include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apphistory.hpp"
@@ -246,17 +248,17 @@ struct App::Lent final : AppCore {
     const BuildTask* board_config() override { return app.builds().board_config(); }
     std::vector<BuildTask> build_tasks() override { return app.builds().build_tasks(); }
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
-    void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
+    void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
     void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
         app.dbg().debug_take_once(program, args, cwd, {});
-        app.debug_start();
+        app.debug().start();
     }
-    bool board_stopped() override { return app.debug_board_stopped(); }
-    std::string fault_title() override { return app.debug_fault_title(); }
+    bool board_stopped() override { return app.debug().board_stopped(); }
+    std::string fault_title() override { return app.debug().fault_title(); }
     void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.dbg().debug_read_bytes(addr, len, std::move(then)); }
     void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.dbg().debug_repl(line, std::move(then)); }
-    const Svd* svd() override { return app.debug_svd_now(); }
+    const Svd* svd() override { return app.debug().svd_now(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
@@ -400,11 +402,11 @@ struct App::Lent final : AppCore {
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
-    Doc* view_open(u64* id, const char* title) override { return app.debug_tab(*id, title); }
+    Doc* view_open(u64* id, const char* title) override { return app.view_tab(*id, title); }
     bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
         Doc* d = id ? app.find_doc(id) : nullptr;
         if (!d) return false;
-        app.debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, col);
+        app.view_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, col);
         return true;
     }
     bool tab_open(u64 id) override { return id && app.find_doc(id); }
@@ -552,7 +554,7 @@ struct App::Lent final : AppCore {
     void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.lsp().outline_show(std::move(list), pick); }
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
-    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug_board_holding(what, again, std::move(go)); }
+    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug().board_holding(what, again, std::move(go)); }
     void flash_forget() override { app.flashing().forget(); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
@@ -691,7 +693,7 @@ struct App::Lent final : AppCore {
     void debug_pytest(const std::string& root, const std::string& id) override { app.dbg().debug_pytest(root, id); }
     void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) override {
         app.dbg().debug_take_once(program, args, cwd, env);
-        app.debug_start();
+        app.debug().start();
     }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.term_stop(doc, hard); }
@@ -734,8 +736,12 @@ struct App::Lent final : AppCore {
         Pane* where = nullptr;
         size_t at = 0;
         Doc* d = *id ? app.find_doc(*id, &where, &at) : nullptr;
+        Pane* dock = nullptr;
         if (!d) {
-            Pane* const dock = app.dock_show(from);
+            dock = app.dock_show(from);
+            d = *id ? app.find_doc(*id, &where, &at) : nullptr;  // (back with the terminals' split, if it was there)
+        }
+        if (!d) {
             where = dock ? dock : from;
             app.pane_ = where;
             at = where->docs.size();
@@ -1425,8 +1431,8 @@ struct App::Lent final : AppCore {
     bool debug_temp_break(u32 line) override { return app.dbg().debug_temp_break(line); }
     void debug_temp_drop(const std::string& path, u32 line) override { app.dbg().debug_temp_drop(path, line); }
     void debug_temp_clear() override { app.dbg().debug_temp_clear(); }
-    std::vector<u32> debug_temp_lines(const std::string& path) override { return app.debug_temp_lines(path); }
-    bool debug_stop_place(std::string* path, u32* line) override { return app.debug_stop_place(path, line); }
+    std::vector<u32> debug_temp_lines(const std::string& path) override { return app.debug().temp_lines(path); }
+    bool debug_stop_place(std::string* path, u32* line) override { return app.debug().stop_place(path, line); }
     void debug_command(const std::string& what) override { app.dbg().debug_command(what); }
     Git& git_engine() override { return *app.git_; }
     void split_stale(Pane* split) override {
@@ -1678,7 +1684,7 @@ struct App::Lent final : AppCore {
     int dock_tool() override { return app.dock_tool(); }
     void dock_hide() override { app.dock_hide(); }
     void dock_terminal() override { app.dock_terminal(); }
-    void debug_console(bool toggle) override { app.debug_console(toggle); }
+    void debug_console(bool toggle) override { app.debug().console(toggle); }
     int right_tool() override { return app.right_tool(); }
     void right_toggle(int tool) override { app.right_toggle(tool); }
     bool right_hover(int px, int py) override { return app.right_hover(px, py); }
@@ -1802,7 +1808,7 @@ struct App::Lent final : AppCore {
     void script_complete_ask(u64 anchor) override { app.plugins().script_complete_ask(anchor); }
     void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.plugins().script_hover_ask(off, w0, w1, mouse); }
     void script_lsp_answers() override { app.script_lsp_answers(); }
-    bool debug_stopped() override { return app.debug_stopped(); }
+    bool debug_stopped() override { return app.debug().stopped(); }
     bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
         return app.dbg().debug_hover_value(expr, std::move(then));
     }
@@ -1832,6 +1838,78 @@ struct App::Lent final : AppCore {
     bool spelling_fix() override { return app.spelling().fix(); }
     void hdl_server_args(LspServer* s) override { app.hdl().hdl_server_args(s); }
     void clangd_overrides(LspServer* s) override { app.clang_tools().clangd_overrides(s); }
+    u64& debug_gen() override { return app.debug_gen_; }
+    void ask_any_name() override { app.find_any_name(); }
+    void find_on_tab(std::function<void(const std::string&)> tab) override { app.find_on_tab(std::move(tab)); }
+    void find_set_typed(const std::string& text) override { app.find_set_typed(text); }
+    bool panel_has_keyboard() override { return app.panel_has_keyboard(); }
+    void panel_show_debug() override { app.panel_show_debug(); }
+    std::string path_mapped(const std::string& path) override { return app.path_mapped(path); }
+    std::vector<std::pair<std::string, std::string>> paths_learned() override { return app.path_learned_; }
+    void path_choose(const std::string& from, const std::string& to) override { app.path_choose(from, to); }
+    u32 tab_wrap_width(u64 doc) override {
+        Pane* where = nullptr;
+        const Doc* d = app.find_doc(doc, &where);
+        return d && where && where->doc == d ? app.wrap_width(*where) : 0;
+    }
+    void debug_open_at(const std::string& path, u64 line, bool beside, bool when_read, u64 back) override {
+        app.lsp().hover_quiet();  // (no problem's popup over the line it stopped on)
+        Pane* const keep = app.pane_;
+        if (beside && (app.pane_ == app.dock_pane() || (app.pane_->doc && app.debug().console_doc(*app.pane_->doc))))
+            for (const std::unique_ptr<Pane>& p : app.panes_)
+                if (p.get() != keep && p.get() != app.dock_pane() && !p->floating && (app.pane_ == keep || p->id == back)) app.pane_ = p.get();
+        const bool moved = app.pane_ != keep;
+        if (app.open_path(path.c_str())) {
+            Doc& d = *app.pane_->doc;
+            if (d.loading && when_read) {
+                d.goto_line = line, d.goto_col = 0, d.goto_utf16 = false;
+            } else if (!d.loading) {
+                d.ed.move_to(d.ed.buf.line_start(std::min<u64>(line, d.ed.buf.line_count() - 1)), false);
+                app.scroll_to_cursor(true);  // (a stop at the edge brought a third of the way down, what follows it in view)
+            }
+        }
+        if (moved)
+            for (const std::unique_ptr<Pane>& p : app.panes_)
+                if (p.get() == keep) app.pane_ = keep;
+    }
+    u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_docked(dir, command, title); }
+    void term_ended(u64 doc, std::function<void(int)> then) override { app.term_ended_[doc] = std::move(then); }
+    i64 term_pid(u64 doc) override { return app.term_pid(doc); }
+    std::string term_tty(u64 doc) override { return app.term_tty(doc); }
+    void build_first_settle() override { app.build_first_settle(); }
+    bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
+    void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
+    std::string build_dump_text() override { return app.builds().build_dump("text"); }
+    void flash_board(std::function<void(bool)> then) override { app.flashing().board(FlashMode::kFlash, false, std::move(then)); }
+    bool flash_busy() override { return app.flashing().busy(); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
+    void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
+    std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
+    bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
+    std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
+    void board_stopped_tell(bool stopped) override {
+        app.rtos().stopped(stopped);
+        app.embedded().stopped(stopped);
+        app.pio().stopped(stopped);
+    }
+    void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
+    void trust_folder(const std::string& root) override { app.trust_folder(root); }
+    void packs_find() override { app.packs().find(); }
+    bool test_gutter(const Doc& d, u64 line) override { return app.testing().gutter(d, line); }
+    bool fold_header(u64 line) override {
+        const Folds* f = app.folds_on();
+        return f && f->header(line);
+    }
+    bool gutter_shown() override { return app.gutter_px() != 0; }
+    std::string nb_expr_at_cursor() override { return app.notebooks().expr_at_cursor(); }
+    void nb_value_at_cursor(bool picture) override { app.notebooks().value_at_cursor(picture); }
+    const std::vector<std::string>* messages_kept() override { return app.script_ ? &app.script_->messages : nullptr; }
+    u64 front_split_id() override { return app.pane_ ? app.pane_->id : 0; }
+    void split_focus_id(u64 id) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            if (p->id == id && p.get() != app.pane_) app.focus_pane(p.get());
+    }
 };
 
 struct App::Features {
@@ -1969,6 +2047,7 @@ struct App::Features {
     LspFeature language{core};
     PluginsFeature plugin_ui{core};
     StudioFeature frame{core};
+    DebugFeature debugging{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -2126,6 +2205,13 @@ App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
 }
 DiredFeature& App::dired() { return features().dired; }
+DebugFeature& App::debug() { return features().debugging; }
+const DebugFeature& App::debug() const { return const_cast<App*>(this)->features().debugging; }
+Debugger& App::dbg() const { return const_cast<App*>(this)->features().debugging.dbg(); }
+
+App::DebugGone::~DebugGone() {
+    if (app->features_) app->features_->debugging.gone();
+}
 HistoryFeature& App::history() { return features().local_history; }
 DocsFeature& App::docs() { return features().docs_tab; }
 DiagFeature& App::diag() { return features().self_diag; }

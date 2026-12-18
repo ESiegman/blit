@@ -47,6 +47,7 @@
 #include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
 #include "appprofile.hpp"
@@ -1386,7 +1387,7 @@ void App::events_tick() {
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
-    const bool stopped = debug_stopped(), running = dbg().debug_running();
+    const bool stopped = debug().stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {
         u.saved_open = panel_px() > 0;
         u.saved_tab = panel_tab();
@@ -2243,7 +2244,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         const Doc* asm_doc = assembly().asm_tab_of(&d);
         for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(profiling().prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
-                      debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
+                      debug().stopped() ? debug().stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, testing().gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
     }
     if (key != u.insp_key) {
@@ -2400,8 +2401,8 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     prose(rr->what, kTMuted, 3);
                 }
                 // (Its value now, while the board is stopped, and each of its fields', by the SVD.)
-                if (!reg.empty() && debug_stopped()) {
-                    const std::string pkey = periph + "->" + reg + "\x1f" + std::to_string(debug_stops());
+                if (!reg.empty() && debug().stopped()) {
+                    const std::string pkey = periph + "->" + reg + "\x1f" + std::to_string(debug().stops());
                     if (u.periph_key != pkey) {
                         u.periph_key = pkey;
                         u.periph_lines.clear();
@@ -3425,11 +3426,11 @@ void App::inspector_symbol_more(InspectorFacts& f) {
 
     // Its value while the program is stopped: the debugger's, its type,
     // where it is and how big, and whether it changed since the stop before.
-    if (debug_stopped() && !f.word.empty() && !f.callable && !typeish) {
-        const std::string key = f.word + "\x1f" + std::to_string(debug_stops());
+    if (debug().stopped() && !f.word.empty() && !f.callable && !typeish) {
+        const std::string key = f.word + "\x1f" + std::to_string(debug().stops());
         if (u.live_key != key) {
             u.live_value.clear(), u.live_type.clear(), u.live_addr.clear(), u.live_size.clear(), u.live_why.clear();
-            const u64 gen = debug_stops();
+            const u64 gen = debug().stops();
             const std::string word = f.word;
             auto set = [this, key](std::string LabUi::*field) {
                 return [this, key, field](bool ok, std::string value, std::string) {

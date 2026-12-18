@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "applsp.hpp"
 #include "lsp.hpp"
 #include "tree.hpp"
@@ -997,7 +998,7 @@ void App::ruler_layout(const TextView& v) {
         if (diags)
             for (const Diagnostic& g : *diags)
                 if (g.severity <= 2) mark(b.line_of(std::min(g.start, b.size())), g.severity == 1 ? 5 : 3, kInkDiagnostic + g.severity - 1);
-        for (const u64 l : debug_break_lines(d)) mark(l, 4, kInkDiagnostic);
+        for (const u64 l : debug().break_lines(d)) mark(l, 4, kInkDiagnostic);
         r.cursor_at = ~0u;
     }
     // The cursor's over them.

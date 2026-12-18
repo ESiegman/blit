@@ -5,6 +5,7 @@
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
@@ -390,7 +391,7 @@ bool App::init(std::string* err) {
     std::jthread loader;
     remote().start();  // (a file on another machine is opened once the window is up)
     profiling().prof_start();
-    debug_create();
+    debug().create();
     build_create();
     testing().create();
     commands_create();
@@ -2285,7 +2286,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         hdl().schematic_wave_follow();
         plots().size();  // (the size a figure is drawn at: the Plots tab's)
     }
-    debug_marks(fd);  // and where the program being debugged has stopped
+    debug().marks(fd);  // and where the program being debugged has stopped
     if (keys) {
         plugins().context_layout(w, h, fd);
         leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
@@ -3222,8 +3223,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (dbg().debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (dbg().debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
-        if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
-        if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
+        if (debug().periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (debug().live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_view().key(k)) return;    // the sizes' tree (appsize.cpp)
         if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
@@ -3778,7 +3779,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("ble"), "ble");
-    add(debug_board_ending(), "board debugger");
+    add(debug().board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
@@ -3808,7 +3809,7 @@ void App::glyph_marks(FrameDesc& fd) {
         Doc* d = find_doc(v.grid.doc);
         if (!d || d->machine || d->drawn_over() || d->loading) continue;
         // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
-        for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
+        for (const Debugger::ProbeNote& n : debug().probe_notes(vi)) {
             if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;
             const i64 r0 = v.grid.row_of(n.line);
             if (r0 < 0) continue;
@@ -3976,7 +3977,7 @@ void App::job_notify(const std::string& title, const std::string& body, u64 doc,
 std::vector<App::JobItem> App::jobs_list() {
     std::vector<JobItem> out;
     if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
-    if (debugui_ && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
+    if (debug().made() && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
     if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
     if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
@@ -4162,7 +4163,7 @@ std::string App::remote_answer(const InstanceAsk& ask) {
         if (name == "problems" || name == "diagnostics") {
             return R"({"ok":true,"files":)" + problems_json("*", arg) + "}";
         }
-        if (name == "debug" || name == "fault" || name == "peripherals" || name == "live") return debug_agent_json(name);
+        if (name == "debug" || name == "fault" || name == "peripherals" || name == "live") return debug().agent_json(name);
         if (name == "waves") return wave_state_json(arg);
         if (name == "timing") {
             json::Writer w;

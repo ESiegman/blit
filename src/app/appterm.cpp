@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "appserial.hpp"
 #include "apppython.hpp"
 #include "apptcl.hpp"
@@ -515,7 +516,7 @@ void App::dock_hide() {
     }
     if (!above) above = back ? back : other;
     for (size_t i = p->docs.size(); i-- > 0 && above;) {
-        if (p->docs[i]->term || debug_console_doc(*p->docs[i])) continue;  // (the debug console is the split's own too)
+        if (p->docs[i]->term || debug().console_doc(*p->docs[i])) continue;  // (the debug console is the split's own too)
         const bool last = p->docs.size() == 1;
         move_doc(p, i, above, above->docs.size());
         if (last) {  // (and the split went with it)
@@ -580,7 +581,7 @@ void App::dock_terminal() { TermDock::enter(*this, false); }
 int App::dock_tool() {
     Pane* const p = dock_pane();
     if (!p || !p->doc) return 0;
-    if (debug_console_doc(*p->doc)) return 3;
+    if (debug().console_doc(*p->doc)) return 3;
     for (const auto& [doc, tab] : term_serials())
         if (doc && doc->id == p->doc->id) return 2;
     return 1;
@@ -590,7 +591,7 @@ void App::term_toggle() {
     Pane* const p = dock_pane();
     // (Back to the file from a terminal; from another of the split's tabs,
     // the debug console, a terminal: what is typed next is the shell's.)
-    if (p && p == pane_ && !panel_has_keyboard() && !find_open_ && p->doc && p->doc->term && !debug_console_doc(*p->doc)) {
+    if (p && p == pane_ && !panel_has_keyboard() && !find_open_ && p->doc && p->doc->term && !debug().console_doc(*p->doc)) {
         term_dock().term = p->doc->id;
         dock_hide();
         return;
@@ -1420,6 +1421,20 @@ void App::term_follow(const std::string& given) {
     tab_show(at);
     panel_focus(false);
     dirty_ = true;
+}
+
+// A terminal tab for the program's input and output: in the terminals'
+// split, as the build's output is; the keyboard stays where it was.
+u64 App::term_docked(const std::string& dir, const std::string& command, const std::string& title) {
+    Pane* const editing = pane_;
+    Pane* into = dock_show(editing);
+    if (!into) into = editing;  // (no room for another split)
+    pane_ = into;
+    const u64 id = term_open(dir, command, title);
+    bool editing_still = false;
+    for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
+    focus_pane(editing_still ? editing : panes_.front().get());
+    return id;
 }
 
 }  // namespace blit

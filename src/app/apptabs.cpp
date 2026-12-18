@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
@@ -20,6 +21,7 @@
 #include "git.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
+#include "highlight.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "tabbar.hpp"
@@ -474,7 +476,7 @@ bool App::tabs_key(const SDL_KeyboardEvent& k) {
 
 bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (script_sign_click(b)) return true;  // a plugin's sign, where no breakpoint or test is drawn over it: SignClick (applua.cpp)
-    if (debug_gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
+    if (debug().gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
     if (lsp().lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
     if (git().gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
@@ -940,7 +942,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                 if (cols > widest + 1 && digits <= widest) end = row + (cols - 1 - widest) + digits;
             }
             for (u64 n = number; n > 0 && end > row; n /= 10) *--end = static_cast<u32>('0' + n % 10) | ink;
-            if (const u32 mark = debug_gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
+            if (const u32 mark = debug().gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
             else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp().lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
@@ -1086,6 +1088,62 @@ bool App::doc_show_tab(u64 id, bool focus) {
     focus_pane(focus ? p : editing);
     dirty_ = true;
     return true;
+}
+
+// A view's tab, the debugger's or a feature's (by its document's id, which is set when it is
+// made) brought to the front; made, beside the one in front, if it is not open.
+Doc* App::view_tab(u64& id, const char* title) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (Doc* d = id ? find_doc(id, &p, &at) : nullptr) {
+        focus_pane(p);
+        tab_show(at);
+        panel_focus(false);
+        return d;
+    }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->no_numbers = true;  // (a view, not a file: no line numbers; nor a place and a language in the status bar)
+    id = d->id;
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    return d;
+}
+// Such a tab given its text, coloured in runs (from off[i] on, style[i]: 3 the
+// accent, 4 quieter), its cursor on `line` (where it was, for -1), `col` along it.
+void App::view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col_at) {
+    const u64 was = d.ed.buf.line_of(d.ed.cursor()), col = d.ed.cursor() - d.ed.buf.line_start(was);
+    if (!text.empty() && text.back() == '\n') text.pop_back();
+    d.measurer = {};  // (it may be reading the text that goes)
+    d.ed.open_bytes({}, text);
+    d.ed.mark_saved();
+    auto h = std::make_unique<Highlights>();
+    h->base = 0;
+    h->end = text.size();
+    h->off = std::move(off);
+    h->style = std::move(style);
+    h->seal();
+    d.marks = std::move(h);
+    d.style_bits[3] = kInkAccent << kCellInkShift;
+    d.style_bits[4] = kInkMuted << kCellInkShift;
+    d.widest_rev = d.indent_rev = ~0ull;
+    const u64 to = std::min<u64>(line >= 0 ? static_cast<u64>(line) : was, d.ed.buf.line_count() - 1);
+    const u64 start = d.ed.buf.line_start(to);
+    d.ed.move_to(std::min<u64>(start + (line >= 0 ? col_at : col), d.ed.line_end(to)), false);
+    Pane* where = nullptr;
+    find_doc(d.id, &where);
+    if (where) {
+        where->cache_rev = ~0ull;
+        if (where->doc == &d) {
+            Pane* const keep = pane_;
+            pane_ = where;
+            scroll_to_cursor();
+            pane_ = keep;
+        }
+    }
+    ++debug_gen_;
+    dirty_ = true;
 }
 
 }  // namespace blit

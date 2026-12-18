@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "appstudio.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -1838,7 +1839,7 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "debugpick: no %s\n", arg.c_str());
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
             python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
-            debug_wait(arg);
+            debug().wait(arg);
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
@@ -2302,7 +2303,7 @@ void App::run_script(const char* script) {
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             builds().build_settle();
             const BuildTask* t = run_config();
-            std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), profiling().prof_target().c_str());
+            std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug().target().c_str(), profiling().prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
             std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)

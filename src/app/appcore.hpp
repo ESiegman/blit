@@ -98,6 +98,8 @@ struct BuildProblem;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
+struct BoardStreams;  // (rtt.hpp)
+struct BoardDebug;    // (boarddebug.hpp)
 class LinkTab;
 struct LinkSpec;  // (linktab.hpp)
 struct TclEvent;
@@ -1935,6 +1937,63 @@ public:
     virtual bool spelling_fix() = 0;
     virtual void hdl_server_args(LspServer* s) = 0;
     virtual void clangd_overrides(LspServer* s) = 0;
+
+    // What the debugger asks (appdebug.hpp): the count that changes with
+    // its breakpoints, Debug tab and stopped line; the find box asking for
+    // any name (a file to write), the typed text set, a tab picked; whether
+    // the side panel has the keyboard, its Debug tab shown; a source path
+    // mapped, the maps learnt this session and one chosen; a tab's wrap
+    // width; a file opened at a line for it (beside: not in the terminals'
+    // split or over the console, the split `back` sooner); a terminal in
+    // the terminals' split, the keyboard left where it was, and its end
+    // told; a terminal's program's process and device; the build waited
+    // for, a folder's build ready, then; the last run's output; the board
+    // flashed, a flash under way; RTT's streams and session; Python's
+    // adapter, debugpy ready and why not; a board's stop told to the
+    // RTOS, embedded and PlatformIO tabs; messages starting so taken away;
+    // a folder trusted; the CMSIS packs looked for; a test's or a fold's
+    // mark in the gutter, the gutter on show; the notebook's name at the
+    // cursor and its value; blit's messages kept; the split in front, one
+    // focused by its id.
+    virtual u64& debug_gen() = 0;
+    virtual void ask_any_name() = 0;
+    virtual void find_on_tab(std::function<void(const std::string&)> tab) = 0;
+    virtual void find_set_typed(const std::string& text) = 0;
+    virtual bool panel_has_keyboard() = 0;
+    virtual void panel_show_debug() = 0;
+    virtual std::string path_mapped(const std::string& path) = 0;
+    virtual std::vector<std::pair<std::string, std::string>> paths_learned() = 0;
+    virtual void path_choose(const std::string& from, const std::string& to) = 0;
+    virtual u32 tab_wrap_width(u64 doc) = 0;
+    virtual void debug_open_at(const std::string& path, u64 line, bool beside, bool when_read, u64 back) = 0;
+    virtual u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) = 0;
+    virtual void term_ended(u64 doc, std::function<void(int)> then) = 0;
+    virtual i64 term_pid(u64 doc) = 0;
+    virtual std::string term_tty(u64 doc) = 0;
+    virtual void build_first_settle() = 0;
+    virtual bool build_ready_for(const std::string& root) = 0;
+    virtual void build_when_ready(std::function<void()> go) = 0;
+    virtual std::string build_dump_text() = 0;
+    virtual void flash_board(std::function<void(bool)> then) = 0;
+    virtual bool flash_busy() = 0;
+    virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
+    virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
+    virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
+    virtual std::string py_adapter(const std::string& dir, std::string* python) = 0;
+    virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
+    virtual std::string py_debugpy_why(const std::string& remote) = 0;
+    virtual void board_stopped_tell(bool stopped) = 0;
+    virtual void unnotify_starting(const std::string& start) = 0;
+    virtual void trust_folder(const std::string& root) = 0;
+    virtual void packs_find() = 0;
+    virtual bool test_gutter(const Doc& d, u64 line) = 0;
+    virtual bool fold_header(u64 line) = 0;
+    virtual bool gutter_shown() = 0;
+    virtual std::string nb_expr_at_cursor() = 0;
+    virtual void nb_value_at_cursor(bool picture) = 0;
+    virtual const std::vector<std::string>* messages_kept() = 0;
+    virtual u64 front_split_id() = 0;
+    virtual void split_focus_id(u64 id) = 0;
 };
 
 }  // namespace blit

@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
@@ -1025,7 +1026,7 @@ void App::commands_create() {
     own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
     own("Show CMake's cache", {}, [this] { cxx_tools().cmake_cache_show(); });
-    own("Debug the CMake configure", {}, [this] { cmake_debug(); });
+    own("Debug the CMake configure", {}, [this] { debug().cmake_configure(); });
     own("Show the CMake variable's value", {}, [this] { cxx_tools().cmake_variable_show(); });
     own("Work out the generator expression", {}, [this] { cxx_tools().genex_eval_here(); });
     own("Show the CMake targets and their sources", {}, [this] { cxx_tools().cmake_targets_show(); });
@@ -1180,7 +1181,7 @@ void App::commands_create() {
     own("Copy the join string", {}, [this] { sharing().copy_join(); });
     own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
-    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
+    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug().bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt().open(); });
     own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); });
@@ -1189,14 +1190,14 @@ void App::commands_create() {
     own("Stop the board's RTT server", {}, [this] { rtt().stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
     in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
-    own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
-    own("Plot the array at the cursor", {}, [this] { value_plot(); });
+    own("Show the value at the cursor", {}, [this] { debug().value_at_cursor(); });
+    own("Plot the array at the cursor", {}, [this] { debug().value_plot(); });
     own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
     own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
-    own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
-    own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
-    own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
+    own("Show the array at the cursor as a picture", {}, [this] { debug().array_picture(); });
+    own("Show the value at the cursor in its own view", {}, [this] { debug().value_view(false); });
+    own("Show the value at the cursor as a graph of its links", {}, [this] { debug().value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
@@ -1244,7 +1245,7 @@ void App::commands_create() {
     own("Run the Simulink model (sim)", {}, [this] { slx().run(); });
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
     own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
-    own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
+    own("Show the threads by stack and their locks", {}, [this] { debug().threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { fpga_msgs().lint_waive(); });
     own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
     own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
@@ -1291,7 +1292,7 @@ void App::commands_create() {
     own("Restart the kernel", {}, [this] { notebooks().restart(); });
     own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { notebooks().choose_kernel(); });
     // Debugging.
-    own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
+    own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug().start(); });
     own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
     own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });
     own("Pause the program being debugged", {key(SDLK_F6)}, [this] { dbg().debug_command("pause"); });
@@ -1313,7 +1314,7 @@ void App::commands_create() {
 #endif
     own("Step out", {key(SDLK_F11, kS)}, [this] { dbg().debug_command("stepOut"); });
     own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { dbg().debug_evaluate(); });
-    own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
+    own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug().console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
     own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
@@ -1464,9 +1465,9 @@ void App::commands_create() {
     own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { dbg().debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { dbg().debug_fault_open(); });
-    own("Show the peripherals", {}, [this] { debug_periph_open(); });
+    own("Show the peripherals", {}, [this] { debug().periph_open(); });
     own("Watch live\xE2\x80\xA6", {}, [this] { dbg().debug_live_add(); });
-    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug_probe_here(); });
+    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug().probe_here(); });
     own("Remove the probes", {}, [this] { dbg().debug_probes_clear(); });
     own("Show the live watch", {}, [this] { dbg().debug_live_open(); });
     own("Plot the live watch (or stop plotting it)", {}, [this] { dbg().debug_live_plot(); });

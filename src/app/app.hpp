@@ -184,6 +184,7 @@ class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
+class DebugFeature;
 class PluginsFeature;
 class StudioFeature;
 struct ScriptUi;
@@ -469,12 +470,6 @@ private:
     bool build_busy() const;
     bool build_live() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
-    bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
-    void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
-    // A board session holds the probe that a flash or a Board action needs:
-    // asked first, "Stop debugging, WHAT" (and debug again, `again`); then
-    // `go` once the probe is let go of. False: no session holds it, go now.
-    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
     bool project_busy() const;
     void handle(const SDL_Event& e);
@@ -613,15 +608,12 @@ private:
     // into a submodule and Backspace back out, gd to a cell's source.
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
-    bool debug_board_stopped();
-    std::string debug_fault_title();
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
     // each with its target: kept for the Inspector's "what the optimiser did".
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
-    const struct Svd* debug_svd_now();  // the board's SVD, if it has one (appdebug.cpp)
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
     // (The Inspector's: where the program's sizes, as last read, put a
@@ -658,7 +650,6 @@ private:
     std::map<std::string, std::vector<std::string>> run_args_;
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
-    std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a
     // character taken (true), and the closers put in, kept in step with what
     // is typed between them.
@@ -1421,8 +1412,6 @@ private:
     std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
     // (appforward.cpp) The Ports tab: every port reached, and those listening
     // on the project's machine; new ones found there offered as they come.
-    // (appdebug.cpp) A bundle of the debug session's state for sharing.
-    void debug_bundle();
     // A thread of the copies' kind (a copy, a folder tab read or changed, a
     // machine's room looked at), kept until it ends: those that have are
     // let go as the next starts, and all are stopped and joined as blit
@@ -1466,7 +1455,6 @@ private:
     // undefined references; two compilers' assembly.
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
-    void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
     // its kernels' resources after their definitions, PC samples beside it.
     // The GPU's smaller tools (appgpukit.cpp): the project's ROCm, GPU
@@ -1515,7 +1503,6 @@ private:
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
-    void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
@@ -1583,10 +1570,8 @@ private:
     std::string ide_dump();  // (the tests: the port, the clients, the diffs open)
     void ide_close_doc(u64 id);         // a tab closed by its id, wherever it is
     bool pane_alive(const Pane* p) const;  // a split still there
-    // What an agent may read of blit's state (blit --remote-query, blit
-    // --mcp): the debugger's ("debug", "fault", "peripherals", "live":
-    // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
-    std::string debug_agent_json(std::string_view what);
+    // What an agent may read of the wave tab at its cursor or a time
+    // (appwave.cpp; the debugger's is DebugFeature::agent_json).
     std::string wave_state_json(std::string_view at);
     std::string py_code_;  // code sent to the Python console before it could start (its Python not known yet)
     // The Python console, in the terminals' split (appterm.cpp).
@@ -1595,11 +1580,6 @@ private:
     void py_send(std::string code);
     // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
     void py_send_lines();
-    void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
-    void value_plot();                                              // "Plot the array at the cursor" (paused Python)
-    void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
-    void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
-    void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
     // Projection boxes (appproj.cpp): a Python function's example call run
@@ -1758,7 +1738,6 @@ private:
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
 
-    // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
     // The features that are classes of their own (appcore.hpp), each
     // owning its state and reaching the rest of blit through AppCore, which
     // App lends them (App::Lent); made together when one is first asked for.
@@ -1905,36 +1884,21 @@ private:
     DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
-    struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
-    Debugger& dbg() const;  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
-    void debug_create();
-    bool debug_stopped() const;
-    u64 debug_stops() const;  // (one stop told from the next)
-    std::vector<u32> debug_temp_lines(const std::string& path) const;
-    bool debug_stop_place(std::string* path, u32* line) const;
-    u32 debug_gutter(const Doc& d, u64 line);
-    bool debug_gutter_click(const SDL_MouseButtonEvent& b);
-    void debug_session_take(const std::vector<std::string>& lines);
-    std::vector<u64> debug_break_lines(const Doc& d);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
-    void debug_start();
-    bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
-    void debug_periph_open();  // "Show the peripherals" (a board's SVD)
-    bool debug_periph_key(const SDL_KeyboardEvent& k);
-    bool debug_live_key(const SDL_KeyboardEvent& k);
-    void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
-    std::vector<DebugProbeNote> debug_probe_notes(u32 vi) const;
-    u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
-    std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
-    Doc* debug_tab(u64& id, const char* title);
-    void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
-    void debug_target(std::string* program, std::string* args, std::string* cwd) const;
-    void debug_marks(FrameDesc& fd);
-    void debug_wait(const std::string& state);
+    DebugFeature& debug();        // (appdebug.hpp: breakpoints, a session, the Debug tab, the debug console)
+    const DebugFeature& debug() const;
+    Debugger& dbg() const;        // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void panel_show_debug();
-    // The debug console, a tab in the terminals' split: what the debugger
-    // says, and its command line.
-    void debug_console(bool toggle);
-    bool debug_console_doc(const Doc& d) const;
+    // A view's tab (the debugger's, the features' AppCore::view_open):
+    // brought to the front by its document's id, made beside the one in
+    // front if it is not open; given its text, coloured in runs, its cursor
+    // on a line (apptabs.cpp).
+    Doc* view_tab(u64& id, const char* title);
+    void view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
+    // A terminal tab in the terminals' split, the keyboard left where it
+    // was (a debugged program's input and output); a terminal's program
+    // ended: told, once, by term_sync.
+    u64 term_docked(const std::string& dir, const std::string& command, const std::string& title);
+    std::unordered_map<u64, std::function<void(int status)>> term_ended_;
 
     // Building (appbuild.cpp, build.cpp): what the working folder builds
     // with, the Build tab, the Run button at the top right, and the output
@@ -2566,7 +2530,10 @@ private:
     std::shared_ptr<StartUi> start_;
     std::shared_ptr<Commands> commands_;
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
-    std::shared_ptr<DebugUi> debugui_;
+    struct DebugGone {  // (the debugger let go of here, where App's own was: before the splits and their documents)
+        App* app;
+        ~DebugGone();
+    } debug_gone_{this};
     std::shared_ptr<BuildUi> buildui_;
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one

@@ -495,7 +495,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
         tab->title = title;
         tab->read_only = true;
     }
-    debug_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
     tab_show(at);
     pane_ = keep;
     pick_theme();

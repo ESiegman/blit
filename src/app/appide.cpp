@@ -444,10 +444,10 @@ struct App::IdeUi {
         const i64 head_lines = static_cast<i64>(std::count(head.begin(), head.end(), '\n'));
         const std::string title = base_name(df.path) + " (proposed by Claude Code)";
         u64 doc = df.doc && app.find_doc(df.doc) ? df.doc : 0;
-        Doc* d = app.debug_tab(doc, title.c_str());
+        Doc* d = app.view_tab(doc, title.c_str());
         d->title = title;
         df.doc = doc;
-        app.debug_tab_fill(*d, head + body, std::move(off), std::move(style), first < 0 ? 0 : first + head_lines, 0);
+        app.view_tab_fill(*d, head + body, std::move(off), std::move(style), first < 0 ? 0 : first + head_lines, 0);
         u.diffs.push_back(std::move(df));
         app.pick_theme();
         app.dirty_ = true;

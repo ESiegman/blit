@@ -42,6 +42,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
 #include "appremote.hpp"
@@ -533,7 +534,7 @@ bool App::project_open(const std::string& path) {
     // (Its breakpoints and watches too: another project's main.c stopped in
     // this one's, matched by the file's name, and a folder with no session
     // kept the last folder's.)
-    debug_session_take({});
+    debug().session_take({});
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     // Its Vim state (registers, marks, history, jumps), if it has one: before
@@ -1156,7 +1157,7 @@ void App::session_apply(Session& st) {
     if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) builds().build_choose(st.build);
-        debug_session_take(st.debug);
+        debug().session_take(st.debug);
         python().session_take(st.python);
         pins_ = std::move(st.pins);
         for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
@@ -1520,7 +1521,7 @@ void App::layout_delete_choose() {
 // folder; else the side panel on its Debug tab), the one before kept; the
 // session ended: that one back. layout.debug off: neither.
 void App::layout_debug_follow() {
-    if (!debugui_) return;
+    if (!debug().made()) return;
     const bool on = cfg_.layout_debug && dbg().debug_running();
     if (on == layout_debugging_) return;
     layout_debugging_ = on;
@@ -1543,7 +1544,7 @@ void App::layout_debug_follow() {
         // from where it was looked at.)
         std::string path;
         u64 at = 0;
-        if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug_console_doc(*pane_->doc))
+        if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug().console_doc(*pane_->doc))
             path = pane_->doc->ed.path, at = pane_->doc->ed.cursor();
         layout_apply_text(std::exchange(layout_before_debug_, std::string()));
         if (!path.empty() && open_path(path.c_str()) && pane_->doc && !pane_->doc->loading) {

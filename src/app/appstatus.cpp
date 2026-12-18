@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
@@ -225,7 +226,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
-    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug_console_doc(d);
+    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool page = d.report || d.settings;  // (a report blit wrote, the settings screen: read, no mode, place or language to show)
     const bool modal = cfg_.modal && text && !start && !page;

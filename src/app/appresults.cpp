@@ -146,7 +146,7 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     t->hits = std::move(hits);
     if (replace) t->can_replace = true, t->replace = *replace;
     u64& id = results_tabs_[title];
-    Doc* d = debug_tab(id, title.c_str());
+    Doc* d = view_tab(id, title.c_str());
     d->results = t;
     d->read_only = true;
     results_fill(*d, 0);
@@ -161,7 +161,7 @@ void App::results_show_edit(const std::string& title, std::vector<ResultHit> hit
     t->hits = std::move(hits);
     t->edit = std::move(edit);
     u64& id = results_tabs_[title];
-    Doc* d = debug_tab(id, title.c_str());
+    Doc* d = view_tab(id, title.c_str());
     d->results = t;
     d->read_only = true;
     results_fill(*d, 0);
@@ -272,7 +272,7 @@ void App::results_fill(Doc& d, i64 near_row) {
     for (size_t r = std::min<size_t>(static_cast<size_t>(std::max<i64>(near_row, 0)), t.rows.size()); r-- > 0 && to < 0;)
         if (t.rows[r].hit >= 0) to = static_cast<i64>(r);
     if (to < 0) to = 0;
-    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), to, t.rows[static_cast<size_t>(to)].prefix);
+    view_tab_fill(d, std::move(text), std::move(off), std::move(style), to, t.rows[static_cast<size_t>(to)].prefix);
 }
 
 // A results tab's keys: ] and [ to the next hit and the one before, Enter
