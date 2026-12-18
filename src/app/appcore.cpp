@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcore.hpp"
 #include "appleader.hpp"
+#include "appdesktop.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apphistory.hpp"
@@ -1581,6 +1582,29 @@ struct App::Lent final : AppCore {
             if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front()) out.emplace_back(key_notation(m.lhs), m.owner);
         return out;
     }
+
+    std::string text_to_save(Doc& d) override { return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size()); }
+    void history_before_save(Doc& d) override { app.history().before_save(d); }
+    void saved_as_root(Doc& d) override {
+        app.history().saved(d);
+        if (app.cfg_.git) app.git_->refresh();
+        if (app.lsp_doc_ == &d && app.lsp_->attached()) app.lsp_->did_save();
+        if (app.script_) app.script_write(true, d.id);
+    }
+    void tab_focus(u64 id) override {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!app.find_doc(id, &where, &at)) return;
+        app.focus_pane(where);
+        app.tab_show(at);
+    }
+    SDL_Window* sdl_window() override { return app.win_; }
+    void save_as_box() override { app.save_as_box(); }
+    void find_box(int mode) override { app.find_open(mode); }
+    void save_named(const std::string& path, u64 doc) override { app.save_named(path, doc); }
+    bool keys_in_view() override { return !app.find_open_ && !app.panel_has_keyboard(); }
+    const Theme& frame_theme() override { return app.theme_; }
+    float text_scale() override { return app.scale_; }
 };
 
 struct App::Features {
@@ -1714,6 +1738,7 @@ struct App::Features {
     ImagesFeature pictures{core};
     MarkdownFeature md_preview{core};
     LeaderFeature command_menu{core};
+    DesktopFeature desktop{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1849,6 +1874,10 @@ EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }
+DesktopFeature& App::desktop() {
+    static_assert(int{kFindOpen} == int{DesktopFeature::kOpen} && int{kFindSave} == int{DesktopFeature::kSave} && int{kFindFolder} == int{DesktopFeature::kFolder});
+    return features().desktop;
+}
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
@@ -1864,11 +1893,16 @@ App::ViewsGone::~ViewsGone() {
     if (app->features_) app->features_->pictures.gone();  // (last: the others' tabs may show its pictures)
 }
 
+bool App::motion_reduced() const {
+    return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && features_ && features_->desktop.system_motion() == 1);
+}
+
 bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
     if (which == "ppk2") return features_->ppk2.busy();
     if (which == "pictures") return features_->pictures.busy();
     if (which == "markdown") return features_->md_preview.busy();
+    if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
     if (which == "ble") return features_->ble.busy();

@@ -76,6 +76,7 @@
 #include "common.hpp"
 
 struct SDL_MouseButtonEvent;  // (SDL_events.h)
+struct SDL_Window;
 struct SDL_KeyboardEvent;
 
 namespace blit {
@@ -137,6 +138,7 @@ struct CrashOptions;  // (crashscan.hpp)
 struct FrameRow;  // (embcheck.hpp)
 class Renderer;
 struct ThemeColors;
+struct Theme;  // (frame.hpp)
 class Git;       // (git.hpp)
 struct Popup;    // (frame.hpp)
 
@@ -1563,6 +1565,26 @@ public:
     virtual u64 script_menu_gen() = 0;
     virtual void script_menu_run(const std::string& keys) = 0;
     virtual std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) = 0;
+
+    // For living on a desktop (appdesktop.hpp): a document's text as a
+    // save writes it (a notebook's JSON); its local history told a save
+    // comes, and one made as root (history, git, the language server,
+    // init.lua's BufWritePost); a tab shown in front of its split with the
+    // keyboard; the window (null: none); blit's own box for Save as, and
+    // for opening (kFindOpen, kFindFolder); a document saved to a path;
+    // whether the keys go to the view in front (no find box, no panel with
+    // them); the frame's colours; pixels per point of text.
+    virtual std::string text_to_save(Doc& d) = 0;
+    virtual void history_before_save(Doc& d) = 0;
+    virtual void saved_as_root(Doc& d) = 0;
+    virtual void tab_focus(u64 id) = 0;
+    virtual SDL_Window* sdl_window() = 0;
+    virtual void save_as_box() = 0;
+    virtual void find_box(int mode) = 0;
+    virtual void save_named(const std::string& path, u64 doc) = 0;
+    virtual bool keys_in_view() = 0;
+    virtual const Theme& frame_theme() = 0;
+    virtual float text_scale() = 0;
 };
 
 }  // namespace blit

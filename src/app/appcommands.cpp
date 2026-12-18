@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
@@ -619,7 +620,7 @@ void App::commands_create() {
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
-        if (!native_dialog(kFindFolder)) find_open(kFindFolder);
+        if (!desktop().native_dialog(kFindFolder)) find_open(kFindFolder);
     });
     own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folders().add(); });
     own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folders().remove(); });
@@ -644,7 +645,7 @@ void App::commands_create() {
     own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
     own("Edit the folder as text", {}, [this] { dired().here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
-    own("Save with sudo", {}, [this] { save_sudo(); });
+    own("Save with sudo", {}, [this] { desktop().save_sudo(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
     own("Open init.lua", {}, [this] { open_config(); });
@@ -2792,7 +2793,7 @@ std::string App::keys_conflict_text() {
         return body;
     }());
     // The desktop's and the input method's keys over blit's (GNOME's workspaces, IBus's emoji).
-    section("The desktop's keys (blit never sees these)", desktop_key_clashes());
+    section("The desktop's keys (blit never sees these)", desktop().key_clashes());
     if (!found) out += "\nNo binding shadows another.\n";
     out += "\nTo give a command other keys, or none: blit.keys[\"Show Build\"] = \"<C-S-y>\" (or false) in init.lua.\n";
     out += "\nContexts: blit.map(mode, keys, what, { context = \"terminal\" }) maps keys only where that has the keyboard (see the manual's Keys).\n";

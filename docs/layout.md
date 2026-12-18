@@ -406,7 +406,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdebug.cpp`: Debugging in the app (debugger.hpp has the debugger's state and logic)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
-- `appdesktop.cpp`: Living on a desktop: saving a file blit's user cannot write (as root, with the system's own way of asking: pkexec, sudo, a Mac's administrator prompt), or on...
+- `appdesktop.cpp`: blit --doctor, a file changed on disk under it or read-only (asked first, "Compare with disk"), a file shown in the system's file manager, open files read again under their tabs, a question in a dialog box, screen readers.
+- `appdesktopfeature.cpp, appdesktop.hpp`: Living on a desktop: saving as root (pkexec, sudo, a Mac's administrator prompt), the system's own file dialogs, an input method's text drawn at the cursor, whether the desktop asks for less motion, its keys that are blit's too: a feature of its own, through AppCore.
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
@@ -461,7 +462,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
-- `appleader.cpp`: The command menu: \ in Normal mode (editor.leader: another key, or none; Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped...
+- `appleader.cpp, appleader.hpp`: The command menu: a key (editor.leader, \\ unless set) opens a card of every command by mnemonic, and Vim's prefixes show what can follow them once they have waited: a feature of its own, through AppCore.
 - `applfs.cpp, applfs.hpp`: "Fetch the Git LFS file", "Fetch the Git LFS files" and "Lock the file (Git LFS)" (applfs.cpp)
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
 - `applibrary.cpp, applibrary.hpp`: The document library (applibrary.cpp, over doclib.hpp)

@@ -182,6 +182,7 @@ class EmbFeature;
 class ImagesFeature;
 class MarkdownFeature;
 class LeaderFeature;
+class DesktopFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1843,7 +1844,6 @@ private:
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
-    std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
     // The keys' conflicts (appcommands.cpp).
     std::string keys_conflict_text();
     void keys_conflicts();
@@ -2052,6 +2052,7 @@ private:
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
+    DesktopFeature& desktop();    // (appdesktop.hpp: saving as root, the system's dialogs, an input method, less motion)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2503,7 +2504,6 @@ private:
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
     struct ScriptUi;  // (named outside: the plugins' helpers in appplugin.cpp)
-    struct DesktopUi;  // (and the system's dialogs' answers, on SDL's thread: appdesktop.cpp)
     // The command menu's keys of the plugins' (blit.menu), for appleader.cpp through AppCore.
     using ScriptMenuKey = blit::ScriptMenuKey;
     std::vector<ScriptMenuKey> script_menu_keys() const;
@@ -2866,43 +2866,16 @@ private:
         App* app;
         ~RemoteGone();
     } remote_gone_{this};
-    // Saving as root (appdesktop.cpp): the file in front written by pkexec,
-    // sudo or a Mac's administrator prompt, on a thread; and the system's
-    // own dialogs for opening and saving (files.native_dialogs).
-    std::shared_ptr<DesktopUi> desktop_;
-    void save_sudo();
-    void sudo_done();  // (Wake::kDesktop)
-    bool native_dialog(int mode);  // (kFindOpen, kFindFolder, kFindSave for the document in front: false if blit's box is to ask)
-    void dialogs_done();
-    bool sudo_busy() const;
-    bool save_denied(const Doc& d);  // (a save refused for want of permission: saving as root offered)
-    // An input method's text being composed (fcitx5, IBus; appdesktop.cpp):
-    // drawn where it goes, underlined, at the cursor of the text or the
-    // terminal that has the keyboard, and the system told where that is so
-    // that its list of candidates opens there.
-    std::string ime_text_;           // (empty: nothing being composed)
-    i32 ime_start_ = 0, ime_len_ = 0;  // (the part the method has chosen, in characters)
-    int ime_px_[3] = {-1, -1, 0};    // the text's cursor as laid out this frame: x, y, height (px); -1: none
-    SDL_Rect ime_area_{-1, -1, 0, 0};  // where the system was last told it is (points)
-    std::vector<u32> ime_cells_;     // (its cells, as drawn this frame)
-    void ime_edit(const SDL_TextEditingEvent& e);
     static SDL_KeyboardEvent latin_key(const SDL_KeyboardEvent& k);
-    // The desktop's own settings (appdesktop.cpp): whether it asks for less
-    // motion (GNOME's enable-animations off, KDE's animation speed 0, a Mac's
-    // Reduce motion), looked at on a thread as blit starts and comes to the
-    // front; look.reduce_motion says whether that counts.
-    std::atomic<int> system_motion_{-1};  // 1: reduced; 0: not; -1: not known yet
-    std::atomic<bool> motion_probing_{false};
-    std::jthread motion_probe_;
-    void desktop_probe();
+    // Whether the desktop asks for less motion (DesktopFeature::probe:
+    // GNOME's enable-animations off, KDE's animation speed 0, a Mac's Reduce
+    // motion) counts: look.reduce_motion.
     void doctor();                 // blit --doctor's report, after --info's
     void wayland_frames_check();   // (before SDL starts: XWayland where Wayland would give the window no frame, GNOME without libdecor)
     std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
-    bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
+    bool motion_reduced() const;  // (appcore.cpp)
     bool animations_on() const { return cfg_.look_animations && !motion_reduced(); }
-    void ime_layout(FrameDesc& fd);
-    std::string ime_dump() const;  // (tests)
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)

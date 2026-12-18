@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -560,7 +561,7 @@ bool App::init(std::string* err) {
         SDL_AddEventWatch(event_watch, this);
     }
     desktop_sync();
-    desktop_probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
+    desktop().probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
@@ -1403,7 +1404,7 @@ bool App::save() {
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
-        if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+        if (!desktop().save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_->attached()) {
         lsp_->did_save();
     } else {
@@ -1440,7 +1441,7 @@ bool App::save() {
 void App::save_as() {
     const Doc& d = *pane_->doc;
     if (d.read_only || d.drawn_over()) return;  // (no text of its own to write)
-    if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
+    if (!is_remote(d.ed.path) && desktop().native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
     save_as_box();
 }
 
@@ -2202,7 +2203,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
-    ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
+    desktop().ime_cursor(-1, -1, 0);  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
@@ -2237,7 +2238,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
-    if (keys) ime_layout(fd);      // (what an input method is composing, at the cursor)
+    if (keys) desktop().ime_layout(fd);      // (what an input method is composing, at the cursor)
     if (first) {
         build_layout(w, fd);  // the Run button, over the top right tab bar's end
         vim_layout(w, h, fd);
@@ -2401,7 +2402,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         const double left = static_cast<double>(p.text_x + pad_x_ - sx), top = static_cast<double>(p.text_y - sy);
         const double cx = left + at[0], cy = top + at[1];
         if (cy > p.text_y - ch && cy < p.y1 && cx >= p.text_x && cx < p.x1) {
-            ime_px_[0] = static_cast<int>(left + x), ime_px_[1] = static_cast<int>(top + y), ime_px_[2] = static_cast<int>(ch);  // (where it belongs, not where it has got to)
+            desktop().ime_cursor(static_cast<int>(left + x), static_cast<int>(top + y), static_cast<int>(ch));  // (where it belongs, not where it has got to)
             v.cursor_block = on_char && !under;
             v.cursor[0] = static_cast<float>(cx);
             v.cursor[1] = static_cast<float>(cy);
@@ -2684,11 +2685,11 @@ void App::handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_SYSTEM_THEME_CHANGED:
             pick_theme();
-            desktop_probe();
+            desktop().probe();
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             front_ = true;
-            desktop_probe();  // (its reduced motion, changed while blit was behind)
+            desktop().probe();  // (its reduced motion, changed while blit was behind)
             Remote::nudge();  // (a connection being made again by itself: tried now, the network may be back)
             panel_refresh();  // files that came or went
             find_stale();
@@ -2701,7 +2702,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
             behind_due_ns_ = now_ns() + 2'000'000'000ull;  // (and open files changed meanwhile read again: reload_behind)
-            ime_text_.clear();
+            desktop().ime_clear();
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
@@ -2711,10 +2712,10 @@ void App::handle_event(const SDL_Event& e) {
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_EDITING:
-            ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
+            desktop().ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_INPUT:
-            ime_text_.clear();  // (what was composed, committed)
+            desktop().ime_clear();  // (what was composed, committed)
             typed_text(e.text.text);  // the finder box, the side panel, a mapping, or the text (applua.cpp)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -2912,8 +2913,8 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
-                sudo_done();
-                dialogs_done();
+                desktop().sudo_done();
+                desktop().dialogs_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
@@ -3763,7 +3764,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("serial ports"), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(feature_busy("capture"), "capture");
-    add(sudo_busy(), "saving as root");
+    add(feature_busy("saving as root"), "saving as root");
     add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");

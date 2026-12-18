@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -957,7 +958,7 @@ void App::run_script(const char* script) {
             e.edit.length = bar2 == std::string::npos ? 0 : std::atoi(arg.c_str() + bar2 + 1);
             handle(e);
         } else if (verb == "imedump") {  // what is being composed, and where the system was told the cursor is
-            std::fprintf(stderr, "%s\n", ime_dump().c_str());
+            std::fprintf(stderr, "%s\n", desktop().ime_dump().c_str());
         } else if (verb == "keyclashes") {  // each chord two commands have, or "no clashes"
             const std::string c = command_clashes();
             std::fprintf(stderr, "%s", c.empty() ? "no clashes\n" : c.c_str());
