@@ -3800,6 +3800,10 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
 }
 
 void App::open_url(const std::string& url) {
+    if (const char* e = std::getenv("BLIT_NO_OPEN"); e && *e && std::strcmp(e, "0") != 0) {  // (the tests: said, not opened in the browser)
+        std::fprintf(stderr, "open url: %s\n", url.c_str());
+        return;
+    }
     if (win_) SDL_OpenURL(url.c_str());
     else std::fprintf(stderr, "blit: opens %s\n", url.c_str());
 }
