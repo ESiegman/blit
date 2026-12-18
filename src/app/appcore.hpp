@@ -76,6 +76,7 @@
 #include "common.hpp"
 
 struct SDL_MouseButtonEvent;  // (SDL_events.h)
+struct SDL_KeyboardEvent;
 
 namespace blit {
 
@@ -181,6 +182,14 @@ std::string docs_markdown(std::string_view md);
 
 // The Markdown preview's inks for a theme (appmarkdown.cpp).
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
+
+// A key of the command menu's from a plugin (blit.menu.add): the keys
+// after the menu's own, its words, and what it does (a command by name,
+// Vim's keys, a group, or a Lua function of the plugin's).
+struct ScriptMenuKey {
+    std::string keys, label, command, vim;
+    bool group = false, fn = false;
+};
 
 class AppCore {
 public:
@@ -1517,6 +1526,43 @@ public:
     virtual bool nb_cell(CellOp op) = 0;
     virtual void nb_trace_go(u64 source, const std::string& link) = 0;
     virtual void arch_link(const std::string& link) = 0;
+
+    // For the command menu (appleader.hpp): whether nothing else waits on a
+    // key (no find box, no panel with the keyboard, the start page gone);
+    // whether the start page shows; whether modal editing takes the menu's
+    // key now (Normal mode, nothing pending), and what it shows it waits on
+    // (showcmd, in the text in front, not in Command mode); Vim's keys run on
+    // the file in front; the context menu shut. Where the frame's parts
+    // are: the splits' left edge, the right strip's width, the status
+    // bar's, the toolbar's and Vim's line's heights, the window's width
+    // (px). The commands: whether one is offered here, exists, how many
+    // there are and each one's title, the table of what they need checked,
+    // those a chord is a key of. The plugins' menu keys, how many times
+    // they have changed, one's function run; init.lua's and the plugins'
+    // mappings (Normal or Visual, any buffer) that start with a key: each
+    // one's keys as written and its owner ("": init.lua).
+    virtual bool keys_free() = 0;
+    virtual bool start_shown() = 0;
+    virtual bool vim_leader_ready() = 0;
+    virtual std::string vim_showcmd() = 0;
+    virtual void vim_keys(const std::string& keys) = 0;
+    virtual void context_close() = 0;
+    virtual int chrome_left_px() = 0;
+    virtual int right_px() = 0;
+    virtual int status_px() = 0;
+    virtual int toolbar_px() = 0;
+    virtual int vim_px() = 0;
+    virtual int window_px_w() = 0;
+    virtual bool command_offered(std::string_view title) = 0;
+    virtual bool command_exists(std::string_view title) = 0;
+    virtual size_t command_count() = 0;
+    virtual std::string command_title(size_t id) = 0;
+    virtual std::string command_needs_check() = 0;
+    virtual std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) = 0;
+    virtual std::vector<ScriptMenuKey> script_menu_keys() = 0;
+    virtual u64 script_menu_gen() = 0;
+    virtual void script_menu_run(const std::string& keys) = 0;
+    virtual std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) = 0;
 };
 
 }  // namespace blit

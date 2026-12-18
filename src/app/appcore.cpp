@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appcore.hpp"
+#include "appleader.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apphistory.hpp"
@@ -1538,6 +1539,48 @@ struct App::Lent final : AppCore {
     bool nb_cell(CellOp op) override { return app.notebooks().cell(op); }
     void nb_trace_go(u64 source, const std::string& link) override { app.notebooks().trace_go(source, link); }
     void arch_link(const std::string& link) override { app.arch().link(link); }
+
+    bool keys_free() override { return !app.find_open_ && !app.panel_has_keyboard() && !app.start_shown(); }
+    bool start_shown() override { return app.start_shown(); }
+    bool vim_leader_ready() override {
+        app.vim_attach();
+        return app.vim_->idle() && app.vim_->showcmd().empty() && !app.vim_->awaiting_char();
+    }
+    std::string vim_showcmd() override {
+        if (!app.pane_->doc->has_own_text() || app.vim_->mode() == Vim::kCommand) return {};
+        return app.vim_->showcmd();
+    }
+    void vim_keys(const std::string& keys) override {
+        app.vim_attach();
+        app.vim_->keys(app.pane_->doc->ed, keys);
+        app.vim_after(Vim::kHandled);
+    }
+    void context_close() override {
+        if (app.context_) app.context_close();
+    }
+    int chrome_left_px() override { return app.chrome_left(); }
+    int right_px() override { return app.right_px(); }
+    int status_px() override { return app.status_px(); }
+    int toolbar_px() override { return app.toolbar_px(); }
+    int vim_px() override { return app.vim_px(); }
+    int window_px_w() override { return app.px_w_; }
+    bool command_offered(std::string_view title) override { return app.command_offered(title); }
+    bool command_exists(std::string_view title) override { return app.command_exists(title); }
+    size_t command_count() override { return app.command_count(); }
+    std::string command_title(size_t id) override { return app.command_title(id); }
+    std::string command_needs_check() override { return app.command_needs_check(); }
+    std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) override { return app.commands_with_key(k); }
+    std::vector<ScriptMenuKey> script_menu_keys() override { return app.script_menu_keys(); }
+    u64 script_menu_gen() override { return app.script_menu_gen(); }
+    void script_menu_run(const std::string& keys) override { app.script_menu_run(keys); }
+    std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) override {
+        std::vector<std::pair<std::string, std::string>> out;
+        std::vector<MapKey> lead;
+        if (!app.script_ || !parse_keys(key == "\\" ? "<Bslash>" : key == " " ? "<Space>" : key, "\\", &lead) || lead.size() != 1) return out;
+        for (const Keymaps::Map& m : app.script_->maps.all())
+            if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front()) out.emplace_back(key_notation(m.lhs), m.owner);
+        return out;
+    }
 };
 
 struct App::Features {
@@ -1670,6 +1713,7 @@ struct App::Features {
     EmbFeature embedded{core};
     ImagesFeature pictures{core};
     MarkdownFeature md_preview{core};
+    LeaderFeature command_menu{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -1804,6 +1848,7 @@ RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
+LeaderFeature& App::leader() { return features().command_menu; }
 
 App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();

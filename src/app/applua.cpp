@@ -24,6 +24,7 @@
 //
 // The functions scripts call are in src/editor/luaapi.cpp. Messages (as
 // blit.notify and blit itself send them) can be muted by kind.
+#include "appleader.hpp"
 #include "applibrary.hpp"
 #include "appremote.hpp"
 #include "appupdate.hpp"
@@ -1449,10 +1450,10 @@ void App::typed_text(const char* text) {
         return script_dropped(text);
     }
     if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
-    if (leader_open() && leader_text(text)) return;  // the command menu, opened over anything (appleader.cpp)
+    if (leader().open() && leader().text(text)) return;  // the command menu, opened over anything (appleader.cpp)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
-    if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
+    if (leader().text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
     if (start_text(text)) return;  // the start screen's keys (appstart.cpp)
     if (script_keys_ && script_text(text)) return;

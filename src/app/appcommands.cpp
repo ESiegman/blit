@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appleader.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
@@ -1696,7 +1697,7 @@ void App::commands_create() {
             if (Commands::git_ready(*this)) git_more().stash_pick(v);
         });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
-    own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
+    own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader().toggle(); });
     for (u32 i = 0; i < c.size(); ++i) commands_->by_title.emplace(c[i].title, i);  // (the first of a title, as the search finds it)
     // What each needs to be offered, by its name (kNeeds), and the wave
     // tab's, the terminals' and the cells' as their helpers made them.
@@ -2494,11 +2495,11 @@ void App::menu_create() {
             if (title == t) return sub;
         return nullptr;
     };
-    const std::vector<CommandLeaf> tree = command_tree();
+    const std::vector<LeaderFeature::CommandLeaf> tree = LeaderFeature::command_tree();
     auto group_name = [&](const std::string& keys) {
         for (const auto& [k, n] : kNames)
             if (keys == k) return std::string(n);
-        for (const CommandLeaf& l : tree)
+        for (const LeaderFeature::CommandLeaf& l : tree)
             if (l.group && l.keys == keys) {
                 std::string n = l.label;
                 for (char& ch : n)
@@ -2508,7 +2509,7 @@ void App::menu_create() {
             }
         return keys;
     };
-    auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const CommandLeaf& l) { return l.group && l.keys == keys; }); };
+    auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const LeaderFeature::CommandLeaf& l) { return l.group && l.keys == keys; }); };
 
     const auto& all = commands_->all;
     std::vector<char> used(all.size(), 0);
@@ -2553,7 +2554,7 @@ void App::menu_create() {
             if (sub) g.erase(0, 1);
             const bool root = g == "^";
             const std::string base = sub ? name + "/" + group_name(g) : name;
-            for (const CommandLeaf& l : tree) {
+            for (const LeaderFeature::CommandLeaf& l : tree) {
                 if (l.group) continue;
                 if (root ? l.keys.size() != 1 : (l.keys.size() <= g.size() || !l.keys.starts_with(g))) continue;
                 std::string menu = base;
@@ -2776,7 +2777,7 @@ std::string App::keys_conflict_text() {
     // The \ menu: the plugins' keys over blit's, and mappings that start with
     // the menu's key (the menu opens first: they never run).
     {
-        const std::string body = leader_conflicts();
+        const std::string body = leader().conflicts();
         section("The command menu (\\)", body);
     }
     // blit's own: two commands on one chord (one of them runs where the other is not handled).

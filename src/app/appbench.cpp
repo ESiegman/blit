@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appleader.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
@@ -2596,15 +2597,15 @@ void App::run_script(const char* script) {
             term_sync();
             if (!term_click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
         } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr; leader:box where its card is
-            if (arg == "?") std::fprintf(stderr, "%s\n", leader_dump().c_str());
-            else if (arg == "box") std::fprintf(stderr, "%s\n", leader_dump(true).c_str());  // leader:box, where its card was last drawn, and the room beside the side panel
-            else leader_press(arg == "SPC" ? std::string(" ") : arg);
+            if (arg == "?") std::fprintf(stderr, "%s\n", leader().dump().c_str());
+            else if (arg == "box") std::fprintf(stderr, "%s\n", leader().dump(true).c_str());  // leader:box, where its card was last drawn, and the room beside the side panel
+            else leader().press(arg == "SPC" ? std::string(" ") : arg);
         } else if (verb == "leaderclick") {  // leaderclick:KEY, a click on that key's row of the open menu where it was drawn (leaderclick: the heading's first cap, the top)
             frame();
-            if (!leader_click(arg == "SPC" ? std::string(" ") : arg)) std::fprintf(stderr, "leaderclick: no row %s\n", arg.c_str());
+            if (!leader().click(arg == "SPC" ? std::string(" ") : arg)) std::fprintf(stderr, "leaderclick: no row %s\n", arg.c_str());
             frame();
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
-            const std::string bad = leader_check();
+            const std::string bad = leader().check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
         } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr
             std::fprintf(stderr, "%s", lab_dump().c_str());

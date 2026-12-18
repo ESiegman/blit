@@ -30,6 +30,7 @@
 #include <tuple>
 
 #include "app.hpp"
+#include "appleader.hpp"
 #include "appserial.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -603,9 +604,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     // (Narrow, and the gaps beside it taken from the wordmark's: the run chooser keeps its room.)
     {
         const int bw = pt(24);
-        if (leader_open()) ui.rect(x, by, bw, bh, c.wash, pt(6));
+        if (leader().open()) ui.rect(x, by, bw, bh, c.wash, pt(6));
         else if (hovered(kHCommands)) ui.rect(x, by, bw, bh, c.hover, pt(6));
-        ui.icon(UiIcon::kMenu, x + (bw - pt(16)) / 2, by + (bh - pt(16)) / 2, pt(16), leader_open() ? c.accent : c.muted);
+        ui.icon(UiIcon::kMenu, x + (bw - pt(16)) / 2, by + (bh - pt(16)) / 2, pt(16), leader().open() ? c.accent : c.muted);
         spot(x, by, x + bw, by + bh, kHCommands, 0, "Every command  " + command_keys("Open the command menu"));
         x += bw;
     }
@@ -1324,7 +1325,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHPanel: panel_toggle(); break;
         case kHBottom: command_by_title("Show or hide the terminal"); break;
         case kHSettings: settings_open(); break;
-        case kHCommands: leader_toggle(); break;
+        case kHCommands: leader().toggle(); break;
         case kHNewWindow: window_new(); break;
         case kHStrip: studio_tool(arg); break;
         case kHStripMore: {

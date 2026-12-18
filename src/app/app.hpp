@@ -181,6 +181,7 @@ class RttFeature;
 class EmbFeature;
 class ImagesFeature;
 class MarkdownFeature;
+class LeaderFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -1843,7 +1844,6 @@ private:
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
     std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
-    std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
     // The keys' conflicts (appcommands.cpp).
     std::string keys_conflict_text();
     void keys_conflicts();
@@ -2051,6 +2051,7 @@ private:
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
+    LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
     std::vector<const char*> features_busy() const;
     bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi, ble, capture, fwimage, probes, markup or simulations at work (false: none made yet)
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
@@ -2490,28 +2491,6 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void inspector_deps_ask(const std::string& root);
     void events_tick();
 
-    // The leader (appleader.cpp): a key (editor.leader, Space unless set)
-    // that opens a menu of every command by mnemonic, and what can follow
-    // Vim's own prefixes once they have waited.
-    struct LeaderUi;
-    std::shared_ptr<LeaderUi> leader_;
-    bool leader_open() const;
-    bool leader_ready();
-    void leader_begin();
-    void leader_end();
-    void leader_take(const std::string& key);
-    bool leader_text(const char* text);
-    bool leader_key(const SDL_KeyboardEvent& k);
-    void leader_press(const std::string& keys);  // (tests, screenshots)
-    void leader_buffers();
-    std::string leader_dump(bool want_box = false);
-    std::string leader_check();
-    int leader_wait_ms() const;
-    void leader_layout(int w, int h, FrameDesc& fd);
-    void leader_toggle();  // the menu opened (or shut) whatever the mode: its chord, the toolbar's button
-    bool leader_mouse_down(const SDL_MouseButtonEvent& b);  // a click on its card (or off it, which shuts it)
-    bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
-    bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
     bool command_builtin(std::string_view title) const;  // (one of blit's own, not a plugin's)
 
@@ -2525,22 +2504,11 @@ private:
 public:
     struct ScriptUi;  // (named outside: the plugins' helpers in appplugin.cpp)
     struct DesktopUi;  // (and the system's dialogs' answers, on SDL's thread: appdesktop.cpp)
-    // The command menu's keys of the plugins' (blit.menu), for appleader.cpp.
-    struct ScriptMenuKey {
-        std::string keys, label, command, vim;
-        bool group = false, fn = false;
-    };
+    // The command menu's keys of the plugins' (blit.menu), for appleader.cpp through AppCore.
+    using ScriptMenuKey = blit::ScriptMenuKey;
     std::vector<ScriptMenuKey> script_menu_keys() const;
     u64 script_menu_gen() const;
     void script_menu_run(const std::string& keys);
-    // The command menu's own tree (appleader.cpp), in the order it is
-    // written, for the menu bar: each key path, its words, and the command
-    // it runs (none: a group, or Vim's keys, or a function of blit's).
-    struct CommandLeaf {
-        std::string keys, label, command;
-        bool group = false;
-    };
-    static std::vector<CommandLeaf> command_tree();
     // Whether a command is offered where the keyboard is now: the wave
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).

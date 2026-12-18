@@ -3,6 +3,7 @@
 #include "builds.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appleader.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
@@ -2281,7 +2282,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     debug_marks(fd);  // and where the program being debugged has stopped
     if (keys) {
         context_layout(w, h, fd);
-        leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
+        leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
         if (find_open_) find_layout(w, h, fd);
     }
     splits_carry_layout(w, h, fd);
@@ -2727,7 +2728,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
             if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
-            if (leader_mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
+            if (leader().mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
                 if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (applua.cpp)
@@ -2784,7 +2785,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_y_ = e.motion.y;
             if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
             if (context_mouse_motion(e.motion)) break;
-            if (leader_mouse_motion(e.motion)) break;
+            if (leader().mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -3152,7 +3153,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
     context_text_ = false;
     if (context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
-    if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
+    if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
@@ -3626,7 +3627,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3652,7 +3653,7 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
-        if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
+        if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     installs().sync();  // (a program found missing since: offered)
