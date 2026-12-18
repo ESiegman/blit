@@ -19,6 +19,7 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
@@ -1091,8 +1092,8 @@ void App::commands_create() {
     own("Show what is in the wheel", {}, [this] { py_tools().py_wheel_contents(); });
     own("Go to the pytest fixture", {}, [this] { py_tools().py_fixture_goto(); });
     own("Strip notebook outputs in commits", {}, [this] { py_tools().nb_strip_filter(); });
-    own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
-    own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
+    own("Open the terminal's lines as text", {}, [this] { terms().lines_tab(); });
+    own("Read the terminal's report as problems", {}, [this] { terms().report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)
     auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
@@ -1100,13 +1101,13 @@ void App::commands_create() {
         cmd.term = true;
         c.push_back(std::move(cmd));
     };
-    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { term_prompt(-1); });
-    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
-    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
+    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { terms().prompt(-1); });
+    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { terms().prompt(1); });
+    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
     own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
-    own("Broadcast typing to this terminal (on or off)", {}, [this] { term_broadcast(0); });
-    own("Broadcast typing to every terminal", {}, [this] { term_broadcast(1); });
-    own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
+    own("Broadcast typing to this terminal (on or off)", {}, [this] { terms().broadcast(0); });
+    own("Broadcast typing to every terminal", {}, [this] { terms().broadcast(1); });
+    own("Stop broadcasting typing", {}, [this] { terms().broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
     own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });

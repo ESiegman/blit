@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "applsp.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
@@ -301,7 +302,7 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
         if (t.rows[r].file >= 0 && t.rows[r].line == ~0u)  // a heading: its first hit
             while (r + 1 < t.rows.size() && t.rows[r].hit < 0) ++r;
         const ResultsTab::Row& at = t.rows[r];
-        if (at.file < 0 || at.line == ~0u) return term_drop_text_ = true;
+        if (at.file < 0 || at.line == ~0u) return terms().drop_text();
         const u32 col = at.hit >= 0 ? t.hits[static_cast<size_t>(at.hit)].col : 0;
         lsp().remember_place();
         go_to_place(t.files[static_cast<size_t>(at.file)], at.line + 1, col + 1);
@@ -314,26 +315,26 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
             for (size_t r = std::min<size_t>(static_cast<size_t>(row), t.rows.size()); r-- > 0 && to < 0;)
                 if (t.rows[r].hit >= 0) to = static_cast<i64>(r);
         }
-        if (to < 0) return notify(k.key == SDLK_RIGHTBRACKET ? "No hit after this one" : "No hit before this one"), term_drop_text_ = true;
+        if (to < 0) return notify(k.key == SDLK_RIGHTBRACKET ? "No hit after this one" : "No hit before this one"), terms().drop_text();
         d->ed.move_to(d->ed.buf.line_start(static_cast<u64>(to)) + t.rows[static_cast<size_t>(to)].prefix, false);
         scroll_to_cursor();
     } else if (k.key == SDLK_D && !shift) {
         if (!pending) {
             t.pending_d = true;
-            return term_drop_text_ = true;
+            return terms().drop_text();
         }
-        if (row >= t.rows.size()) return term_drop_text_ = true;
+        if (row >= t.rows.size()) return terms().drop_text();
         const ResultsTab::Row& at = t.rows[static_cast<size_t>(row)];
-        if (at.file < 0) return term_drop_text_ = true;
+        if (at.file < 0) return terms().drop_text();
         const std::string& path = t.files[static_cast<size_t>(at.file)];
         const bool heading = at.line == ~0u;
-        if (!heading && at.hit < 0) return notify("No hit on this line"), term_drop_text_ = true;
+        if (!heading && at.hit < 0) return notify("No hit on this line"), terms().drop_text();
         std::erase_if(t.hits, [&](const ResultHit& h) { return h.path == path && (heading || h.line == at.line); });
         results_fill(*d, static_cast<i64>(row));
     } else {
         return false;
     }
-    term_drop_text_ = true;  // (the letter is not typed after it)
+    terms().drop_text();  // (the letter is not typed after it)
     dirty_ = true;
     return true;
 }

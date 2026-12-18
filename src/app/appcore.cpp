@@ -13,6 +13,7 @@
 #include "appdesktop.hpp"
 #include "applsp.hpp"
 #include "appdebug.hpp"
+#include "appterm.hpp"
 #include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
@@ -429,7 +430,7 @@ struct App::Lent final : AppCore {
         return d ? d->ed.buf.text(0, d->ed.buf.size()) : std::string();
     }
     bool view_keys() override { return !(app.cfg_.modal && app.vim_->mode() != Vim::kNormal); }
-    void key_taken() override { app.term_drop_text_ = true; }
+    void key_taken() override { app.terms().drop_text(); }
     void open_at(const std::string& path, u64 line, u64 col) override {
         if (!app.open_path(path.c_str())) return;
         Doc& d = *app.pane_->doc;
@@ -477,10 +478,10 @@ struct App::Lent final : AppCore {
         app.builds().build_given(name, kind, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
-    bool term_lines(const Doc& d, TermLines* out) override { return app.term_lines(d, out); }
+    bool term_lines(const Doc& d, TermLines* out) override { return app.terms().lines(d, out); }
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
-    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.term_links(); }
+    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.terms().links(); }
     const std::vector<BuildProblem>& build_problems() override { return app.builds().build_problems(); }
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
@@ -696,7 +697,7 @@ struct App::Lent final : AppCore {
         app.debug().start();
     }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
-    void term_stop(u64 doc, bool hard) override { app.term_stop(doc, hard); }
+    void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
     bool build_first_busy() override { return app.build_first_busy(); }
     bool build_wait() override { return app.build_wait(); }
@@ -1313,7 +1314,7 @@ struct App::Lent final : AppCore {
     }
     std::vector<std::string> serial_hosts() override {
         std::vector<std::string> out;
-        for (const auto& [d, s] : app.term_serials()) out.push_back(s->id().host);
+        for (const auto& [d, s] : app.terms().serials()) out.push_back(s->id().host);
         return out;
     }
     void servers_forget_failed(const std::string& suffix) override { app.lsp().lsp_forget_failed(suffix); }
@@ -1375,13 +1376,13 @@ struct App::Lent final : AppCore {
         app.pane_ = keys;
     }
     bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
-    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() override { return app.term_serials(); }
+    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() override { return app.terms().serials(); }
     u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) override {
         return app.term_open_serial(id, cfg, ret, crash);
     }
     CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
     const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
-    void term_send(const Doc& d, std::string_view bytes) override { app.term_send(d, bytes); }
+    void term_send(const Doc& d, std::string_view bytes) override { app.terms().send(d, bytes); }
     void term_sync() override { app.term_sync(); }
     void tab_show_docked(u64 id, bool keys) override {
         Pane* p = nullptr;
@@ -1766,7 +1767,7 @@ struct App::Lent final : AppCore {
     void show_place(u64 line, u64 col) override { app.show_place(line, col); }
     int vim_mode() override { return app.vim_->mode(); }
     bool dragging() override { return app.dragging_; }
-    void term_drop_text() override { app.term_drop_text_ = true; }
+    void term_drop_text() override { app.terms().drop_text(); }
     bool dark() override { return app.dark(); }
     Look look() override { return app.look(); }
     void float_popup(Popup& p, int kind) override { app.fx_float(p, kind); }
@@ -1874,8 +1875,8 @@ struct App::Lent final : AppCore {
     }
     u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_docked(dir, command, title); }
     void term_ended(u64 doc, std::function<void(int)> then) override { app.term_ended_[doc] = std::move(then); }
-    i64 term_pid(u64 doc) override { return app.term_pid(doc); }
-    std::string term_tty(u64 doc) override { return app.term_tty(doc); }
+    i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
+    std::string term_tty(u64 doc) override { return app.terms().tty(doc); }
     void build_first_settle() override { app.build_first_settle(); }
     bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
@@ -1910,6 +1911,16 @@ struct App::Lent final : AppCore {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             if (p->id == id && p.get() != app.pane_) app.focus_pane(p.get());
     }
+    u64 find_term_key(u64 doc) override { return app.find_open_ ? app.find_term_key(doc) : 0; }
+    void find_term_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { app.find_term_lit(doc, first, rows, cols, alt, out); }
+    bool wave_any() override { return app.wave_any(); }
+    void each_tab_any(const std::function<void(Doc& d)>& each) override { app.each_tab_any(each); }
+    Doc* find_doc_any(u64 id) override { return app.find_doc_any(id); }
+    void handle_event(const SDL_Event& e) override { app.handle(e); }
+    void forward_browse(const std::string& host, u16 port, const std::string& url) override { app.forwards().forward_browse(host, port, url); }
+    void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override { app.builds().build_given(name, kind, std::move(found)); }
+    bool command_sending() override { return app.command_sending_; }
+    Doc* term_front_or_last() override { return app.term_front_or_last(); }
 };
 
 struct App::Features {
@@ -2048,6 +2059,7 @@ struct App::Features {
     PluginsFeature plugin_ui{core};
     StudioFeature frame{core};
     DebugFeature debugging{core};
+    TermsFeature terminals{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -2209,6 +2221,11 @@ DebugFeature& App::debug() { return features().debugging; }
 const DebugFeature& App::debug() const { return const_cast<App*>(this)->features().debugging; }
 Debugger& App::dbg() const { return const_cast<App*>(this)->features().debugging.dbg(); }
 
+TermsFeature& App::terms() { return features().terminals; }
+
+App::TermsGone::~TermsGone() {
+    if (app->features_) app->features_->terminals.gone();
+}
 App::DebugGone::~DebugGone() {
     if (app->features_) app->features_->debugging.gone();
 }

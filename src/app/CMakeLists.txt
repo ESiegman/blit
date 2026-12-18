@@ -178,6 +178,7 @@ add_executable(blit
   apptargets.cpp
   apptcl.cpp
   appterm.cpp
+  appterms.cpp
   apptest.cpp
   apptex.cpp
   apptiming.cpp

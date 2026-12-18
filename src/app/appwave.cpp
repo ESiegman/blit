@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "applsp.hpp"
 #include "apptable.hpp"
 #include "apphdl.hpp"
@@ -294,7 +295,7 @@ bool App::wave_key(const SDL_KeyboardEvent& k) {
     if (cfg_.modal && k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const WaveTabs::Key took = waves_->tabs.key(*pane_->doc->wave, k, cfg_.modal);
     if (took == WaveTabs::Key::kNotMine) return false;
-    term_drop_text_ = true;  // (a key's text is not typed after it)
+    terms().drop_text();  // (a key's text is not typed after it)
     dirty_ = true;
     if (took == WaveTabs::Key::kLastRun) sim_runs().last_waves();
     return true;

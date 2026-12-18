@@ -42,6 +42,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
@@ -643,7 +644,7 @@ std::string App::session_text(const std::string& extra) {
         }
     // The terminals' shells (not a task's, a monitor's, a followed file's or
     // the Python console), by the folder each is in now: opened there again.
-    for (Doc* d : term_all())
+    for (Doc* d : terms().all())
         if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
             if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) out += "term\t" + dir + "\n";
     // The arguments each run configuration was run with.
@@ -1150,7 +1151,7 @@ void App::session_apply(Session& st) {
     // shells running already (brought from the folder before).
     if (!st.terms.empty()) {
         bool shells = false;
-        for (Doc* d : term_all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
+        for (Doc* d : terms().all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
         if (!shells) term_restore(st.terms);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);

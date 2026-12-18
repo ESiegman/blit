@@ -36,6 +36,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "process.hpp"
 #include "json.hpp"
 #include "render.hpp"
@@ -179,7 +180,7 @@ std::string App::state_json() {
             out += d.ed.modified() ? "true" : "false";
             out += ",\"loading\":";
             out += d.loading ? "true" : "false";
-            if (d.term) out += term_state_json(d);  // (its size and rows)
+            if (d.term) out += terms().state_json(d);  // (its size and rows)
             out += '}';
         }
         out += "]}";

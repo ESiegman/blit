@@ -185,6 +185,7 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class DebugFeature;
+class TermsFeature;
 class PluginsFeature;
 class StudioFeature;
 struct ScriptUi;
@@ -1371,8 +1372,6 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
-    u64 term_guess_due_ns_ = 0;  // (a terminal's predictive echo: a frame then, for the guesses whose echo has not come)
-    int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
@@ -1512,10 +1511,9 @@ private:
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
     // Terminals (appterm.cpp): a tab running a shell, here or on another
-    // machine (termtabs.hpp: what they show and are asked; Terms lends them
-    // the app's services).
-    struct Terms;
-    Terms& terms();
+    // machine (termtabs.hpp: what they show and are asked; TermsFeature,
+    // appterm.hpp, has them and lends them the app's services).
+    TermsFeature& terms();
     std::vector<TermView*> term_views() const;  // those in front of their splits
     // A terminal tab in dir (the working folder when none): a login shell, or
     // `command` run by sh, whose tab stays when it ends and says how (and
@@ -1527,25 +1525,16 @@ private:
     // What a task's or a run's crash dumps are decoded with: the ELF of its
     // run configuration's board (else the newest the build made), and its
     // panic formats (appcrash.cpp).
-    i64 term_pid(u64 doc);          // its program's process here, while it runs (0: there, ended, or none)
-    std::string term_tty(u64 doc);  // its terminal's device here ("/dev/ttys003"; "": there, or none)
-    void term_stop(u64 doc, bool hard);  // its program ended (hard: killed), its tab and text kept, saying it was stopped
     // A serial monitor's tab (appterm.cpp): a terminal whose program is the
     // device on a port, in the terminals' split (its crash dumps decoded as
     // `crash` says); a tab's, if it is one; every one, hidden ones too; and
     // bytes to a terminal's program, as typed.
     u64 term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
     u64 term_put_monitor(std::shared_ptr<TermView> v, const std::string& title, bool focus);  // (in the terminals' split)
-    std::shared_ptr<SerialTab> term_serial(const Doc& d);
-    std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> term_serials();
-    void term_send(const Doc& d, std::string_view bytes);
     // A board's stream's tab (appterm.cpp, linktab.hpp): an RTT channel, its
     // semihosting output; a tab's, if it is one; every one; and any monitor
     // tab's stream (a serial port's or a link's).
     u64 term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus);
-    std::shared_ptr<LinkTab> term_link(const Doc& d);
-    std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
-    std::shared_ptr<StreamTab> term_stream(const Doc& d);
     // Ports on another machine reached as ports here (appforward.cpp,
     // forward.hpp): "Reach a port on the project's machine…" and "Stop
     // reaching a port on another machine…"; what goes wrong with one said.
@@ -1601,56 +1590,28 @@ private:
     bool dock_hidden() const;      // hidden, with what it had
     Pane* open_target();           // where a file or a view opened now goes: the split in front, not the terminals' (appterm.cpp)
     void dock_hide();
+    void each_tab_any(const std::function<void(Doc&)>& each);  // every tab, the hidden terminals' split's too
+    Doc* find_doc_any(u64 id);                                 // a tab by its id, the hidden terminals' split's too
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
-    size_t term_busy_count();       // programs still running in terminals, hidden ones too
     void term_sync();
     void term_layout(FrameDesc& fd);
-    bool term_key(const SDL_KeyboardEvent& k);
-    bool term_text(const char* text);
     bool term_hit(int px, int py, Pane** pane);
     bool term_mouse_down(const SDL_MouseButtonEvent& b);
     bool term_mouse_motion(const SDL_MouseMotionEvent& m);
     void term_mouse_up();
     bool term_wheel(const SDL_MouseWheelEvent& w);
-    std::string term_dump();
-    std::string term_dim_dump();  // (tests: the rows written dim, every cell with something in it)
-    bool term_wait(const std::string& text);
-    bool term_wait_last(const std::string& text);  // (tests: the last row with anything on it is that, trimmed: a fresh prompt)
-    bool term_wait_front(const std::string& text);  // (the tests: the program in front of the terminal's shell is that one, 10 s at most)
-    // A terminal's stored lines, taken again if they have changed since
-    // `out` was (false: they have not); its view scrolled to show one of
-    // them (~0: back to the screen); and they, as a tab of text to read.
-    bool term_lines(const Doc& d, TermLines* out);
-    void term_view_line(const Doc& d, u64 line);
-    void term_lines_tab();
-    void term_report_problems(u64 doc = 0);  // what a terminal printed read as a build's output: a sanitizer's report, as problems (appterm.cpp)
-    bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
-    void term_end();
-    // Its shell's commands (OSC 133): the prompt before or after the one
-    // gone to last; what that one printed, selected; for the tests, the marks.
-    void term_prompt(int by);
-    void term_select_output();
+    void term_end();  // (the tests: the program of the terminal in front, else the hidden split's, ended, 10 s at most)
     // Copy mode, Vim's Normal mode over the terminal in front's lines (Ctrl+\ Ctrl+N).
     void term_copy_mode();
-    // A paste of several lines into a shell asked about first (terminal.paste_confirm).
-    void term_paste_ask(u64 doc, const std::string& text);
-    // Typing broadcast to several terminals: the one in front on or off, all of them, none.
-    void term_broadcast(int how);  // 0 the one in front toggled, 1 every terminal, -1 none
-    void term_broadcast_to(const TermView& from, std::string_view bytes);
     // The lines selected (else the cursor's) to the terminal last used (else a new one), and run.
     void term_send_lines();
     u64 term_last_ = 0;  // the terminal that last had the keyboard
     Doc* term_front_or_last();
-    std::vector<Doc*> term_all();  // every terminal tab, the hidden split's too
-    Doc* term_doc(u64 id);         // a terminal tab by its id, the hidden split's too
     void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
-    std::vector<std::string> term_env(const std::string& dir);  // what a new terminal's shell is given: the project's, the preset's, .env's, the run configuration's
-    std::string term_marks_dump();
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.
     void term_follow(const std::string& path = {});
-    void term_open_uri(const std::string& uri, const std::string& dir);  // Cmd+click on a link in a terminal (OSC 8)
 
     // Every command and its keys (appcommands.cpp): the command search, and
     // the keys for what had none.
@@ -2484,7 +2445,6 @@ private:
     bool drive_begin();  // (the tests: what blit prints taken from the start, appdrive.cpp)
     int run_drive();              // --drive: commands from stdin, answers on stdout (appdrive.cpp)
     std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
-    std::string term_state_json(const Doc& d);  // (appterm.cpp) a terminal tab's size and rows, as members
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
     std::string picture_frames(int ms);  // (for the tests, appbench.cpp: frames drawn in `ms` milliseconds of the main loop)
@@ -2517,7 +2477,10 @@ private:
     std::vector<std::unique_ptr<Pane>> panes_;
     std::unique_ptr<SplitNode> split_;
     std::shared_ptr<TermDock> dock_;  // (after panes_: a hidden terminals' split goes first)
-    std::shared_ptr<Terms> terms_;    // (made the first time)
+    struct TermsGone {  // (the terminals' engine let go of here, where App's own was: before the terminals' split and the splits)
+        App* app;
+        ~TermsGone();
+    } terms_gone_{this};
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
     std::unique_ptr<Lsp> lsp_;
@@ -2559,7 +2522,6 @@ private:
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
-    bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)

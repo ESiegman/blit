@@ -79,6 +79,7 @@
 struct SDL_MouseButtonEvent;  // (SDL_events.h)
 struct SDL_Window;
 struct SDL_KeyboardEvent;
+union SDL_Event;
 
 namespace blit {
 
@@ -98,6 +99,7 @@ struct BuildProblem;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
+struct TermLit;
 struct BoardStreams;  // (rtt.hpp)
 struct BoardDebug;    // (boarddebug.hpp)
 class LinkTab;
@@ -1994,6 +1996,25 @@ public:
     virtual const std::vector<std::string>* messages_kept() = 0;
     virtual u64 front_split_id() = 0;
     virtual void split_focus_id(u64 id) = 0;
+
+    // What the terminals ask (appterm.hpp): the find box's key for a
+    // terminal's text and what it finds on its rows (0, none: not open);
+    // whether a wave tab is open; every tab and one by its id, the hidden
+    // terminals' split's too; an event handled as if it came (a click the
+    // tests make); a local address on another machine reached here and
+    // opened; problems given under a name in the Problems tab; whether a
+    // command's keys are being sent; the terminal in front, else the one
+    // last used, brought to the front.
+    virtual u64 find_term_key(u64 doc) = 0;
+    virtual void find_term_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) = 0;
+    virtual bool wave_any() = 0;
+    virtual void each_tab_any(const std::function<void(Doc& d)>& each) = 0;
+    virtual Doc* find_doc_any(u64 id) = 0;
+    virtual void handle_event(const SDL_Event& e) = 0;
+    virtual void forward_browse(const std::string& host, u16 port, const std::string& url) = 0;
+    virtual void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
+    virtual bool command_sending() = 0;
+    virtual Doc* term_front_or_last() = 0;
 };
 
 }  // namespace blit

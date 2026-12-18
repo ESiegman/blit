@@ -10,6 +10,7 @@
 // echo's next frame. A feature of its own, through AppCore. (The
 // terminals' split along the bottom, where a terminal's tab goes, and the
 // mouse on them are App's: appterm.cpp.)
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -92,7 +93,13 @@ public:
     // predictive echo's guesses need a frame (-1: none), and one due then.
     bool key(const SDL_KeyboardEvent& k);
     bool text(const char* text);
-    void drop_text() { drop_text_ = true; }
+    bool drop_text() { return drop_text_ = true; }  // (true: as a key handler that took the key says)
+    void keep_text() { drop_text_ = false; }
+    bool guesses_due(u64 now) {  // (their frame come: true, once)
+        if (!guess_due_ns_ || now < guess_due_ns_) return false;
+        guess_due_ns_ = 0;
+        return true;
+    }
     int guess_wait_ms() const;
     void guess_due(u64 ns) { guess_due_ns_ = guess_due_ns_ ? std::min(guess_due_ns_, ns) : ns; }
 

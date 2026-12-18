@@ -5,6 +5,7 @@
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
@@ -1615,7 +1616,7 @@ void App::request_quit() {
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
     // Programs still running in terminals end with blit: the question counts them.
-    const size_t busy = term_busy_count();
+    const size_t busy = terms().busy_count();
     const std::string running = busy == 1 ? "1 program is still running in a terminal."
                                           : std::to_string(busy) + " programs are still running in terminals.";
     if (!unsaved) {
@@ -3101,7 +3102,7 @@ void App::handle_event(const SDL_Event& e) {
 
 // Typed text into the document: Vim's, or typed as it is.
 void App::on_text(const char* text) {
-    if (term_text(text)) return;  // (to a terminal in front)
+    if (terms().text(text)) return;  // (to a terminal in front)
     if (pdfs().text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
@@ -3157,7 +3158,7 @@ void App::on_text(const char* text) {
 
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
-    term_drop_text_ = false;  // (only the text a key itself brings is dropped)
+    terms().keep_text();  // (only the text a key itself brings is dropped)
     plugins().context_text_clear();
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
@@ -3202,7 +3203,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
-            term_drop_text_ = true;
+            terms().drop_text();
             return;
         }
         // Ctrl+Shift+G, the Git tab, is not the terminal's either (appcommands.cpp).
@@ -3216,7 +3217,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             dbg().debug_running() && command_key(k))
             return;
         if (embedded().macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
-        if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
+        if (terms().key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (dbg().debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl().key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (matlab().console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
@@ -3634,7 +3635,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3647,7 +3648,7 @@ bool App::loop_once(int block_ms) {
         git().tick();
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
-        if (term_guess_due_ns_ && now_ns() >= term_guess_due_ns_) term_guess_due_ns_ = 0, dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
+        if (terms().guesses_due(now_ns())) dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
         if (spelling().wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)

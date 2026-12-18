@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
@@ -1241,7 +1242,7 @@ void App::Find::file_select(App& a, const RegexMatch& m) {
         f.cur_rev = f.term_rev;
         f.cur_ok = true;
         const auto row = std::upper_bound(f.term.rows.begin(), f.term.rows.end(), m.start) - f.term.rows.begin();
-        a.term_view_line(*a.pane_->doc, f.term.first + static_cast<u64>(std::max<i64>(row - 1, 0)));
+        a.terms().view_line(*a.pane_->doc, f.term.first + static_cast<u64>(std::max<i64>(row - 1, 0)));
         f.touch();
         a.dirty_ = true;
         return;
@@ -1301,7 +1302,7 @@ void App::Find::term_take(App& a, u64* from) {
     const u64 first = f.term.first;
     const u32 cols = f.term.cols;
     const bool alt = f.term.alt;
-    if (!a.term_lines(*a.pane_->doc, &f.term)) {
+    if (!a.terms().lines(*a.pane_->doc, &f.term)) {
         f.term.rows = std::move(rows);
         return;
     }
@@ -1333,7 +1334,7 @@ void App::Find::term_take(App& a, u64* from) {
 void App::Find::term_let_go(App& a) {
     Find& f = *a.find_;
     if (f.term.gen == ~0ull) return;
-    if (const Doc* d = a.find_doc(f.file_doc)) a.term_view_line(*d, ~0ull);
+    if (const Doc* d = a.find_doc(f.file_doc)) a.terms().view_line(*d, ~0ull);
     f.term = {};
     f.term_text.load_view(nullptr, 0);
     f.ends.clear();

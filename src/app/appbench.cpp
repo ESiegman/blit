@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appdebug.hpp"
 #include "appstudio.hpp"
 #include "appplugins.hpp"
@@ -1799,7 +1800,7 @@ void App::run_script(const char* script) {
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
             python().settle();  // (the Python console starts once its Python is known)
-            if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
+            if (!terms().wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
             term_sync();
         } else if (verb == "debugattach") {  // debugattach:PID, the debugger attached to that process
             dbg().debug_attach(std::atoll(arg.c_str()));
@@ -2380,7 +2381,7 @@ void App::run_script(const char* script) {
             std::vector<double> ms;
             for (int i = 0; s && d && i < std::max(1, std::atoi(arg.c_str())); ++i) {
                 const u64 had = s->came(), t0 = now_ns();
-                term_send(*d, "x");
+                terms().send(*d, "x");
                 while (s->came() == had && now_ns() - t0 < 5'000'000'000ull) std::this_thread::sleep_for(std::chrono::microseconds(50));
                 ms.push_back(static_cast<double>(now_ns() - t0) / 1e6);
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -2600,7 +2601,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "termclick") {  // termclick:TEXT, Cmd+click on that text in a terminal on show
             term_sync();
-            if (!term_click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
+            if (!terms().click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
         } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr; leader:box where its card is
             if (arg == "?") std::fprintf(stderr, "%s\n", leader().dump().c_str());
             else if (arg == "box") std::fprintf(stderr, "%s\n", leader().dump(true).c_str());  // leader:box, where its card was last drawn, and the room beside the side panel
@@ -2660,10 +2661,10 @@ void App::run_script(const char* script) {
             if (!ran) ran = command_by_title(arg);  // (one not offered here, by its whole name, or a name it had: run all the same)
             if (!ran) std::fprintf(stderr, "command: no \"%s\"\n", arg.c_str());
         } else if (verb == "termlast") {  // termlast:TEXT, the terminal in front's last row with anything on it is TEXT (a fresh prompt: 10 s at most)
-            if (!term_wait_last(arg)) std::fprintf(stderr, "termlast: the last row is not \"%s\"\n", arg.c_str());
+            if (!terms().wait_last(arg)) std::fprintf(stderr, "termlast: the last row is not \"%s\"\n", arg.c_str());
             term_sync();
         } else if (verb == "termfront") {  // termfront:TEXT, the program in front of the terminal's shell is that one (10 s at most)
-            if (!term_wait_front(arg)) std::fprintf(stderr, "termfront: \"%s\" not in front\n", arg.c_str());
+            if (!terms().wait_front(arg)) std::fprintf(stderr, "termfront: \"%s\" not in front\n", arg.c_str());
         } else if (verb == "termend") {  // the terminal's program has ended (10 s at most)
             term_end();
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
@@ -2684,11 +2685,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", asked_default_.empty() ? "nothing asked" : asked_default_.c_str());
         } else if (verb == "termdump") {
             term_sync();
-            std::fprintf(stderr, "%s\n", term_dump().c_str());
+            std::fprintf(stderr, "%s\n", terms().dump().c_str());
         } else if (verb == "termtext") {  // the terminal in front's whole text, its history too, a line at a time joined by "|"
             term_sync();
             TermLines lines;
-            if (!pane_->doc->term || !term_lines(*pane_->doc, &lines)) {
+            if (!pane_->doc->term || !terms().lines(*pane_->doc, &lines)) {
                 std::fprintf(stderr, "no terminal\n");
             } else {
                 std::string text = lines.text;
@@ -2698,15 +2699,15 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
             term_sync();
-            std::fprintf(stderr, "%s\n", term_marks_dump().c_str());
+            std::fprintf(stderr, "%s\n", terms().marks_dump().c_str());
         } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
-            if (!settle_until([&] { term_sync(); return term_marks_dump().find(arg) != std::string::npos; }, 10'000))
-                std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), term_marks_dump().c_str());
+            if (!settle_until([&] { term_sync(); return terms().marks_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), terms().marks_dump().c_str());
         } else if (verb == "follow") {  // follow:PATH, that file followed in a tab (follow: the file in front)
             term_follow(arg);
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
-            std::fprintf(stderr, "%s\n", term_dim_dump().c_str());
+            std::fprintf(stderr, "%s\n", terms().dim_dump().c_str());
         } else if (verb == "fetchwait") {
             const u64 want = std::strtoull(arg.c_str(), nullptr, 10);
             auto there = [&] {

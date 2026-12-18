@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appflash.hpp"
@@ -90,11 +91,11 @@ struct App::BuildUi final : Builds::Host {
         app.pane_ = still ? keep : app.panes_.front().get();
         return true;
     }
-    void term_stop(u64 doc, bool hard) override { app.term_stop(doc, hard); }
-    i64 term_pid(u64 doc) override { return app.term_pid(doc); }
+    void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
+    i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
     bool term_lines(u64 doc, TermLines* out) override {
         const Doc* d = app.find_doc(doc);
-        return d && d->term && app.term_lines(*d, out);
+        return d && d->term && app.terms().lines(*d, out);
     }
     void term_sync() override { app.term_sync(); }
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) override { app.script_build(root, files, tasks); }
