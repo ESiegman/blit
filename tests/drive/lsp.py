@@ -877,7 +877,7 @@ def test_the_html_reader(t):
         out = [l for l in t.once("workdir:%s;frame;vim:fh;vim:gx;settle;wait:500;settle;frame;tabsdump" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")}) if not l.startswith("blit: ")]
         t.check("gx on a documentation host's page: fetched into the Docs tab", out[-1] if out else "", "Docs: json — JSON encoder and decoder — Python 3.15 documentation")
         out = t.once("workdir:%s;frame;vim:$;vim:gx;settle;frame" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")})
-        t.check("another site's: the browser's", [l for l in out if l.startswith("open url:")][-1:], ["open url: https://example.com/x"])
+        t.check("another site's: the browser's", [l for l in out if l.startswith("blit: opens")][-1:], ["blit: opens https://example.com/x"])
         # K on a Python name whose package's Sphinx documentation has an
         # inventory (docs.sphinx naming one, here): fetched, the name looked
         # up in it, its page in the Docs tab.
