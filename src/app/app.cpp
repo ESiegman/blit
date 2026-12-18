@@ -5,6 +5,8 @@
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
@@ -2248,7 +2250,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (keys) desktop().ime_layout(fd);      // (what an input method is composing, at the cursor)
     if (first) {
         build_layout(w, fd);  // the Run button, over the top right tab bar's end
-        vim_layout(w, h, fd);
+        modal().layout(w, h, fd);
         panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
         lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
         right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
@@ -2262,10 +2264,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);
-    vim_marks(fd);
+    modal().marks(fd);
     caret_marks(fd);  // the other carets, and what each has selected
     sharing().marks(fd);  // the others in a shared session: their cursors, selections and names
-    snippet_marks(fd);  // a snippet's stops still to come
+    snippets().marks(fd);  // a snippet's stops still to come
     assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
@@ -2852,7 +2854,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
-                vim_shell_done();
+                modal().shell_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
@@ -3118,7 +3120,7 @@ void App::on_text(const char* text) {
                 return lsp().lsp_after_key(SDLK_RIGHT);
             }
         }
-        vim_text(text);
+        modal().text(text);
         pairs_follow(cursor, size, rev);
         return;
     }
@@ -3241,8 +3243,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && doc_comments().key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
-    if (vim_owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
-        vim_key(k);
+    if (modal().owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
+        modal().key(k);
         return;
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
@@ -3268,7 +3270,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     }
     if (splits_key(k)) return; // a new split, or the keyboard to another one
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
-    if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
+    if (k.key == SDLK_ESCAPE && snippets().active()) snippets().end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
     if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_->placed() != ~0ull)) && (!cfg_.modal || (vim_->mode() == Vim::kNormal && !vim_->pending() && vim_->showcmd().empty()))) {
         if (cfg_.modal) vim_->end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
@@ -3279,16 +3281,16 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     // With Vim, Esc is Vim's whatever else is open: it shuts the popups too.
     if (cfg_.modal && k.key == SDLK_ESCAPE) {
         lsp().lsp_close(LspFeature::kPopAll);
-        if (vim_key(k)) return;
+        if (modal().key(k)) return;
     }
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
     if (lsp().lsp_key(k)) return;    // a popup, or a language-server command, took it
-    if (snippet_key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
+    if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
+        if (k.key == SDLK_TAB && vim_->mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || modal().complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where
@@ -3317,7 +3319,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (cmd && !typing && vim_->mode() != Vim::kCommand &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER))
             return;
-        if (vim_key(k)) return;
+        if (modal().key(k)) return;
         if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
             return;  // (a chord Vim did not take: not the plain editor's either)
@@ -3781,7 +3783,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("ble"), "ble");
     add(debug().board_ending(), "board debugger");
-    add(vim_shell_busy(), "shell");
+    add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");

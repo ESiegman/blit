@@ -101,6 +101,8 @@ struct Pane;  // (a split: a token here, kept and given back)
 struct TermLines;
 struct TermLit;
 struct FindBox;  // (appfindbox.hpp)
+class Vim;       // (vim.hpp)
+struct VimPattern;
 struct BoardStreams;  // (rtt.hpp)
 struct BoardDebug;    // (boarddebug.hpp)
 class LinkTab;
@@ -2033,6 +2035,40 @@ public:
     virtual void vim_mouse() = 0;
     virtual void term_view_line(const Doc& d, u64 line) = 0;
     virtual Doc* tab_of_file(const std::string& full, Pane** in) = 0;
+
+    // What snippets and Vim ask (appsnippet.hpp, appvim.hpp): Vim's engine
+    // (App's: the editor and the scripts use it too), and what it asked for
+    // carried out after keys (a save, a split, :ls ...); a level of
+    // indentation in the file in front; the language servers' popups shut
+    // (LspFeature::kPop*), whether a completion list is open, a key and text
+    // typed there told to them.
+    virtual Vim& vim_engine() = 0;
+    virtual void vim_after(u32 result) = 0;
+    virtual std::string indent_unit() = 0;
+    virtual void lsp_pop(u32 which) = 0;
+    virtual bool lsp_completing() = 0;
+    virtual void lsp_after_key(u32 key) = 0;
+    virtual void lsp_typed(const std::string& typed) = 0;
+    // Vim's (appvim.hpp): the rows the front split shows, and the cursor's
+    // column there; the jumps as a state file keeps them, and taken from
+    // one; a change of mode noted for the scripts (where a handler wants
+    // it); whether this window draws the frame; the keys of a mapping under
+    // way, and a script's text for the bottom line; what the find box lights
+    // in the file in front; a split's id and its tabs; a new split under the
+    // keyboard's, `share` of the room left to it, with a new tab that is
+    // not shown yet, the keyboard given to it (null: no room).
+    virtual int visible_rows() = 0;
+    virtual u32 front_cur_col() = 0;
+    virtual std::string jumps_text() = 0;
+    virtual void jumps_take(std::string_view text) = 0;
+    virtual void script_mode_note() = 0;
+    virtual bool chrome_here() = 0;
+    virtual std::string script_pending_keys() = 0;
+    virtual std::string script_status() = 0;
+    virtual const VimPattern* find_highlight() = 0;
+    virtual u64 split_id(Pane* split) = 0;
+    virtual std::vector<Doc*> split_tabs(Pane* split) = 0;
+    virtual Doc* split_under_new(float share) = 0;
 };
 
 }  // namespace blit

@@ -13,6 +13,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appvim.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
 #include "builds.hpp"
@@ -335,7 +336,7 @@ bool App::qf_ex(const VimRequest& q) {
             lines.push_back(std::string(static_cast<i64>(i) == qf_.at ? ">" : " ") + std::to_string(i + 1) + " " + path + ":" + std::to_string(h.line + 1) + ":" +
                             std::to_string(h.col + 1) + " " + what);
         }
-        vim_float("Quickfix: " + qf_.title, std::move(lines));
+        modal().float_box("Quickfix: " + qf_.title, std::move(lines));
         return true;
     }
     return false;

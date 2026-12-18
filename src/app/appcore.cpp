@@ -6,6 +6,8 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
 #include "appplugins.hpp"
 #include "appstudio.hpp"
 #include "appcore.hpp"
@@ -282,7 +284,7 @@ struct App::Lent final : AppCore {
     }
     std::string front_language() override { return app.file_language(); }
     bool inserting() override { return !app.cfg_.modal || app.vim_->mode() == Vim::kInsert; }
-    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippet_expand(body, from, to, selected); }
+    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
@@ -655,7 +657,7 @@ struct App::Lent final : AppCore {
     bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) override { return app.lsp().lsp_apply(e, std::move(said)); }
     i64 problem_picked() override { return app.problem_picked(); }
     void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) override {
-        if (!at_cursor) return app.vim_float(std::move(title), std::move(lines));
+        if (!at_cursor) return app.modal().float_box(std::move(title), std::move(lines));
         if (!app.script_ensure()) return;
         App::ScriptUi& s = *app.script_;
         App::ScriptUi::Float f;
@@ -1803,7 +1805,7 @@ struct App::Lent final : AppCore {
     bool format_changed_take() override { return std::exchange(app.format_changed_, false); }
     bool format_saving() override { return app.format_saving_; }
     std::pair<u32, bool> format_indent() override { return app.format_indent(); }
-    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) override { app.snippet_items(lang, out); }
+    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) override { app.snippets().items(lang, out); }
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
@@ -1933,6 +1935,38 @@ struct App::Lent final : AppCore {
     Doc* tab_of_file(const std::string& full, Pane** in) override {
         size_t at = 0;
         return app.find_open(full, in, &at) ? (*in)->docs[at].get() : nullptr;
+    }
+    Vim& vim_engine() override { return *app.vim_; }
+    void vim_after(u32 result) override { app.vim_after(result); }
+    std::string indent_unit() override { return app.indent_unit(); }
+    void lsp_pop(u32 which) override { app.lsp().lsp_close(which); }
+    bool lsp_completing() override { return app.lsp().lsp_completing(); }
+    void lsp_after_key(u32 key) override { app.lsp().lsp_after_key(static_cast<SDL_Keycode>(key)); }
+    void lsp_typed(const std::string& typed) override { app.lsp().lsp_typed(typed); }
+    int visible_rows() override { return app.visible_rows(); }
+    u32 front_cur_col() override { return app.pane_->cur_col; }
+    std::string jumps_text() override { return app.jumps_text(); }
+    void jumps_take(std::string_view text) override { app.jumps_take(text); }
+    void script_mode_note() override {
+        if (app.script_modes_) app.script_mode_seen();
+    }
+    bool chrome_here() override { return app.chrome_here(); }
+    std::string script_pending_keys() override { return app.script_pending_keys(); }
+    std::string script_status() override { return app.script_status_; }
+    const VimPattern* find_highlight() override { return app.finding().highlight(); }
+    u64 split_id(Pane* split) override { return split ? split->id : 0; }
+    std::vector<Doc*> split_tabs(Pane* split) override {
+        std::vector<Doc*> out;
+        if (split)
+            for (const std::shared_ptr<Doc>& d : split->docs) out.push_back(d.get());
+        return out;
+    }
+    Doc* split_under_new(float share) override {
+        Pane* fresh = app.split_pane(app.pane_, kEdgeBottom);
+        if (!fresh) return nullptr;
+        app.split_share(fresh, share);
+        app.focus_pane(fresh);
+        return app.add_doc(0);
     }
 };
 
@@ -2074,6 +2108,8 @@ struct App::Features {
     DebugFeature debugging{core};
     TermsFeature terminals{core};
     FindFeature finder{core};
+    SnippetsFeature snippet_runs{core};
+    VimFeature modal_keys{core};
     explicit Features(App& a) : core(a) {}
 };
 
@@ -2242,6 +2278,9 @@ FindFeature& App::finding() {
     static_assert(int{kScopeAll} == int{FindBox::kScopeAll} && int{kScopeOpen} == int{FindBox::kScopeOpen} && int{kScopeFolder} == int{FindBox::kScopeFolder});
     return features().finder;
 }
+
+SnippetsFeature& App::snippets() { return features().snippet_runs; }
+VimFeature& App::modal() { return features().modal_keys; }
 
 App::TermsGone::~TermsGone() {
     if (app->features_) app->features_->terminals.gone();

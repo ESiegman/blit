@@ -187,6 +187,8 @@ class LspFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
+class SnippetsFeature;
+class VimFeature;
 struct FindBox;
 class PluginsFeature;
 class StudioFeature;
@@ -509,19 +511,7 @@ private:
     u64 offset_at_point(float x, float y) const;
     void point_line_col(float x, float y, u64* line, u32* col) const;
     void caret_marks(FrameDesc& fd);
-    struct SnippetRun;
-    std::shared_ptr<SnippetRun> snippet_;  // a snippet being filled in (appsnippet.cpp)
-    std::vector<GridDeco> snippet_decos_;
-    bool snippet_live();
-    void snippet_end();
-    void snippet_pop();  // the snippet in front done: the one it was put in (if any) goes on
-    void snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected);
-    void snippet_go(size_t k);
-    bool snippet_key(const SDL_KeyboardEvent& k);
-    void snippet_pick();
-    void snippet_marks(FrameDesc& fd);
-    std::string snippet_dump();
-    u32 vim_feed(const VimKey& v);
+    SnippetsFeature& snippets();  // a snippet being filled in, one's own put in (appsnippet.hpp)
     void edit_key(const SDL_KeyboardEvent& k, i64 page);
     void caret_add_match(bool every, bool skip = false);
     void caret_pop();               // the caret added last taken back (Cmd+U)
@@ -753,9 +743,8 @@ private:
     u32 indent_step();
 
     // What the language servers' part (LspFeature, applsp.hpp) leaves App:
-    // one's snippets as completions, the system's opener, the plugins'
+    // the system's opener, the plugins'
     // signs in the gutter, the servers' problems in the Problems tab.
-    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
@@ -1258,42 +1247,19 @@ private:
     bool fx_live_ = true;     // things move; false: they are drawn where they end up (scripted runs)
     bool fx_moving_ = false;  // something is on its way: frames follow one another
 
-    // Modal editing (appvim.cpp).
-    struct VimUi;
+    // Modal editing: VimFeature (appvim.hpp) has the keys, the bottom line,
+    // the matches lit, :!, the command-line window; App keeps the engine
+    // (vim_) and carries out what it asks for after keys (appvim.cpp).
+    VimFeature& modal();
     void vim_create();
-    void vim_attach();
-    // A project's Vim state (registers, macros, history, marks, the jumps),
-    // as its state file has it (appvim.cpp; written and read by appsession.cpp).
-    std::string vim_state_text();
-    void vim_state_take(std::string_view text);
-    void vim_doc_closed(const Doc& d);
-    void vim_marks_in(Doc& d);  // the marks kept for its file, given to it
+    void vim_attach();     // (these five ask VimFeature)
     void vim_language();
-    std::string indent_unit();
     bool vim_selection(u64* lo, u64* hi) const;
-    bool vim_key(const SDL_KeyboardEvent& k);
-    bool vim_owns_key(const SDL_KeyboardEvent& k);  // a Ctrl key that is Vim's before it is the editor's (kCtrlShared)
-    // Whose a chord is, pressed in the tab in front, when not the editor's:
-    // "Vim's in Normal mode", "the terminal program's"; "" when it is the
-    // editor's (as it always is where Cmd is the editor's key). The command
-    // search shows such keys after the ones that work.
-    std::string key_taken_by(const SDL_KeyboardEvent& k);
-    void vim_text(const char* text);
-    void vim_after(u32 result);
     void vim_mouse();
     int vim_px() const;
-    void vim_layout(int w, int h, FrameDesc& fd);
-    // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
-    void vim_alternate(i64 n);
-    void vim_shell(const VimRequest& q);
-    void vim_cmdwin_open(char kind, const std::string& typed);
-    bool vim_cmdwin_run();  // Enter in it: its line run (false: this is no command-line window)
-    void vim_shell_done();  // (Wake::kShell)
-    bool vim_shell_busy() const;
-    bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
-    void vim_float(std::string title, std::vector<std::string> lines);
-    std::string vim_float_dump() const;  // (the tests' floatdump)
-    bool vim_complete(int by);  // Tab (1) or Shift+Tab (-1) on the command line: a command's name, a file's
+    std::string indent_unit();
+    void vim_after(u32 result);
+    bool vim_list(const VimRequest& q);  // :ls :b :cd :windo, blit's :Calc and the like; false: not one of them
     std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.
@@ -1951,9 +1917,6 @@ private:
     void status_pick(int what);
     void set_line_ends(Doc& d, bool crlf);
     void set_language(Doc& d, const std::string& lang);
-    void vim_marks(FrameDesc& fd);
-    std::string vim_dump();
-    std::string vim_line_dump() const;
 
     // Git's own is GitFeature (appgit.hpp); App keeps git itself (git_) and
     // what a file's tab shows of it. Files changed on disk and a question
@@ -2468,9 +2431,6 @@ private:
     std::unique_ptr<Lsp> lsp_;
     std::unique_ptr<Git> git_;  // (after the documents too: its worker reads their text)
     std::unique_ptr<Vim> vim_;  // modal editing, for the document in front
-    u64 vim_doc_ = 0;         // which document that was when Vim last looked
-    u64 vim_pane_ = 0;        // and in which split (a file two splits show: its selection is drawn in that one)
-    std::shared_ptr<VimUi> vimui_;
     std::shared_ptr<StatusUi> status_;
     std::shared_ptr<StartUi> start_;
     std::shared_ptr<Commands> commands_;

@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appvim.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "appfindbox.hpp"
@@ -2415,7 +2416,7 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         // Close the tab there, the first the command search shows.)
         f.chord_note.clear();
         const bool mapped = !f.entries.empty() && (f.item_ids[f.entries.front().index] & 0xC0000000u) == kMappingItem;  // (a script's mapping has them first)
-        if (const std::string who = mapped ? std::string() : key_taken_by(k); !who.empty()) {
+        if (const std::string who = mapped ? std::string() : modal().key_taken_by(k); !who.empty()) {
             f.chord_note = f.typed + " is " + who + " here";
             if (!f.entries.empty()) {
                 const Find::Entry& e = f.entries.front();

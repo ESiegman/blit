@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appsnippet.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "vim.hpp"
@@ -159,7 +160,7 @@ bool App::peek_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_ESCAPE || !peek_ || pane_ != peek_pane() || find_open_ || panel_has_keyboard()) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
     if (cfg_.modal && (vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty())) return false;
-    if (pane_->doc->ed.multi() || snippet_) return false;
+    if (pane_->doc->ed.multi() || snippets().active()) return false;
     peek_close();
     return true;
 }

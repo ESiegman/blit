@@ -19,6 +19,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
 #include "appfind.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -1398,7 +1400,7 @@ void App::commands_create() {
     // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
     own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
-    own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
+    own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippets().pick(); });
     own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
@@ -2065,7 +2067,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
     *out = event(found->keys[0]);
     if (!pane_ || !pane_->doc) return true;  // (asked while a split is being made: nothing in it for Vim yet)
     for (const Chord& ch : found->keys)
-        if (const SDL_KeyboardEvent e = event(ch); !vim_owns_key(e)) {
+        if (const SDL_KeyboardEvent e = event(ch); !modal().owns_key(e)) {
             *out = e;
             break;
         }
@@ -2136,7 +2138,7 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
                 e.key = ch.key;
                 e.mod = keymod_of(ch.mods);
                 e.down = true;
-                return key_taken_by(e).empty();
+                return modal().key_taken_by(e).empty();
             });
         for (const Chord& ch : keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)

@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appvim.hpp"
 #include "applsp.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
@@ -186,11 +187,11 @@ void App::focus_pane(Pane* p) {
     lsp().stop_lsp(true);
     // The same file in both: Vim leaves the view it was in (Insert mode
     // ends there, at that view's cursor) and takes up the other's.
-    if (cfg_.modal && pane_ && pane_->doc && p->doc == pane_->doc && vim_doc_ == pane_->doc->id) {
+    if (cfg_.modal && pane_ && pane_->doc && p->doc == pane_->doc && modal().attached() == pane_->doc->id) {
         place_view(pane_);
         vim_->suspend(pane_->doc->ed);
         pane_->doc->ed.watch = nullptr;
-        vim_doc_ = 0;
+        modal().detach();
     }
     pane_ = p;
     place_view(pane_);
@@ -211,7 +212,7 @@ void App::forget_doc(const Doc* d) {
     wrap_forget(*d);     // (and the soft wrap maps made for it)
     if (d->nb) notebooks().forget(*d);  // (a notebook's kernel ends)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
-    vim_doc_closed(*d);   // (its marks kept by its file)
+    modal().doc_closed(*d);   // (its marks kept by its file)
     dired().forget(*d);     // (a folder's tab: its lines no longer kept)
 }
 

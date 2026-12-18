@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appvim.hpp"
+#include "appsnippet.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "appstudio.hpp"
@@ -1204,9 +1206,9 @@ void App::run_script(const char* script) {
             vim_->keys(pane_->doc->ed, arg);
             vim_after(Vim::kHandled);
         } else if (verb == "vimdump") {
-            std::fprintf(stderr, "%s\n", vim_dump().c_str());
+            std::fprintf(stderr, "%s\n", modal().dump().c_str());
         } else if (verb == "vimline") {  // the bottom line as the last frame drew it: left | right
-            std::fprintf(stderr, "%s\n", vim_line_dump().c_str());
+            std::fprintf(stderr, "%s\n", modal().line_dump().c_str());
         } else if (verb == "startdump") {
             std::fprintf(stderr, "%s\n", start_dump().c_str());
         } else if (verb == "statusdump") {
@@ -1868,7 +1870,7 @@ void App::run_script(const char* script) {
         } else if (verb == "debugdisasm") {  // the disassembly tab's line at its cursor, or "no disassembly"
             std::fprintf(stderr, "%s\n", dbg().debug_disasm_dump().c_str());
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
-            std::fprintf(stderr, "%s\n", snippet_dump().c_str());
+            std::fprintf(stderr, "%s\n", snippets().dump().c_str());
         } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().isa_dump() == "asking" && now_ns() < until;) loop_once(5);
             frame();
@@ -2790,7 +2792,7 @@ void App::run_script(const char* script) {
             const u64 ms = timed ? static_cast<u64>(std::atof(arg.c_str())) : 10'000;
             settle_until([&] { return !script_ || (!timed && !script_busy()); }, ms);
         } else if (verb == "floatdump") {  // the box on top (:ls, :reg, what :! printed): its title, then its lines, " / " between
-            std::fprintf(stderr, "%s\n", vim_float_dump().c_str());
+            std::fprintf(stderr, "%s\n", modal().float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
         } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen)

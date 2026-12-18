@@ -180,6 +180,7 @@ add_executable(blit
   appterm.cpp
   appterms.cpp
   appfindfile.cpp
+  appvimfeature.cpp
   apptest.cpp
   apptex.cpp
   apptiming.cpp

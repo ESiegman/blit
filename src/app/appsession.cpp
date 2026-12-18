@@ -42,6 +42,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appvim.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
@@ -543,7 +544,7 @@ bool App::project_open(const std::string& path) {
     if (cfg_.modal) {
         const auto vim_wrote = u.vim_wrote.find(dir);
         const std::string vim = vim_wrote != u.vim_wrote.end() ? vim_wrote->second : read_file(vim_state_file(u.dir, dir));
-        if (!vim.empty()) vim_state_take(vim);
+        if (!vim.empty()) modal().state_take(vim);
     }
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
@@ -765,7 +766,7 @@ void App::session_save(SaveWhy why) {
         }
     if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
     std::string text = session_text(lines);
-    std::string vim = cfg_.modal ? vim_state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
+    std::string vim = cfg_.modal ? modal().state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
     const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && texts.empty() && keep == u.snap_files &&
                       (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
     u.snaps = why == kSaveAway ? std::map<u64, SessionUi::Kept>{} : std::move(snaps);
