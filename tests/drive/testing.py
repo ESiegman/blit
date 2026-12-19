@@ -797,7 +797,7 @@ def test_the_tests_a_change_touches(t):
     t.check("nothing changed: said", last(got, said), "blit: Nothing has changed since the last commit")
     t.write("tc/pkg/core.py", "def two():\n    return 1 + 1\n")
     t.write("tc/pkg/new.py", "X = 1\n")  # (a new source file: changed too, though nothing imports it)
-    got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;wait:300;testdump" % P, f)
+    got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;settle;testdump" % P, f)
     t.check("core.py changed: test_api.py's test, not test_other.py's", last(got, unsaid), "tests/test_api.py: +test_four | tests/test_other.py: .test_one")
     t.check("and said so", [l for l in got if "the change touches" in l][-1:], ["blit: Running the 1 test the change touches (2 files changed)"])
 

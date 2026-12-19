@@ -125,7 +125,7 @@ def test_a_python_module_renamed(t):
     t.write("work/other.py", "import json\n")
     w = t.path("work")
     out = t.once(
-        "command:Edit the folder as text;remotewait;vim:2Gccnew.py<Esc>;key:cmd+s;asked;remotewait;wait:500;frame;dump;"
+        "command:Edit the folder as text;remotewait;vim:2Gccnew.py<Esc>;key:cmd+s;asked;remotewait;settle;frame;dump;"
         "key:Return;remotewait;statusdump",
         w + "/pkg/old.py",
     )

@@ -1117,7 +1117,7 @@ def test_stale_cells_and_gathering(t):
     with open(t.path("plain", "st-gathered.py")) as f:
         t.check("written beside it", f.read().startswith("# Gathered by blit from st.py"), True)
     init = t.write("reactive.lua", INIT + "blit.opt.notebook.reactive = true\n")
-    out = once(t, go + ";vim:2G;key:shift+Return;nbwait;wait:300;nbwait;mdwait;nbdump;nbview", env={"BLIT_INIT": init})
+    out = once(t, go + ";vim:2G;key:shift+Return;nbwait;nbwait;mdwait;nbdump;nbview", env={"BLIT_INIT": init})
     t.check("reactive: cell 1 run again, the cells below that read it after it by themselves", ([l for l in out if "stale:" in l], [l for l in out if "Out[" in l]), ([], ["6: Out[7]: 2", "10: Out[8]: 11"]))
 
 

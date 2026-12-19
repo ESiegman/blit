@@ -1142,7 +1142,7 @@ def test_throughput(t):
     a = t.path("mca")
     t.write("mca/sum.c", SUM_C.replace("#ifndef STEP\n#error no STEP\n#endif\n", ""))
     t.write("mca/build/compile_commands.json", '[{"directory": "%s", "command": "cc -O2 -march=znver4 -c sum.c -o build/sum.o", "file": "sum.c"}]\n' % a)
-    got = run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;asmdump;key:Down;key:Down;key:Down;command:Analyze the throughput of the selected instructions (llvm-mca);wait:1500;frame;dump" % a, n=3)
+    got = run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;asmdump;key:Down;key:Down;key:Down;command:Analyze the throughput of the selected instructions (llvm-mca);settle;frame;dump" % a, n=3)
     said = [l for l in got.split("|") if l.startswith("blit: sum.c, line 4:")]
     t.check("the loop's line: what llvm-mca comes to", bool(said) and re.match(r"blit: sum\.c, line 4: [0-9.]+ cycles an iteration \(at best [0-9.]+\) \u00b7 IPC [0-9.]+", said[0]) is not None, True)
     report = open(t.path("cache/mca/sum.c throughput.txt")).read() if os.path.exists(t.path("cache/mca/sum.c throughput.txt")) else ""

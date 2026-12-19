@@ -165,7 +165,7 @@ def test_attached(t):
     setup(t, "spin")
     p = subprocess.Popen([t.path("here/spin"), "100000"], stdout=subprocess.DEVNULL)
     try:
-        got = run(t, "profpanel;profattach:%d;wait:3000;profstop;profwait;frame;profdump" % p.pid)
+        got = run(t, "profpanel;profattach:%d;wait:3000;profstop;profwait;frame;profdump" % p.pid)  # (kept: wait:3000, how long it is recorded for)
         alive = p.poll() is None
     finally:
         p.kill()

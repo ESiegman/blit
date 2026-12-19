@@ -454,6 +454,6 @@ def test_todos(t):
     t.write("work/build/gen.cpp", "// TODO generated\n")
     t.write("work/node_modules/x/index.js", "// FIXME theirs\n")
     t.init(INIT)
-    got = last(t.once("workdir:%s;frame;command:Show the TODOs;wait:3000;frame;qfdump" % w, w + "/README.md", size="1400x800"))
+    got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
     t.check("listed: each in a comment, in its file's order", got.split(" : ")[0], "quickfix [TODOs: 3 (1 TODO, 1 FIXME, 1 HACK)] 3 at 0")
     t.check("where they are", sorted(got.split(" : ")[1].split(" ")), ["main.cpp:1", "main.cpp:4", "tool.py:1"])

@@ -64,6 +64,7 @@ def test_held_under_the_pointer(t):
     setup(t)
     t.check("the pointer over a message: its time stands still", run(t, "lua:blit.notify('hello there');frame;toastat:hover;toastboxes").endswith(" held"), True)
     t.check("...and runs again once it leaves", run(t, "lua:blit.notify('hello there');frame;toastat:hover;toastat:off;toastboxes").endswith(" held"), False)
+    # (wait:4600: past a note's 4 s, time itself.)
     t.check("held, it outlives its time (4 s for a note)", run(t, "lua:blit.notify('hello there');frame;toastat:hover;wait:4600;frame;toastdump"), "hello there")
 
 

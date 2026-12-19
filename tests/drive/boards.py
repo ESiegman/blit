@@ -175,7 +175,7 @@ def test_qemu_record_and_replay(t):
         t.skip("no qemu-img (QEMU's disk tool, which makes the recording's snapshot)")
     try:
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
-        run(t, "command:Record the firmware under QEMU;wait:2000;command:Stop the build;buildwait")
+        run(t, "command:Record the firmware under QEMU;wait:2000;command:Stop the build;buildwait")  # (kept: wait:2000 is the recording's length, time itself)
         recs = glob.glob(t.path("cache") + "/qemu-rr/fw-*/rec.bin")
         t.check("a recording made", [os.path.getsize(r) > 0 for r in recs], [True])
         t.check("QEMU ended with the recording", left(t), "nothing left")
