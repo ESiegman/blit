@@ -19,6 +19,7 @@
 // in colour, timestamp, message, place), and the keys 1 to 5 show only
 // trace and up, debug and up, ... error alone, drawing again from the
 // records kept (none is dropped).
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -101,6 +102,10 @@ private:
 
     LinkSpec spec_;
     std::unique_ptr<Loopback> link_;
+    // (The link's thread can open it, and call link_open, before link_ is
+    // set on the thread that made it: SystemView's start, asked for then,
+    // is sent once link_ is there, by whichever of the two comes second.)
+    std::atomic<bool> link_made_{false}, sysview_due_{false};
     std::jthread tail_;
     enum : u8 { kWaiting, kOpen, kGone } state_ = kWaiting;  // (mu_)
     std::string waiting_;  // (mu_) what the title says it waits for
