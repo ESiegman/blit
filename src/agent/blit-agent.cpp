@@ -97,8 +97,9 @@
 
 // The hash of the sources this agent was built from (src/agent/check.sh
 // --hash, which src/agent/build.sh passes), kept in the binary as a string
-// so that check.sh can read it without running it: the agents kept in
-// agents/bin are checked against the sources they are kept with.
+// so that check.sh can read it without running it: the agents built or
+// fetched are checked against these sources, and a release of them is
+// named for it (src/agent/publish.sh).
 #ifndef BLIT_AGENT_SOURCE
 #define BLIT_AGENT_SOURCE "unknown"
 #endif
