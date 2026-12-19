@@ -271,6 +271,11 @@ if(BLIT_DEV)
   add_executable(blit_base_test tests/base_test.cpp)
   target_link_libraries(blit_base_test PRIVATE blit_base)
   add_test(NAME base COMMAND blit_base_test)
+  # Which GPU draws on a machine with two: BLIT_GPU_PREFER over window.gpu
+  # over the automatic choice (tests/gpu_pick_test.cpp).
+  add_executable(blit_gpu_pick_test tests/gpu_pick_test.cpp)
+  target_include_directories(blit_gpu_pick_test PRIVATE src/gpu)
+  add_test(NAME gpu_pick COMMAND blit_gpu_pick_test)
 
   # The shell integration's files, built in as src/editor/shell/ has them and
   # written so by a terminal's command (tests/shellint_test.cpp).

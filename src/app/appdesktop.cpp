@@ -46,6 +46,7 @@
 #include "engine.hpp"
 #include "encoding.hpp"
 #include "fsio.hpp"
+#include "gpu_pick.hpp"
 #include "git.hpp"
 #include "strutil.hpp"
 #include "process.hpp"
@@ -194,10 +195,24 @@ void App::doctor() {
                                                                  : ("with the CPU (lavapipe): the GPU failed: " + gpu_->gpu_failed()).c_str());
     if (*gpu_->driver()) std::printf("            %s; %s\n", gpu_->driver(), gpu_->draw_info());
 #if defined(__linux__)
-    std::printf("            on a machine with two GPUs: %s\n",
-                std::getenv("DRI_PRIME") || std::getenv("MESA_VK_DEVICE_SELECT") ? "as DRI_PRIME or MESA_VK_DEVICE_SELECT chooses"
-                : cfg_.window_gpu == "discrete"                              ? "the GPU of its own (window.gpu = \"discrete\")"
-                                                                              : "the GPU built in, which uses less power (window.gpu = \"discrete\": the other)");
+    {
+        // (gpu_pick.hpp's order: BLIT_GPU_PREFER, window.gpu, then DRI_PRIME
+        // or MESA_VK_DEVICE_SELECT, then a GPU of its own.)
+        const char* env = std::getenv("BLIT_GPU_PREFER");
+        const gpupick::Prefer e = gpupick::parse(env), c = gpupick::parse(cfg_.window_gpu.c_str());
+        auto set = [](const char* name) {
+            const char* v = std::getenv(name);
+            return v && *v;
+        };
+        std::string why = e == gpupick::Prefer::discrete     ? "the GPU of its own (BLIT_GPU_PREFER = discrete)"
+                          : e == gpupick::Prefer::integrated ? "the GPU built in (BLIT_GPU_PREFER = integrated)"
+                          : c == gpupick::Prefer::discrete   ? "the GPU of its own (window.gpu = \"discrete\")"
+                          : c == gpupick::Prefer::integrated ? "the GPU built in, which uses less power (window.gpu = \"integrated\")"
+                          : set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT")
+                              ? "as DRI_PRIME or MESA_VK_DEVICE_SELECT chooses"
+                              : "the GPU of its own, or the one built in on a machine with a battery (window.gpu = \"auto\")";
+        std::printf("            on a machine with two GPUs: %s\n", why.c_str());
+    }
     if (driver && std::strcmp(driver, "wayland") == 0) {
         const bool frameless = frameless_compositor(), decor = libdecor_here();
         std::printf("frames      %s\n", !frameless ? "the compositor's own (xdg-decoration)"

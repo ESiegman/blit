@@ -25,6 +25,7 @@
 // and their set and binding numbers are SDL_GPU's: set 2 has the atlas (or
 // a picture) and the cells, set 3 the uniforms. Sets 0 and 1 are empty.
 #include "gpu.h"
+#include "gpu_pick.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -36,6 +37,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <memory>
 #include <thread>
@@ -765,14 +768,30 @@ bool has_extension(const std::vector<VkExtensionProperties>& all, const char* na
     return false;
 }
 
-// A device that draws, and shows in the window's surface if there is one.
-// The GPU built in first (it draws an editor many times faster than the
-// display shows, and a laptop's GPU of its own is left asleep, which saves
-// watts), then one of its own, then the rest (a CPU's); a GPU of its own
-// first where window.gpu (or BLIT_GPU_PREFER) is "discrete". Where the GPU is
-// chosen outside blit (DRI_PRIME, Mesa's device-select layer:
-// MESA_VK_DEVICE_SELECT), the loader's order is kept: the first that can.
-char g_prefer[16];  // blit_gpu_prefer's ("": BLIT_GPU_PREFER's)
+// A device that draws, and shows in the window's surface if there is one,
+// in gpu_pick.hpp's order: BLIT_GPU_PREFER, then window.gpu, then (auto) the
+// loader's order where DRI_PRIME or MESA_VK_DEVICE_SELECT chose, else a GPU
+// of its own first (the GPU built in first on a machine with a battery),
+// then the rest (a CPU's).
+char g_prefer[16];  // blit_gpu_prefer's: window.gpu ("": auto)
+
+// A battery that powers the machine (a laptop's; not a mouse's, whose scope
+// is "Device").
+bool on_battery_machine() {
+#if defined(__linux__)
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator("/sys/class/power_supply", ec)) {
+        auto read = [&](const char* name) {
+            std::ifstream f(e.path() / name);
+            std::string v;
+            std::getline(f, v);
+            return v;
+        };
+        if (read("type") == "Battery" && read("scope") != "Device") return true;
+    }
+#endif
+    return false;
+}
 
 bool pick_device(BlitGpu* g) {
     uint32_t n = 0;
@@ -783,9 +802,13 @@ bool pick_device(BlitGpu* g) {
         const char* v = std::getenv(name);
         return v && *v;
     };
-    const char* prefer = g_prefer[0] ? g_prefer : std::getenv("BLIT_GPU_PREFER");
-    const bool discrete = prefer && std::strcmp(prefer, "discrete") == 0;
-    const bool chosen = !discrete && (set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT"));
+    const gpupick::Prefer prefer = gpupick::resolve(g_prefer, std::getenv("BLIT_GPU_PREFER"));
+    gpupick::Situation sit;
+    sit.outside = set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT");
+    sit.battery = prefer == gpupick::Prefer::automatic && !sit.outside && on_battery_machine();
+    // (Drawing with the CPU asked for, BLIT_SOFTWARE: a CPU's first.)
+    const char* soft = std::getenv("BLIT_SOFTWARE");
+    sit.cpu_first = soft && *soft && std::strcmp(soft, "0") != 0;
     int best = -1;
     for (VkPhysicalDevice pd : all) {
         VkPhysicalDeviceProperties props;
@@ -803,14 +826,11 @@ bool pick_device(BlitGpu* g) {
             if (shows) family = static_cast<int>(i);
         }
         if (family < 0) continue;
-        // (Drawing with the CPU asked for, BLIT_SOFTWARE: a CPU's first.)
-        const char* soft = std::getenv("BLIT_SOFTWARE");
-        const bool cpu_first = soft && *soft && std::strcmp(soft, "0") != 0;
-        const int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU              ? (cpu_first ? 4 : 0)
-                         : chosen                                                     ? 3
-                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? (discrete ? 3 : 2)
-                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? (discrete ? 2 : 3)
-                                                                                      : 1;
+        const gpupick::Kind kind = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU              ? gpupick::Kind::cpu
+                                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? gpupick::Kind::discrete
+                                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? gpupick::Kind::integrated
+                                                                                                : gpupick::Kind::other;
+        const int rank = gpupick::rank(kind, prefer, sit);
         if (rank > best) {
             best = rank;
             g->phys = pd;

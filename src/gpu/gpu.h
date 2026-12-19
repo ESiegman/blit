@@ -84,10 +84,12 @@ typedef struct BlitGpuTimes {
  * many frames may be under way at once (1 to 3). cache_dir: where compiled
  * pipelines are kept from one run to the next (null: they are not). On
  * failure: null, and why in err. */
-/* The GPU to draw with where there are two (window.gpu): "integrated"
- * (the default) or "discrete". BLIT_GPU_PREFER in the environment says
- * the same; this, called before blit_gpu_create, wins over it. Metal
- * draws with the GPU that shows the window and takes no notice. */
+/* The GPU to draw with where there are two (window.gpu): "auto" (the
+ * default: the faster one, the one built in on a machine with a battery),
+ * "integrated" or "discrete"; called before blit_gpu_create.
+ * BLIT_GPU_PREFER in the environment, one run's, says the same and wins
+ * over it (gpu_pick.hpp). Metal draws with the GPU that shows the window
+ * and takes no notice. */
 void blit_gpu_prefer(const char* which);
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size);
 void blit_gpu_destroy(BlitGpu* g);
