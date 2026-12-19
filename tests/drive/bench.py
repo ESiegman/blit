@@ -537,7 +537,10 @@ def test_secure_boot_check(t):
             'SECURE_BOOT_EN (BLOCK0)                            Represents whether secure boot is enabled or disabled = False R/W (0b0)\n'
             'SPI_BOOT_CRYPT_CNT (BLOCK0)                        Enables flash encryption when 1 or 3 bits are set and disables otherwise = Disable R/W (0b000)\nEOF\n' % log, 0o755)
     t.write("bin/espsecure", '#!/bin/sh\necho "espsecure $*" >>"%s"\n' % log, 0o755)
-    got = " / ".join(t.once("workdir:%s;command:Check secure boot and flash encryption (ESP-IDF);wait:500;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    # (buildsettle: the folder looked through, and its run configurations
+    # read, which the check takes its chip from, before it runs; settle:
+    # git's answers and espefuse's, one after the other, and the page.)
+    got = " / ".join(t.once("workdir:%s;frame;buildsettle;command:Check secure boot and flash encryption (ESP-IDF);settle;frame;docdump:30" % p, p + "/main/main.c"))
     t.check("the table: asked for, and the chip", "| Secure boot | v2 | off |" in got and "| Flash encryption | release mode | off (3 turns left) |" in got, True)
     t.check("what the next boot burns", "At the next boot of a bootloader from this build, the chip burns secure boot on for good" in got, True)
     t.check("the key in git", "The signing key is in git" in got, True)
