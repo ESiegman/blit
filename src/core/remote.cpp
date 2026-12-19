@@ -47,26 +47,49 @@ namespace {
 using namespace blit_wire;
 
 // The agents blit carries, one for each kind of machine. Linux's are built
-// by src/agent/build.sh and kept with the sources (agents/bin); this
-// machine's own kind by CMake, with blit.
-#if __has_embed("../../agents/bin/blit-agent-linux-x86_64")
+// by src/agent/build.sh and fetched from a release at configure time, or
+// built here (cmake/agents.cmake), each file passed in as BLIT_AGENT_LINUX_*;
+// this machine's own kind by CMake, with blit.
+// (Each only when CMake passed it and the file is there: __has_embed of a
+// name not defined would not compile.)
+#ifdef BLIT_AGENT_LINUX_X64
+#if __has_embed(BLIT_AGENT_LINUX_X64)
+#define BLIT_HAS_LINUX_X64 1
+#endif
+#endif
+#ifdef BLIT_AGENT_LINUX_ARM64
+#if __has_embed(BLIT_AGENT_LINUX_ARM64)
+#define BLIT_HAS_LINUX_ARM64 1
+#endif
+#endif
+#ifdef BLIT_AGENT_LINUX_ARMV7
+#if __has_embed(BLIT_AGENT_LINUX_ARMV7)
+#define BLIT_HAS_LINUX_ARMV7 1
+#endif
+#endif
+#ifdef BLIT_AGENT_LINUX_RISCV64
+#if __has_embed(BLIT_AGENT_LINUX_RISCV64)
+#define BLIT_HAS_LINUX_RISCV64 1
+#endif
+#endif
+#ifdef BLIT_HAS_LINUX_X64
 constexpr unsigned char kLinuxX64[] = {
-#embed "../../agents/bin/blit-agent-linux-x86_64"
+#embed BLIT_AGENT_LINUX_X64
 };
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-aarch64")
+#ifdef BLIT_HAS_LINUX_ARM64
 constexpr unsigned char kLinuxArm[] = {
-#embed "../../agents/bin/blit-agent-linux-aarch64"
+#embed BLIT_AGENT_LINUX_ARM64
 };
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-armv7")
+#ifdef BLIT_HAS_LINUX_ARMV7
 constexpr unsigned char kLinuxArm32[] = {
-#embed "../../agents/bin/blit-agent-linux-armv7"
+#embed BLIT_AGENT_LINUX_ARMV7
 };
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-riscv64")
+#ifdef BLIT_HAS_LINUX_RISCV64
 constexpr unsigned char kLinuxRiscv[] = {
-#embed "../../agents/bin/blit-agent-linux-riscv64"
+#embed BLIT_AGENT_LINUX_RISCV64
 };
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
@@ -87,18 +110,18 @@ struct AgentBinary {
 
 std::vector<AgentBinary> agent_binaries() {
     std::vector<AgentBinary> out;
-#if __has_embed("../../agents/bin/blit-agent-linux-x86_64")
+#ifdef BLIT_HAS_LINUX_X64
     out.push_back({"Linux x86_64", {reinterpret_cast<const char*>(kLinuxX64), sizeof kLinuxX64}});
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-aarch64")
+#ifdef BLIT_HAS_LINUX_ARM64
     out.push_back({"Linux aarch64", {reinterpret_cast<const char*>(kLinuxArm), sizeof kLinuxArm}});
     out.push_back({"Linux arm64", {reinterpret_cast<const char*>(kLinuxArm), sizeof kLinuxArm}});
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-armv7")
+#ifdef BLIT_HAS_LINUX_ARMV7
     for (const std::string_view m : {"Linux armv7l", "Linux armv7", "Linux armv8l"})  // (armv8l: a 32-bit system on a 64-bit ARM)
         out.push_back({m, {reinterpret_cast<const char*>(kLinuxArm32), sizeof kLinuxArm32}});
 #endif
-#if __has_embed("../../agents/bin/blit-agent-linux-riscv64")
+#ifdef BLIT_HAS_LINUX_RISCV64
     out.push_back({"Linux riscv64", {reinterpret_cast<const char*>(kLinuxRiscv), sizeof kLinuxRiscv}});
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)
@@ -108,9 +131,9 @@ std::vector<AgentBinary> agent_binaries() {
     out.push_back({"Darwin x86_64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
 #elif defined(BLIT_AGENT_PREFER_HERE)
     // (A build of blit's own with its tests' hooks (BLIT_DEV): the agent built
-    // from these very sources, after the one kept with them, so that it is
+    // from these very sources, after the fetched one, so that it is
     // the one used (the last that matches), and the tests check the sources,
-    // not a binary built from older ones. A release carries the kept ones,
+    // not a binary built from older ones. A release carries the fetched ones,
     // linked statically for any Linux.)
     const std::string_view here{reinterpret_cast<const char*>(kHere), sizeof kHere};
 #if defined(__x86_64__)

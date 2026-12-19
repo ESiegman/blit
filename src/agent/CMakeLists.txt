@@ -2,7 +2,8 @@
 # works on (blit_core's remote.*). This machine's kind of agent is built here
 # (for any Mac of its kind, not just this one's processor) and carried
 # inside blit, as are Linux's, which build.sh here builds (GCC 16 in a
-# container) and which are kept with the sources (agents/bin). Its own
+# container) and which are published as a release's assets and fetched at
+# configure time (src/agent/agents.cmake, cmake/agents.cmake). Its own
 # source is here; the rest are the libraries' (and the editor's), compiled
 # again with BLIT_AGENT: the finder, its pumps, kTable's and kQuery's
 # readers (SQLite: another machine's databases asked there), kSample, and

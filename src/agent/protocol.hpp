@@ -198,8 +198,8 @@ constexpr size_t kQueryMost = 256u << 20;
 // folders polled, file work off its loop (a hung NFS mount holds up no
 // terminal), and each volume's own trash), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
-// met only when the agents kept in agents/bin were built from older
-// sources.) blit says its own level the same way, in kHello (5: it puts
+// met only when the release src/agent/agents.cmake names was built from
+// older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
 constexpr uint32_t kAgentLevel = 13;

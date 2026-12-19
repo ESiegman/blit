@@ -1,0 +1,74 @@
+# The Linux agents blit embeds (src/core/remote.cpp), one per processor.
+# Each comes from, in this order:
+#   1. agents/bin/blit-agent-linux-ARCH at the top of the sources, when
+#      there is one: built here by src/agent/build.sh (not kept in git);
+#   2. the build folder's agents/, fetched before and still matching
+#      src/agent/agents.cmake's SHA-256;
+#   3. the release src/agent/agents.cmake names, downloaded now
+#      (BLIT_FETCH_AGENTS) and checked against that SHA-256.
+# A download that fails leaves blit without that agent (a warning: blit
+# then says it has no agent for such a machine), unless
+# BLIT_REQUIRE_AGENTS, as releases build. A download whose sum is not the
+# manifest's always stops the configure.
+# Sets BLIT_AGENT_FILE_<arch> to the file, or to nothing.
+include_guard(GLOBAL)
+include("${CMAKE_SOURCE_DIR}/src/agent/agents.cmake")
+
+option(BLIT_FETCH_AGENTS "Download the Linux agents blit embeds from the release src/agent/agents.cmake names" ON)
+option(BLIT_REQUIRE_AGENTS "Fail the configure when a Linux agent cannot be had (releases)" OFF)
+set(BLIT_AGENTS_URL "https://github.com/ESiegman/blit/releases/download/${BLIT_AGENTS_TAG}"
+    CACHE STRING "Where the Linux agents are downloaded from (a URL base; file:// works)")
+
+set(blit_agent_arches x86_64 aarch64 armv7 riscv64)
+set(blit_agents_dir "${CMAKE_BINARY_DIR}/agents")
+
+function(blit_agent_missing arch why)
+  if(BLIT_REQUIRE_AGENTS)
+    message(FATAL_ERROR "blit-agent-linux-${arch}: ${why} (BLIT_REQUIRE_AGENTS)")
+  endif()
+  message(WARNING "blit-agent-linux-${arch}: ${why}; blit is built without it, and cannot work on Linux ${arch} machines. "
+                  "Build it with src/agent/build.sh ${arch}, or set BLIT_AGENTS_URL.")
+endfunction()
+
+foreach(arch IN LISTS blit_agent_arches)
+  set(name "blit-agent-linux-${arch}")
+  set(local "${CMAKE_SOURCE_DIR}/agents/bin/${name}")
+  set(fetched "${blit_agents_dir}/${name}")
+  set(want "${BLIT_AGENT_SHA256_${arch}}")
+  set(BLIT_AGENT_FILE_${arch} "")
+  if(EXISTS "${local}")
+    message(STATUS "${name}: the one built here (agents/bin)")
+    set(BLIT_AGENT_FILE_${arch} "${local}")
+  else()
+    set(have "")
+    if(EXISTS "${fetched}")
+      file(SHA256 "${fetched}" have)
+    endif()
+    if(have STREQUAL want)
+      set(BLIT_AGENT_FILE_${arch} "${fetched}")
+    elseif(NOT BLIT_FETCH_AGENTS)
+      blit_agent_missing(${arch} "not in agents/bin, and BLIT_FETCH_AGENTS is off")
+    else()
+      set(url "${BLIT_AGENTS_URL}/${name}")
+      message(STATUS "${name}: downloading ${url}")
+      file(MAKE_DIRECTORY "${blit_agents_dir}")
+      set(part "${fetched}.part")
+      file(DOWNLOAD "${url}" "${part}" STATUS st INACTIVITY_TIMEOUT 30 TIMEOUT 300 TLS_VERIFY ON)
+      list(GET st 0 code)
+      if(NOT code EQUAL 0)
+        list(GET st 1 msg)
+        file(REMOVE "${part}")
+        blit_agent_missing(${arch} "cannot be downloaded from ${url}: ${msg}")
+      else()
+        file(SHA256 "${part}" got)
+        if(NOT got STREQUAL want)
+          file(REMOVE "${part}")
+          message(FATAL_ERROR "${name} from ${url} has SHA-256 ${got}, not ${want} (src/agent/agents.cmake): not used")
+        endif()
+        file(RENAME "${part}" "${fetched}")
+        file(CHMOD "${fetched}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+        set(BLIT_AGENT_FILE_${arch} "${fetched}")
+      endif()
+    endif()
+  endif()
+endforeach()

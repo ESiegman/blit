@@ -42,7 +42,7 @@ src/editor/   the editor (blit) but App: the engines, models and views its featu
 src/app/      the editor (blit): App, its features (app*.cpp) and main.cpp
 src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux (build.sh, check.sh)
 src/alloc/    blit_alloc, the allocation sampler a profile puts into the program
-agents/bin/   the Linux agents blit carries, built by src/agent/build.sh and kept with the sources
+agents/bin/   the Linux agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
 ```
 
 The editor's files are split by one rule: App and its features, the files
@@ -146,7 +146,7 @@ src/app/appimage.cpp        pictures: read on threads of their own and put on th
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
                             src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker) and its check; the builds are in agents/bin
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
 src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
 src/core/job.*              programs run in the background for scripts, on threads of their own
 src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
@@ -519,11 +519,19 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   (`test-seconds-linux.txt`, `test-seconds-macos.txt`), which the next
   runs split the parts by.
 - **agents** (a change to the Linux agents' sources): the agents built for
-  x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and checked
-  against the ones kept in `agents/bin` (`src/agent/check.sh`: each
-  carries the hash of the sources it was built from). A pull request whose
-  kept agents are stale is red; on main, a pull request with the rebuilt
-  ones is opened.
+  x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and each
+  started. They are not kept in git: `src/agent/agents.cmake` names a
+  GitHub release, `agents-HASH` (the hash of the sources they were built
+  from, `src/agent/check.sh --hash`), with each one's SHA-256, and a
+  configure fetches them into the build folder's `agents/`
+  (`cmake/agents.cmake`; `BLIT_FETCH_AGENTS`, `BLIT_REQUIRE_AGENTS` (as
+  releases build), `BLIT_AGENTS_URL`). Ones built here by
+  `src/agent/build.sh`, in `agents/bin`, are taken over them. On main, when
+  agents.cmake names agents built from other sources, the ones built are
+  published as that release (`src/agent/publish.sh`) and a pull request that
+  names them (in agents.cmake and the Homebrew formula's resources) is
+  opened. A fetch that fails leaves blit without that agent (a warning); a
+  sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
   AppImage and the tarball, with the installer, on the Releases page.
   **formula** builds and installs the Homebrew formula when it changes

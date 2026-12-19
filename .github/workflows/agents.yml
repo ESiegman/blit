@@ -1,24 +1,25 @@
 name: agents
 
-# blit's Linux agents (agents/bin: x86_64, aarch64, armv7, riscv64),
-# which blit carries and copies to the machines it works on over SSH, built
-# from their sources by src/agent/build.sh (GCC 16 in containers, QEMU for
-# the processors that are not the runner's), and checked against the ones
-# kept in the sources (src/agent/check.sh: the hash of the sources each was
-# built from, which it carries).
+# blit's Linux agents (x86_64, aarch64, armv7, riscv64), which blit carries
+# and copies to the machines it works on over SSH, built from their sources
+# by src/agent/build.sh (GCC 16 in containers, QEMU for the processors that
+# are not the runner's). They are not kept in git: they are the assets of a
+# GitHub release named for the hash of their sources (agents-HASH:
+# src/agent/check.sh --hash), which src/agent/agents.cmake names, with each
+# one's SHA-256, and a configure fetches (cmake/agents.cmake).
 #
 # (Each is started too, listing USB devices: --usb.)
-# - On a pull request that changes the agent's sources: red if the kept
-#   agents were built from other sources; the ones built here are kept
-#   with the run (the "agents" artifact), to be put in agents/bin.
-# - On main (and by hand): if the kept agents are stale, a pull request
-#   that puts the ones built here in their place.
+# - On a pull request that changes the agent's sources: built and started;
+#   the ones built here are kept with the run (the "agents" artifact).
+# - On main (and by hand): when agents.cmake names a release built from
+#   other sources than main's, the ones built here published as
+#   agents-HASH (src/agent/publish.sh) and a pull request that names them in
+#   agents.cmake (and in the Homebrew formula's resources).
 on:
   push:
     branches: [main]
     paths: &agent-paths
       - src/agent/**
-      - agents/**
       - src/core/finder.*
       - src/core/fuzzy.*
       - src/core/pty.*
@@ -64,10 +65,13 @@ jobs:
         run: |
           printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
             docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
-      - name: What the kept agents were built from
+      - name: What agents.cmake names
         id: kept
         run: |
-          if src/agent/check.sh; then echo "stale=false" >> "$GITHUB_OUTPUT"; else echo "stale=true" >> "$GITHUB_OUTPUT"; fi
+          tag=$(sed -n 's/^set(BLIT_AGENTS_TAG "\(.*\)")$/\1/p' src/agent/agents.cmake)
+          want="agents-$(src/agent/check.sh --hash)"
+          echo "agents.cmake names $tag; these sources' agents are $want"
+          if [ "$tag" = "$want" ]; then echo "stale=false" >> "$GITHUB_OUTPUT"; else echo "stale=true" >> "$GITHUB_OUTPUT"; fi
       - name: Build them all (src/agent/build.sh)
         run: src/agent/build.sh
       - name: Each starts (under QEMU where it is another processor's)
@@ -80,16 +84,16 @@ jobs:
         with:
           name: agents
           path: agents/bin/
-      - name: The kept agents, against their sources
+      - name: agents.cmake, against these sources
         if: steps.kept.outputs.stale == 'true' && github.event_name == 'pull_request'
         run: |
-          echo "::error title=Agents::agents/bin was built from other sources than this pull request's: put the agents this run built (its \"agents\" artifact) in agents/bin, or run src/agent/build.sh"
-          exit 1
+          echo "::notice title=Agents::src/agent/agents.cmake names agents built from other sources: once this lands, the agents workflow on main publishes these sources' agents and opens a pull request that names them"
     outputs:
       stale: ${{ steps.kept.outputs.stale }}
 
-  # On main: the agents built from main's sources, in a pull request.
-  update:
+  # On main: the agents built from main's sources, published as a release,
+  # and a pull request that names them.
+  publish:
     needs: build
     if: needs.build.outputs.stale == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -102,18 +106,28 @@ jobs:
         with:
           name: agents
           path: agents/bin
-      - name: A pull request with them
+      - name: The release (src/agent/publish.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          chmod +x agents/bin/*
+          src/agent/publish.sh
+          src/agent/publish.sh --write
+      - name: A pull request naming it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          chmod +x agents/bin/*
-          src/agent/check.sh
-          branch="agents-${GITHUB_SHA:0:7}"
+          tag="agents-$(src/agent/check.sh --hash)"
+          branch="$tag"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch is there already (its pull request)"; exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add agents/bin
-          git commit -qm "Linux agents rebuilt from ${GITHUB_SHA:0:7}'s sources"
+          git add src/agent/agents.cmake Formula/blit.rb
+          git commit -qm "Linux agents: $tag, built from ${GITHUB_SHA:0:7}'s sources"
           git push -q origin "$branch"
-          gh pr create --head "$branch" --title "Linux agents rebuilt from ${GITHUB_SHA:0:7}" \
-            --body "agents/bin built by src/agent/build.sh from ${GITHUB_SHA}'s sources (the agents workflow): the kept ones were built from older ones (src/agent/check.sh)."
+          gh pr create --head "$branch" --title "Linux agents: $tag" \
+            --body "src/agent/agents.cmake and Formula/blit.rb's resources now name the $tag release: the Linux agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."
