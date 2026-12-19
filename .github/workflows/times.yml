@@ -1,0 +1,56 @@
+name: test timings
+
+# The seconds each test takes on each kind of machine (.github/ci/times.py),
+# written again into .github/ci/test-seconds-{macos,linux}.txt and committed
+# to main when they changed. The pass rates workflow keeps the day's times as
+# its "test-seconds" artifact, which the test jobs fetch; these files are what
+# the jobs split their parts by when there is no artifact (it is kept 30
+# days, and a fork has none), so they are kept from going stale. Every
+# Monday, and by hand. The commit says [skip ci]: it changes no code, and the
+# test jobs would only fetch the same times.
+on:
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many of main's runs to take the times from
+        default: '8'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: test-timings
+  cancel-in-progress: false
+
+jobs:
+  times:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+      - name: Each test's seconds, on each kind of machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/times.py ${{ github.event.inputs.runs || '8' }} .github/ci
+      - name: Commit them to main when they changed
+        run: |
+          if git diff --quiet -- .github/ci/test-seconds-macos.txt .github/ci/test-seconds-linux.txt; then
+            echo "the times are as they were"
+            exit 0
+          fi
+          git diff --stat -- .github/ci/test-seconds-*.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/ci/test-seconds-macos.txt .github/ci/test-seconds-linux.txt
+          git commit -m "Test timings from main's last runs [skip ci]" -m "Written by the test timings workflow (.github/ci/times.py)."
+          # (main may have moved on while the logs were read: on top of it.)
+          for attempt in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
