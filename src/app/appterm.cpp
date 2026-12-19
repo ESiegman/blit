@@ -771,6 +771,8 @@ void App::term_layout(FrameDesc& fd) {
     if (!on_show.empty()) terms().tabs().layout(on_show, fd);
     // (A screen held mid-change, synchronized output: drawn by then all the same.)
     if (const u64 held = on_show.empty() ? 0 : terms().tabs().held_until()) terms().guess_due(held);
+    // (Guesses with no echo: a frame when they go, however slow the echoes have been.)
+    if (const u64 gone = on_show.empty() ? 0 : terms().tabs().guesses_until()) terms().guess_due(gone);
 }
 
 // The terminals in front of their splits.
