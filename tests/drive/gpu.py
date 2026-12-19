@@ -163,7 +163,7 @@ m = mmap.mmap(os.open(os.environ["HSA_TOOLS_LIB"], os.O_RDONLY), 0, prot=mmap.PR
 out = os.environ["ROCM_DEBUG_AGENT_OPTIONS"].split("=", 1)[1]
 signal.signal(signal.SIGQUIT, lambda *a: shutil.copy("dump.txt", out))
 print("hanging", flush=True)
-while True:
+while True:  # (deliberate: a program that hangs, until the debug agent's SIGQUIT)
     time.sleep(0.1)
 """
 

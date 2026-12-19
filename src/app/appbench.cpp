@@ -1846,6 +1846,8 @@ void App::run_script(const char* script) {
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
             python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug().wait(arg);
+        } else if (verb == "debugoutwait") {  // debugoutwait:TEXT, what debugdump prints has TEXT in it: the program's output read to there, after its end (10 s at most)
+            if (!settle_until([&] { return dbg().debug_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "debugoutwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)

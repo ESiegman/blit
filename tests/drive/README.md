@@ -63,7 +63,7 @@ Never for a time. A script waits for what it means:
 - the waits for a condition: `termwait:TEXT`, `termlast:TEXT`,
   `termfront:PROGRAM` (before a Ctrl+C), `termend`, `termunguessed` (no
   predictive echo guess left),
-  `debugwait:stopped|idle|answers`, `serialstate:STATE`, `rttwait:TEXT`,
+  `debugwait:stopped|idle|answers`, `debugoutwait:TEXT` (the program's output has TEXT), `serialstate:STATE`, `rttwait:TEXT`,
   `progresswait:TEXT`, `buildwait[:MS]` (60 s unless told), `scpiwait:N` (the
   instruments' logs have N readings), `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
