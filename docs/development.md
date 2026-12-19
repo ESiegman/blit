@@ -506,7 +506,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   UndefinedBehaviorSanitizer (at -O1, with asserts; `BLIT_SANITIZED` tells
   the suites, which give their timed checks more time), the threaded
   tests under ThreadSanitizer, each libFuzzer target in `fuzz/` for a few
-  minutes (an input that crashed one before is kept in `fuzz/corpus`), the
+  minutes (an input that crashed one before is kept in `fuzz/corpus`, and
+  every build's ctest replays those too: `fuzzreplay-NAME`), the
   release's own build (Release with LTO, in AlmaLinux 9) started on the
   systems it names, an LTO build driven through the pixel suites, a speed
   comparison with the night before, and on Sundays a coverage report.

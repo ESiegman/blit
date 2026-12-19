@@ -22,9 +22,30 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+// In a program built with AddressSanitizer, ThreadSanitizer or
+// MemorySanitizer, or for libFuzzer, the sanitizer's allocator is the real
+// one: nothing here takes malloc's names (glibc's own, under the
+// sanitizer's, would hand out blocks it never sees), and the sampler's
+// hooks, blit_alloc_malloc and the rest, call malloc and free. So too with
+// BLIT_ALLOC_NO_INTERPOSE (tests/alloc_stress.c, which calls the hooks
+// itself, with the sampler built into it).
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define BLIT_ALLOC_SANITIZED 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+#define BLIT_ALLOC_SANITIZED 1
+#endif
+#if defined(BLIT_ALLOC_SANITIZED) || defined(BLIT_ALLOC_NO_INTERPOSE)
+#define BLIT_ALLOC_FALLBACK 1
+#endif
+
 // The real allocator.
+#if defined(__APPLE__) || defined(BLIT_ALLOC_FALLBACK)
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
+#endif
 #define REAL_MALLOC malloc
 #define REAL_CALLOC calloc
 #define REAL_REALLOC realloc
@@ -91,7 +112,10 @@ static void live_put(uintptr_t p, size_t index) {
     }
     size_t k = hash_of(p) & (g_live_cap - 1);
     while (g_live[2 * k] && g_live[2 * k] != p) k = (k + 1) & (g_live_cap - 1);
-    if (!g_live[2 * k]) ++g_live_n;
+    if (!g_live[2 * k])
+        ++g_live_n;
+    else
+        g_samples[g_live[2 * k + 1]].live = 0;  // (freed where the sampler never saw it, and handed out again)
     g_live[2 * k] = p, g_live[2 * k + 1] = index;
     const uint64_t h = hash_of(p);
     atomic_fetch_or(&g_filter[(h >> 6) & ((1 << 14) - 1)], 1ull << (h & 63));
@@ -174,7 +198,9 @@ static void put(int fd, const char* s, size_t n) {
     }
 }
 
-static void write_out(void) {
+#define HOOK __attribute__((visibility("hidden")))
+HOOK void blit_alloc_write_out(void);
+HOOK void blit_alloc_write_out(void) {
     if (atomic_exchange(&g_written, 1)) return;
     const char* path = getenv("BLIT_ALLOC_OUT");
     if (!path || !*path) return;
@@ -187,7 +213,7 @@ static void write_out(void) {
     pthread_mutex_lock(&g_lock);
     // Each address once: where it is (its image and that image's base), and its symbol if dladdr has one.
     Dl_info self;
-    const int have_self = dladdr((void*)&write_out, &self);
+    const int have_self = dladdr((void*)&blit_alloc_write_out, &self);
     for (size_t i = 0; i < g_count; ++i) {
         const Sample* s = &g_samples[i];
         k = snprintf(line, sizeof line, "s %zu %zu %d", s->weight, s->size, s->live);
@@ -224,6 +250,8 @@ static void write_out(void) {
     close(fd);
 }
 
+static void write_out(void) { blit_alloc_write_out(); }
+
 static void on_signal(int sig) {
     write_out();
     signal(sig, SIG_DFL);
@@ -243,79 +271,73 @@ __attribute__((destructor)) static void stop(void) { write_out(); }
 
 // ---------------------------------------------------------------- the allocator's names
 
-#if defined(__APPLE__)
+// The hooks: each the real allocator's, noted.
+HOOK void* blit_alloc_malloc(size_t n);
+HOOK void* blit_alloc_calloc(size_t c, size_t n);
+HOOK void* blit_alloc_realloc(void* old, size_t n);
+HOOK void blit_alloc_free(void* p);
+HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n);
+
+HOOK void* blit_alloc_malloc(size_t n) {
+    void* p = REAL_MALLOC(n);
+    note(p, n);
+    return p;
+}
+HOOK void* blit_alloc_calloc(size_t c, size_t n) {
+    void* p = REAL_CALLOC(c, n);
+    note(p, c * n);
+    return p;
+}
+HOOK void* blit_alloc_realloc(void* old, size_t n) {
+    forget(old);
+    void* p = REAL_REALLOC(old, n);
+    note(p, n);
+    return p;
+}
+HOOK void blit_alloc_free(void* p) {
+    forget(p);
+    REAL_FREE(p);
+}
+#if defined(REAL_MEMALIGN)
+HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n) {
+    const int rc = REAL_MEMALIGN(out, align, n);
+    if (rc == 0) note(*out, n);
+    return rc;
+}
+#else
+static void* memalign_noted(size_t align, size_t n) {
+    void* p = __libc_memalign(align, n);
+    note(p, n);
+    return p;
+}
+HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n) {
+    void* p = memalign_noted(align, n);
+    if (!p) return ENOMEM;
+    *out = p;
+    return 0;
+}
+#endif
+
+#if defined(BLIT_ALLOC_FALLBACK)
+// (malloc's names left to the sanitizer's allocator, or to the program's.)
+#elif defined(__APPLE__)
 // dyld's interposing: each of these takes the place of the system's in
 // every image but this one (where the names still mean the system's).
 #define INTERPOSE(mine, theirs) \
     __attribute__((used)) static const struct { const void* a; const void* b; } interpose_##theirs __attribute__((section("__DATA,__interpose"))) = {(const void*)&mine, (const void*)&theirs}
 
-static void* my_malloc(size_t n) {
-    void* p = REAL_MALLOC(n);
-    note(p, n);
-    return p;
-}
-static void* my_calloc(size_t c, size_t n) {
-    void* p = REAL_CALLOC(c, n);
-    note(p, c * n);
-    return p;
-}
-static void* my_realloc(void* old, size_t n) {
-    forget(old);
-    void* p = REAL_REALLOC(old, n);
-    note(p, n);
-    return p;
-}
-static void my_free(void* p) {
-    forget(p);
-    REAL_FREE(p);
-}
-static int my_memalign(void** out, size_t align, size_t n) {
-    const int rc = REAL_MEMALIGN(out, align, n);
-    if (rc == 0) note(*out, n);
-    return rc;
-}
-INTERPOSE(my_malloc, malloc);
-INTERPOSE(my_calloc, calloc);
-INTERPOSE(my_realloc, realloc);
-INTERPOSE(my_free, free);
-INTERPOSE(my_memalign, posix_memalign);
+INTERPOSE(blit_alloc_malloc, malloc);
+INTERPOSE(blit_alloc_calloc, calloc);
+INTERPOSE(blit_alloc_realloc, realloc);
+INTERPOSE(blit_alloc_free, free);
+INTERPOSE(blit_alloc_posix_memalign, posix_memalign);
 #else
 // LD_PRELOAD: these come before libc's, which they call by its own names.
-void* malloc(size_t n) {
-    void* p = REAL_MALLOC(n);
-    note(p, n);
-    return p;
-}
-void* calloc(size_t c, size_t n) {
-    void* p = REAL_CALLOC(c, n);
-    note(p, c * n);
-    return p;
-}
-void* realloc(void* old, size_t n) {
-    forget(old);
-    void* p = REAL_REALLOC(old, n);
-    note(p, n);
-    return p;
-}
-void free(void* p) {
-    forget(p);
-    REAL_FREE(p);
-}
-int posix_memalign(void** out, size_t align, size_t n) {
-    void* p = __libc_memalign(align, n);
-    if (!p) return ENOMEM;
-    *out = p;
-    note(p, n);
-    return 0;
-}
-void* aligned_alloc(size_t align, size_t n) {
-    void* p = __libc_memalign(align, n);
-    note(p, n);
-    return p;
-}
-void* memalign(size_t align, size_t n) {
-    void* p = __libc_memalign(align, n);
-    note(p, n);
-    return p;
-}
+void* malloc(size_t n) { return blit_alloc_malloc(n); }
+void* calloc(size_t c, size_t n) { return blit_alloc_calloc(c, n); }
+void* realloc(void* old, size_t n) { return blit_alloc_realloc(old, n); }
+void free(void* p) { blit_alloc_free(p); }
+int posix_memalign(void** out, size_t align, size_t n) { return blit_alloc_posix_memalign(out, align, n); }
+void* aligned_alloc(size_t align, size_t n) { return memalign_noted(align, n); }
+void* memalign(size_t align, size_t n) { return memalign_noted(align, n); }
 #endif
