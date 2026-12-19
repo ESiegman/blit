@@ -2153,8 +2153,25 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "pareto: %s\n", assembly().sweep_pareto_dump().c_str());
         } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
             std::fprintf(stderr, "probes: %s\n", dbg().debug_probe_dump().c_str());
-        } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)
-            if (!settle_until([&] { return dbg().debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
+        } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them; livepwait:ranged, one has a range of two values and a sparkline of two bars or more (10 s at most)
+            // ("[LOW … HIGH]  ▁▃": LOW below HIGH, then two of U+2581..U+2588.)
+            auto ranged = [](const std::string& d) {
+                for (size_t at = d.find('['); at != std::string::npos; at = d.find('[', at + 1)) {
+                    const char* p = d.c_str() + at + 1;
+                    char* e = nullptr;
+                    const unsigned long long lo = std::strtoull(p, &e, 10);
+                    if (e == p || std::strncmp(e, " \xE2\x80\xA6 ", 5) != 0) continue;
+                    p = e + 5;
+                    const unsigned long long hi = std::strtoull(p, &e, 10);
+                    if (e == p || std::strncmp(e, "]  ", 3) != 0 || lo >= hi) continue;
+                    int bars = 0;
+                    for (p = e + 3; p[0] == '\xE2' && p[1] == '\x96' && static_cast<unsigned char>(p[2]) >= 0x81 && static_cast<unsigned char>(p[2]) <= 0x88; p += 3) ++bars;
+                    if (bars >= 2) return true;
+                }
+                return false;
+            };
+            if (!settle_until([&] { const std::string d = dbg().debug_probe_dump(); return arg == "ranged" ? ranged(d) : d.find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
             std::fprintf(stderr, "scope: %s\n", dbg().debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
