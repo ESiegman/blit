@@ -275,6 +275,7 @@ class Test:
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
                 "BLIT_PLUGIN_DIR": self.path("data", "blit", "plugins"),  # (the plugins of this test's own, none but where it writes them: not those installed here)
                 "BLIT_LOGIN_ENV": "0",  # (no login shell's environment taken, as a desktop's launch would: the test's own, but where a test asks)
+                "BLIT_SNAPSHOT_MS": "3600000",  # (no session written by the snapshots' timer, 5 s after a tab opens, where a slow run outlives it: the test's next blit took that one's tabs; session.py's own where it is the test)
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
                 "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/editor/trust.hpp; a test of trust takes it away)
