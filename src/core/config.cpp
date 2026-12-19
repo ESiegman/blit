@@ -895,7 +895,7 @@ struct Parser {
         }
         if (key == "window.gpu") {
             std::string w;
-            if (!as_string(v, &w) || (w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"integrated\" or \"discrete\"");
+            if (!as_string(v, &w) || (w != "auto" && w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"auto\", \"integrated\" or \"discrete\"");
             c.window_gpu = w;
             return;
         }

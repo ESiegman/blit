@@ -253,7 +253,7 @@ shell's profile:
 | `BLIT_LOGIN_ENV=1` | the login shell's environment asked for however blit was started (see [blit.app](#blitapp)) |
 | `BLIT_SUDO` | another program than sudo for saving files that are not yours (see [Saving files that are not yours](#saving-files-that-are-not-yours)) |
 | `BLIT_SOFTWARE=1` | draw with the CPU, as `--software` |
-| `BLIT_GPU_PREFER=discrete` | on a machine with two GPUs, the faster one, as `blit.opt.window.gpu` |
+| `BLIT_GPU_PREFER=discrete` | on a machine with two GPUs, the faster one (`integrated`: the one built in), as `blit.opt.window.gpu`, which it wins over |
 | `BLIT_VIVADO_HOMES` | the folders Vivado is installed under, `:` between them, in place of the usual ones (`/tools/Xilinx` and `/opt/Xilinx`) |
 | `BLIT_DOCSETS` | the folders of docsets, `:` between them, in place of Dash's and Zeal's |
 | `BLIT_HUNSPELL_DIRS` | the folders of Hunspell's dictionaries, `:` between them, in place of the usual ones |
@@ -359,12 +359,15 @@ start. When lavapipe is not installed either, blit says which package has
 it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
 Arch). Drawing with the CPU is slower but everything works.
 
-### Laptops with two GPUs
+### Machines with two GPUs
 
-blit draws with the integrated GPU, which
-uses less power, unless `blit.opt.window.gpu = "discrete"` says the other
-(read when blit starts); `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` in the
-environment choose it instead, as for other programs. When the GPU stops
+blit draws with the GPU of its own (discrete), which is faster and on a
+desktop is usually the one the monitors are plugged into, but on a machine
+with a battery with the integrated GPU, which uses less power.
+`blit.opt.window.gpu = "integrated"` or `"discrete"` says which (read when
+blit starts), and `BLIT_GPU_PREFER` in the environment wins over it for one
+run. When neither says, `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` in the
+environment choose instead, as for other programs. When the GPU stops
 working (a suspend, a driver's reset or update, an external GPU taken
 away), blit starts it again, falling back to lavapipe if it must, and
 says so on the bottom line; nothing is lost.
