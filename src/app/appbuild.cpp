@@ -132,7 +132,13 @@ struct App::BuildUi final : Builds::Host {
         app.fpga_runs().ended(doc, key, name, dir, started_at, errors, warnings);
     }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.assembly().gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
-    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.variants().bench_task_ended(doc, dir, cmd, name, started_at); }
+    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override {
+#if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
+        app.variants().bench_task_ended(doc, dir, cmd, name, started_at);
+#else
+        (void)doc, (void)dir, (void)cmd, (void)name, (void)started_at;
+#endif
+    }
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
         app.variants().prov_ended(dir, cmd, name, status, started_at);
         app.fuzz().ended(dir, name, status);

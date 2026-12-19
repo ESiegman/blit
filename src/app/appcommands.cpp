@@ -1194,7 +1194,9 @@ void App::commands_create() {
     own("Show the value at the cursor in its own view", {}, [this] { debug().value_view(false); });
     own("Show the value at the cursor as a graph of its links", {}, [this] { debug().value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); });
+#if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
+#endif
     own("Show the report's tables", {}, [this] { fpga_reports().tables(); });
     own("Show the run's results", {}, [this] { fpga_runs().show_results(); });
     own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); });
@@ -1256,7 +1258,9 @@ void App::commands_create() {
     own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); });
     own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); });
     own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); });
+#if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
+#endif
     in_cells("Run all the cells", {}, [this] { notebooks().run_all(); });
     own("Run the stale cells", {}, [this] { notebooks().run_stale(); });
     own("Gather the code for this output", {}, [this] { notebooks().gather(); });
