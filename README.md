@@ -18,7 +18,7 @@ and RP2040 firmware, often on another machine over SSH.
 
 https://github.com/user-attachments/assets/dd4e35dd-b817-4fee-9f48-7951fa0520fe
 
-![blit with a C++ project, an STM32 board, a Basys 3 and HIP kernels as targets, and the Inspector showing a SystemVerilog module's ports and pins](docs/media/targets.png)
+![blit with a C++ project, an STM32 board, a Basys 3 and HIP kernels as targets, and the Inspector showing a SystemVerilog module's ports and pins](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/targets.png)
 
 - [Install](#install)
 - [What it does for each kind of work](#what-it-does-for-each-kind-of-work)
@@ -82,23 +82,23 @@ the start screen, locally or on another machine.
 
 ### C and C++
 
-<img src="docs/media/build.png" alt="a CMake build that failed: its output, the problems in the side panel, and the error under its word in the file" width="49%"> <img src="docs/media/asm.png" alt="a file's assembly beside it, the cursor line's instructions lit" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/build.png" alt="a CMake build that failed: its output, the problems in the side panel, and the error under its word in the file" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/asm.png" alt="a file's assembly beside it, the cursor line's instructions lit" width="49%">
 
 ### Python
 
-<img src="docs/media/python.png" alt="a script sent to the Python console, and its matplotlib figure in the Plots tab" width="49%"> <img src="docs/media/notebook.png" alt="a Jupyter notebook: its cells and their outputs" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/python.png" alt="a script sent to the Python console, and its matplotlib figure in the Plots tab" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/notebook.png" alt="a Jupyter notebook: its cells and their outputs" width="49%">
 
 ### Verilog, SystemVerilog and FPGAs
 
-<img src="docs/media/hdlsim.gif" alt="a SystemVerilog design and its test bench simulated with Icarus Verilog from the Build tab, its dump opening as waves" width="49%"> <img src="docs/media/fpga.png" alt="the Timing tab with the worst path opened into its hops, and the Pins tab with each port's pin, I/O standard and bank" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/hdlsim.gif" alt="a SystemVerilog design and its test bench simulated with Icarus Verilog from the Build tab, its dump opening as waves" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fpga.png" alt="the Timing tab with the worst path opened into its hops, and the Pins tab with each port's pin, I/O standard and bank" width="49%">
 
 ### HIP and ROCm
 
-<img src="docs/media/isa.png" alt="a HIP file and its ISA beside it: each kernel's VGPRs, SGPRs and LDS, and where its PC samples fell, by instruction" width="49%"> <img src="docs/media/compute.png" alt="rocprof-compute's analysis of an MI300X run: the kernels by share of GPU time, and the roofline" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/isa.png" alt="a HIP file and its ISA beside it: each kernel's VGPRs, SGPRs and LDS, and where its PC samples fell, by instruction" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/compute.png" alt="rocprof-compute's analysis of an MI300X run: the kernels by share of GPU time, and the roofline" width="49%">
 
 ### Embedded
 
-<img src="docs/media/flash.gif" alt="F5 on a board: the firmware built, flashed through its ST-LINK with a progress bar, then run to main and stopped there" width="49%"> <img src="docs/media/fault.png" alt="a board stopped in a fault handler: the fault report with the status registers decoded, the stacked frame and the faulting line" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/flash.gif" alt="F5 on a board: the firmware built, flashed through its ST-LINK with a progress bar, then run to main and stopped there" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fault.png" alt="a board stopped in a fault handler: the fault report with the status registers decoded, the stacked frame and the faulting line" width="49%">
 
 ## Getting around
 
@@ -122,7 +122,7 @@ colours, and Search in files across a whole tree
 as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
 blit as Git's difftool and mergetool ([Git](docs/git.md)).
 
-<img src="docs/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
 Keys are a Mac's; on Linux, Ctrl takes Cmd's place, and with Vim's modes
 on, a Ctrl key Vim knows stays Vim's
@@ -163,7 +163,7 @@ the real thing.
   [mutation testing](docs/build-and-test.md#mutation-testing) with mutmut,
   mull or Stryker reports.
 
-<img src="docs/media/causal.png" alt="a causal profile from Coz: the lines ranked by how much faster the program would go" width="49%"> <img src="docs/media/decoder.png" alt="a UART line decoded under its signal in the waves" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/causal.png" alt="a causal profile from Coz: the lines ranked by how much faster the program would go" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/decoder.png" alt="a UART line decoded under its signal in the waves" width="49%">
 
 ## Plugins in Lua
 
@@ -193,7 +193,8 @@ its default.
 
 [docs/](docs/README.md) has a page for each kind of work and every
 feature; [Getting started](docs/getting-started.md) is the place to begin. [docs/media/make.sh](docs/media/make.sh) makes every
-picture here from a Debug build.
+picture here from a Debug build, and [docs/media/publish.sh](docs/media/publish.sh)
+puts them on the `gh-pages` branch, where the pages show them from.
 
 ## License
 

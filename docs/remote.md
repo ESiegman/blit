@@ -13,7 +13,7 @@ blit edits files on another machine over ssh, with the tree, the finder,
 git and the language server all working there, and nothing to install on
 it first:
 
-![a HIP project on another machine over ssh, with its tree and a terminal there](media/remote.png)
+![a HIP project on another machine over ssh, with its tree and a terminal there](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/remote.png)
 
 ```bash
 ./build/blit ssh://devbox/home/me/project      # a folder there: the working directory
@@ -472,7 +472,7 @@ that machine's agent, over the connection blit has to it, runs `docker
 exec` there, so nothing is asked twice (a second ssh login, a second
 code); the remote log says *docker exec on box, by its agent*.
 
-![a folder opened inside the dev container its devcontainer.json makes](media/container.png)
+![a folder opened inside the dev container its devcontainer.json makes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/container.png)
 
 Podman's containers are `podman://NAME/path` (and `podman://NAME@HOST/path`),
 reached through `podman exec` the same way (`$BLIT_PODMAN` names another

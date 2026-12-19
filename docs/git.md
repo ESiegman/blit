@@ -2,7 +2,7 @@
 
 Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool.
 
-![the Git tab and a diff in two columns](media/git.png)
+![the Git tab and a diff in two columns](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/git.png)
 
 blit shows what git knows about the files it has open, and does the
 everyday things from the side panel. It runs the `git` program for all of
@@ -81,7 +81,7 @@ in front is in). Choose another folder there and git follows. (Before the panel 
 ever been opened, that is the project of the file in front.) A file open
 from outside that repository gets no marks and no blame. From the top:
 
-![a hunk staged, a message written, and the commit made](media/commit.gif)
+![a hunk staged, a message written, and the commit made](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/commit.gif)
 
 - The branch, with how many commits it is ahead (↑) of and behind (↓) the
   branch it follows.
@@ -200,7 +200,7 @@ from outside that repository gets no marks and no blame. From the top:
   and numbers; Enter opens the file as it was at that revision, read only,
   at the line.
 
-![History as a graph: branches side by side, merged back and tagged, a commit open beside it, and the history being searched](media/gitgraph.png)
+![History as a graph: branches side by side, merged back and tagged, a commit open beside it, and the history being searched](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/gitgraph.png)
 
 From the keyboard: Up and Down (or `j` and `k`) pick, Enter does the usual
 thing with what is picked (a file's diff, switch to a branch, show a
@@ -304,7 +304,7 @@ before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
-![a merge stopped for conflicts, in three columns: theirs, the result, and ours](media/merge.png)
+![a merge stopped for conflicts, in three columns: theirs, the result, and ours](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/merge.png)
 
 ## Rebasing interactively
 

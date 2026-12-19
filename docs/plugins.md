@@ -21,7 +21,7 @@ what is wrong and on which line (`init.lua:12: unknown setting
 editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
-![the settings screen: relative numbers turned off, then a theme picked, each written to init.lua](media/settings.gif)
+![the settings screen: relative numbers turned off, then a theme picked, each written to init.lua](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/settings.gif)
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
@@ -288,7 +288,7 @@ one over a key of Vim's own, a plugin's key in the command menu over
 blit's, and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
 
-![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](media/keys.png)
+![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/keys.png)
 
 ### A command's own keys
 
@@ -688,4 +688,4 @@ Saving the file reloads it, and the tab changes while blit runs (left). A
 fuller version of the plugin, with creating MI300X droplets, cost so far, an
 SSH readiness check and a status bar item, is on the right:
 
-<img src="media/plugin.gif" alt="the droplets plugin edited and saved, and its side panel tab changing at once" width="49%"> <img src="media/plugin.png" alt="a Droplets tab in blit's left strip, listing one MI300X droplet with its address, uptime and cost" width="49%">
+<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/plugin.gif" alt="the droplets plugin edited and saved, and its side panel tab changing at once" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/plugin.png" alt="a Droplets tab in blit's left strip, listing one MI300X droplet with its address, uptime and cost" width="49%">

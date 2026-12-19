@@ -7,7 +7,8 @@
 #   - every blit.opt.NAME the docs give is a setting (src/core/config.cpp), and a
 #     setting is written that way;
 #   - every `blit --flag` the docs give is one main.cpp takes;
-#   - every picture under docs/media is used by a page.
+#   - every picture a page shows is on the gh-pages branch, and every
+#     picture there (or made into docs/media) is shown by a page.
 # Prints what is wrong and exits 1; nothing wrong, exits 0.
 import os
 import re
@@ -122,11 +123,40 @@ for p, t in text.items():
             problems.append("%s: `blit %s` is not an option of blit's" % (p, m.group(1)))
 
 # Pictures -------------------------------------------------------------------
+# The pictures live on the gh-pages branch (docs/media/publish.sh), and the
+# pages show them from there. Where this checkout has that branch, every
+# picture a page shows is on it and every picture on it is shown; pictures
+# make.sh left in docs/media (not committed) are shown by a page too.
+import subprocess
+
+PAGES = "https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/"
+PICTURE = (".png", ".jpg", ".gif", ".svg", ".webp")
+alltext = "\n".join(text.values())
+shown = {}
+for p, t in text.items():
+    for m in re.finditer(r"""(?<=[("])((?:https://raw\.githubusercontent\.com/[^"()\s]*?/)?(?:docs/)?media/)([\w.-]+)(?=[)"])""", t):
+        if os.path.splitext(m.group(2))[1].lower() not in PICTURE:
+            continue
+        if m.group(1) != PAGES:
+            problems.append("%s: %s%s: show pictures from %s" % (p, m.group(1), m.group(2), PAGES))
+        shown.setdefault(m.group(2), p)
+on_pages = None
+for ref in ("origin/gh-pages", "gh-pages"):
+    r = subprocess.run(["git", "-C", ROOT, "ls-tree", "--name-only", ref, "media/"], capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        on_pages = {os.path.basename(x) for x in r.stdout.split()}
+        break
+if on_pages is not None:
+    for n, p in sorted(shown.items()):
+        if n not in on_pages:
+            problems.append("%s: shows %s, which is not on gh-pages (docs/media/publish.sh)" % (p, n))
+    for n in sorted(on_pages):
+        if os.path.splitext(n)[1].lower() in PICTURE and n not in shown:
+            problems.append("gh-pages media/%s: no page shows it" % n)
 media = os.path.join(ROOT, "docs", "media")
 if os.path.isdir(media):
-    alltext = "\n".join(text.values())
     for n in sorted(os.listdir(media)):
-        if os.path.splitext(n)[1].lower() in (".png", ".jpg", ".gif", ".svg", ".webp") and n not in alltext:
+        if os.path.splitext(n)[1].lower() in PICTURE and n not in shown:
             problems.append("docs/media/%s: no page shows it" % n)
 
 for x in problems:

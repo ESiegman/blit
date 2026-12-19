@@ -272,9 +272,9 @@ and [Profiling](debug-and-profile.md#profiling) have the rest, including
 attaching to a Python that is already running, and debugging Python and
 native code together.
 
-![a Python program stopped at a breakpoint under debugpy: its stack, its variables, the values after the lines](media/pydebug.png)
+![a Python program stopped at a breakpoint under debugpy: its stack, its variables, the values after the lines](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pydebug.png)
 
-![a Python program's profile: its flame graph and the functions by their own time](media/pyprofile.png)
+![a Python program's profile: its flame graph and the functions by their own time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pyprofile.png)
 
 ## Notebooks
 
