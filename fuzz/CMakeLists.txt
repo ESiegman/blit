@@ -34,9 +34,9 @@ find_package(Threads REQUIRED)
 
 # What more than one reader needs.
 file(GLOB fst_sources ${top}/third_party/libfst/*.c)
-add_library(fuzz_fst STATIC ${fst_sources})
-target_compile_definitions(fuzz_fst PRIVATE FST_INCLUDE_CONFIG)
-target_include_directories(fuzz_fst PRIVATE ${top}/third_party/libfst)
+add_library(fuzz_libfst STATIC ${fst_sources})
+target_compile_definitions(fuzz_libfst PRIVATE FST_INCLUDE_CONFIG)
+target_include_directories(fuzz_libfst PRIVATE ${top}/third_party/libfst)
 include(${CMAKE_CURRENT_SOURCE_DIR}/targets.cmake)
 list(TRANSFORM blit_fuzz_common PREPEND ${top}/)
 add_library(fuzz_common STATIC ${blit_fuzz_common})
@@ -51,7 +51,7 @@ endforeach()
 foreach(d libfst monocypher slh-dsa)
   target_compile_options(fuzz_common PUBLIC "SHELL:-idirafter ${top}/third_party/${d}")
 endforeach()
-target_link_libraries(fuzz_common PUBLIC fuzz_fst Threads::Threads ZLIB::ZLIB)
+target_link_libraries(fuzz_common PUBLIC fuzz_libfst Threads::Threads ZLIB::ZLIB)
 
 # OpenEXRCore with the zstd and OpenJPH it reads with (as CMakeLists.txt's
 # blit_openexr, OpenJPH's SIMD files each with its own flags), for exr and
@@ -86,14 +86,63 @@ target_include_directories(fuzz_openexr SYSTEM PRIVATE ${ojph} ${ojph}/openjph $
 target_compile_options(fuzz_openexr PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions -frtti>)
 target_link_libraries(fuzz_openexr PRIVATE Threads::Threads)
 
+# picture.h's readers (for PICTURES): on a Mac, ImageIO's, CoreGraphics' and
+# PDFKit's (picture_mac.m, Objective-C); elsewhere libpng's, libjpeg-turbo's,
+# giflib's and libwebp's, linked in, and poppler's programs for PDFs, as
+# src/gpu/CMakeLists.txt has them (SVG by librsvg only where its headers are).
+if(APPLE)
+  enable_language(OBJC)
+  set_source_files_properties(${top}/src/gpu/picture_mac.m PROPERTIES LANGUAGE OBJC COMPILE_OPTIONS "-fobjc-arc")
+  add_library(fuzz_pictures STATIC ${top}/src/gpu/picture_mac.m)
+  target_link_libraries(fuzz_pictures PUBLIC "-framework Foundation" "-framework CoreGraphics" "-framework ImageIO" "-framework AppKit" "-framework PDFKit"
+                        "-framework CoreServices")
+else()
+  find_package(PNG REQUIRED)
+  find_package(GIF REQUIRED)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(FUZZ_PICTURES REQUIRED IMPORTED_TARGET libturbojpeg libwebp libwebpdemux)
+  add_library(fuzz_pictures STATIC ${top}/src/gpu/picture_linux.cpp ${top}/src/base/process.cpp)
+  target_link_libraries(fuzz_pictures PUBLIC fuzz_common PNG::PNG GIF::GIF PkgConfig::FUZZ_PICTURES ${CMAKE_DL_LIBS})
+  pkg_check_modules(FUZZ_RSVG librsvg-2.0 cairo)
+  if(FUZZ_RSVG_FOUND)
+    target_include_directories(fuzz_pictures SYSTEM PRIVATE ${FUZZ_RSVG_INCLUDE_DIRS})
+    target_compile_definitions(fuzz_pictures PRIVATE BLIT_HAVE_RSVG=1)
+  endif()
+endif()
+target_include_directories(fuzz_pictures PUBLIC ${top}/src/gpu)
+
+# SQLite, for AGENT (as cmake/deps.cmake builds it for blit-agent).
+add_library(fuzz_sqlite STATIC ${top}/third_party/sqlite/sqlite3.c)
+target_compile_definitions(fuzz_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED
+                           SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
+# (after the compiler's own, as libfst's: its file "version" is not <version> on a Mac)
+target_compile_options(fuzz_sqlite INTERFACE "SHELL:-idirafter ${top}/third_party/sqlite")
+
+# (remote.cpp, for lsp's: no agent of this machine's built here to carry)
+set_source_files_properties(${top}/src/core/remote.cpp PROPERTIES COMPILE_DEFINITIONS BLIT_AGENT_HERE="/nonexistent")
+
 # Each reader's fuzzer (fuzz/targets.cmake).
 function(blit_fuzzer name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR" "" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;PICTURES;AGENT" "" "")
   list(TRANSFORM arg_UNPARSED_ARGUMENTS PREPEND ${top}/)
   add_executable(fuzz_${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${arg_UNPARSED_ARGUMENTS})
   target_link_libraries(fuzz_${name} PRIVATE fuzz_common ZLIB::ZLIB)
   if(arg_OPENEXR)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_openexr)
+  endif()
+  if(arg_PICTURES)
+    target_link_libraries(fuzz_${name} PRIVATE fuzz_pictures)
+  endif()
+  if(arg_AGENT)
+    # (the agent's code, with what of the editor's it is compiled with, keeps C++'s exceptions: finder.cpp's)
+    target_compile_definitions(fuzz_${name} PRIVATE BLIT_AGENT=1 BLIT_AGENT_FUZZ=1)
+    target_compile_options(fuzz_${name} PRIVATE -fexceptions)
+    target_link_libraries(fuzz_${name} PRIVATE fuzz_sqlite)
+    if(APPLE)
+      target_link_libraries(fuzz_${name} PRIVATE "-framework IOKit" "-framework CoreFoundation")
+    else()
+      target_sources(fuzz_${name} PRIVATE ${top}/src/editor/serial_linux.cpp)
+    endif()
   endif()
 endfunction()
 blit_fuzz_targets()

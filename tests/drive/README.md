@@ -61,9 +61,15 @@ Never for a time. A script waits for what it means:
   probe picker, ...) and two turns in a row bring nothing new; it says what
   still is at its limit.
 - the waits for a condition: `termwait:TEXT`, `termlast:TEXT`,
-  `termfront:PROGRAM` (before a Ctrl+C), `termend`,
-  `debugwait:stopped|idle|answers`, `serialstate:STATE`, `rttwait:TEXT`,
-  `progresswait:TEXT`, `buildwait`, `buildsettle` (the task look blit makes
+  `termfront:PROGRAM` (before a Ctrl+C), `termend`, `termunguessed` (no
+  predictive echo guess left),
+  `debugwait:stopped|idle|answers`, `debugoutwait:TEXT` (the program's output has TEXT), `serialstate:STATE`, `rttwait:TEXT`,
+  `progresswait:TEXT`, `buildwait[:MS]` (60 s unless told), `scpiwait:N` (the
+  instruments' logs have N readings), `filewait:PATH|TEXT` (a file, such as a
+  fake program's log, has TEXT: what that program has got to), `matlabwait:none`
+  (the MATLAB kept running has gone), `gpuwait` (the status bar's GPU word read),
+  `debugstoppedwait:N` (N debugging sessions stopped), `tclsays:TEXT` (the Tcl
+  console shows TEXT, its command running or not), `machinewait:N|+N`, `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
   `gitwait`, `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the

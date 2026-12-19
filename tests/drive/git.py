@@ -1208,25 +1208,25 @@ def test_gitlab(t):
     t.env.update({"BLIT_GLAB": os.path.join(t.here, "fake-glab.sh"), "GLAB_LOG": log})
     t.write("glab.log", "")
     poem = t.path("ada/poem.txt")
-    mrs = "frame;gitwait;command:Git: Pull requests;wait:1500;frame"
+    mrs = "frame;gitwait;command:Git: Pull requests;settle;frame"
     check(t, "the open merge requests", run(t, poem, mrs + ";finddump"), "pick [] 2 : >!7  Louder poem  \u00b7 bo, loud \u2192 main !5  Draft idea  \u00b7 cy, idea \u2192 main  \u00b7 draft")
-    got = " ;; ".join(lines(t, mrs + ";key:Return;frame;key:Down;key:Down;key:Return;wait:1500;frame;qfdump;tabsdump", poem))
+    got = " ;; ".join(lines(t, mrs + ";key:Return;frame;key:Down;key:Down;key:Return;settle;frame;qfdump;tabsdump", poem))
     t.check("its comments on lines, in the quickfix list", "quickfix [!7: 2 comments on lines] 2 at 0 : poem.txt:2 poem.txt:2" in got, True)
     t.check("and all of them on a page", "!7 comments" in got, True)
-    got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;wait:1500;frame;lsptext")
+    got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;settle;frame;lsptext")
     check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three")
     t.write("glab.log", "")
-    check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;wait:1500;asked"), "Approve !7 on GitLab?")
+    check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;settle;asked"), "Approve !7 on GitLab?")
     t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
-    runs = "frame;gitwait;command:CI: Show the runs;wait:1500;frame"
+    runs = "frame;gitwait;command:CI: Show the runs;settle;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
-    got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;caretdump", poem)
+    got = lines(t, runs + ";key:Return;settle;frame;gitlabdump;caretdump", poem)
     t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", (got[-1] if got else "").startswith("*5:")), ("5001 lint | 5002 build | 5003 deploy", True))
-    got = " ;; ".join(lines(t, runs + ";key:Return;wait:1500;frame;key:Return;wait:1500;frame;tabsdump;problemsdump", poem))
+    got = " ;; ".join(lines(t, runs + ";key:Return;settle;frame;key:Return;settle;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "GitLab log: pipeline #901 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     t.write("glab.log", "")
-    check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;wait:1500;frame;key:r;wait:1500;asked"), "Run the failed jobs of pipeline #901 again?")
+    check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;settle;frame;key:r;settle;asked"), "Run the failed jobs of pipeline #901 again?")
     t.check("(glab told to)", read(log).splitlines()[-1], "api -X POST projects/:id/pipelines/901/retry")
 
 
@@ -1472,15 +1472,15 @@ def test_git_lfs(t):
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LFS_LOG": log}
     got = lines(t, "workdir:%s;frame;open:%s;frame;settle;docdump:2" % (t.path("ada"), t.path("ada/data/big.bin")), env=env)
     t.check("a pointer opened: said, with its size", any("A Git LFS pointer: big.bin (4.0 MiB) is not fetched" in l for l in got), True)
-    got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;wait:3000;frame;docdump:3" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
+    got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;settle;frame;docdump:3" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
     t.check("fetched: git lfs pull for it alone", read(log).strip().split("\n")[-1], "pull --include=data/big.bin")
     t.check("opened again as what it now is (a raw binary: the firmware image view)", any("Fetched big.bin" in l for l in got) and any("big.bin · binary · 15 B" in l for l in got), True)
     t.write("ada/data/big.bin", ptr)
-    got = lines(t, "workdir:%s;frame;command:Show the Git LFS files and locks;wait:3000;frame;vim:gg;docdump:30" % t.path("ada"), env=env)
+    got = lines(t, "workdir:%s;frame;command:Show the Git LFS files and locks;settle;frame;vim:gg;docdump:30" % t.path("ada"), env=env)
     text = "\n".join(got)
     t.check("the files: one not fetched", "2 files kept by LFS, 1 of them not fetched" in text, True)
     t.check("the locks: who holds which", "fw/image.hex" in text and "bo" in text and "2026-12-08T10:00:00Z" in text, True)
-    lines(t, "workdir:%s;frame;command:Lock the file (Git LFS);wait:2000" % t.path("ada"), t.path("ada/other.txt"), env=env)
+    lines(t, "workdir:%s;frame;command:Lock the file (Git LFS);settle" % t.path("ada"), t.path("ada/other.txt"), env=env)
     t.check("the file in front locked", read(log).strip().split("\n")[-1], "lock other.txt")
 
 

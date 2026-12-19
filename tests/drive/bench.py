@@ -61,7 +61,7 @@ def test_partitions_and_nvs(t):
     t.check("the table, offsets worked out", "| phy_init | data | phy | 0xf000 | 0x10000 | 4 KB |" in got and "| factory | app | factory | 0x10000 | 0x110000 | 1 MB |" in got, True)
     t.check("a partition past the flash's end, said", "| storage | data | spiffs | 0x110000 | 0x410000 | 3 MB |  | runs past the end of the 4 MB flash |" in got, True)
     t.check("the count", "4 partitions, 4124 KB of a 4 MB flash, 1 with a problem." in got, True)
-    out = t.once("workdir:%s;frame;command:Read the NVS from the board (ESP-IDF);buildwait;wait:300;frame;docdump:40" % p, p + "/main/main.c")
+    out = t.once("workdir:%s;frame;command:Read the NVS from the board (ESP-IDF);buildwait;settle;frame;docdump:40" % p, p + "/main/main.c")
     got = " / ".join(l for l in out if "|" in l or "keys" in l)
     t.check("the NVS's keys", "| wifi | ssid | str | lab-net |" in got and "| wifi | retries | u8 | 5 |" in got, True)
     with open(t.path("log")) as f:
@@ -140,7 +140,7 @@ def test_mcuboot(t):
         f.write(mcuboot_image())
     log = t.path("log")
     t.write("bin/imgtool", '#!/bin/sh\necho "imgtool $*" >>"%s"\n[ "$1" = sign ] || exit 0\nfor last; do :; done\ncp "%s" "$last"\n' % (log, t.path("signed.bin")), 0o755)
-    out = t.once("workdir:%s;command:Sign the image (MCUboot)…;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    out = t.once("workdir:%s;command:Sign the image (MCUboot)…;key:Return;buildwait;settle;frame;docdump:20" % p, p + "/main/main.c")
     got = " / ".join(out)
     t.check("the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header. Flags: none." in got and "Its SHA-256 matches its bytes. It is signed" in got, True)
     t.check("its TLVs", "| SHA-256 | 32 |" in got and "| ECDSA signature | 70 |" in got, True)
@@ -156,7 +156,7 @@ def test_mcuboot(t):
         with open(t.path("flash-" + addr), "wb") as f:
             f.write(data)
     t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\nfor a; do case "$prev" in read_flash) addr=$a;; esac; prev=$a; done\nfor last; do :; done\ncp "%s/flash-$addr" "$last"\n' % (log, t.path("")), 0o755)
-    out = t.once("workdir:%s;command:Read the MCUboot slots from the board…;key:cmd+a;text:0x10000 0x70000 0x60000;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    out = t.once("workdir:%s;command:Read the MCUboot slots from the board…;key:cmd+a;text:0x10000 0x70000 0x60000;key:Return;buildwait;settle;frame;docdump:20" % p, p + "/main/main.c")
     got = " / ".join(out)
     t.check("what MCUboot does next", "At the next reset MCUboot swaps the secondary slot's image in, to test it" in got, True)
     t.check("the slots", "| primary | 0x10000 | 1.2.3 | 1000 | none | erased | unset | unset |" in got and "| secondary | 0x70000 | 1.3.0 | 1000 | none | good magic | unset | unset |" in got, True)
@@ -219,17 +219,17 @@ def test_scpi_instrument(t):
     port, state = fake_instrument()
     p = t.path("proj")
     t.write("proj/setup.scpi", "# the supply's setup\nVOLT 5.0   # five volts\nVOLT?\n")
-    connect = "workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;wait:300;settle;" % (p, port)
-    out = t.once(connect + "key:i;text:VOLT 3.3;key:Return;key:i;text:VOLT?;key:Return;wait:300;settle;frame;docdump:20", p + "/setup.scpi")
+    connect = "workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;settle;" % (p, port)
+    out = t.once(connect + "key:i;text:VOLT 3.3;key:Return;key:i;text:VOLT?;key:Return;settle;frame;docdump:20", p + "/setup.scpi")
     got = " / ".join(out)
     t.check("the transcript: *IDN? answered, a command, a query answered", re.search(r"Connected / +> \*IDN\? / +BLIT,FAKE-PSU,0001,1.0 / +> VOLT 3.3 / +> VOLT\? / [> |]*3.300", got) is not None, True)
-    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;wait:700;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;scpiwait:5;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
     got = " / ".join(out)
     m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
     t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
     state["heard"].clear()
-    out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;wait:300;settle" % p, p + "/setup.scpi")
+    out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])
 
 
@@ -295,9 +295,9 @@ def test_ble_explorer(t):
     t.env["BLIT_BLE_PYTHON"] = t.path("bin/fake-ble-python")
     p = t.path("proj")
     t.write("proj/main.c", "int main(void) { return 0; }\n")
-    script = ("workdir:%s;command:Scan for BLE devices…;settle;frame;finddump;key:Return;wait:300;settle;frame;docdump:20;"
-              "key:Down;key:Down;key:Down;key:Return;wait:200;settle;key:n;wait:300;settle;"
-              "key:Down;key:Down;key:Down;key:Down;key:w;text:\"hi\";key:Return;wait:300;settle;frame;docdump:20") % p
+    script = ("workdir:%s;command:Scan for BLE devices…;settle;frame;finddump;key:Return;settle;frame;docdump:20;"
+              "key:Down;key:Down;key:Down;key:Return;settle;key:n;settle;"
+              "key:Down;key:Down;key:Down;key:Down;key:w;text:\"hi\";key:Return;settle;frame;docdump:20") % p
     got = " / ".join(t.once(script, p + "/main.c"))
     t.check("the scan, the nearest first", re.search(r"esp32-sensor  · AA:BB:CC:DD:EE:02  · -48 dBm  · 0000181a.*far-thing", got) is not None, True)
     t.check("its GATT", "Service 0000181a-0000-1000-8000-00805f9b34fb  Environmental Sensing" in got and "00002a6e-0000-1000-8000-00805f9b34fb  Temperature  [read, notify]" in got, True)
@@ -323,8 +323,8 @@ def test_filesystem_image(t):
     t.write("bin/mklittlefs", '#!/bin/sh\necho "mklittlefs $*" >>"%s"\nif [ "$1" = -u ]; then mkdir -p "$2/www"; echo hello >"$2/config.json"; echo "<h1>hi</h1>" >"$2/www/index.html"; exit 0; fi\n'
             'for last; do :; done\nprintf "\\377\\377\\377\\377\\377\\377\\377\\377littlefs" >"$last"\n' % log, 0o755)
     t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
-    out = t.once("workdir:%s;command:Build the filesystem image…;key:Return;buildwait;wait:300;settle;command:Flash the filesystem image;buildwait;wait:300;settle;"
-                 "command:Show a filesystem image…;text:build/storage.bin;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    out = t.once("workdir:%s;command:Build the filesystem image…;key:Return;buildwait;settle;command:Flash the filesystem image;buildwait;settle;"
+                 "command:Show a filesystem image…;text:build/storage.bin;key:Return;buildwait;settle;frame;docdump:20" % p, p + "/main/main.c")
     got = " / ".join(out)
     with open(log) as f:
         lines = [re.sub(r"\S*/proj/", "PROJ/", re.sub(r"\S*/fsimage/", "CACHE/", l)) for l in f.read().strip().split("\n")]
@@ -418,7 +418,7 @@ def test_trustzone(t):
         subprocess.run([cc] + flags + ["-mcmse", "-T", "s.ld", "-Wl,--cmse-implib,--out-implib=s_implib.o", "s.c", "-o", "s.elf"], cwd=p + "/Secure", check=True)
     secure()
     subprocess.run([cc] + flags + ["-T", "ns.ld", "ns.c", "../Secure/s_implib.o", "-o", "ns.elf"], cwd=p + "/NonSecure", check=True)
-    script = "workdir:%s;command:Check the TrustZone images (secure and non-secure)…;key:cmd+a;text:%s;key:Return;key:cmd+a;text:%s;key:Return;wait:300;settle;frame;docdump:40" % (
+    script = "workdir:%s;frame;buildsettle;command:Check the TrustZone images (secure and non-secure)…;key:cmd+a;text:%s;key:Return;key:cmd+a;text:%s;key:Return;settle;frame;docdump:40" % (
         p, p + "/NonSecure/ns.elf", p + "/Secure/s.elf")  # (the other way round: the secure one is the one with entry functions)
     got = " / ".join(t.once(script, p + "/Secure/s.c"))
     t.check("well: nothing wrong", "Nothing wrong found" in got and "SAU from Secure/Core/Inc/partition_stm32u585xx.h" in got, True)
@@ -455,7 +455,7 @@ def test_ulp_programs(t):
     # (An ELF, as esp32ulp-elf makes: on macOS, clang asked for one, its own objects being Mach-O.)
     elf = ["-target", "x86_64-unknown-linux-gnu"] if sys.platform == "darwin" else []
     subprocess.run([cc, "-c"] + elf + ["ulp.c", "-o", "ulp_main.elf"], cwd=d, check=True)
-    got = " / ".join(t.once("workdir:%s;command:Show the ULP programs (ESP-IDF);wait:300;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    got = " / ".join(t.once("workdir:%s;frame;buildsettle;command:Show the ULP programs (ESP-IDF);settle;frame;docdump:30" % p, p + "/main/main.c"))
     t.check("the page: the ULP and what is reserved", "The FSM ULP coprocessor, 512 bytes of RTC memory reserved for it." in got, True)
     t.check("its variables, each's size and where it is used", "| ulp_edge_count | 0x50000060 | 8 | main/main.c:3, main/main.c:4 |" in got and "| ulp_threshold | 0x50000064 | 4 | main/main.c:5 |" in got, True)
     t.check("the read not masked", "main/main.c:4 reads ulp_edge_count whole" in got and "main/main.c:5 reads" not in got, True)
@@ -479,7 +479,7 @@ def test_wokwi(t):
     t.write("bin/wokwi-cli", '#!/bin/sh\necho "wokwi-cli $*" >>"%s"\nwhile [ $# -gt 0 ]; do [ "$1" = --vcd-file ] && cp "%s" "$2"; shift; done\necho "LED on"\n' % (log, t.path("capture.vcd")), 0o755)
     out = t.once("workdir:%s;command:Simulate the board in Wokwi;frame;messagewait:WOKWI_CLI_TOKEN" % p, p + "/main/main.c", env={"WOKWI_CLI_TOKEN": ""})
     t.check("no token: said", any("WOKWI_CLI_TOKEN is not set" in l for l in out), True)
-    out = t.once("workdir:%s;command:Run a Wokwi scenario…;frame;findwait;finddump;key:Return;buildwait;wait:300;settle;frame;wavedump" % p, p + "/main/main.c",
+    out = t.once("workdir:%s;command:Run a Wokwi scenario…;frame;findwait;finddump;key:Return;buildwait;settle;frame;wavedump" % p, p + "/main/main.c",
                  env={"WOKWI_CLI_TOKEN": "wok_test"})
     j = " / ".join(out)
     t.check("only the scenario offered", "test/blink.yaml" in j and "ci.yml" not in j, True)
@@ -504,7 +504,7 @@ def test_misra_check(t):
     t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck $*" >>"%s"\n'
             'echo "%s/Core/Src/main.c:1:44: warning: Both operands of an operator shall have the same essential type category. [misra-c2012-10.4]" >&2\n'
             'echo "%s/Core/Src/main.c:1:5: warning: A function shall have a prototype [misra-c2012-8.4]" >&2\n' % (log, p, p), 0o755)
-    got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;wait:300;settle;frame;docdump:20;problemsdump" % p, p + "/Core/Src/main.c")
+    got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;settle;frame;docdump:20;problemsdump" % p, p + "/Core/Src/main.c")
     j = " / ".join(got)
     t.check("the page: by rule", "2 findings of 2 rules in 1 files" in j and "| 10.4 | 1 | Core/Src/main.c:1 | 1 | Both operands" in j, True)
     t.check("in Problems", "misra-c2012-10.4" in j or "Both operands of an operator" in j, True)
@@ -537,7 +537,10 @@ def test_secure_boot_check(t):
             'SECURE_BOOT_EN (BLOCK0)                            Represents whether secure boot is enabled or disabled = False R/W (0b0)\n'
             'SPI_BOOT_CRYPT_CNT (BLOCK0)                        Enables flash encryption when 1 or 3 bits are set and disables otherwise = Disable R/W (0b000)\nEOF\n' % log, 0o755)
     t.write("bin/espsecure", '#!/bin/sh\necho "espsecure $*" >>"%s"\n' % log, 0o755)
-    got = " / ".join(t.once("workdir:%s;command:Check secure boot and flash encryption (ESP-IDF);wait:500;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    # (buildsettle: the folder looked through, and its run configurations
+    # read, which the check takes its chip from, before it runs; settle:
+    # git's answers and espefuse's, one after the other, and the page.)
+    got = " / ".join(t.once("workdir:%s;frame;buildsettle;command:Check secure boot and flash encryption (ESP-IDF);settle;frame;docdump:30" % p, p + "/main/main.c"))
     t.check("the table: asked for, and the chip", "| Secure boot | v2 | off |" in got and "| Flash encryption | release mode | off (3 turns left) |" in got, True)
     t.check("what the next boot burns", "At the next boot of a bootloader from this build, the chip burns secure boot on for good" in got, True)
     t.check("the key in git", "The signing key is in git" in got, True)

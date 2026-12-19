@@ -27,7 +27,7 @@ def ask(t, b, args, stdin=None):
         p.stdin.close()
     end = time.time() + 30
     while p.poll() is None and time.time() < end:
-        b("wait:100")
+        b("wait:100")  # (kept: blit's loop run in steps while the asker's answer is waited for)
     if p.poll() is None:
         p.kill()
     out = p.stdout.read()
@@ -38,7 +38,7 @@ def ask(t, b, args, stdin=None):
 def test_remote_control(t):
     setup(t)
     b = t.blit(t.path("work/a.txt"), cwd=t.path("work"))
-    b("workdir:%s;frame;wait:200" % t.path("work"))
+    b("workdir:%s;frame;settle" % t.path("work"))
     mode = os.stat(t.path("sock")).st_mode
     t.check("the socket: a socket, this account's alone", (stat.S_ISSOCK(mode), mode & 0o077), (True, 0))
     rc, out = ask(t, b, ["--remote-query", "state"])
@@ -143,7 +143,7 @@ def test_local_settings(t):
     t.write("proj/.blit/local.lua", "blit.opt.editor.tab_width = 2\n")
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.trust.projects = false\n")
     # (git check-ignore runs as a job of its own, which settle does not wait for: its answer waited for)
-    out = t.once("workdir:%s;frame;settle;messagewait:not ignored by git;lua:print(blit.opt.editor.tab_width);toastdump;toastclick;wait:300" % t.path("proj"), t.path("proj/a.txt"))
+    out = t.once("workdir:%s;frame;settle;messagewait:not ignored by git;lua:print(blit.opt.editor.tab_width);toastdump;toastclick;settle" % t.path("proj"), t.path("proj/a.txt"))
     t.check("local.lua's over init.lua's", [l for l in out if l.startswith("blit: 2")], ["blit: 2"])
     t.check("git not ignoring it: said, with a button", [l.replace(t.dir, "~") for l in out if "[Ignore it]" in l], ["~/proj/.blit/local.lua is not ignored by git: it would be committed with the project [Ignore it] | 2"])
     with open(t.path("proj/.blit/.gitignore")) as f:
@@ -158,7 +158,7 @@ def test_muting(t):
     out = t.once('lua:blit.notify("Copied 12 lines");lua:blit.notify("Something else");toastdump;lua:print(#blit.messages())', t.path("work/a.txt"))
     t.check("a muted kind: no box, still in the history", [l for l in out if not l.startswith("blit: Something")][-2:], ["Something else", "blit: 2"])
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
-    t.once('lua:blit.notify("Saved 3 files to /tmp/x/y");command:Mute messages like;key:Return;wait:100', t.path("work/a.txt"))
+    t.once('lua:blit.notify("Saved 3 files to /tmp/x/y");command:Mute messages like;key:Return;settle', t.path("work/a.txt"))
     with open(t.path("init.lua")) as f:
         t.check("muted from the history's picker: kept in init.lua, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['blit.opt.notify.muted = { "Saved # files to ..." }'])
     out = t.once('lua:blit.notify("Saved 9 files to /elsewhere");toastdump', t.path("work/a.txt"))
@@ -173,7 +173,7 @@ def test_what_blit_says_about_itself(t):
     t.check("the network log: nothing asked of it yet", out[-2:], ["blit: Network log", "blit: 3"])
     out = t.once("command:Show the language servers;lua:print(blit.text(blit.buf()):match('None running'))", t.path("work/a.txt"))
     t.check("the language servers: none", out[-1:], ["blit: None running"])
-    out = t.once("command:Stop a background job;wait:100", t.path("work/a.txt"))
+    out = t.once("command:Stop a background job;settle", t.path("work/a.txt"))
     t.check("no job to stop: said", [l for l in out if "background" in l], ["blit: Nothing in the background that can be stopped"])
 
 
@@ -197,7 +197,7 @@ def test_difftool_and_mergetool(t):
     t.write("right/sub/.keep", "")
     t.write("init.lua", "blit.opt.editor.modal = true\n")
     b = t.blit(t.path("work/a.txt"), cwd=t.path("work"), args=("--config", t.path("init.lua")))
-    b("workdir:%s;frame;wait:200" % t.path("work"))
+    b("workdir:%s;frame;settle" % t.path("work"))
 
     def start(args):
         return subprocess.Popen([t.binary] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=t.env, cwd=t.path("work"), text=True)
@@ -205,7 +205,7 @@ def test_difftool_and_mergetool(t):
     def until_ended(p):
         end = time.time() + 30
         while p.poll() is None and time.time() < end:
-            b("wait:100")
+            b("wait:100")  # (kept: blit's loop run in steps while the asker ends)
         if p.poll() is None:
             p.kill()
         p.wait()
@@ -215,7 +215,7 @@ def test_difftool_and_mergetool(t):
     for _ in range(50):
         if "thing.c" in b.one("tabsdump"):
             break
-        b("wait:100")
+        b("wait:100")  # (kept: blit's loop run in steps until the asker's tab is open)
     got = b.one("hexdiffwait;frame;title").split(" \u2014 ")[0]
     t.check("a file diff: the file's own name on both sides, and the asker waits", (got, p.poll()), ("thing.c (A) ⇄ thing.c (B)", None))
     b("command:Close the tab")
@@ -225,7 +225,7 @@ def test_difftool_and_mergetool(t):
     for _ in range(50):
         if "poem.txt (merge)" in b.one("tabsdump"):
             break
-        b("wait:100")
+        b("wait:100")  # (kept: blit's loop run in steps until the asker's tab is open)
     t.check("a merge of the three files: one conflict, open", (b.one("frame;mergedump"), p.poll()), ("conflict:open | open 1", None))
     b("key:y;key:cmd+s;frame")
     with open(t.path("work/poem.txt")) as f:
@@ -237,7 +237,7 @@ def test_difftool_and_mergetool(t):
     for _ in range(50):
         if "(folders)" in b.one("tabsdump"):
             break
-        b("wait:100")
+        b("wait:100")  # (kept: blit's loop run in steps until the asker's tab is open)
     t.check(
         "two folders: what differs, and what is on one side only",
         b.one("foldercmpwait;foldercmpdump"),

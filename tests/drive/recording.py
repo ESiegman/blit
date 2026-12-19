@@ -111,7 +111,8 @@ def test_stop_at_the_first_nan(t):
         if "personality set failed" in stop:  # (a container that does not let lldb turn address randomization off)
             continue
         t.check("stopped at the division (%s): its signal and line" % (adapter or "lldb-dap"), ("SIGFPE" in stop, re.search(r"stack: main@[0-9]+", stop).group(0) if "stack:" in stop else stop), (True, "stack: main@8"))
-        got = run(t, "key:F5;debugwait:idle;debugdump", "fpe")
+        # (debugoutwait: the program's output can come after its end does.)
+        got = run(t, "key:F5;debugwait:idle;debugoutwait:ratio=;debugdump", "fpe")
         t.check("without it, it runs to its end (%s)" % (adapter or "lldb-dap"), "ratio=-nan" in got or "ratio=nan" in got, True)
 
 

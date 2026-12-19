@@ -75,8 +75,9 @@ struct App::BuildUi final : Builds::Host {
     void panel_show_problems() override { app.panel_show_problems(); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
     u64 open_run(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) override {
+        app.cxx_tools().cache_stats_before(dir, cmd);  // (a compiler cache's hits, counted from before it starts: appcxxtools.cpp)
         const u64 doc = app.build_terminal(near, old, dir, cmd, title, problems, task);
-        if (doc) app.cxx_tools().cache_stats_start(doc, dir, cmd);  // (a compiler cache's hits, counted from here: appcxxtools.cpp)
+        if (doc) app.cxx_tools().cache_stats_start(doc);
         return doc;
     }
     bool close_tab(u64 doc) override {
@@ -369,8 +370,8 @@ std::string App::build_activity() const { return buildui_->builds.build_activity
 
 std::string App::build_progress_dump() { return buildui_->builds.build_progress_dump(px_w_); }
 
-bool App::build_wait() {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most)
-    const bool done = settle_until([&] { return buildui_->builds.build_idle(); }, 60'000);
+bool App::build_wait(u64 ms) {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most, unless asked for longer)
+    const bool done = settle_until([&] { return buildui_->builds.build_idle(); }, ms);
     term_sync();
     builds().build_first_take();
     return done;

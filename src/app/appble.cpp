@@ -166,6 +166,7 @@ struct BleFeature::BleUi {
     bool posted = false, ended = false;
     int code = 0;
     BleLink link;  // what it said
+    int asked = 0;  // (the main thread's: commands written whose answer, one each, has not come yet: what settle waits for)
     std::vector<i64> char_of_line;
     ~BleUi() {
         if (to >= 0) {
@@ -323,8 +324,17 @@ void BleFeature::done() {
         ui_.reset();
         return;
     }
-    for (const std::string& line : got)
+    for (const std::string& line : got) {
+        // (The helper's answer to a command, one for each: {"read": H, ...},
+        // "wrote", "notifying", "stopped", or "error"; a notification's
+        // "value" answers none.)
+        for (const char* k : {"{\"read\":", "{\"wrote\":", "{\"notifying\":", "{\"stopped\":", "{\"error\":"})
+            if (line.starts_with(k) && u.asked > 0) {
+                --u.asked;
+                break;
+            }
         if (const std::string said = ble_take(&u.link, line); !said.empty()) core_.notify(said);
+    }
     if (ended) {
         if (code == 3) missing_note("blit-ble:python", ""), u.link.state = "bleak is not installed";
         else if (u.link.state.starts_with("Connecting") || u.link.state == "connected") u.link.state = code == 0 ? "disconnected" : "the helper ended (status " + std::to_string(code) + ")";
@@ -335,13 +345,14 @@ void BleFeature::done() {
 bool BleFeature::busy() const {
     if (!ui_) return false;
     std::lock_guard l(ui_->mu);
-    return ui_->posted;
+    return ui_->posted || (!ui_->ended && (ui_->asked > 0 || ui_->link.state.starts_with("Connecting")));
 }
 
 void BleFeature::command(const std::string& line) {
     if (!ui_ || ui_->to < 0 || ui_->ended) return core_.notify("Not connected to a BLE device", 1);
     const std::string l = line + "\n";
     if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) core_.notify("BLE: the helper is not listening", 1);
+    else if (line != "quit") ++ui_->asked;
 }
 
 bool BleFeature::key(const SDL_KeyboardEvent& k) {

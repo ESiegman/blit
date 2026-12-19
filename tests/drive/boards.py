@@ -175,7 +175,7 @@ def test_qemu_record_and_replay(t):
         t.skip("no qemu-img (QEMU's disk tool, which makes the recording's snapshot)")
     try:
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
-        run(t, "command:Record the firmware under QEMU;wait:2000;command:Stop the build;buildwait")
+        run(t, "command:Record the firmware under QEMU;wait:2000;command:Stop the build;buildwait")  # (kept: wait:2000 is the recording's length, time itself)
         recs = glob.glob(t.path("cache") + "/qemu-rr/fw-*/rec.bin")
         t.check("a recording made", [os.path.getsize(r) > 0 for r in recs], [True])
         t.check("QEMU ended with the recording", left(t), "nothing left")
@@ -226,7 +226,7 @@ def test_probes(t):
         got = run(t, "key:cmd+f;text:volatile u32 total;key:Return;key:Escape;key:End;key:Left;command:Probe this (its value beside the code while the board runs);"
                      "key:F5;debugwait:stopped;debugwait:answers;break:19;key:F5;debugwait:stopped;debugwait:answers;break:19;"
                      "key:cmd+f;text:for (u32 i;key:Return;key:Escape;key:End;" + L + "command:Probe this (its value beside the code while the board runs);debugwait:answers;"
-                     "key:F5;livepwait:\u2581;wait:1500;livepdump;key:F6;debugwait:stopped;livepdump;key:shift+F5;debugwait:idle")
+                     "key:F5;livepwait:ranged;livepdump;key:F6;debugwait:stopped;livepdump;key:shift+F5;debugwait:idle")
         parts = got.split(" ;; ")
         m = re.search(r"9: total = (\d+)  \[(\d+) \u2026 (\d+)\]  ([\u2581-\u2588]+) \|", parts[2])
         t.check("its value within its range, a sparkline of more than one value", bool(m) and int(m.group(2)) <= int(m.group(1)) <= int(m.group(3)) and int(m.group(2)) < int(m.group(3)) and len(m.group(4)) > 1, True)

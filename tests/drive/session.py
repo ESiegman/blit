@@ -389,7 +389,7 @@ def test_folds_and_terminals(t):
     t.write("work/f.py", "def f():\n    a = 1\n    return a\n\n\ndef g():\n    return 2\n")
     t.write("work/sub/x.txt", "x\n")
     fold = "command:Fold the block at the cursor"
-    run(t, "folder:{W};open:{W}/f.py;frame;{f};key:Down;key:Down;key:Down;{f};frame;term;frame;termwait:$;text:cd sub;key:Return;termwait:$;wait:200;quit".format(W=W, f=fold))
+    run(t, "folder:{W};open:{W}/f.py;frame;{f};key:Down;key:Down;key:Down;{f};frame;term;frame;termwait:$;text:cd sub && pwd;key:Return;termwait:/sub;termlast:$;quit".format(W=W, f=fold))
     got = [l for l in kept_lines(t, W) if l.startswith("fold\t") or l.startswith("term\t")]
     check(t, "kept: the folds closed, the terminal's folder", " ;; ".join(got), "fold\t0-2,5-6\t~/work/f.py ;; term\t~/work/sub")
     check(t, "brought back: the folds", run(t, "frame;folddump", W).split(" ;; ")[-1], "folds 1-3 6-7 | rows 1 4 5 6 8")

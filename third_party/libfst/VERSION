@@ -1,9 +1,9 @@
 libfst (GTKWave's FST reader and writer), MIT (LICENSE); FastLZ and LZ4 in it, MIT and BSD-2-Clause
 from https://github.com/gtkwave/libfst, commit b2681f927a092a21b42ba1f3b2a9af831deaf58d (12 Nov 2026)
-kept, as they are: fstapi.c, fstapi.h, fastlz.c, fastlz.h, lz4.c, lz4.h, fst_win_unistd.h, LICENSE
+kept, as they are (but fstapi.c: blit's change, a header's handles with no process mask for them refused, not read through a null pointer; marked "blit:"): fstapi.c, fstapi.h, fastlz.c, fastlz.h, lz4.c, lz4.h, fst_win_unistd.h, LICENSE
 blit's own: config.h (how it is built here; its comment says how to update the rest)
 sha256 of each:
-ce21185b8016b962f851e0019d1152643121163ca045753da032ce18122a6fc1  fstapi.c
+6b4c76ed7826d68b8be17d9d56f40bc90fb59fb2d748e6920039f628ec0e8ea0  fstapi.c (with blit's change)
 521f6e00a4c0f138ba13fa592acb59ee45d649bfef1e52fcd62d3226b0b8a59a  fstapi.h
 4293e2f1c39cd68188ace9b0223841959edf18a607be2e32ae03536c40149470  fastlz.c
 d2b6ca9c0f4b5cdd0855d90695e3b7e0da70203ac93119971020e46bb0b68039  fastlz.h

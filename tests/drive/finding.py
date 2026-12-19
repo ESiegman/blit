@@ -187,5 +187,6 @@ def test_type_ahead(t):
     t.check("the same letter again: the next", sel("text:y;text:y"), "yy.txt")
     t.check("more letters: the name they start", sel("text:z;text:x"), "z.txt")
     t.check("either case", sel("text:Z"), "z.txt")
+    # (wait:1100: past the second after which a letter starts a new name, time itself.)
     t.check("round the end", sel("text:z;wait:1100;text:s"), "sub/")
     t.check("after a second, a new name", sel("text:y;wait:1100;text:x"), "x.txt")

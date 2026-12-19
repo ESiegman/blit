@@ -89,13 +89,25 @@ def sed_range(lines, start, end):
 
 def limited(t, secs, size, script, file):
     """What a run printed, if it ended within secs seconds (else it is killed, as
-    timeout(1) did, and none): a limit for what must not hang, not a wait."""
+    timeout(1) did, and none): a limit for what must not hang, not a wait.
+    The limit is the preview's: the script's first frame (the file opened, its
+    text coloured by the editor's syntax thread, which a frame waits for) comes
+    before it, as blit's start does. (Colouring half a megabyte of marks on a
+    line took most of the time, 1 to 2 s here and past 10 s on a busy CI
+    machine, while the preview took a tenth of a second.)"""
     b = t.blit(file, size=size)
+    first, _, rest = script.partition(";")
+    assert first == "frame", script
+    try:
+        opened = b._send({"script": first})
+    except Exception:
+        b.close()
+        return []
     timer = threading.Timer(secs * t.slowdown, b.proc.kill)
     timer.start()
     try:
-        a = b._send({"script": script})
-        return b.started + a.get("log", []) + a.get("out", [])
+        a = b._send({"script": rest})
+        return b.started + opened.get("log", []) + opened.get("out", []) + a.get("log", []) + a.get("out", [])
     except Exception:
         return []
     finally:

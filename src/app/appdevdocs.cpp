@@ -138,6 +138,8 @@ DevDocsFeature::~DevDocsFeature() {
         if (f->th.joinable()) f->th.join();
 }
 
+bool DevDocsFeature::busy() const { return sets_ && !sets_->fetches.empty(); }
+
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void DevDocsFeature::choose() {
     core_.notify("Asking DevDocs for its sets\xE2\x80\xA6");

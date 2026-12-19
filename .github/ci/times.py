@@ -13,7 +13,9 @@ with `gh api`, so it needs gh signed in to an account that can read the
 repository's Actions. The pass rates workflow runs it each morning and
 keeps the files (its "test-seconds" artifact), which the test jobs fetch
 before they split the tests (part.py); the files kept in the sources are
-what they go by when there is none.
+what they go by when there is none, and the test timings workflow
+(.github/workflows/times.yml) writes those again each week and commits
+them to main when they changed, so they do not go stale.
 """
 
 import json
@@ -33,8 +35,24 @@ RAN = re.compile(r"Test +#\d+: (\S+) \.+")
 
 
 def gh(path, raw=False):
-    out = subprocess.check_output(["gh", "api", path])
+    # (A job's log has the colours of what it ran in it: a newer gh
+    # refuses to print terminal escape sequences unless told it may, and
+    # the read fails, every one of them, so the pass rates job ran out of
+    # its time retrying. An older gh does not know the flag, and needs none.)
+    flags = ["--allow-escape-sequences"] if raw and _gh_allows_escapes() else []
+    out = subprocess.check_output(["gh", "api"] + flags + [path])
     return out.decode("utf-8", "replace") if raw else json.loads(out)
+
+
+_allows = None
+
+
+def _gh_allows_escapes():
+    global _allows
+    if _allows is None:
+        h = subprocess.run(["gh", "api", "--help"], capture_output=True, text=True)
+        _allows = "--allow-escape-sequences" in h.stdout + h.stderr
+    return _allows
 
 
 def job_log(job):

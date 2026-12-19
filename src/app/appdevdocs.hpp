@@ -16,6 +16,7 @@ public:
     bool open(const std::string& slug, const std::string& path, const std::string& title = {});
     bool lookup(const std::vector<std::string>& slugs, const std::string& name);
     void entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
+    bool busy() const;  // (a fetch of DevDocs' under way, or ended and not yet taken)
 
 private:
     void fetch(const std::string& what, const std::string& slug, const std::string& script);

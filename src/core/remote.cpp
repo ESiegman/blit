@@ -1443,7 +1443,7 @@ struct Remote::Impl {
             char head[4];
             if (!read_all(from, head, 4)) break;
             const u32 size = Reader(head, 4).u32();
-            if (size < 5 || size > (1u << 30)) break;
+            if (size < 5 || size > kFrameMost) break;
             if (size + 4ull > frame_most.load(std::memory_order_relaxed)) frame_most.store(size + 4ull, std::memory_order_relaxed);
             body.resize(size);
             if (!read_all(from, body.data(), size)) break;
@@ -1471,11 +1471,19 @@ struct Remote::Impl {
                 const bool last = r.u8() != 0;
                 const u32 k = r.u32();
                 std::lock_guard lock(mu);
+                bool ended = last;
                 if (auto it = pending.find(id); it != pending.end() && !it->second->done) {
-                    it->second->body.append(r.p, std::min<size_t>(k, r.n));
-                    it->second->done = last;
+                    std::string& b = it->second->body;
+                    const size_t piece = std::min<size_t>(k, r.n);
+                    if (b.size() + piece > kFrameMost) {  // (more than any reply is: an agent gone wrong, answered with nothing, which reads as a failure)
+                        b.clear();
+                        it->second->done = ended = true;
+                    } else {
+                        b.append(r.p, piece);
+                        it->second->done = last;
+                    }
                 }
-                if (last) cv.notify_all();
+                if (ended) cv.notify_all();
             } else if (op == kChanged) {  // (what the agent heard in a folder watched: kWatch)
                 Reader r(rest.data(), rest.size());
                 const u32 watch = r.u32();

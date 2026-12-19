@@ -1618,7 +1618,7 @@ def test_fake_each_mpi_rank(t):
         for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
             procs.append(subprocess.Popen([ranker, "60"], env=dict(os.environ, **{var: str(r)})))
         procs.append(subprocess.Popen(["sleep", "60"], env=dict(os.environ, OMPI_COMM_WORLD_RANK="3")))  # (another program: left out)
-        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;wait:2000;debugdump")  # (the others may stop after the one shown)
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;debugstoppedwait:3;debugwait:answers;debugdump")  # (the others may stop after the one shown: all three waited for)
         sessions = got.split(" ;; ")[-1].split(";")[0].removeprefix("sessions: ").replace("*", "").split(", ")
         t.check("a session for each rank (the one shown the last to stop)", sorted(sessions), ["rank 0 stopped", "rank 1 stopped", "rank 2 stopped"])
         pids = sorted(int(json.loads(l.split(" ", 1)[1])["pid"]) for l in logged(t, "attach "))
@@ -1695,14 +1695,14 @@ def test_fake_python_and_native_together(t):
     t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
     os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
     env = {"XDG_DATA_HOME": F + "/data", "BLIT_FAKE_DAP_MIXED": "1"}
-    got = fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugmixed;debugrows:Call stack (Python and native):8;wait:500" % (F, F), F + "/py/a.py", env=env)
+    got = fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugmixed;debugrows:Call stack (Python and native):8;debugwait:answers" % (F, F), F + "/py/a.py", env=env)
     check(t, "one stack of the two", got,
           "py:helper@4 py:cb@7 (1 interpreter) c:call_back@ext.c:12 (1 interpreter) py:run@10 py:<module>@12 (4 interpreter) ;; "
           "Call stack (Python and native) 8 | ▸ helper a.py:4 · py | cb a.py:7 · py | 1 interpreter frame | call_back ext.c:12 · C | 1 interpreter frame | run a.py:10 · py | <module> a.py:12 · py")
     t.check("the native debugger attached to debugpy's process", any('"pid":4242' in l for l in logged(t, "attach")), True)
     # (The native side is let go on as its stack comes, just before the
-    # stack shows: the wait above gives that request time to reach it
-    # before this blit ends.)
+    # stack shows: debugwait:answers above waits for that request to have
+    # been answered, and so to have reached it, before this blit ends.)
     t.check("paused for the thread's stack, and let go on", (len(logged(t, "pause")) >= 1, len(logged(t, "continue")) >= 2), (True, True))
     # Without the pair, as before: "not mixed".
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed" % F)
@@ -1807,8 +1807,9 @@ def test_threads_by_stack_and_locks(t):
     if mac():
         t.skip("glibc's mutexes say their owner; macOS's do not")
     here(t, "deadlock.cpp", "c++", "-g", "-O0", "-pthread", "-o", "deadlock", "deadlock.cpp")
-    got = t.once("debug:program=%s;key:F5;wait:3000;debugdump;key:F6;wait:1000;debugwait:stopped;debugdump;command:Show the threads by stack and their locks;wait:2000;settle;frame;docdump:40;statusdump" % t.path("here/deadlock"),
-                 t.path("here/deadlock.cpp"), size="1600x900")
+    # (Paused once the program says both threads hold their first mutex: each then waits for the other's.)
+    got = t.once("debug:program=%s;key:F5;filewait:%s|;debugdump;key:F6;debugwait:stopped;debugdump;command:Show the threads by stack and their locks;debugwait:answers;settle;frame;docdump:40;statusdump" % (t.path("here/deadlock"), t.path("ready")),
+                 t.path("here/deadlock.cpp"), size="1600x900", env={"DEADLOCK_READY": t.path("ready")})
     j = " / ".join(got)
     t.check("said", "Deadlock: 2 threads wait for mutexes each other holds" in j, True)
     t.check("the page: the deadlock, each lock's holder", "Deadlock:" in j and "held by thread" in j, True)

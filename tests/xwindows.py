@@ -122,7 +122,7 @@ def windows(blit, top, env, what):
             if b.poll() is not None:
                 return
             subprocess.run([blit, "--remote-command", command], cwd=top, env=env, capture_output=True, timeout=15)
-            time.sleep(1.0)  # (the move, and the frames after it)
+            time.sleep(1.0)  # (deliberate: the move, and a second of frames after it in which blit must not end)
             if b.poll() is not None:
                 failed.append("%s: %s: blit ended (%d)" % (what, name, b.returncode))
 

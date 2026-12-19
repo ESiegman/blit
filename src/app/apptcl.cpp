@@ -308,7 +308,7 @@ void TclFeature::command(const std::string& cmd) {
     if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
     u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
     if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
-    else send(cmd), u.rpts = reports(u.dir);
+    else u.rpts = reports(u.dir), send(cmd);  // (the reports there were looked at before it is sent: a quick one wrote its report before a look after)
     fill(true);
 }
 

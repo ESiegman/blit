@@ -7,6 +7,7 @@
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <zlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -58,6 +59,7 @@
 #include "font.hpp"
 #include "git.hpp"
 #include "profile.hpp"
+#include "protocol.hpp"
 #include "remote.hpp"
 #include "term.hpp"
 #include "grammars.hpp"
@@ -85,6 +87,15 @@ namespace {
 std::mt19937_64 rng;
 
 u64 rnd(u64 n) { return n ? rng() % n : 0; }
+
+// The seconds of CPU this thread has had: for a check that something is
+// done "at once" (not quadratic), which a loaded machine's wall clock,
+// the thread waiting its turn, overstates.
+double cpu_seconds() {
+    timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
+}
 
 std::string random_text(size_t n) {
     static const char* const bits[] = {"a", "b", "z", " ", "\n", "\n", "\t", "x", "é", "日本", "😀", "\r\n", "0"};
@@ -721,10 +732,10 @@ void notebook_bounds_test() {
         notebook_read(json, &cells, &script);
         NbLook look;
         look.width = 60;
-        const auto t0 = std::chrono::steady_clock::now();
+        const double t0 = cpu_seconds();
         std::string out;
         for (const MdRow& r : nb_render(script, cells, look)) out += md_row_text(r) + "\n";
-        return std::pair(out, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return std::pair(out, cpu_seconds() - t0);
     };
     auto quoted = [](const std::string& s) {
         std::string q;
@@ -1048,9 +1059,9 @@ void notebook_match_test(int seeds) {
     for (size_t k = 0; k < many.size(); ++k) many[k].kind = "code", many[k].source = "x = " + std::to_string(k);
     changed = many;
     for (size_t k = 0; k < changed.size(); k += 2) changed[k].source += " + 1";
-    const auto t0 = std::chrono::steady_clock::now();
+    const double t0 = cpu_seconds();
     const std::vector<CellMatch> m = notebook_match(changed, many);
-    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double took = cpu_seconds() - t0;
     check(took < 0.3 && m[0].at == 0 && !m[0].same && m[1].at == 1 && m[1].same, "notebook match: 50000 cells, half changed, at once");
 }
 
@@ -4135,10 +4146,14 @@ void tree_test() {
     setenv("BLIT_TRASH_DIR", bin.c_str(), 1);
 
     FileTree tree;
-    // Folders are read on another thread; this waits for the tree to settle.
+    // Folders are read on another thread; this waits for the tree to settle:
+    // its reader idle (busy(): nothing being read or changed, nothing read
+    // waiting to be taken), and then a while with nothing new (a change seen
+    // by the watcher, which tells it). Quiet alone was a guess a loaded
+    // machine's reader could be slower than.
     auto settle = [&] {
-        for (int quiet = 0, i = 0; quiet < 25 && i < 2000; ++i) {
-            quiet = tree.poll() ? 0 : quiet + 1;
+        for (int quiet = 0, i = 0; quiet < 25 && i < 5000; ++i) {
+            quiet = tree.poll() || tree.busy() ? 0 : quiet + 1;
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     };
@@ -4956,7 +4971,7 @@ void script_test() {
         JobSpec f;
         f.argv = {"sh", "-c", "exec >/dev/null 2>&1; trap '' TERM; while :; do sleep 0.05; done"};
         const u64 idf = jobs.start(f);
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));  // (deliberate: a while in which it must not have ended)
         bool ended = false;
         for (JobEvent& ev : jobs.take()) ended = ended || (ev.id == idf && ev.kind == JobEvent::kExit);
         check(!ended && jobs.stop(idf), "a program with its pipes closed still runs, and is stopped");
@@ -5641,6 +5656,15 @@ void remote_test() {
     check(r->trash(work + "/src/deep/d.txt", &err) && r->stat(work + "/src/deep/d.txt", &st) && st.kind == 0 &&
               r->stat(home + "/.local/share/Trash/files/d.txt", &st) && st.kind == 1,
           "remote: into the trash");
+    check(!r->trash(work + "/src/..", &err) && err.find("names no file") != std::string::npos && r->stat(work + "/src", &st) && st.kind == 2,
+          ("remote: a name of .. not moved to the trash (" + err + ")").c_str());
+    {  // (a count off the wire: no more than its frame could hold)
+        blit_wire::Writer three, huge;
+        three.u32(3).str(std::string("a")).str(std::string("b")).str(std::string("c"));
+        huge.u32(0xFFFFFFFFu).str(std::string("a"));
+        blit_wire::Reader a(three.b.data(), three.b.size()), b(huge.b.data(), huge.b.size());
+        check(a.count(4) == 3 && a.ok && b.count(4) == 0 && !b.ok, "remote: a count off the wire is bounded by its frame");
+    }
     check(!r->which("sh").empty() && r->which("blit-no-such-program").empty() && r->realpath(work + "/src/../a.txt") == work + "/a.txt", "remote: which, realpath");
     // A program: input in, output and its exit status out.
     RemoteProc p;
@@ -8340,6 +8364,22 @@ void git_test(int seeds) {
             std::string names;
             for (const ArchiveEntry& e : c.entries) names += e.path + " ";
             check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
+            // Taken out into a folder where one of its folders is already a
+            // link (to somewhere else): nothing written through it.
+            char into_t[] = "/tmp/blit-unpack-XXXXXX", away_t[] = "/tmp/blit-away-XXXXXX";
+            if (mkdtemp(into_t) && mkdtemp(away_t)) {
+                const std::string into = into_t, away = away_t;
+                check(::symlink(away.c_str(), (into + "/in").c_str()) == 0, "archives: a link in the folder taken out to");
+                Archive d;
+                u32 n = 0;
+                check(archive_read(tar(files), "a.tar", &d, &why), "archives: the tar to take out");
+                const bool out = archive_extract(d, "", into, &n, &why);
+                struct stat st;
+                check(!out && why.find("through a link") != std::string::npos && ::stat((away + "/deep.txt").c_str(), &st) != 0,
+                      ("archives: nothing taken out through a link: " + why).c_str());
+                ::unlink((into + "/in").c_str()), ::unlink((into + "/top.txt").c_str());
+                ::rmdir(into.c_str()), ::rmdir(away.c_str());
+            }
         }
         {
             const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
@@ -8917,7 +8957,7 @@ void instance_test() {
     std::jthread asker([&] { rc = instance_hand_over(w, [] { instance_taken = true; }); });
     check(arrived(3), "instance: a waiting ask arrives");
     for (int i = 0; i < 400 && !instance_taken; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (deliberate: a while in which it must not have given up)
     check(instance_taken && rc == -2, "instance: one that waits hears the files are taken, and goes on waiting");
     int fd = -1;
     {

@@ -52,6 +52,7 @@ public:
     // ask); its answers acted on (Wake::kDesktop).
     bool native_dialog(int mode);
     void dialogs_done();
+    bool dialogs_busy() const;  // (a system dialog shown and not answered, or its answer not yet acted on)
 
     // The desktop asked again whether it wants less motion (on a thread);
     // what it said (1: reduced; 0: not; -1: not known yet).

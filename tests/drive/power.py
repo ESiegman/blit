@@ -42,7 +42,7 @@ def test_recording(t):
     b = t.blit(size="1600x1000")
     try:
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:Return")
-        time.sleep(1.5)
+        time.sleep(1.5)  # (deliberate: a second and a half of recording, the stand-in's samples made as time goes)
         b("frame;wavewait;frame;wavewait")
         dump = b("wavedump")
         rows = [re.sub(r" = [^,]*", "", l).strip(">").strip() for l in dump[1:]]
@@ -53,12 +53,7 @@ def test_recording(t):
             + ["ppk2.D%d" % k for k in range(8)],
         )
         t.check("the tab follows it", re.sub(r"[0-9.]+ m?s$", "T", dump[0].split(", view ")[-1] if dump else ""), "0 us to T")
-        b("command:Stop recording the PPK2;settle")
-        for _ in range(50):
-            if "stop" in asked(t):
-                break
-            time.sleep(0.1)
-        time.sleep(0.3)
+        b("command:Stop recording the PPK2;settle")  # (settle: until the helper has ended)
         t.check("the PPK2 asked: an ampere meter at 3.3 V, measured, then stopped", asked(t), ["open /dev/fakeppk2", "modifiers", "ampere meter", "voltage 3300", "start", "stop"])
     finally:
         b.close()
@@ -73,13 +68,10 @@ def test_energy_per_region(t):
     b = t.blit(size="1600x1000")
     try:
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2\u2026;findwait;key:Return")
-        time.sleep(1.6)
+        time.sleep(1.6)  # (deliberate: about sixteen of D0's passes recorded, the stand-in's samples made as time goes)
+        # (settle: until the helper has ended, its recording written to its
+        # end; read before, its last lines could be half written.)
         b("command:Stop recording the PPK2;settle")
-        for _ in range(50):
-            if "stop" in asked(t):
-                break
-            time.sleep(0.1)
-        time.sleep(0.5)
         got = b("frame;settle;command:Show the energy per region (the PPK2's logic inputs);settle;docdump:30")
         text = "\n".join(got)
         rows = [l for l in got if l.lstrip(">").strip().startswith("| radio send") or "in no region" in l]
@@ -99,12 +91,8 @@ def test_source_meter(t):
     b = t.blit(size="1600x1000")
     try:
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:ctrl+u;text:source 1800;key:Return")
-        time.sleep(0.5)
-        b("command:Stop recording the PPK2;settle")
-        for _ in range(50):
-            if "DUT power OFF" in asked(t):
-                break
-            time.sleep(0.1)
+        time.sleep(0.5)  # (deliberate: half a second of recording)
+        b("command:Stop recording the PPK2;settle")  # (settle: until the helper has ended, the board's power off)
         t.check("source 1800 typed: the PPK2 powers the board at 1.8 V, and stops powering it", asked(t), ["open /dev/fakeppk2", "modifiers", "source meter", "voltage 1800", "DUT power ON", "start", "stop", "DUT power OFF"])
     finally:
         b.close()

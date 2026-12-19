@@ -105,13 +105,15 @@ public:
 
     // For the tests: the screen of the terminal in front, its dim rows,
     // its marks; waits for text on it, on its last row, for a program in
-    // front of its shell; a Cmd+click on text in a terminal on show.
+    // front of its shell, for its guesses (predictive echo) all gone; a
+    // Cmd+click on text in a terminal on show.
     std::string dump();
     std::string dim_dump();
     std::string marks_dump();
     bool wait(const std::string& text);
     bool wait_last(const std::string& text);
     bool wait_front(const std::string& text);
+    bool wait_unguessed();
     bool click_text(const std::string& text);
 
 private:

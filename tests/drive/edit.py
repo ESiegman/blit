@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import sys
-import threading
 
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
 SNIPS = r'''blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
@@ -233,8 +232,10 @@ def test_a_file_gone_from_under_its_tab(t):
     setup(t)
     t.write("gone.txt", "hi\n")
     g = t.path("gone.txt")
-    threading.Timer(2.5, lambda: os.rename(g, t.path("moved.txt"))).start()
-    out = t.once("frame;wait:4000;reload;frame;tabsdump;text:x;save;frame;tabsdump", g, size="1000x600")
+    b = t.blit(g, size="1000x600")
+    b("frame")
+    os.rename(g, t.path("moved.txt"))  # (once blit has the file open: reload looks then, as coming back to the window would)
+    out = b("reload;frame;tabsdump;text:x;save;frame;tabsdump")
     t.check("said, the tab marked, and saving takes the mark away", " ;; ".join(out[-3:]), "blit: gone.txt is no longer on disk: its tab keeps the text, and saving writes it back ;; gone.txt (deleted) ;; gone.txt")
     t.check("written back", "%s %s" % (os.path.exists(g), os.path.exists(t.path("moved.txt"))), "True True")
 
