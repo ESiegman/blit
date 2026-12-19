@@ -273,6 +273,18 @@ the pixels under it, which blending would have it draw. The
 results are checked in and baked into the binary with `#embed`, so a
 normal build needs no shader tools.
 
+What the text and the boxes' shaders share (their bindings, the uniform
+block, reading a cell and its glyph, the rounded-box distance) is in
+`shaders/include/`, which `build.sh` puts in where a shader says
+`#include "include/….glsl"`. `build.sh` uses glslangValidator and
+spirv-cross at the versions `shaders/tools.sh` names (fetched and built
+once into `~/.cache/blit/shader-tools`), since other versions give other
+bytes; `shaders/build.sh --check` regenerates the SPIR-V and MSL into a
+temporary folder and fails if `shaders/gen` differs, and CI's `shaders`
+workflow runs it on every change to `shaders/`. After changing a shader,
+run `shaders/build.sh` on a Mac with Xcode (so the `.metallib` files are
+made again too) and commit `shaders/gen` with it.
+
 Built and tried on macOS (Apple silicon, Metal) and on Arch Linux (an AMD
 GPU on Mesa's RADV, under Wayland).
 

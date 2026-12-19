@@ -1,0 +1,42 @@
+name: shaders
+
+# shaders/gen is checked in (a build of blit needs no shader tools), so a
+# change to a shader's source must come with what shaders/build.sh makes of
+# it. This regenerates the SPIR-V and MSL from the sources, with the
+# compilers at the versions shaders/tools.sh names, and fails if
+# shaders/gen differs. (The .metallib files need Xcode's Metal compiler and
+# are not checked here.)
+on:
+  push:
+    branches: [main]
+    paths: ['shaders/**', '.github/workflows/shaders.yml']
+  pull_request:
+    paths: ['shaders/**', '.github/workflows/shaders.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: shaders-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # glslang's release build and SPIRV-Cross built from source, kept
+      # between runs until tools.sh names other versions.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/shader-tools
+          key: shader-tools-${{ runner.os }}-${{ hashFiles('shaders/tools.sh') }}
+      - name: Compilers
+        env:
+          BLIT_SHADER_TOOLS: ${{ runner.temp }}/shader-tools
+        run: shaders/tools.sh
+      - name: Check shaders/gen
+        env:
+          BLIT_SHADER_TOOLS: ${{ runner.temp }}/shader-tools
+        run: shaders/build.sh --check

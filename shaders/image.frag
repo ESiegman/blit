@@ -17,10 +17,7 @@ layout(std140, set = 3, binding = 0) uniform Image {
     vec4 check_b;
 };
 
-float round_box(vec2 q, vec2 half_size, float r) {
-    vec2 d = abs(q) - half_size + r;
-    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
-}
+#include "include/round_box.glsl"
 
 void main() {
     vec2 size = rect.zw - rect.xy;
