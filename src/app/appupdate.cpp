@@ -537,7 +537,7 @@ void UpdateFeature::about_show() {
     const std::string text = build_line() + "\nThe manual: " + (dir.empty() ? std::string("https://github.com/ESiegman/blit/tree/main/docs") : dir) +
                              "\nOpen the manual and Show the keys open it from here; blit --doctor prints this and more for a bug report.";
     core_.notify_act(text, 0, "Copy", [this, text] {
-        SDL_SetClipboardText(text.c_str());
+        core_.clip_put(text);
         core_.notify("Copied what this blit is");
     });
 }

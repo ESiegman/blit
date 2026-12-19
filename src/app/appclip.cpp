@@ -69,12 +69,24 @@ std::string clip_label(const std::string& text) {
 }  // namespace
 
 void App::clip_set(const std::string& text) {
-    SDL_SetClipboardText(text.c_str());
+    clip_put(text);
     clip_owned_ = text;
     clip_note(text, !text.empty() && text.back() == '\n');
 }
 
+// The system's clipboard; a blit with no window (a test's, --offscreen) has
+// one of its own, which nothing else reads or writes: the tests run beside
+// the user, and several at once.
+void App::clip_put(const std::string& text) {
+    if (!win_) {
+        clip_own_ = text;
+        return;
+    }
+    SDL_SetClipboardText(text.c_str());
+}
+
 std::string App::clip_get() {
+    if (!win_) return clip_own_;
     char* t = SDL_GetClipboardText();
     std::string s = t ? t : "";
     SDL_free(t);

@@ -280,11 +280,7 @@ bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
     if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (run as one)
-        std::string text;
-        if (char* c = SDL_GetClipboardText()) {
-            text = c;
-            SDL_free(c);
-        }
+        std::string text = core_.clip_get();
         u.typing = true;
         u.input.insert(u.cur, text);
         u.cur += text.size();

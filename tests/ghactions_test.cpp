@@ -53,7 +53,9 @@ int main() {
     check("act: Windows", act_can_run("Windows-2022") ? "yes" : "no", "no");
     check("actionlint's format", actionlint_command(), "actionlint -no-color -format '{{range $err := .}}{{$err.Filepath}}:{{$err.Line}}:{{$err.Column}}: error: {{$err.Message}} [{{$err.Kind}}]\\n{{end}}'");
     const std::string act = act_command(".github/workflows/tests.yml", "it's");
-    check("act's command", act.substr(act.find("act -W")), "act -W '.github/workflows/tests.yml' -j 'it'\\''s' $P");
+    check("act's command", act.substr(act.find("then ")),
+          "then act -W '.github/workflows/tests.yml' -j 'it'\\''s'; else act -W '.github/workflows/tests.yml' -j 'it'\\''s' -P ubuntu-latest=catthehacker/ubuntu:act-latest -P "
+          "ubuntu-24.04=catthehacker/ubuntu:act-24.04 -P ubuntu-22.04=catthehacker/ubuntu:act-22.04; fi");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("ghactions: all passed\n");
     return failed ? 1 : 0;

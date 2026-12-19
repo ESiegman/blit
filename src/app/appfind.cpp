@@ -2521,12 +2521,12 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
                 edited();
             } else if (cmd && k.key == SDLK_V) {
                 // What the clipboard holds, as far as its first line goes (in place of what is typed, if that is selected).
-                if (char* clip = SDL_GetClipboardText()) {
+                {
+                    const std::string clip = clip_get();
                     std::string_view text = clip;
                     text = text.substr(0, text.find('\n'));
                     if (std::exchange(lit, false)) field.clear();
                     field += std::string(text.substr(0, 400));
-                    SDL_free(clip);
                     edited();
                 }
             }

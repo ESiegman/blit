@@ -221,7 +221,8 @@ def test_occupancy_and_the_architectures(t):
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
     t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
     t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
-    got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;frame;docdump:40" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
+    # (rocminfo runs as a program of the scripts' own, which settle does not wait for: luawait does)
+    got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;luawait;frame;docdump:40" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
     rows = [l for l in got if "gfx942" in l]
     t.check("each architecture a line, the machine's own marked", rows[0].startswith("  ▸ gfx942   CDNA 3"), True)
     t.check("and rocminfo's view of it", [l.strip() for l in got if "MI300X" in l and "GPU 0" in l], ["GPU 0  gfx942  AMD Instinct MI300X"])

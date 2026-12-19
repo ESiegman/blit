@@ -3780,6 +3780,7 @@ std::vector<std::string> App::busy_now() const {
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
     add(feature_busy("hdl nets"), "the design's nets");
+    add(programs_busy(), "programs");  // (a scan, a tool asked a question: host_run's, which end)
     for (const char* f : features_busy()) add(true, f);
     return out;
 }

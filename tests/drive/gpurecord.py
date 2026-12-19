@@ -15,6 +15,7 @@ INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.edi
 GPU = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gpu"))
 
 # A HIP program as far as blit can tell (its file has the .hipFatBinSegment section's name in it), and its source.
+AVAIL = "#!/bin/sh\necho 'PC sampling: method host_trap, unit time'\n"
 SAXPY = '#!/bin/sh\n# .hipFatBinSegment: the GPU\'s code, as a HIP program has it\necho "saxpy ran $*"\n'
 PLAIN = "#!/bin/sh\necho plain\n"
 SAXPY_HIP = "__global__ void saxpy(float a, const float* x, float* y, int n) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < n) y[i] = a * x[i] + y[i];\n}\n"
@@ -25,6 +26,10 @@ def setup(t, tools=("rocprofv3", "rocprof-compute"), init=INIT):
     there/ (the other machine's home)."""
     for tool in tools:
         t.write("bin/" + tool, '#!/bin/sh\nexec python3 %s/fake-%s.py "$@"\n' % (GPU, tool), 0o755)
+    # (a GPU that can sample its PCs: blit asks rocprofv3-avail, and looks
+    # in /opt/rocm/bin too, where a machine with ROCm has the real one,
+    # which on a GPU without it, as an RX 7900's, says it cannot)
+    t.write("bin/rocprofv3-avail", AVAIL, 0o755)
     for d in ("here", "there"):
         t.write(d + "/saxpy", SAXPY, 0o755)
         t.write(d + "/plain", PLAIN, 0o755)
@@ -79,7 +84,7 @@ def test_offered_for_gpu_programs(t):
     t.write("bin/rocprofv3-avail", "#!/bin/sh\necho 'PC sampling is not supported on this agent'\n", 0o755)
     t.check("a GPU with no PC sampling: its kind passed over", run(t, "profpanel;prof:program=%s/saxpy;profkind;profkind:next" % t.path("here")),
             "profkind: gputrace ;; profkind: gputrace")
-    os.remove(t.path("bin/rocprofv3-avail"))
+    t.write("bin/rocprofv3-avail", AVAIL, 0o755)
     t.check("asked on the other machine, for a program there", run(t, "profpanel;prof:program=ssh://box%s/saxpy;profkind;profkind:next;profkind:next;profkind:next;profkind:next" % t.path("there")),
             "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory")
 

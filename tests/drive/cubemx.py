@@ -319,7 +319,8 @@ def test_kicad_schematic_shown(t):
     p = kicad_project(t)
     got = "\n".join(run(t, p, "command:Show the schematic (KiCad);settle;frame;docdump:30;imagedump"))
     t.check("the parts and nets", "7 parts, 12 nets" in got and "| U1 | STM32F103C8Tx | MCU_ST_STM32F1:STM32F103C8Tx |" in got, True)
-    if shutil.which("kicad-cli"):
+    # (where blit looks for it: the PATH, then KiCad's Mac app; src/app/appkicad.cpp)
+    if shutil.which("kicad-cli") or os.access("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli", os.X_OK):
         t.check("drawn, as a picture beside it", "board.svg: ready SVG" in got, True)
     else:
         t.check("said: not drawn", "kicad-cli, which draws it, was not found" in got, True)

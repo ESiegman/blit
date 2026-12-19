@@ -1053,7 +1053,7 @@ def test_run_configurations(t):
         stamp = lambda s: re.sub(r"-[0-9]{8}-[0-9]{6}\.", "-TIME.", s)
         kept = t.state(m, "captures")
         caps = " ".join(stamp(f) for f in sorted(os.listdir(kept))) if os.path.isdir(kept) else ""
-        t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept, "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
+        t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept.replace(t.dir, "~"), "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
     else:
         print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')

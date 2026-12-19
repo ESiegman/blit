@@ -28,10 +28,12 @@ bool hls_project(const std::string& root, HlsProject* p) {
 // finds in /tools/Xilinx, but a shell over ssh has no settings64.sh
 // sourced, and "vitis-run is not installed" was said of a machine that had
 // it. (FOLDER/VERSION/Vitis/bin from 2025.1; FOLDER/Vitis/VERSION/bin and
-// Vitis_HLS before.) Run where the step runs, here or on another machine.
+// Vitis_HLS before.) Run where the step runs, here or on another machine,
+// by the user's login shell: the folders looked through by sh, as zsh
+// stops at a pattern that matches nothing ("no matches found").
 constexpr const char* kXilinxPath =
-    "for d in /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /tools/Xilinx/Vitis_HLS/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin /opt/Xilinx/Vitis_HLS/*/bin "
-    "\"$HOME\"/Xilinx/*/Vitis/bin \"$HOME\"/Xilinx/Vitis/*/bin; do [ -d \"$d\" ] && x=\"$d\"; done; "
+    "x=$(/bin/sh -c 'for d in /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /tools/Xilinx/Vitis_HLS/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin "
+    "/opt/Xilinx/Vitis_HLS/*/bin \"$HOME\"/Xilinx/*/Vitis/bin \"$HOME\"/Xilinx/Vitis/*/bin; do [ -d \"$d\" ] && x=\"$d\"; done; echo \"$x\"'); "
     "if [ -n \"$x\" ] && ! command -v vitis-run >/dev/null 2>&1 && ! command -v vitis_hls >/dev/null 2>&1; then PATH=\"$x:$PATH\"; export PATH; fi; ";
 
 // The newest file under `dir` whose name ends with `end`.

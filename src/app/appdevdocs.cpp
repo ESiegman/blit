@@ -39,6 +39,9 @@ struct DevDocs {
         bool done = false;
         std::string what, slug, out, why;  // what: "list" or "set"
         std::jthread th;
+        ~Fetch() {  // (its own thread may hold it last, for a moment: then it is let go)
+            if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+        }
     };
     std::vector<std::shared_ptr<Fetch>> fetches;
 };

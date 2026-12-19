@@ -9392,11 +9392,7 @@ bool Debugger::debug_console_key(const SDL_KeyboardEvent& k) {
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
     if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted where the cursor is on the line (a line of it: its line ends as spaces)
-        std::string text;
-        if (char* c = SDL_GetClipboardText()) {
-            text = c;
-            SDL_free(c);
-        }
+        std::string text = host_.clip_get();
         for (char& c : text)
             if (c == '\n' || c == '\r' || c == '\t') c = ' ';
         u.con_typing = true;

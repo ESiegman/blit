@@ -2867,6 +2867,8 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
     }
 }
 
+bool App::programs_busy() const { return !host_runs_.empty() || (script_ && !script_->native_jobs.empty()); }
+
 bool App::script_busy() const {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;

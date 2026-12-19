@@ -404,6 +404,17 @@ def test_stopped_at_an_error(t):
         "V([main.m inner.m dbg.m*] / >[MATLAB*]@16)0.70"])
 
 
+def mine(line):
+    """A picker's line without this machine's own MATLABs (those not in the test's folder)."""
+    if not line.startswith("pick [] "):
+        return line
+    theirs = re.findall(r" R\d{4}[ab]  /(?:Applications|usr/local/MATLAB|opt/MATLAB)/\S+", line)
+    for x in theirs:
+        line = line.replace(x, "")
+    n = int(line.split()[2]) - len(theirs)
+    return re.sub(r"^pick \[\] \d+", "pick [] %d" % n, line)
+
+
 def test_release_pinned(t):
     # The MATLABs installed (the PATH's, ~/MATLAB's), to choose the
     # project's from: pinned in its .blit/init.lua, and MATLAB started
@@ -414,6 +425,9 @@ def test_release_pinned(t):
     shutil.copy(os.path.join(t.here, "fake-matlab.sh"), t.path("home/MATLAB/R2098b/bin/matlab"))
     os.chmod(t.path("home/MATLAB/R2098b/bin/matlab"), 0o755)
     got = session(t, "workdir:%s;frame;command:Choose the project's MATLAB;frame;finddump;key:Down;key:Return;frame;matlabwait;matlabdump" % P, P + "/main.m")
+    # (not this machine's own MATLABs, in /Applications or /usr/local/MATLAB,
+    # which come after the test's: older releases than R2098b)
+    got = [mine(l) for l in got]
     t.check("those found, the newest first; the one chosen pinned", got[-3:], [
         "pick [] 3 : >R2099a  @/MATLAB/R2099a  (the PATH's) R2098b  @/home/MATLAB/R2098b Unpin: the PATH's, else the newest",
         "MATLAB R2098b for the project (in .blit/init.lua)",

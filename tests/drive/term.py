@@ -30,6 +30,10 @@ def setup(t):
     # (N to N): Operation not permitted" on the screen as its first command
     # starts, on a busy machine: in a pseudo-terminal of Python's own too).
     t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh")
+    # (Where sh is bash, as on Arch, it is the shell dash is: no bracketed
+    # paste, which bash 5.1 and later ask for, so that a paste of lines is
+    # asked about as in a shell that has not asked for it.)
+    t.env["INPUTRC"] = t.write("inputrc", "set enable-bracketed-paste off\n")
     # The editor's keys in a terminal: Cmd's on a Mac; elsewhere Ctrl alone is
     # the program's, and copying, pasting and closing are Ctrl+Shift+C and V and
     # Ctrl+F4 (README.md, "Keys without Cmd").

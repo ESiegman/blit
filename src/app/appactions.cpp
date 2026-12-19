@@ -40,6 +40,9 @@ struct BoardActionsFeature::ActionUi {
     bool ok = false;
     std::string after;  // (a write's: what it was, said once it is read again)
     std::jthread th;
+    ~ActionUi() {  // (its own thread may hold it last, for a moment: then it is let go)
+        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+    }
 };
 
 namespace {

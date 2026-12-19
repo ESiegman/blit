@@ -99,6 +99,7 @@ void UiPaint::open(const std::string& code_font) {
             path = f;
             break;
         }
+    if (path.empty()) path = system_sans_font();  // (the desktop's, as Arch's FreeSans or Adwaita Sans)
     if (path.empty()) path = code_font;
     if (path.empty()) return;
     auto load = [&](const std::string& file, int index, int weight) -> std::unique_ptr<Face> {

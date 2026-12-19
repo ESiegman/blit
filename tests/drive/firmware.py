@@ -42,7 +42,7 @@ def setup(t):
     home = t.path("home")
     os.makedirs(home, exist_ok=True)
     os.makedirs(t.path("nousb"), exist_ok=True)
-    t.env.update({"HOME": home, "SHELL": "/bin/sh", "LOG": t.path("log"), "BLIT_USB_ROOT": t.path("nousb"), "BLIT_USB_DEV": t.path("nousb")})
+    t.env.update({"HOME": home, "LOG": t.path("log"), "BLIT_USB_ROOT": t.path("nousb"), "BLIT_USB_DEV": t.path("nousb")})
     for k in ("IDF_PATH", "IDF_TOOLS_PATH", "PLATFORMIO_CORE_DIR"):
         t.env.pop(k, None)
     t.write("bin/esptool", '#!/bin/sh\necho "the PATH\'s esptool $*" >>"$LOG"\n', 0o755)

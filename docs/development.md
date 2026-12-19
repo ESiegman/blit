@@ -366,14 +366,55 @@ Docker has the images `src/agent/build.sh` builds them in.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
-`$BLIT_RECENT_FILE` gives it one to use (the tests' scratch file).
+`$BLIT_RECENT_FILE` gives it one to use (the tests' scratch file). Nor
+does it touch the system's clipboard: it has one of its own, so that the
+suites can run beside the user, and several at once.
+
+A driven test runs in a scratch home with the user's shell (`$SHELL`, which
+runs the tasks and builds) a plain `/bin/sh` that keeps the PATH it is given,
+so that the stand-ins the suites put first on it are the ones run, whatever
+this machine's shell, profile or `path_helper` would put before them. A test
+of the user's own shell sets one.
+
+Only what a change can reach, built and tested:
+
+```bash
+tests/affected.py build-debug               # the tests whose programs or suites the change since main reaches
+tests/affected.py build-debug --list        # which they are, and the targets built for them; nothing run
+tests/affected.py build-debug --base HEAD~  # since another commit (default: where the branch left origin/main)
+tests/affected.py build-debug --all-drive   # every driven suite when blit itself changed (default: those named after the files changed)
+tests/affected.py build-debug -j 8 -- --repeat until-pass:2  # what follows -- goes to ctest
+```
+
+It reads which files changed (committed, staged, not yet, and new files
+under the sources and tests) and finds, through the build's own record
+(`ninja -t deps`, `ninja -t multi-inputs`), which test programs they are
+compiled into; a driven suite is in when its .py, a program it names or a
+folder of tests/ it uses changed, or blit did and the suite is named after
+a file changed (`src/app/appterm*.cpp`: term). A change to a CMakeLists.txt
+or to the harness itself (tests/drive/drive.py, run.py, fakechip.py) runs
+them all.
+
+A test that hangs fails instead of holding the run: ctest gives each test
+`BLIT_TEST_TIMEOUT` seconds (`-DBLIT_TEST_TIMEOUT=300`, a driven suite four
+times that, three times again under a sanitizer or coverage; the TIMEOUT
+property wins over `ctest --timeout`), a driven test's blit that gives no
+answer to a step in `BLIT_DRIVE_STEP_TIMEOUT` seconds (300) is killed and
+the step fails, and a driven test still running after
+`BLIT_DRIVE_TEST_TIMEOUT` seconds (600; 0: no limit) fails and the suite
+goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`).
+
+Builds go through ccache where it is installed (`-DBLIT_CCACHE=OFF` not):
+CMake finds it on the PATH or in `~/.local/bin` and, from ccache 4.8, tells
+it the folder to take paths from (so that worktrees share a cache) and,
+with `-DBLIT_PCH=ON`, the sloppiness precompiled headers need. A launcher
+of your own (`-DCMAKE_CXX_COMPILER_LAUNCHER=...`) is used instead.
 
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.
 
 `-DBLIT_PCH=ON` precompiles `src/app/app.hpp` for the App files (about 185
-of them include it), for a faster full build; with ccache, set
-`CCACHE_SLOPPINESS=pch_defines,time_macros`. `-DBLIT_WERROR=ON` makes
+of them include it), for a faster full build. `-DBLIT_WERROR=ON` makes
 a warning in blit's own code an error, as the Linux build in tests.yml
 does. The editor's files that a test program, `blit_fuzz` or
 `blit_bench` also uses are compiled once, as the editor's, into

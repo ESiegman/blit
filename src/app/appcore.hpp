@@ -1275,6 +1275,7 @@ public:
     // keyboard's split, not shown.
     virtual void clip_set(const std::string& text) = 0;
     virtual std::string clip_get() = 0;
+    virtual void clip_put(const std::string& text) = 0;  // (put there, not kept in its history: clip_set's)
     virtual bool text_ready() = 0;
     virtual u64 front_top_line() = 0;
     virtual bool tab_at_line(u64 id, u64 top) = 0;

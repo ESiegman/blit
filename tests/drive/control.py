@@ -142,7 +142,8 @@ def test_local_settings(t):
     cloned(t)
     t.write("proj/.blit/local.lua", "blit.opt.editor.tab_width = 2\n")
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.trust.projects = false\n")
-    out = t.once("workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width);toastdump;toastclick;wait:300" % t.path("proj"), t.path("proj/a.txt"))
+    # (git check-ignore runs as a job of its own, which settle does not wait for: its answer waited for)
+    out = t.once("workdir:%s;frame;settle;messagewait:not ignored by git;lua:print(blit.opt.editor.tab_width);toastdump;toastclick;wait:300" % t.path("proj"), t.path("proj/a.txt"))
     t.check("local.lua's over init.lua's", [l for l in out if l.startswith("blit: 2")], ["blit: 2"])
     t.check("git not ignoring it: said, with a button", [l.replace(t.dir, "~") for l in out if "[Ignore it]" in l], ["~/proj/.blit/local.lua is not ignored by git: it would be committed with the project [Ignore it] | 2"])
     with open(t.path("proj/.blit/.gitignore")) as f:

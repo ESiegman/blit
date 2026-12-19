@@ -92,7 +92,7 @@ def start_weston(env, scale):
 
 
 def windows(blit, top, env, what):
-    """The windows' steps, on the display env names: what failed."""
+    """The windows' steps, on the display env names: what failed (None: blit cannot draw there)."""
     failed = []
     log = open(os.path.join(top, "blit.log"), "a")
     log.write("== %s\n" % what)
@@ -101,13 +101,22 @@ def windows(blit, top, env, what):
     try:
         # Up once its socket answers.
         deadline = time.time() + 30
+        up = False
         while time.time() < deadline:
             if b.poll() is not None:
                 break
             q = subprocess.run([blit, "--remote-query", "state"], cwd=top, env=env, capture_output=True, text=True, timeout=10)
             if q.returncode == 0:
+                up = True
                 break
             time.sleep(0.3)
+        # (A display blit cannot draw on, as an Xvfb with no DRI3 where Mesa's
+        # lavapipe is not installed: it says why in a dialog, which waits.)
+        log.flush()
+        with open(os.path.join(top, "blit.log"), errors="replace") as f:
+            said = f.read()
+        if not up and "no Vulkan device that can draw" in said:
+            return None
 
         def step(name, command):
             if b.poll() is not None:
@@ -166,6 +175,10 @@ def main():
         finally:
             server.kill()
             server.wait()
+        if got is None:
+            ran -= 1
+            print("xwindows: %s skipped (blit cannot draw there: no Vulkan device that can, and no lavapipe)" % what)
+            continue
         if got:
             failed += got
             with open(os.path.join(home, "blit.log")) as f:
@@ -176,7 +189,7 @@ def main():
         return 1
     shutil.rmtree(top, ignore_errors=True)
     if not ran:
-        print("xwindows: skipped (no Xvfb, no weston)")
+        print("xwindows: skipped (no display it could run on: above, why)")
         return 77
     print("xwindows: all passed (%d displays)" % ran)
     return 0

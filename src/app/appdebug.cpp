@@ -86,6 +86,7 @@ struct DebugFeature::Host final : Debugger::Host {
     bool open_path(const std::string& path) override { return core.open_file(path); }
     void show_value_table(const std::string& expr) override { f.value_table(expr); }
     void clip_set(const std::string& text) override { core.clip_set(text); }
+    std::string clip_get() override { return core.clip_get(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override { core.job(std::move(work)); }
     std::string source_mapped(const std::string& path) override { return core.path_mapped(path); }
     std::vector<std::pair<std::string, std::string>> source_maps() override {

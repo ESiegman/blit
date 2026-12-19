@@ -13,6 +13,13 @@ while [ $# -gt 1 ]; do
     esac
 done
 [ -n "${BLIT_FAKE_HOME:-}" ] && HOME=$BLIT_FAKE_HOME && export HOME
+# The host's login shell is a real one, which reads the home's .profile:
+# the drive tests' own SHELL here keeps the PATH it is given (drive.py).
+case "${SHELL:-}" in */login-sh) SHELL=/bin/sh && export SHELL ;; esac
+# Nothing listens on the host: its ss and lsof find no port (the real ones
+# would list this machine's, other suites' servers among them, which blit
+# would offer as ports new on the host). BLIT_FAKE_PORTS=1: the real ones.
+[ -n "${BLIT_FAKE_PORTS:-}" ] || { PATH="$(dirname "$0")/fake-host-bin:$PATH"; export PATH; }
 # BLIT_FAKE_DEAF=1: an ssh past hearing SIGTERM (ignored), as one stuck
 # where it cannot take it.
 [ -n "${BLIT_FAKE_DEAF:-}" ] && trap '' TERM

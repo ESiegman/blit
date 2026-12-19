@@ -598,8 +598,11 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     for (const RegressJob& j : jobs)
         if (!sim_config_find(r->cfgs, j.config)) return core_.notify("No simulation configuration " + (j.config.empty() ? std::string("is active") : "\"" + j.config + "\"") + " (in .blit/sim.json), which " + j.id + " runs in", 1);
     r->root = *root;
+    // (Two runs in one second, a short regression's: the second's name has
+    // _2 after it, and so on, which sorts after the first's, so that each is kept.)
     const std::string stamp = clock_text(true);
     r->dir = *root + "/.blit/regress/" + stamp;
+    for (int n = 2; fs_kind(r->dir) != 0 || fs_kind(r->dir + ".json") != 0; ++n) r->dir = *root + "/.blit/regress/" + stamp + "_" + std::to_string(n);
     r->json = r->dir + ".json";
     std::string err;
     if (!fs_mkdirs(r->dir, &err)) return core_.notify("Could not make " + r->dir + ": " + err, 1);

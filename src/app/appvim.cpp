@@ -37,12 +37,7 @@
 
 namespace blit {
 void App::vim_create() {
-    vim_->clipboard_get = [] {
-        char* t = SDL_GetClipboardText();
-        std::string s = t ? t : "";
-        SDL_free(t);
-        return s;
-    };
+    vim_->clipboard_get = [this] { return clip_get(); };
     vim_->clipboard_set = [this](const std::string& s) { clip_set(s); };
     vim_->on_yank = [this](const std::string& s, bool linewise) { clip_note(s, linewise); };  // (the clipboard history)
 #if defined(__linux__)

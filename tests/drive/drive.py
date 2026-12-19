@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
@@ -31,6 +32,14 @@ SLOW_STEP = 30  # (seconds: a step that took longer is named)
 # (and blit's own timed checks, within: and nbspent:, the same: appbench.cpp).
 SANITIZED = bool(os.environ.get("BLIT_SANITIZED"))
 SLOWDOWN = 10 if SANITIZED else 1
+# How long one answer of blit's may take (a step of a script, its start)
+# and one test may take, in seconds, before it is failed and the suite goes
+# on (a hang fails its test, not the run): many times what any takes on
+# GitHub's machines (the slowest step, about 60 s; the slowest test, about
+# 60 s), times SLOWDOWN. BLIT_DRIVE_STEP_TIMEOUT and BLIT_DRIVE_TEST_TIMEOUT
+# set them (0: none).
+STEP_TIMEOUT = float(os.environ.get("BLIT_DRIVE_STEP_TIMEOUT") or 300) * SLOWDOWN
+TEST_TIMEOUT = float(os.environ.get("BLIT_DRIVE_TEST_TIMEOUT") or 600) * SLOWDOWN
 
 
 def sanitizer_report(pid):
@@ -88,16 +97,35 @@ class Skip(Exception):
     """A test that cannot run here, and why (a tool not installed)."""
 
 
+# (Test's SHELL: sh keeping the PATH it was given, -l reading no profile. A
+# command is run in this same shell, as sh -c runs it: gdb, starting its
+# program through $SHELL, counts the programs started on the way to it.)
+LOGIN_SH = """#!/bin/sh
+[ "$1" = -l ] && shift
+case "$1" in
+-c|-lc) c=$2; shift 2; [ $# -gt 0 ] && shift; eval "$c" ;;  # ($0 is the next word, as sh -c has it)
+*) exec /bin/sh "$@" ;;
+esac
+"""
+
+
 class Failed(Exception):
     """blit gave no answer, or ended."""
+
+
+class TimedOut(BaseException):
+    """A test ran past TEST_TIMEOUT (run.py's alarm). A BaseException, so
+    that a test's own `except Exception` does not take it for its own."""
 
 
 class Blit:
     """One blit, driven: each call runs a script of run_script's verbs."""
 
-    def __init__(self, test, binary, args, env, cwd, size, timeout):
+    def __init__(self, test, binary, args, env, cwd, size, timeout=None):
         self.test = test
-        self.timeout = timeout * SLOWDOWN
+        # (how long one answer may take: a blit that gives none is killed)
+        self.timeout = STEP_TIMEOUT if timeout is None else timeout * SLOWDOWN
+        self.hung = False
         self.transcript = []  # (what was sent, what came back), in order
         cmd = [binary, "--offscreen", size, "--drive"] + list(args)
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=cwd, text=True, bufsize=1)
@@ -107,9 +135,27 @@ class Blit:
         self.started = ready.get("log", [])  # what it printed as it started (init.lua's lines, warnings)
         self.transcript.append(({"started": True}, ready))
 
+    def _kill_hung(self):
+        if self.proc.poll() is None:
+            self.hung = True
+            self.proc.kill()
+
     def _read(self):
-        line = self.proc.stdout.readline()
+        # (a blit that gives no answer in self.timeout is killed, so that
+        # the read ends: the test fails, saying so, and the suite goes on)
+        watch = threading.Timer(self.timeout, self._kill_hung) if self.timeout > 0 else None
+        if watch:
+            watch.daemon = True
+            watch.start()
+        try:
+            line = self.proc.stdout.readline()
+        finally:
+            if watch:
+                watch.cancel()
         if not line:
+            if self.hung:
+                self.proc.wait()
+                raise Failed("blit gave no answer in %.0f s: killed (BLIT_DRIVE_STEP_TIMEOUT)" % self.timeout)
             code = self.proc.poll()
             report = sanitizer_report(self.proc.pid)
             raise Failed("blit ended (exit %s)" % code + "".join("\n      " + l for l in report))
@@ -121,7 +167,11 @@ class Blit:
         self.proc.stdin.write(json.dumps(obj) + "\n")
         self.proc.stdin.flush()
         start = time.time()
-        answer = self._read()
+        try:
+            answer = self._read()
+        except Failed as e:
+            self.transcript.append((obj, {"error": str(e)}))  # (what it was doing, in the report)
+            raise
         took = time.time() - start
         if took > SLOW_STEP:  # (named, as run.py names a slow test: a wait that went to its limit and still passed)
             print("(slow step in %s: %.0f s: %s)" % (self.test.name, took, json.dumps(obj)[:300]), flush=True)
@@ -221,6 +271,13 @@ class Test:
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
                 "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/editor/trust.hpp; a test of trust takes it away)
+                # (The user's shell, which runs the tasks and builds ($SHELL -lc):
+                # /bin/sh with the PATH it is given, as on GitHub's machines,
+                # whatever this machine's is. A login zsh or a Mac's sh -l puts
+                # path_helper's and the profile's folders, Homebrew's among
+                # them, before the tests' stand-ins, and zsh stops at a pattern
+                # that matches nothing. A test of the user's shell sets its own.)
+                "SHELL": self.write("login-sh", LOGIN_SH, 0o755),
             }
         )
 
@@ -256,7 +313,7 @@ class Test:
         """blit's init.lua for this test's blits (its default turns the language servers and git off)."""
         self.write("init.lua", lua)
 
-    def blit(self, *files, size="1200x700", env=None, cwd=None, args=(), timeout=120):
+    def blit(self, *files, size="1200x700", env=None, cwd=None, args=(), timeout=None):
         """A blit for this test, with these files: ended with the test."""
         e = dict(self.env)
         if env:

@@ -622,7 +622,7 @@ void CxxToolsFeature::link_symbol_find() {
         ui_of(cxxtools_).last_said = items.front();
         core_.choose(symbol + " is defined in (Enter copies the line)", items, [this, lines](int i) {
             if (i < 0 || static_cast<size_t>(i) >= lines.size() || lines[static_cast<size_t>(i)].empty()) return;
-            SDL_SetClipboardText(lines[static_cast<size_t>(i)].c_str());
+            core_.clip_put(lines[static_cast<size_t>(i)]);
             core_.notify("Copied: " + lines[static_cast<size_t>(i)]);
         });
     });

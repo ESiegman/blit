@@ -224,6 +224,7 @@ def unix_dialogs(t, a, asked, path):
     t.check("the system's dialog asked, and the file it gave opened", "a.txt" in (out[-1] if out else ""), True)
     t.check("asked for a file", "--file-selection" in (open(asked).read() if os.path.exists(asked) else ""), True)
     os.makedirs(t.path("nobin"), exist_ok=True)
-    out = t.once("frame;key:cmd+o;messagewait:file dialog;frame;finddump", t.path("p/b.txt"), env={"PATH": t.path("nobin") + os.pathsep + "/usr/bin:/bin", "SDL_FILE_DIALOG_DRIVER": "zenity"})
+    # (a PATH of nothing: /usr/bin has a zenity of its own on a desktop's Linux, as Arch's with GNOME's or Hyprland's tools)
+    out = t.once("frame;key:cmd+o;messagewait:file dialog;frame;finddump", t.path("p/b.txt"), env={"PATH": t.path("nobin"), "SDL_FILE_DIALOG_DRIVER": "zenity"})
     said = [l for l in out if "file dialog" in l]
     t.check("none to be had: blit's own box, and why", (said[-1:] and said[-1].startswith("blit: The system's file dialog could not be shown") and said[-1].endswith(": blit's own instead"), out[-1].startswith("open [") if out else False), (True, True))
