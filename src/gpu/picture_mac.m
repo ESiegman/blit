@@ -640,18 +640,26 @@ int blit_pdf_links(BlitPdf* pdf, int page, BlitPdfLink** out) {
         const Shown sh = shown_of(cgp);
         int n = 0;
         for (PDFAnnotation* a in all) {
-            if (![a.type isEqualToString:@"Link"]) continue;
             BlitPdfLink* l = links + n;
-            l->page = -1;
-            NSURL* url = [a.action isKindOfClass:[PDFActionURL class]] ? ((PDFActionURL*)a.action).URL : a.URL;
-            PDFDestination* dest = [a.action isKindOfClass:[PDFActionGoTo class]] ? ((PDFActionGoTo*)a.action).destination : a.destination;
-            if (url.absoluteString.length) {
-                l->url = strdup(url.absoluteString.UTF8String);
-            } else if (!place_of(pdf, kit, dest, &l->page, &l->y)) {
-                continue;
+            // (A damaged annotation, as PDFKit reads it, can throw when it
+            // is asked what it is: "-[NSNull substringFromIndex:]" from its
+            // type. It is skipped, not the end of blit.)
+            @try {
+                if (![a.type isEqualToString:@"Link"]) continue;
+                l->page = -1;
+                NSURL* url = [a.action isKindOfClass:[PDFActionURL class]] ? ((PDFActionURL*)a.action).URL : a.URL;
+                PDFDestination* dest = [a.action isKindOfClass:[PDFActionGoTo class]] ? ((PDFActionGoTo*)a.action).destination : a.destination;
+                if (url.absoluteString.length) {
+                    l->url = strdup(url.absoluteString.UTF8String);
+                } else if (!place_of(pdf, kit, dest, &l->page, &l->y)) {
+                    continue;
+                }
+                shown_box(&sh, a.bounds, l->box);
+                ++n;
+            } @catch (NSException* e) {
+                free(l->url);
+                memset(l, 0, sizeof *l);
             }
-            shown_box(&sh, a.bounds, l->box);
-            ++n;
         }
         if (!n) {
             free(links);

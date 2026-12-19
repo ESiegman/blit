@@ -3684,7 +3684,7 @@ int fstReaderGetFseekFailed(fstReaderContext *xc)
  */
 int fstReaderGetFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 {
-    if (xc) {
+    if (xc && xc->process_mask) {
         facidx--;
         if (facidx < xc->maxhandle) {
             int process_idx = facidx / 8;
@@ -3698,7 +3698,7 @@ int fstReaderGetFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 
 void fstReaderSetFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 {
-    if (xc) {
+    if (xc && xc->process_mask) {
         facidx--;
         if (facidx < xc->maxhandle) {
             int idx = facidx / 8;
@@ -3711,7 +3711,7 @@ void fstReaderSetFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 
 void fstReaderClrFacProcessMask(fstReaderContext *xc, fstHandle facidx)
 {
-    if (xc) {
+    if (xc && xc->process_mask) {
         facidx--;
         if (facidx < xc->maxhandle) {
             int idx = facidx / 8;
@@ -5259,6 +5259,8 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
     int dumpvars_state = 0;
 
     if (!xc)
+        return (0);
+    if (!xc->process_mask && xc->maxhandle) /* blit: a header's handles with no geometry or hierarchy for them */
         return (0);
 
 #define FST_IN_TRAVERSAL(offs) (((uint64_t)(offs)) < mem_required_for_traversal)

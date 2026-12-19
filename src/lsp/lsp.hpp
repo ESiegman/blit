@@ -340,6 +340,11 @@ public:
     // (window/logMessage, showMessage), in blit's cache, a file each server name.
     static std::string log_path(const std::string& server_name);
     static void set_log_dir(const std::string& dir);  // (blit's cache's lsp folder: set by the app; without it, logs go nowhere)
+    // What a server sends, read as a connection's worker reads it (fuzz/lsp.cpp):
+    // `bytes` framed messages, come `piece` bytes at a time, every request
+    // id from 1 to a few past the kinds of answer waiting for one of each
+    // kind, about a document whose text is `text`. What they make is dropped.
+    static void fuzz_messages(std::string_view text, std::string_view bytes, size_t piece, bool utf16);
 
     // ---- documents: one for each tab
 
