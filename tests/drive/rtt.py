@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 
@@ -163,6 +164,19 @@ def clean(t, lines):
 
 def tail(lines, n):
     return " ~ ".join(lines[-n:]) if lines else ""
+
+
+def listening(port):
+    """Whether something listens on 127.0.0.1:PORT (a bind there is refused)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        s.close()
 
 
 def procs(mark, also=""):
@@ -672,6 +686,10 @@ def test_board_on_another_machine(t):
         far = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "BLIT_AGENT_RUN": t.path("run"), "BLIT_AGENT_IDLE": "4"}
 
         def farrun(*steps, **kw):
+            # (The last run's tool there, and its channels' servers, can
+            # still be going as the next starts, on the same ports: "couldn't
+            # bind rtt to socket ... Address already in use". Waited for.)
+            drive.wait_for(lambda: not any(listening(q) for q in (p, p + 1)), seconds=30)
             e = dict(far)
             e.update(kw.pop("env", {}))
             return s.run("folder:ssh://box%s;remotewait;frame;boarddump;%s" % (s.p, steps[0]), *steps[1:], env=e, **kw)
@@ -689,7 +707,9 @@ def test_board_on_another_machine(t):
         pumps = []
         got = farrun(
             "command:Open the board's RTT;rttwait:RTT 1: defmt: open;rttwait:kept 51;rttwait:kept 60;%s;frame" % TERM,
-            lambda: pumps.append(len(procs(agent, "--connect"))),
+            # (Each pump starts there as its channel opens: counted once all
+            # three are, or at the wait's limit, what there are then.)
+            lambda: pumps.append(len(procs(agent, "--connect")) if drive.wait_for(lambda: len(procs(agent, "--connect")) >= 3, seconds=20) else len(procs(agent, "--connect"))),
             "termdump",
             path=s.path,
         )
