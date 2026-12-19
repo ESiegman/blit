@@ -2182,14 +2182,14 @@ void App::run_script(const char* script) {
             auto ranged = [](const std::string& d) {
                 for (size_t at = d.find('['); at != std::string::npos; at = d.find('[', at + 1)) {
                     const char* p = d.c_str() + at + 1;
-                    char* e = nullptr;
-                    const unsigned long long lo = std::strtoull(p, &e, 10);
-                    if (e == p || std::strncmp(e, " \xE2\x80\xA6 ", 5) != 0) continue;
-                    p = e + 5;
-                    const unsigned long long hi = std::strtoull(p, &e, 10);
-                    if (e == p || std::strncmp(e, "]  ", 3) != 0 || lo >= hi) continue;
+                    char* end = nullptr;
+                    const unsigned long long lo = std::strtoull(p, &end, 10);
+                    if (end == p || std::strncmp(end, " \xE2\x80\xA6 ", 5) != 0) continue;
+                    p = end + 5;
+                    const unsigned long long hi = std::strtoull(p, &end, 10);
+                    if (end == p || std::strncmp(end, "]  ", 3) != 0 || lo >= hi) continue;
                     int bars = 0;
-                    for (p = e + 3; p[0] == '\xE2' && p[1] == '\x96' && static_cast<unsigned char>(p[2]) >= 0x81 && static_cast<unsigned char>(p[2]) <= 0x88; p += 3) ++bars;
+                    for (p = end + 3; p[0] == '\xE2' && p[1] == '\x96' && static_cast<unsigned char>(p[2]) >= 0x81 && static_cast<unsigned char>(p[2]) <= 0x88; p += 3) ++bars;
                     if (bars >= 2) return true;
                 }
                 return false;
