@@ -1858,6 +1858,17 @@ void App::run_script(const char* script) {
             debug().wait(arg);
         } else if (verb == "debugoutwait") {  // debugoutwait:TEXT, what debugdump prints has TEXT in it: the program's output read to there, after its end (10 s at most)
             if (!settle_until([&] { return dbg().debug_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "debugoutwait: no \"%s\"\n", arg.c_str());
+        } else if (verb == "debugstoppedwait") {  // debugstoppedwait:N, until N of the sessions (debugdump's "sessions: ..." before its first ;) say stopped (20 s at most)
+            const size_t want = std::strtoull(arg.c_str(), nullptr, 10);
+            auto stopped = [&] {
+                const std::string d = dbg().debug_dump();
+                if (!d.starts_with("sessions: ")) return size_t{0};
+                const std::string s = d.substr(0, d.find(';'));
+                size_t n = 0;
+                for (size_t at = 0; (at = s.find(" stopped", at)) != std::string::npos; at += 8) ++n;
+                return n;
+            };
+            if (!settle_until([&] { return stopped() >= want; }, 20'000)) std::fprintf(stderr, "debugstoppedwait: %zu stopped\n", stopped());
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)

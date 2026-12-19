@@ -1618,7 +1618,7 @@ def test_fake_each_mpi_rank(t):
         for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
             procs.append(subprocess.Popen([ranker, "60"], env=dict(os.environ, **{var: str(r)})))
         procs.append(subprocess.Popen(["sleep", "60"], env=dict(os.environ, OMPI_COMM_WORLD_RANK="3")))  # (another program: left out)
-        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;wait:2000;debugdump")  # (the others may stop after the one shown)
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;debugstoppedwait:3;debugwait:answers;debugdump")  # (the others may stop after the one shown: all three waited for)
         sessions = got.split(" ;; ")[-1].split(";")[0].removeprefix("sessions: ").replace("*", "").split(", ")
         t.check("a session for each rank (the one shown the last to stop)", sorted(sessions), ["rank 0 stopped", "rank 1 stopped", "rank 2 stopped"])
         pids = sorted(int(json.loads(l.split(" ", 1)[1])["pid"]) for l in logged(t, "attach "))
@@ -1807,8 +1807,9 @@ def test_threads_by_stack_and_locks(t):
     if mac():
         t.skip("glibc's mutexes say their owner; macOS's do not")
     here(t, "deadlock.cpp", "c++", "-g", "-O0", "-pthread", "-o", "deadlock", "deadlock.cpp")
-    got = t.once("debug:program=%s;key:F5;wait:3000;debugdump;key:F6;wait:1000;debugwait:stopped;debugdump;command:Show the threads by stack and their locks;wait:2000;settle;frame;docdump:40;statusdump" % t.path("here/deadlock"),
-                 t.path("here/deadlock.cpp"), size="1600x900")
+    # (Paused once the program says both threads hold their first mutex: each then waits for the other's.)
+    got = t.once("debug:program=%s;key:F5;filewait:%s|;debugdump;key:F6;debugwait:stopped;debugdump;command:Show the threads by stack and their locks;debugwait:answers;settle;frame;docdump:40;statusdump" % (t.path("here/deadlock"), t.path("ready")),
+                 t.path("here/deadlock.cpp"), size="1600x900", env={"DEADLOCK_READY": t.path("ready")})
     j = " / ".join(got)
     t.check("said", "Deadlock: 2 threads wait for mutexes each other holds" in j, True)
     t.check("the page: the deadlock, each lock's holder", "Deadlock:" in j and "held by thread" in j, True)
