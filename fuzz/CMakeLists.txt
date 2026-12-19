@@ -9,7 +9,8 @@
 # (blit's own build is GCC's; these few compile with clang against the
 # same libstdc++). The nightly workflow (.github/workflows/nightly.yml)
 # runs each for a few minutes (fuzz/run.sh: every fuzz_* built here) from
-# the corpus the nights before grew, seeded from the tests' files and from
+# the corpus the nights before grew, seeded from the tests' files, from
+# fuzz/seeds/NAME (inputs made for one) and from
 # fuzz/corpus/NAME (inputs that crashed one once, kept as regression
 # seeds), and keeps what crashes.
 cmake_minimum_required(VERSION 3.28)
@@ -35,7 +36,7 @@ find_package(Threads REQUIRED)
 file(GLOB fst_sources ${top}/third_party/libfst/*.c)
 add_library(fuzz_fst STATIC ${fst_sources})
 target_compile_definitions(fuzz_fst PRIVATE FST_INCLUDE_CONFIG)
-target_include_directories(fuzz_fst PUBLIC ${top}/third_party/libfst)
+target_include_directories(fuzz_fst PRIVATE ${top}/third_party/libfst)
 include(${CMAKE_CURRENT_SOURCE_DIR}/targets.cmake)
 list(TRANSFORM blit_fuzz_common PREPEND ${top}/)
 add_library(fuzz_common STATIC ${blit_fuzz_common})
@@ -44,7 +45,12 @@ add_library(fuzz_common STATIC ${blit_fuzz_common})
 foreach(d base core view syntax lsp archive sign gpu editor app agent)
   target_include_directories(fuzz_common PUBLIC ${top}/src/${d})
 endforeach()
-target_include_directories(fuzz_common PUBLIC ${top}/third_party/libfst)
+# (libfst's, Monocypher's and slh-dsa's after the compiler's own: their
+# files "version" and "VERSION" are not <version> where file names are not
+# told apart by case, as on a Mac)
+foreach(d libfst monocypher slh-dsa)
+  target_compile_options(fuzz_common PUBLIC "SHELL:-idirafter ${top}/third_party/${d}")
+endforeach()
 target_link_libraries(fuzz_common PUBLIC fuzz_fst Threads::Threads ZLIB::ZLIB)
 
 # OpenEXRCore with the zstd and OpenJPH it reads with (as CMakeLists.txt's

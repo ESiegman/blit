@@ -6,7 +6,8 @@
 # (BUILD_DIR: fuzz/CMakeLists.txt's build.) The corpus each grows is kept
 # in OUT_DIR/corpus/NAME (default build-fuzz-out), and an input that
 # crashed one in OUT_DIR/crashes/NAME: run the fuzzer on that file alone
-# to see it again. fuzz/corpus/NAME holds inputs that crashed one once (put
+# to see it again. fuzz/seeds/NAME holds inputs made to seed one (where
+# the tests' own files are not enough). fuzz/corpus/NAME holds inputs that crashed one once (put
 # one there when its bug is fixed): each is tried first, and seeds the
 # corpus. Exit 1 if any crashed.
 set -u
@@ -21,6 +22,10 @@ seed() {  # NAME FILES...: the corpus, seeded once
     for f in "$@"; do
         [ -f "$f" ] && cp "$f" "$out/corpus/$name/seed-$(basename "$f")"
     done
+    # (and fuzz/seeds/NAME: inputs made for it, where the tests have none)
+    for f in "$top"/fuzz/seeds/"$name"/*; do
+        [ -f "$f" ] && cp "$f" "$out/corpus/$name/seed-$(basename "$f")"
+    done
 }
 seed vcd "$top"/tests/wave/*.vcd
 seed wavewire
@@ -32,6 +37,13 @@ seed archive "$top"/tests/*/*.zip
 seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
 seed wire
+seed fwimage "$top"/tests/elf/*.elf
+seed mcuboot
+seed fsimage
+seed kicad "$top"/tests/kicad/*.kicad_sch "$top"/tests/kicad/*.net
+seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.ioc
+seed can
+seed ble
 failed=0
 names=$(cd "$build" && ls fuzz_* 2>/dev/null | sed 's/^fuzz_//')
 [ -n "$names" ] || { echo "no fuzz_* in $build" >&2; exit 1; }

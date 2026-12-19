@@ -162,6 +162,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
+- `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a page
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...

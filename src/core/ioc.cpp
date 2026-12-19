@@ -395,7 +395,7 @@ PackageLayout package_layout(const McuPins& m) {
             int r = -1;
             for (const char c : letters) {
                 const size_t i = kRows.find(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-                if (i == std::string_view::npos) return -1;
+                if (i == std::string_view::npos || r >= 1000) return -1;  // (no package has rows past ZZ, nor 1000)
                 r = (r + 1) * static_cast<int>(kRows.size()) + static_cast<int>(i);
             }
             return r;
@@ -411,7 +411,7 @@ PackageLayout package_layout(const McuPins& m) {
             size_t d = 0;
             while (d < pos.size() && std::isalpha(static_cast<unsigned char>(pos[d]))) ++d;
             const int r = row_of(std::string_view(pos).substr(0, d)), c = std::atoi(pos.c_str() + d) - 1;
-            if (r < 0 || c < 0) continue;
+            if (r < 0 || c < 0 || c >= 1000) continue;
             balls.push_back({i, r, c});
             rows = std::max(rows, r + 1), cols = std::max(cols, c + 1);
         }

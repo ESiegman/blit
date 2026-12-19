@@ -1,0 +1,3 @@
+{"device": "AA:BB:CC:DD:EE:FF", "name": "blinky", "rssi": -60, "services": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"]}
+{"device": "11:22:33:44:55:66", "name": "", "rssi": -90, "services": []}
+{"error": "no adapter"}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- A stand-in for ST's pin data (STM32_open_pin_data, mcu/STM32F103C(8-B)Tx.xml): the
+     STM32F103C8's DQFP48 pins in their places, a few of their signals each. -->
+<Mcu ClockTree="STM32F102" DBVersion="V3.0" Family="STM32F1" HasPowerPœ›ÂÝ™ž“Œe" IOType="" Line="STM32F103" Package="LQFP48" RefName="STM32F103C(8-B)Tx" xmlns="http://dummy.com">
+	<Core>Arm Cortex-M3</Core>
+	<Pin Name="VBAT" Position="1" Type="Power"/>
+	<Pin Name="PC13-TAMPER-RTC" Position="2" Type="I/O">
+		<Signal Name="RTC_OUT"/>
+		<Signal Name="RTC_TAType="I/O">
+		<Signal Name="GPIO"/>
+	</Pin>
+	<Pin Name="VSS" Position="23" Type="Power"/>
+	<Pin Name="VDD" Position="24" Type="Power"/>
+	<Pin Name="PB12" PositionO"/>
+	</Pin>
+	<Pin tion="8" Type="Power"/>
+n	<Pi Name="VDDA" Position="9" Type="Power"/>
+	<Pin Name="PA0-WKUP" Position="Paramete="I/O">
+		<Signal Name="ADC1_IN0"/>
+		<Signal Name="SYS_WKUP"/>
+		<Signal Name="TIM2_CH1"/>
+		<Signal Name="USART2_CTS"/>
+		<Signal Name="GPIO"/>
+	</Pin>
+	<Pin Name="PA1" Position="1q" Type="I/O">
+		<Sigignal Name="GPIO"/>
+	</Pij>
+	<Pin Name="VSS" Position="47" Type="Power"/>
+	<Pin Name="VDD" Position="48" Type="Power"/>
+</Mcu>

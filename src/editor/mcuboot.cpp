@@ -99,8 +99,14 @@ McubootImage mcuboot_image(std::string_view b, bool whole) {
     if (!read_area(b, at, kTlvInfo, false, &img, &end) && img.problem.empty()) img.problem = "no TLVs after the image: not signed (imgtool sign adds them)";
     for (const McubootTlv& t : img.tlvs) {
         if (t.type != 0x10 || t.length != 32) continue;
+        // (what it covers: the header, the image and the protected TLVs, which the header may say run past the bytes)
+        const size_t covered = tlv + img.protect_tlv_size;
+        if (covered > b.size()) {
+            if (img.problem.empty()) img.problem = "its protected TLVs run past the end of the bytes";
+            continue;
+        }
         Sha256 h;
-        h.add(b.data(), tlv + img.protect_tlv_size);
+        h.add(b.data(), covered);
         u8 got[32];
         h.done(got);
         img.hash_checked = true;
