@@ -44,6 +44,11 @@ seed kicad "$top"/tests/kicad/*.kicad_sch "$top"/tests/kicad/*.net
 seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.ioc
 seed can
 seed ble
+seed texture "$top"/tests/images/*.png
+seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png
+seed pdf "$top"/tests/images/*.pdf
+seed fst "$top"/tests/wave/*.fst
+seed lsp
 failed=0
 names=$(cd "$build" && ls fuzz_* 2>/dev/null | sed 's/^fuzz_//')
 [ -n "$names" ] || { echo "no fuzz_* in $build" >&2; exit 1; }

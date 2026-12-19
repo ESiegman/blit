@@ -893,7 +893,24 @@ int trash_into(const std::string& base, const std::string& path, const std::stri
 // with a note of where it came from. What is on another file system than
 // home's (/tmp, /scratch, a second disk) goes into that one's own trash,
 // .Trash-UID at its top, as the desktop's file managers do.
-bool trash(const std::string& path, std::string* err) {
+bool trash(const std::string& named, std::string* err) {
+    // What is moved: the last name as it is (a link itself, not what it
+    // names) in the folder it is really in, so that the note says where it
+    // came from whatever links and ".." led there. A name of "." or ".."
+    // (or none: "dir/") names no one thing to move.
+    const size_t cut = named.find_last_of('/');
+    const std::string leaf = cut == std::string::npos ? named : named.substr(cut + 1);
+    if (leaf.empty() || leaf == "." || leaf == "..") {
+        *err = std::format("cannot move {} to the trash: it names no file or folder of its own", named);
+        return false;
+    }
+    char real[PATH_MAX];
+    const std::string folder = cut == std::string::npos ? "." : cut == 0 ? "/" : named.substr(0, cut);
+    if (!::realpath(folder.c_str(), real)) {
+        *err = std::format("cannot move {} to the trash: {}", named, std::strerror(errno));
+        return false;
+    }
+    const std::string path = (std::strcmp(real, "/") == 0 ? std::string() : std::string(real)) + "/" + leaf;
     const char* data = std::getenv("XDG_DATA_HOME");
     const std::string base = (data && *data ? std::string(data) : home() + "/.local/share") + "/Trash";
     make_dirs(base, true, err);
@@ -2190,11 +2207,27 @@ void watch_tell(Client& cl) {
     }
 }
 
+#if defined(BLIT_AGENT_FUZZ)
+// (fuzz/agent.cpp's) The requests that name no file and start no program or
+// thread, which alone the fuzzer has handled: the rest would do what they
+// ask, on the machine it runs on.
+bool fuzz_safe(uint8_t op) {
+    switch (op) {
+        case kHello: case kProxyEnv: case kPing: case kCancel: case kEdited: case kAnswer: case kStdin: case kKill: case kResize:
+        case kFlow: case kBusy: case kResume: return true;
+        default: return false;
+    }
+}
+#endif
+
 void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::string_view body) {
+#if defined(BLIT_AGENT_FUZZ)
+    if (!fuzz_safe(op)) return;
+#endif
     Reader r(body.data(), body.size());
     Writer w;
     if (op == kProxyEnv) {
-        cl->env.resize(r.u32());
+        cl->env.resize(r.count(4));
         for (std::string& e : cl->env) e = r.str();
         return;
     }
@@ -2510,7 +2543,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             o.gitignore = r.u8() != 0;
             o.hidden = r.u8() != 0;
             o.max_files = r.u32();
-            o.ignore.resize(r.u32());
+            o.ignore.resize(r.count(4));
             for (std::string& rule : o.ignore) rule = r.str();
             return on_its_own([cl, id, root = std::move(root), o = std::move(o), stop = search_ask(*cl, id)] {
                 search_priority();
@@ -2535,7 +2568,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         }
         case kGrep: {
             const uint32_t number = r.u32();
-            std::vector<uint32_t> only(r.u32());
+            std::vector<uint32_t> only(r.count(4));
             for (uint32_t& f : only) f = r.u32();
             const std::string typed = r.str();
             const uint64_t most_bytes = r.u64();
@@ -2597,9 +2630,9 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         case kSpawn: {
             const uint32_t proc = r.u32();
             const std::string cwd = r.str();
-            std::vector<std::string> argv(r.u32());
+            std::vector<std::string> argv(r.count(4));
             for (std::string& a : argv) a = r.str();
-            std::vector<std::string> env(r.u32());
+            std::vector<std::string> env(r.count(4));
             for (std::string& e : env) e = r.str();
             const uint8_t flags = r.n > 0 ? r.u8() : 0;  // (none from a blit before them)
             std::string done = r.n > 0 ? r.str() : std::string();
@@ -2618,9 +2651,9 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const uint32_t proc = r.u32();
             const std::string cwd = r.str();
             const uint32_t rows = r.u32(), cols = r.u32();
-            std::vector<std::string> argv(r.u32());
+            std::vector<std::string> argv(r.count(4));
             for (std::string& a : argv) a = r.str();
-            std::vector<std::string> env(r.u32());
+            std::vector<std::string> env(r.count(4));
             for (std::string& e : env) e = r.str();
             const uint8_t flags = r.n > 0 ? r.u8() : 0;
             // (EDITOR: this agent, asking the session's blit to open the files; where blit has not set one.)
@@ -2717,6 +2750,27 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             return reply(*cl, id, w);
         }
     }
+}
+
+// Each whole frame a blit has sent, handled; what is left kept for more. A
+// length no frame has ends the connection: nothing after it can be read.
+void take_frames(const std::shared_ptr<Client>& cl) {
+    size_t at = 0;
+    while (cl->got.size() - at >= 4) {
+        const uint32_t size = Reader(cl->got.data() + at, 4).u32();
+        if (size < 5 || size > kFrameMost) {
+            close_client(*cl);
+            at = cl->got.size();
+            break;
+        }
+        if (cl->got.size() - at - 4 < size) break;
+        Reader f(cl->got.data() + at + 4, size);
+        const uint8_t op = f.u8();
+        const uint32_t id = f.u32();
+        handle(cl, op, id, std::string_view(cl->got).substr(at + 9, size - 5));
+        at += 4 + size;
+    }
+    cl->got.erase(0, at);
 }
 
 // ---------------------------------------------------------------- the loop
@@ -2921,17 +2975,7 @@ void run(std::shared_ptr<Client> first) {
                 if (got == 0 || (errno != EAGAIN && errno != EINTR)) close_client(*cl);
                 break;
             }
-            size_t at = 0;  // each whole frame there is
-            while (cl->got.size() - at >= 4) {
-                const uint32_t size = Reader(cl->got.data() + at, 4).u32();
-                if (size < 5 || cl->got.size() - at - 4 < size) break;
-                Reader f(cl->got.data() + at + 4, size);
-                const uint8_t op = f.u8();
-                const uint32_t id = f.u32();
-                handle(cl, op, id, std::string_view(cl->got).substr(at + 9, size - 5));
-                at += 4 + size;
-            }
-            cl->got.erase(0, at);
+            take_frames(cl);
         }
         // What the programs wrote, and what they are to be given.
         for (size_t i = 0; i < watched.size(); ++i)
@@ -3188,6 +3232,23 @@ int attach(const char* self) {
 
 }  // namespace
 
+#if defined(BLIT_AGENT_FUZZ)
+// fuzz/agent.cpp's: `bytes` as a blit's frames, taken as the main loop
+// takes them, for a connection whose replies go nowhere (/dev/null); the
+// sessions it made forgotten after.
+void blit_agent_fuzz(std::string_view bytes) {
+    static const int null = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
+    auto cl = std::make_shared<Client>();
+    cl->out = null;
+    cl->got.assign(bytes);
+    take_frames(cl);
+    if (cl->session) detach(*cl->session);
+    cl->session.reset();
+    sessions.clear();
+}
+#endif
+
+#if !defined(BLIT_AGENT_FUZZ)
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     std::atexit(wave_files_gone);  // (lanes written for blit and not fetched)
@@ -3213,3 +3274,4 @@ int main(int argc, char** argv) {
     if (mode == "--serve" && argc > 2) return serve(argv[2]);
     return serve_here();
 }
+#endif

@@ -484,6 +484,13 @@ struct Fst {
             note("a variable with no handle: " + v.name);
             return;
         }
+        // (A handle past the file's last, or one whose tables would take
+        // more than reading the file may: a damaged file's, which would
+        // have made room for 4 billion of them.)
+        if (f.handle > fstReaderGetMaxHandle(ctx) || u64{f.handle} * 8 > most()) {
+            note("a variable whose handle is past the file's last, left out: " + v.name);
+            return;
+        }
         if (f.handle > lane_of.size()) {
             lane_of.resize(f.handle, ~0u);
             length_of.resize(f.handle, 0);

@@ -59,6 +59,7 @@
 #include "font.hpp"
 #include "git.hpp"
 #include "profile.hpp"
+#include "protocol.hpp"
 #include "remote.hpp"
 #include "term.hpp"
 #include "grammars.hpp"
@@ -5655,6 +5656,15 @@ void remote_test() {
     check(r->trash(work + "/src/deep/d.txt", &err) && r->stat(work + "/src/deep/d.txt", &st) && st.kind == 0 &&
               r->stat(home + "/.local/share/Trash/files/d.txt", &st) && st.kind == 1,
           "remote: into the trash");
+    check(!r->trash(work + "/src/..", &err) && err.find("names no file") != std::string::npos && r->stat(work + "/src", &st) && st.kind == 2,
+          ("remote: a name of .. not moved to the trash (" + err + ")").c_str());
+    {  // (a count off the wire: no more than its frame could hold)
+        blit_wire::Writer three, huge;
+        three.u32(3).str(std::string("a")).str(std::string("b")).str(std::string("c"));
+        huge.u32(0xFFFFFFFFu).str(std::string("a"));
+        blit_wire::Reader a(three.b.data(), three.b.size()), b(huge.b.data(), huge.b.size());
+        check(a.count(4) == 3 && a.ok && b.count(4) == 0 && !b.ok, "remote: a count off the wire is bounded by its frame");
+    }
     check(!r->which("sh").empty() && r->which("blit-no-such-program").empty() && r->realpath(work + "/src/../a.txt") == work + "/a.txt", "remote: which, realpath");
     // A program: input in, output and its exit status out.
     RemoteProc p;
@@ -8354,6 +8364,22 @@ void git_test(int seeds) {
             std::string names;
             for (const ArchiveEntry& e : c.entries) names += e.path + " ";
             check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
+            // Taken out into a folder where one of its folders is already a
+            // link (to somewhere else): nothing written through it.
+            char into_t[] = "/tmp/blit-unpack-XXXXXX", away_t[] = "/tmp/blit-away-XXXXXX";
+            if (mkdtemp(into_t) && mkdtemp(away_t)) {
+                const std::string into = into_t, away = away_t;
+                check(::symlink(away.c_str(), (into + "/in").c_str()) == 0, "archives: a link in the folder taken out to");
+                Archive d;
+                u32 n = 0;
+                check(archive_read(tar(files), "a.tar", &d, &why), "archives: the tar to take out");
+                const bool out = archive_extract(d, "", into, &n, &why);
+                struct stat st;
+                check(!out && why.find("through a link") != std::string::npos && ::stat((away + "/deep.txt").c_str(), &st) != 0,
+                      ("archives: nothing taken out through a link: " + why).c_str());
+                ::unlink((into + "/in").c_str()), ::unlink((into + "/top.txt").c_str());
+                ::rmdir(into.c_str()), ::rmdir(away.c_str());
+            }
         }
         {
             const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");

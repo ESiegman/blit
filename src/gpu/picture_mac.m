@@ -640,6 +640,11 @@ int blit_pdf_links(BlitPdf* pdf, int page, BlitPdfLink** out) {
         const Shown sh = shown_of(cgp);
         int n = 0;
         for (PDFAnnotation* a in all) {
+            // (A damaged annotation's subtype can be something other than a
+            // name, which PDFKit's own `type` then throws on: "-[NSNull
+            // substringFromIndex:]". Looked at first, and such a one
+            // skipped: blit, linked by GCC, cannot catch what PDFKit throws.)
+            if (![[a valueForAnnotationKey:PDFAnnotationKeySubtype] isKindOfClass:[NSString class]]) continue;
             if (![a.type isEqualToString:@"Link"]) continue;
             BlitPdfLink* l = links + n;
             l->page = -1;

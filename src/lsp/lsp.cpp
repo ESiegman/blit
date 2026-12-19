@@ -2753,6 +2753,26 @@ void Lsp::Conn::run(std::shared_ptr<Conn> self) {
     w.main();
 }
 
+void Lsp::fuzz_messages(std::string_view text, std::string_view bytes, size_t piece, bool utf16) {
+    Conn conn;
+    conn.inbox = std::make_shared<Inbox>();
+    conn.server.name = "fuzz";
+    Conn::Worker w(conn);
+    w.log_file = "/dev/null";
+    w.utf16 = utf16;
+    w.item_resolve = w.lens_resolve = w.link_resolve = true;
+    const auto against = std::make_shared<const std::string>(text);
+    constexpr u32 kKinds = kInInspExpand;
+    piece = std::max<size_t>(piece, 1);
+    for (size_t at = 0; at < bytes.size(); at += piece) {
+        for (u32 id = 2; id < 2 + kKinds; ++id)  // (each answered one asked again: an answer to each kind can come)
+            if (!w.waiting.contains(id)) w.waiting[id] = {static_cast<u8>(1 + (id - 2) % kKinds), "file:///a.c", against};
+        w.inbuf.append(bytes.substr(at, piece));
+        w.drain_input();
+        w.outbuf.clear();
+    }
+}
+
 #endif  // !_WIN32
 
 // ---------------------------------------------------------------- main thread: messages

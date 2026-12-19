@@ -9,6 +9,7 @@
 #include <set>
 
 #include "fsio.hpp"
+#include <sys/stat.h>
 
 namespace blit {
 
@@ -354,6 +355,19 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
     return out;
 }
 
+// Whether a part of `rel` under `dir` that is already there is a link (on
+// this machine): what is written through one could land outside the folder
+// ("lib" a link to ~, then "lib/.bashrc"), so nothing is. (Another
+// machine's folder, "ssh://host/...", is not looked at from here.)
+static bool through_link(const std::string& dir, std::string_view rel) {
+    for (size_t at = rel.find('/'); ; at = rel.find('/', at + 1)) {
+        struct stat st;
+        const std::string part = dir + "/" + std::string(rel.substr(0, at));
+        if (::lstat(part.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) return true;
+        if (at == std::string_view::npos) return false;
+    }
+}
+
 bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why) {
     std::string err;
     if (!fs_mkdirs(dir, &err)) return *why = err, false;
@@ -364,6 +378,7 @@ bool archive_extract(const Archive& a, std::string_view under, const std::string
     if (total > kMostExtracted) return *why = "it would unpack to more than " + std::to_string(kMostExtracted >> 30) + " GB", false;
     for (const auto& [e, rel] : archive_part(a, under)) {
         const std::string to = dir + "/" + rel;
+        if (through_link(dir, rel)) return *why = to + " is through a link, which could lead out of " + dir + ": nothing written there", false;
         if (e->dir) {
             if (!fs_mkdirs(to, &err)) return *why = err, false;
             continue;

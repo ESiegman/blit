@@ -177,6 +177,9 @@ enum : uint8_t { kFirst = 1, kLast = 2 };
 // large answer, not all of it). And the most one kReadAt reads.
 constexpr size_t kPartMost = 1u << 20;
 constexpr uint64_t kReadAtMost = 16u << 20;
+// The most any frame is, either way (its length, not counting itself): one
+// that says more is not one, and ends the connection.
+constexpr uint32_t kFrameMost = 1u << 30;
 // The most of an answer kQuery sends (the rows past it left out, and said).
 constexpr size_t kQueryMost = 256u << 20;
 
@@ -257,6 +260,15 @@ struct Reader {
         return v;
     }
     int64_t i64() { return static_cast<int64_t>(u64()); }
+    // A count of what follows, each at least `each` bytes on the wire (4 for
+    // a string, a number's own size): 0, and ok false, if more than what is
+    // left could hold, so that no count makes room for more than its frame
+    // carries (a vector of 4 billion strings, from one damaged frame).
+    uint32_t count(size_t each) {
+        const uint32_t k = u32();
+        if (!ok || (each && k > n / each)) return ok = false, 0;
+        return k;
+    }
     std::string str() {
         const uint32_t k = u32();
         if (!take(k)) return {};

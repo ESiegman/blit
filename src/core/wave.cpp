@@ -144,13 +144,16 @@ std::string Wave::time_text(u64 t) const {
     long double v = static_cast<long double>(t) * unit_mult;
     i32 e = unit_exp;
     while (e > 0) v *= 10, --e;
+    while (e < -15) v /= 10, ++e;  // (a dump's own unit below fs: an FST can say any)
     while (e > -15 && e % 3 != 0) v *= 10, --e;
     i32 u = (e + 15) / 3;
     while (u < 5 && v >= 1000) v /= 1000, ++u;
+    // (Seconds past 10^15 written as a power of ten: an FST's unit can be
+    // 10^127 s, whose number would not fit.)
     char buf[48];
-    const int n = std::snprintf(buf, sizeof buf, "%.3Lf", v);
-    std::string s(buf, static_cast<size_t>(std::max(n, 0)));
-    if (s.find('.') != std::string::npos) {
+    const int n = std::snprintf(buf, sizeof buf, v < 1e15L ? "%.3Lf" : "%.6Lg", v);
+    std::string s(buf, static_cast<size_t>(std::clamp(n, 0, static_cast<int>(sizeof buf) - 1)));
+    if (v < 1e15L && s.find('.') != std::string::npos) {
         while (s.back() == '0') s.pop_back();
         if (s.back() == '.') s.pop_back();
     }
