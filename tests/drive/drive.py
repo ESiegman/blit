@@ -288,6 +288,13 @@ class Test:
                 "SHELL": self.write("login-sh", LOGIN_SH, 0o755),
             }
         )
+        # (A GPU of its own where the machine has one too: a desktop's small
+        # built-in one (a Ryzen's two-unit 610M) is busy all the time with
+        # the suites' blits at once, and a program blit starts waits, as it
+        # starts, for the GPU to finish what blit gave it (amdgpu's flush of
+        # the device's file): a task's printf took a minute. Not where this
+        # run names one.)
+        self.env.setdefault("BLIT_GPU_PREFER", "discrete")
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)

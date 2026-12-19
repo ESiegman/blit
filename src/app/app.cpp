@@ -489,7 +489,9 @@ bool App::init(std::string* err) {
     }
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
-    blit_gpu_prefer(cfg_.window_gpu.c_str());  // (window.gpu: the GPU built in, or one of its own)
+    // (window.gpu: the GPU built in, or one of its own; BLIT_GPU_PREFER over it, for a run of its own: the tests')
+    const char* prefer = std::getenv("BLIT_GPU_PREFER");
+    blit_gpu_prefer(prefer && *prefer ? prefer : cfg_.window_gpu.c_str());
     if (!gpu_->init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     // blit's own environment is set (setenv: the login shell's, the plots'
     // and MATLAB's helpers', above, and the Vulkan driver chosen by the
