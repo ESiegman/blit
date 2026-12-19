@@ -156,9 +156,9 @@ def test_user_code_blocks_and_preview(t):
     main = p + "/Core/Src/main.c"
     t.check("the blocks' lines", last(t, p, "open:%s;embdump:blocks" % main), "emb: 4-5 8-7 ")
     said = "blit: main.c is CubeMX's: what is outside its USER CODE BEGIN and END lines goes when it generates the code again (\"Preview CubeMX's generation\" shows what would change)"
-    got = run(t, p, "open:%s;wait:30;vim:4Gix<Esc>;wait:30;frame" % main)
+    got = run(t, p, "open:%s;settle;vim:4Gix<Esc>;settle;frame" % main)
     t.check("an edit inside a block: nothing said", [l for l in got if "CubeMX's" in l], [])
-    got = run(t, p, "open:%s;wait:30;vim:4Gix<Esc>;wait:30;vim:2Gix<Esc>;wait:30;frame;vim:9Gix<Esc>;wait:30;frame" % main)
+    got = run(t, p, "open:%s;settle;vim:4Gix<Esc>;settle;vim:2Gix<Esc>;settle;frame;vim:9Gix<Esc>;settle;frame" % main)
     t.check("an edit outside the blocks warned of, once", [l for l in got if "CubeMX's" in l], [said])
     t.write("bin/cubemx", FAKE_GENERATE, 0o755)
     t.env["BLIT_CUBEMX"] = t.path("bin/cubemx")
