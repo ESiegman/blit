@@ -6,7 +6,8 @@
 # and other undefined behaviour (each stops the program), an index past a
 # vector's end. Slower, with larger stack frames: for the tests, not the
 # benchmarks. The C++ only: the Objective-C side and the allocation
-# sampler (a library of its own, put into other programs) are as they are.
+# sampler (a library of its own, put into other programs) are as they are,
+# but for the sampler's stress test, which is built with it (CMakeLists.txt).
 if(BLIT_DEV AND BLIT_SANITIZE)
   set(blit_sanitize -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS -D_GLIBCXX_SANITIZE_VECTOR)
   if(NOT BLIT_OPTIMIZE_DEBUG)

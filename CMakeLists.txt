@@ -468,6 +468,24 @@ if(BLIT_DEV)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
+  # The inputs that crashed a fuzz target once, each replayed (fuzz/replay.cmake).
+  include(fuzz/replay.cmake)
+  # The allocation sampler under load, built in (tests/alloc_stress.c): in a
+  # sanitizer's build checked by it as it runs, as the rest are.
+  if(NOT WIN32)
+    add_executable(blit_alloc_stress_test tests/alloc_stress.c src/alloc/blit_alloc.c)
+    target_compile_definitions(blit_alloc_stress_test PRIVATE BLIT_ALLOC_NO_INTERPOSE)
+    target_compile_options(blit_alloc_stress_test PRIVATE -fno-omit-frame-pointer)
+    target_link_libraries(blit_alloc_stress_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
+    if(BLIT_SANITIZE)
+      target_compile_options(blit_alloc_stress_test PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+      target_link_options(blit_alloc_stress_test PRIVATE -fsanitize=address,undefined)
+    elseif(BLIT_TSAN)
+      target_compile_options(blit_alloc_stress_test PRIVATE -fsanitize=thread -O1)
+      target_link_options(blit_alloc_stress_test PRIVATE -fsanitize=thread)
+    endif()
+    add_test(NAME allocstress COMMAND blit_alloc_stress_test)
+  endif()
   # A suite of tests/drive/ (Python, driving blit --drive), labelled
   # "drive" (ctest -LE drive: the tests that are programs of their own): run by
   # tests/drive/run.py, 77 when it could not run here. With PARTS N, a long
