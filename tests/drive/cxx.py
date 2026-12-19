@@ -264,7 +264,10 @@ def test_fuzz_a_target(t):
     # can take past buildwait's minute, and the crash file comes after it.)
     # (Added to what the nightly's sanitized run sets, not in place of it.)
     quick = {"ASAN_OPTIONS": ":".join(o for o in (t.env.get("ASAN_OPTIONS", ""), "symbolize=0") if o), "DEBUGINFOD_URLS": ""}
-    got = t.once("workdir:%s;frame;command:Fuzz a target…;wait:2000;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait;wait:300;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
+    # (text:60, the run's seconds: it ends at its crash, which a loaded
+    # machine takes longer to come to, or at 60 s, which is buildwait's own
+    # limit: waited for past that.)
+    got = t.once("workdir:%s;frame;command:Fuzz a target…;wait:2000;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait:150000;wait:300;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
     j = " / ".join(got)
     t.check("the target found in the build, libFuzzer's", "build/parse_fuzz  (libFuzzer)" in j, True)
     crashes = os.listdir(t.path("p/fuzz/crashes/parse_fuzz")) if os.path.isdir(t.path("p/fuzz/crashes/parse_fuzz")) else []
