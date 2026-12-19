@@ -874,7 +874,7 @@ def test_the_html_reader(t):
         port = server.server_address[1]
         t.write("hosts.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.hosts = { "127.0.0.1" }\n')
         t.write("proj/links.txt", "see http://127.0.0.1:%d/sphinx.html and https://example.com/x\n" % port)
-        out = [l for l in t.once("workdir:%s;frame;vim:fh;vim:gx;settle;wait:500;settle;frame;tabsdump" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")}) if not l.startswith("blit: ")]
+        out = [l for l in t.once("workdir:%s;frame;vim:fh;vim:gx;settle;frame;tabsdump" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")}) if not l.startswith("blit: ")]
         t.check("gx on a documentation host's page: fetched into the Docs tab", out[-1] if out else "", "Docs: json — JSON encoder and decoder — Python 3.15 documentation")
         out = t.once("workdir:%s;frame;vim:$;vim:gx;settle;frame" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")})
         t.check("another site's: the browser's", [l for l in out if l.startswith("blit: opens")][-1:], ["blit: opens https://example.com/x"])
@@ -893,7 +893,7 @@ def test_the_html_reader(t):
         try:
             t.write("sphinx.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.sphinx = { "mypkg=http://127.0.0.1:%d/" }\n' % site.server_address[1])
             t.write("proj/use.py", "import mypkg\nmypkg.thing()\n")
-            out = [l for l in t.once("workdir:%s;frame;vim:2G;vim:K;settle;wait:500;settle;frame;tabsdump;vim:ggVG;frame;seldump" % P, P + "/use.py", size="1400x900", env={"BLIT_INIT": t.path("sphinx.lua")}) if not l.startswith("blit: ")]
+            out = [l for l in t.once("workdir:%s;frame;vim:2G;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump" % P, P + "/use.py", size="1400x900", env={"BLIT_INIT": t.path("sphinx.lua")}) if not l.startswith("blit: ")]
             t.check("K on a name its package's inventory has: its page", out[-2:], ["Docs: mypkg API", "[mypkg.thing() /  / Does the thing.]"])
         finally:
             site.shutdown()
@@ -922,7 +922,7 @@ def test_devdocs(t):
         t.write("dd.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.devdocs = "http://127.0.0.1:%d"\n' % server.server_address[1])
         env = {"BLIT_INIT": t.path("dd.lua"), "PATH": "/usr/bin:/bin"}
         t.write("proj/v.cpp", "std::vector<int> v;\n")
-        out = t.once("workdir:%s;frame;command:Download a DevDocs set…;settle;wait:300;settle;frame;finddump;key:Return;settle;wait:500;settle;frame" % P, P + "/v.cpp", size="1400x900", env=env)
+        out = t.once("workdir:%s;frame;command:Download a DevDocs set…;settle;frame;finddump;key:Return;settle;frame" % P, P + "/v.cpp", size="1400x900", env=env)
         t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 2 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
     finally:
         server.shutdown()
@@ -1112,11 +1112,13 @@ def test_watched_files(t):
     t.write("w/.root", "")
     t.write("w/a.cpp", "int main() {}\n")
     W = t.path("w")
-    sh = lambda c: "lua:os.execute('%s');watchwait;wait:600" % c
-    t.once(";".join(["workdir:%s" % W, "lspwait", "frame", "wait:800",
-                     sh("echo x > %s/conf.toml" % W), sh("echo yy >> %s/conf.toml" % W), sh("echo x > %s/other.txt" % W),
-                     sh("mkdir %s/sub && echo k > %s/sub/keep.me && echo a > %s/sub/a.watched" % (W, W, W)),
-                     sh("echo b >> %s/sub/keep.me" % W), sh("rm -rf %s/sub" % W)]), W + "/a.cpp")
+    # (Each change waited for in the server's log; one it should not hear
+    # of is seen not to be by the next one's line coming first.)
+    sh = lambda c, heard=None: "lua:os.execute('%s');watchwait" % c + (";filewait:%s|%s" % (log, heard) if heard else "")
+    t.once(";".join(["workdir:%s" % W, "lspwait", "frame", "filewait:%s.registered|" % log,
+                     sh("echo x > %s/conf.toml" % W, "1 conf.toml"), sh("echo yy >> %s/conf.toml" % W, "2 conf.toml"), sh("echo x > %s/other.txt" % W),
+                     sh("mkdir %s/sub && echo k > %s/sub/keep.me && echo a > %s/sub/a.watched" % (W, W, W), "1 sub/keep.me"),
+                     sh("echo b >> %s/sub/keep.me" % W), sh("rm -rf %s/sub" % W, "3 sub/keep.me"), "filewait:%s|3 sub/a.watched" % log]), W + "/a.cpp")
     heard = open(log).read().split("\n") if os.path.exists(log) else []
     t.check("made, changed, a folder's files made (keep.me: as it is made or taken away only), taken away with it", " | ".join(l for l in heard if l),
             "1 conf.toml | 2 conf.toml | 1 sub/a.watched | 1 sub/keep.me | 3 sub/a.watched | 3 sub/keep.me")
@@ -1304,7 +1306,7 @@ def test_a_database_made(t):
     t.write("cdb/a.cpp", "int main() {}\n")
     db = '[{"directory": "%s", "file": "a.cpp", "command": "c++ -c a.cpp"}]' % W
     t.write("cdb.json", db)
-    out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');wait:1500;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
+    out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');watchwait;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
     dumps = [l for l in out if not l.startswith("blit: ")]
     t.check("said, then taken away once there is one", [("No compile_commands.json for a.cpp" in d) for d in dumps[-2:]], [True, False])
     # (A compile_flags.txt, or a .clangd naming its database, as blit's own
@@ -1327,7 +1329,7 @@ def test_a_database_made(t):
     t.write("made/src/main.cpp", "int main() {}\n")
     t.write("made/build/debug/CMakeCache.txt", "")
     t.write("made.json", '[{"directory": "%s", "file": "src/main.cpp", "command": "c++ -std=c++23 -c src/main.cpp"}]' % P)
-    out = t.once("workdir:%s;lspwait;frame;settle;lua:os.rename('%s', '%s/build/debug/compile_commands.json');wait:1500;frame;messagewait:Language servers started again" % (P, t.path("made.json"), P), P + "/src/main.cpp", size="1400x800")
+    out = t.once("workdir:%s;lspwait;frame;settle;lua:os.rename('%s', '%s/build/debug/compile_commands.json');watchwait;frame;messagewait:Language servers started again" % (P, t.path("made.json"), P), P + "/src/main.cpp", size="1400x800")
     t.check("a database written in build/debug once the folder is open: clangd started again", any(l.startswith("messagewait:") for l in out), False)
 
 

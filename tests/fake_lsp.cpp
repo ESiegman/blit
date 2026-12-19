@@ -68,7 +68,8 @@
 //               (client/registerCapability): *.toml and *.watched under its
 //               folder, and keep.me anywhere only as it is made or taken
 //               away; add a line to FILE for each one heard of: its type
-//               (1 made, 2 changed, 3 taken away) and its path under the folder
+//               (1 made, 2 changed, 3 taken away) and its path under the folder;
+//               FILE.registered made once blit has answered the registration
 //
 // It keeps every document it is sent. What it does with one:
 //   diagnostics  (NOTNEEDED: a hint tagged Unnecessary, with its rule's page;
@@ -1651,6 +1652,9 @@ int main(int argc, char** argv) {
             std::string m = R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":)";
             json::quote(m, "fake: chose " + std::string(v["result"].is_object() ? v["result"]["title"].str() : "nothing"));
             send(m + "}}");
+            continue;
+        } else if (method.empty() && id.integer() == 9002 && !watch_log.empty()) {  // (the registration answered: FILE.registered made, for the test to wait for)
+            if (FILE* f = std::fopen((watch_log + ".registered").c_str(), "w")) std::fclose(f);
             continue;
         } else if (method == "initialized" && !watch_log.empty()) {
             std::string base;
