@@ -42,6 +42,10 @@ struct FontFile {
 // colour one: its glyphs are pictures, not outlines; none where there is no
 // fontconfig). Either may be asked from any thread.
 const std::vector<FontFile>& font_fallbacks();
+// fontconfig's sans-serif font, its file ("" with no fontconfig, or where
+// it is one face of a collection): the UI's, where none of the faces it
+// looks for first is installed (uipaint.cpp).
+std::string system_sans_font();
 std::vector<FontFile> font_fallbacks_for(u32 cp);
 
 struct FontSpec {

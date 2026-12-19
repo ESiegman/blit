@@ -294,6 +294,7 @@ void App::cdb_check(const std::string& path) {
     // (A file opened alone: its project is the folder above it that has a
     // database, as clangd looks for one, else its repository's.)
     std::string root = panel_root() ? *panel_root() : std::string();
+    const std::string project = root;  // (none: the file opened alone, its flags looked for up to /)
     if (root.empty()) {
         std::string repo;
         int up = 0;
@@ -308,7 +309,7 @@ void App::cdb_check(const std::string& path) {
         if (root.empty()) root = repo.empty() ? parent_of(path) : repo;
     }
     std::shared_ptr<CdbUi> keep = cdb_;
-    cdb_->threads.emplace_back([keep, path, root](std::stop_token) {
+    cdb_->threads.emplace_back([keep, path, root, project](std::stop_token) {
         std::string db;
         const int known = compile_command_known(path, root, &db);
         if (known == 1) return;
@@ -319,7 +320,7 @@ void App::cdb_check(const std::string& path) {
             if (fs_kind(dir + "/compile_flags.txt") == 1) return;
             std::string conf, why;
             if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return;
-            if (dir == root || parent_of(dir) == dir) break;  // (up to the project's folder; a file outside it, up to /)
+            if (dir == project || parent_of(dir) == dir) break;  // (up to the project's folder; a file outside it, or alone, up to /)
         }
         const std::string name = path.substr(path.rfind('/') + 1);
         std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"

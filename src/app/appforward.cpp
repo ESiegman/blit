@@ -62,6 +62,10 @@ struct ForwardFeature::ForwardUi {
     bool looked = false;               // (main thread) the first look taken in: what was listening then is not offered
     std::vector<u16> known;            // (main thread) the ports seen there so far
     std::vector<std::pair<std::string, u16>> printed;  // (main thread) the ports a terminal there printed that were offered: machine, port
+    ~ForwardUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
+        for (std::jthread* t : {&lister, &watcher})
+            if (t->joinable() && t->get_id() == std::this_thread::get_id()) t->detach();
+    }
 };
 
 namespace {

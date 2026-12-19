@@ -96,6 +96,10 @@ struct HdlFeature::HdlUi {
     bool far_busy = false;  // (main thread) a worker reading it
     std::vector<std::function<void()>> far_then;
     std::jthread far_worker;
+    ~HdlUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
+        for (std::jthread* t : {&index_worker, &far_worker})
+            if (t->joinable() && t->get_id() == std::this_thread::get_id()) t->detach();
+    }
 };
 
 namespace {

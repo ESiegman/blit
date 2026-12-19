@@ -1624,6 +1624,16 @@ FT_Face Font::fallback_for(u32 cp) {
 }
 #endif
 
+std::string system_sans_font() {
+#if BLIT_FONTCONFIG
+    std::string path;
+    int index = 0;
+    std::vector<std::string> names;
+    if (fc_match("sans-serif", "", &path, &index, &names) && index == 0) return path;
+#endif
+    return {};
+}
+
 const std::vector<FontFile>& font_fallbacks() {
     static const std::vector<FontFile> files = [] {
         std::vector<FontFile> out;

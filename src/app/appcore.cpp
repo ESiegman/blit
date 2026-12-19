@@ -1216,6 +1216,7 @@ struct App::Lent final : AppCore {
     bool tab_find(u64 id, Pane** in, size_t* at) override { return id && app.find_doc(id, in, at); }
     void clip_set(const std::string& text) override { app.clip_set(text); }
     std::string clip_get() override { return app.clip_get(); }
+    void clip_put(const std::string& text) override { app.clip_put(text); }
     bool text_ready() override { return app.font_ != nullptr; }
     u64 front_top_line() override { return app.line_of_row(static_cast<u64>(std::max(0.0, app.pane_->target_y) / std::max(1, app.text_ch()))); }
     bool tab_at_line(u64 id, u64 top) override {

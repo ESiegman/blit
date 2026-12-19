@@ -1072,8 +1072,10 @@ private:
     std::vector<ClipEntry> clip_hist_;
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
+    std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
     void clip_set(const std::string& text);
     std::string clip_get();
+    void clip_put(const std::string& text);
     void clip_note(const std::string& text, bool linewise);
     void clip_history_show();
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
@@ -2337,6 +2339,7 @@ private:
     void script_layout(int w, int h, FrameDesc& fd);
     std::string script_dump();
     bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
+    bool programs_busy() const;  // host_run's programs (blit's own, not the scripts'), which end, still running
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
     // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,

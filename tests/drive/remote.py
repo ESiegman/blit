@@ -1678,7 +1678,9 @@ def test_predictive_echo(t):
     # A terminal there whose echo is slow (a program that echoes each key
     # 0.4 s late, one after another): once an echo has been seen to take
     # that long, what is typed is shown at once, and goes as its echo comes. An echo that says
-    # otherwise stops the guessing until Return; so does none (a password).
+    # otherwise stops the guessing until Return; so does none (a password):
+    # gone after three times the last echo's time, c's of bc (0.8 s and the
+    # way there and back: on a busy machine, more than a second), waited for.
     there = There(t)
     r = there.r
     t.write("there/work/slow.py", SLOW_ECHO)
@@ -1686,7 +1688,7 @@ def test_predictive_echo(t):
         there,
         "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready echo;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
         "key:Return;termwait:bye echo;text:python3 slow.py upper;key:Return;termwait:ready upper;text:x;termwait:X;termpredict;text:y;termpredict;"
-        "key:Return;termwait:bye upper;text:python3 slow.py none;key:Return;termwait:ready none;text:pw;termpredict;wait:3000;termpredict",
+        "key:Return;termwait:bye upper;text:python3 slow.py none;key:Return;termwait:ready none;text:pw;termpredict;wait:4500;termpredict",
         r + "/notes.txt",
         env={"BLIT_TERM_SHELL": SHELL},
         init=there.init,

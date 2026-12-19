@@ -59,10 +59,17 @@ CdcReport cdc_report(const Netlist& nl) {
             const NlConn* clk = pin(c, "CLK");
             const NlConn* d = pin(c, "D");
             const NlConn* q = pin(c, "Q");
+            // (Its asynchronous reset: $adff's ARST; what yosys-slang makes
+            // of one, $aldff's ALOAD (a load of a constant); $dffsr's CLR,
+            // else SET, a bit each.)
             const NlConn* ar = pin(c, "ARST");
+            if (!ar) ar = pin(c, "ALOAD");
+            if (!ar) ar = pin(c, "CLR");
+            if (!ar) ar = pin(c, "SET");
             if (!clk || clk->bits.empty() || !d || !q) continue;
             for (size_t k = 0; k < q->bits.size() && k < d->bits.size(); ++k) {
-                flops.push_back({ci, clk->bits[0], d->bits[k], q->bits[k], ar && !ar->bits.empty() ? ar->bits[0] : 0});
+                const i64 arst = !ar || ar->bits.empty() ? 0 : ar->bits[k < ar->bits.size() ? k : 0];
+                flops.push_back({ci, clk->bits[0], d->bits[k], q->bits[k], arst});
                 flop_of_q[q->bits[k]] = flops.size() - 1;
             }
         } else {

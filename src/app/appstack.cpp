@@ -45,6 +45,9 @@ struct StackFeature::StackUi {
     };
     std::vector<Line> lines;
     bool finished = false;  // (stack_done has taken the worker's result)
+    ~StackUi() {  // (its own thread may hold it last, for a moment: then it is let go)
+        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+    }
 };
 
 namespace {

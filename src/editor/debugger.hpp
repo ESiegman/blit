@@ -172,6 +172,12 @@ public:
         }
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
         virtual void clip_set(const std::string& text) { SDL_SetClipboardText(text.c_str()); }  // (copied: a value, a call stack)
+        virtual std::string clip_get() {  // (pasted on its console's line)
+            char* c = SDL_GetClipboardText();
+            std::string s = c ? c : "";
+            SDL_free(c);
+            return s;
+        }
         // Work on a worker (a command that may take a while: the main
         // thread waits on none); what it gives back run on the main thread.
         virtual void job(std::function<std::function<void()>(std::stop_token)> work) {

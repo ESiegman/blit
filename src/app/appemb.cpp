@@ -113,6 +113,9 @@ struct EmbFeature::EmbUi {
 
     void read_conf(const std::string& root);
     const std::vector<std::pair<u32, u32>>& blocks_for(const Doc& d);
+    ~EmbUi() {  // (its own thread may hold it last, for a moment: then it is let go)
+        if (dma_th.joinable() && dma_th.get_id() == std::this_thread::get_id()) dma_th.detach();
+    }
 };
 
 EmbFeature::EmbUi& EmbFeature::emb() {

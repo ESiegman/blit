@@ -370,7 +370,8 @@ def test_hipify_shown_first(t):
     t.write("port/k.cu", "#include <cuda_runtime.h>\n__global__ void k(float* a) {\n  float v = __shfl_down_sync(0xffffffff, a[0], 1, 32);\n  a[threadIdx.x] = v;\n}\nint main() { float* a; cudaMalloc(&a, 4); }\n")
     t.init(INIT)
     env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
-    script = "workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle;frame" % (p, t.path("port/k.cu"))
+    # (hipify runs as a program of the scripts' own, which settle does not wait for: luawait does)
+    script = "workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle;luawait;frame" % (p, t.path("port/k.cu"))
     got = t.once(script + ";docdump:12", env=env)
     t.check("the port as a diff against the file, what is left said", next(l for l in got if "hipify's port" in l).split("  \u00b7 ")[:2], ["  hipify's port of k.cu", "a: apply it to the file \u00b7 w: write it beside it as .hip"])
     t.check("CUDA's names made HIP's", [l.strip() for l in got if l.strip().startswith("+")], ["+#include <hip/hip_runtime.h>", "+int main() { float* a; hipMalloc(&a, 4); }"])
@@ -381,8 +382,10 @@ def test_hipify_shown_first(t):
     t.write("port/ok.hip", "__global__ void k(float* a) { a[threadIdx.x % warpSize] = 1; }\n")
     got = t.once("workdir:%s;open:%s;command:Look for CUDA's assumptions in the file (porting lint)" % (p, t.path("port/ok.hip")), env=env)
     t.check("none: said", got[-1], "blit: No CUDA-isms in ok.hip: no warp of 32 assumed")
-    got = t.once("workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle" % (p, t.path("port/ok.hip")), env={"PATH": "/usr/bin:/bin"})
-    t.check("no hipify: said", [l for l in got if "hipify" in l][-1].startswith("blit: hipify-perl is not installed"), True)
+    # (Not where ROCm is installed: blit looks in /opt/rocm/bin too, and finds its hipify there.)
+    if not any(os.path.exists("/opt/rocm/bin/" + h) for h in ("hipify-perl", "hipify-clang")):
+        got = t.once("workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle;luawait" % (p, t.path("port/ok.hip")), env={"PATH": "/usr/bin:/bin"})
+        t.check("no hipify: said", [l for l in got if "hipify" in l][-1].startswith("blit: hipify-perl is not installed"), True)
 
 
 def test_a_parameter_sweep(t):

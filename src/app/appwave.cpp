@@ -260,7 +260,7 @@ void App::wave_copy_wavedrom() {
     size_t n = 0;
     const std::string json = WaveTabs::wavedrom(*pane_->doc->wave, &n);
     if (json.empty()) return notify("No signals on show to copy", 1);
-    SDL_SetClipboardText(json.c_str());
+    clip_put(json);
     notify("Copied " + std::to_string(n) + (n == 1 ? " signal" : " signals") + " as WaveDrom");
 }
 

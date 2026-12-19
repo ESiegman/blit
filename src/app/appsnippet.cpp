@@ -123,9 +123,7 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
         else if (name == "TM_DIRECTORY") *value = full.substr(0, full.find_last_of('/'));
         else if (name == "TM_FILEPATH") *value = full;
         else if (name == "CLIPBOARD") {
-            char* c = SDL_GetClipboardText();
-            *value = c ? c : "";
-            SDL_free(c);
+            *value = core_.clip_get();
         } else if (name == "CURRENT_YEAR") *value = std::to_string(t.tm_year + 1900);
         else if (name == "CURRENT_YEAR_SHORT") *value = two(t.tm_year % 100);
         else if (name == "CURRENT_MONTH") *value = two(t.tm_mon + 1);

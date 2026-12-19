@@ -1062,7 +1062,7 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
             break;
         }
         case SDLK_Y:
-            SDL_SetClipboardText(p.figs[p.at].path.c_str());
+            core_.clip_put(p.figs[p.at].path);
             core_.notify("Copied " + p.figs[p.at].path);
             core_.key_taken();
             return true;
@@ -1371,7 +1371,7 @@ bool PlotsFeature::mouse_up() {
     } else {
         std::string text;
         for (size_t k = 0; k < n; ++k) text += number_full(xs[k]) + "\t" + number_full(ys[k]) + "\n";
-        SDL_SetClipboardText(text.c_str());
+        core_.clip_put(text);
         core_.key_taken();
         core_.notify(said + ": copied, x and y a line each");
     }

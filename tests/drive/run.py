@@ -17,6 +17,7 @@ names any.
 
 import importlib.util
 import os
+import signal
 import sys
 import time
 import traceback
@@ -29,6 +30,10 @@ import drive  # noqa: E402
 # library's debug information, which puts its own frames in the stacks the
 # debug suite checks, and waits on the network.
 os.environ.pop("DEBUGINFOD_URLS", None)
+
+
+def _timed_out(signum, frame):
+    raise drive.TimedOut()
 
 
 def main(argv):
@@ -57,20 +62,31 @@ def main(argv):
     named = [x.split(":", 1)[1] for x in os.environ.get("BLIT_DRIVE_ONLY", "").split(",") if x.startswith(suite + ":")]
     tests = [nf for nf in tests if nf[0][5:] in named] or tests
     failed = ran = skipped = 0
+    # (a test that runs past drive.TEST_TIMEOUT fails, and the suite goes on)
+    limit = drive.TEST_TIMEOUT if hasattr(signal, "SIGALRM") and not printing else 0
+    if limit:
+        signal.signal(signal.SIGALRM, _timed_out)
     for round_ in range(repeat):
         for name, f in tests:
             t = drive.Test(suite, name[5:], binary, printing, part)
             start = time.time()
             try:
+                if limit:
+                    signal.setitimer(signal.ITIMER_REAL, limit)
                 f(t)
                 ran += 1
             except drive.Skip as e:
                 skipped += 1
                 print("SKIP: %s: %s" % (t.name, e))
+            except drive.TimedOut:
+                t.failures.append(("ran to its end", "within %.0f s (BLIT_DRIVE_TEST_TIMEOUT)" % limit, "still running: stopped, at\n    " + traceback.format_exc().strip().replace("\n", "\n    ")))
+                ran += 1
             except Exception:
                 t.failures.append(("raised", "no exception", traceback.format_exc().strip().replace("\n", "\n    ")))
                 ran += 1
             finally:
+                if limit:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
                 t.end()
             if t.failures:
                 failed += 1

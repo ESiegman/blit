@@ -2297,7 +2297,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     const TabLooks tl = host_.looks();
     Font& font = *tl.font;
     const Theme& theme = *tl.theme;
-    held_until_ns_ = 0;
+    held_until_ns_ = guesses_until_ns_ = 0;
     std::vector<std::pair<TermView*, bool>> focus_news;  // (told after: not under its lock)
     for (const Placed& at : on_show) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
@@ -2366,7 +2366,12 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             // Predictive echo: guesses not echoed in time (a password's prompt)
             // go, and none are made until Return; those left shown once echoes
             // are slow (terminal.predict "auto": 30 ms), or always ("on").
-            if (!v.guesses.empty() && now_ns() - v.guesses.front().at > std::max<u64>(1'500'000'000ull, 3 * v.echo_ns)) v.guess_stop(true);
+            const u64 no_echo_ns = std::max<u64>(1'500'000'000ull, 3 * v.echo_ns);
+            if (!v.guesses.empty() && now_ns() - v.guesses.front().at > no_echo_ns) v.guess_stop(true);
+            if (!v.guesses.empty()) {  // (a frame when they will have gone: the echo slower than the first frame due allowed for)
+                const u64 gone = v.guesses.front().at + no_echo_ns + 1'000'000ull;
+                guesses_until_ns_ = guesses_until_ns_ ? std::min(guesses_until_ns_, gone) : gone;
+            }
             const int predict = v.conn ? host_.predict() : 0;
             const bool guesses = !v.guesses.empty() && v.scroll == 0 && !t.alt_screen() && (predict == 2 || (predict == 1 && v.echo_ns >= 30'000'000ull));
             v.guess_shown = guesses;

@@ -112,6 +112,9 @@ struct PacksFeature::PackJob {
     std::string why, device, svd;
     std::vector<std::string> books;
     std::jthread th;
+    ~PackJob() {  // (its own thread may hold it last, for a moment: then it is let go)
+        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+    }
 };
 
 // The command: the chip, then the index.

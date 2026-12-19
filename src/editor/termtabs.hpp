@@ -216,6 +216,8 @@ public:
     // When a frame is due next by itself (now_ns()'s time; 0: none): a
     // terminal whose screen was held mid-change (synchronized output) as laid out.
     u64 held_until() const { return held_until_ns_; }
+    // When the guesses shown (predictive echo) go if no echo has come (0: none shown), as laid out.
+    u64 guesses_until() const { return guesses_until_ns_; }
     // The cell under a point (line counted from the oldest in the history), as last laid out.
     static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
     // Where its cursor is, in pixels (its cell's top left), as last laid out: false where it is not on show.
@@ -271,6 +273,7 @@ private:
     Renderer& gpu_;
     std::string clip_;  // (a scripted run's clipboard)
     u64 held_until_ns_ = 0;
+    u64 guesses_until_ns_ = 0;
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts

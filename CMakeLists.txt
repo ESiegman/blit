@@ -38,6 +38,38 @@ option(BLIT_TSAN "Compile a Debug build with ThreadSanitizer, for the tests (not
 option(BLIT_COVERAGE "Compile a Debug build that counts the lines it runs (gcov), for a coverage report" OFF)
 option(BLIT_PCH "Precompile src/app/app.hpp for the editor's App files (a faster full build)" OFF)
 option(BLIT_WERROR "Make the compiler's warnings errors in blit's own sources (CI)" OFF)
+option(BLIT_CCACHE "Compile through ccache where it is installed (a file compiled before is taken from its cache)" ON)
+
+# ccache, where it is installed (brew install ccache; pacman -S ccache;
+# -DBLIT_CCACHE_PROGRAM=path for one off the PATH): the C, C++ and
+# Objective-C compiles go through it. Switching branches and back, a build
+# folder cleaned or made again, take what was compiled before from its
+# cache (`ccache -s` says how much). Its
+# settings are its own (~/.config/ccache/ccache.conf, CCACHE_* variables),
+# but for the ones the build needs: base_dir, so that the paths in a
+# compile's command are the checkout's own and not this folder's, and with
+# BLIT_PCH the sloppiness a precompiled header needs to be cached.
+# -DBLIT_CCACHE=OFF compiles without it; a CMAKE_CXX_COMPILER_LAUNCHER
+# given on the command line (CI's) is used as it is.
+if(BLIT_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  find_program(BLIT_CCACHE_PROGRAM ccache HINTS $ENV{HOME}/.local/bin)
+  if(BLIT_CCACHE_PROGRAM)
+    # (settings on its command line, KEY=VALUE before the compiler: ccache 4.8 and later)
+    execute_process(COMMAND ${BLIT_CCACHE_PROGRAM} --version OUTPUT_VARIABLE blit_ccache_version ERROR_QUIET)
+    string(REGEX MATCH "version ([0-9]+\\.[0-9]+)" blit_ccache_version "${blit_ccache_version}")
+    set(blit_ccache ${BLIT_CCACHE_PROGRAM})
+    if(CMAKE_MATCH_1 VERSION_GREATER_EQUAL 4.8)
+      list(APPEND blit_ccache base_dir=${CMAKE_SOURCE_DIR})
+    endif()
+    if(BLIT_PCH AND CMAKE_MATCH_1 VERSION_GREATER_EQUAL 4.8)
+      list(APPEND blit_ccache sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime)
+    endif()
+    foreach(lang C CXX OBJC OBJCXX)
+      set(CMAKE_${lang}_COMPILER_LAUNCHER ${blit_ccache})
+    endforeach()
+    message(STATUS "Compiling through ccache: ${BLIT_CCACHE_PROGRAM}")
+  endif()
+endif()
 
 # Tests and benchmarks are development tools, and only a Debug build has
 # them: the test program, the benchmark tools, and the editor's own benchmark
@@ -827,6 +859,27 @@ if(BLIT_DEV)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()
     set_tests_properties(${blit_tests} PROPERTIES ENVIRONMENT "${blit_test_env}")
+    # How long a test may run before ctest stops it and fails it, so that a
+    # test that hangs fails and the run goes on: a program, BLIT_TEST_TIMEOUT
+    # seconds; a driven suite, four times that (and each of its tests has a
+    # limit of its own, tests/drive/drive.py's TEST_TIMEOUT). Three times as
+    # long in a sanitizer's or coverage's build. (Many times what any takes
+    # on GitHub's machines: .github/ci/test-seconds-*.txt. ctest --timeout
+    # does not change a test's TIMEOUT: set BLIT_TEST_TIMEOUT.)
+    set(BLIT_TEST_TIMEOUT 300 CACHE STRING "Seconds a test program may run before ctest fails it (a driven suite: four times as long)")
+    set(blit_timeout ${BLIT_TEST_TIMEOUT})
+    if(BLIT_SANITIZE OR BLIT_TSAN OR BLIT_COVERAGE)
+      math(EXPR blit_timeout "${blit_timeout} * 3")
+    endif()
+    math(EXPR blit_drive_timeout "${blit_timeout} * 4")
+    foreach(t ${blit_tests})
+      get_test_property(${t} LABELS labels)
+      if("drive" IN_LIST labels)
+        set_tests_properties(${t} PROPERTIES TIMEOUT ${blit_drive_timeout})
+      else()
+        set_tests_properties(${t} PROPERTIES TIMEOUT ${blit_timeout})
+      endif()
+    endforeach()
   endif()
 
   # Benchmark tools (POSIX only). See bench/run.sh.
@@ -846,8 +899,8 @@ endif()
 # src/app/app.hpp, which about 185 of the editor's files include (each App
 # feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
 # files, app*.cpp and main.cpp, get it precompiled; the others, which do not
-# all include it, compile as before. With ccache, set
-# CCACHE_SLOPPINESS=pch_defines,time_macros so that it caches them.
+# all include it, compile as before. (ccache is told the sloppiness it
+# needs to cache them, above.)
 if(BLIT_PCH)
   get_target_property(blit_sources blit SOURCES)
   foreach(f ${blit_sources})

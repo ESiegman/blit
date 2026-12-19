@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for ss on the fake host (tests/fake-ssh.sh): nothing listening.
+exit 0
