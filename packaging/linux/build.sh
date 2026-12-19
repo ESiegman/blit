@@ -56,7 +56,7 @@ cmake --install "$work/SDL/build"
 
 # blit.
 cmake -S "$top" -B "$work/blit" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBLIT_NATIVE=OFF \
-    -DCMAKE_PREFIX_PATH="$deps" -DBLIT_VERSION="$version"
+    -DCMAKE_PREFIX_PATH="$deps" -DBLIT_VERSION="$version" -DBLIT_REQUIRE_AGENTS=ON
 cmake --build "$work/blit"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/blit"

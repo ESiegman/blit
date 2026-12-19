@@ -89,10 +89,23 @@ if(NOT WIN32)
   set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
   if(BLIT_DEV AND NOT APPLE)
     # (The tests' builds use the Linux agent built here, from these sources,
-    # rather than the one kept in agents/bin: remote.cpp.)
+    # rather than the fetched one: remote.cpp.)
     set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
   endif()
-  set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/agents/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/agents/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/agents/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/agents/bin/blit-agent-linux-riscv64")
+  # The Linux agents: fetched, or built here (cmake/agents.cmake), each
+  # passed to remote.cpp as the file it embeds.
+  include(${CMAKE_SOURCE_DIR}/cmake/agents.cmake)
+  set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent")
+  foreach(pair x86_64:X64 aarch64:ARM64 armv7:ARMV7 riscv64:RISCV64)
+    string(REPLACE ":" ";" pair "${pair}")
+    list(GET pair 0 arch)
+    list(GET pair 1 macro)
+    if(BLIT_AGENT_FILE_${arch})
+      set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_LINUX_${macro}="${BLIT_AGENT_FILE_${arch}}")
+      list(APPEND blit_agent_files "${BLIT_AGENT_FILE_${arch}}")
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BLIT_AGENT_FILE_${arch}}")
+    endif()
+  endforeach()
   # (The agents' sums, in a header remote.cpp includes: ccache does not
   # know of the files #embed reads, and would give back a remote.cpp
   # carrying the agents as they were. src/agent/sums.cmake.)

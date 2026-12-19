@@ -115,7 +115,7 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Release -DBLIT_NATIVE=OFF -DBLIT_VERSION="${TAG#v}" \
-            -DCMAKE_PREFIX_PATH="$BLIT_DEPS" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
+            -DCMAKE_PREFIX_PATH="$BLIT_DEPS" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DBLIT_REQUIRE_AGENTS=ON
           cmake --build build -j 3
 
       # The grammars, built here at the commits src/syntax/grammars.cpp pins, carried

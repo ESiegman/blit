@@ -23,12 +23,40 @@ class Blit < Formula
     cause "blit is C++26, built with GCC (16 or later)"
   end
 
+  # The Linux agents blit carries, as src/agent/agents.cmake names them
+  # (src/agent/publish.sh --write keeps these in step with it): fetched by
+  # brew, not by the configure.
+  resource "agent-x86_64" do
+    url "https://github.com/ESiegman/blit/releases/download/agents-PENDING/blit-agent-linux-x86_64"
+    sha256 "cc89b8840db2b610092034cabc2f9cb3c6a4b6484511449a220fce0353ee0a5f"
+  end
+
+  resource "agent-aarch64" do
+    url "https://github.com/ESiegman/blit/releases/download/agents-PENDING/blit-agent-linux-aarch64"
+    sha256 "c0f08d0d53daf9f17940c8ba7942f0f10a92f2a3ad4e722b6e38a3487fa7c9e3"
+  end
+
+  resource "agent-armv7" do
+    url "https://github.com/ESiegman/blit/releases/download/agents-PENDING/blit-agent-linux-armv7"
+    sha256 "17593960d004c98190106ba6726bb92f973050273e0f661095ca41c0cc3e55ed"
+  end
+
+  resource "agent-riscv64" do
+    url "https://github.com/ESiegman/blit/releases/download/agents-PENDING/blit-agent-linux-riscv64"
+    sha256 "37fa79bc0514ec26c06ce784302813ec431d2bc876f8729a4aab63d84221f9a7"
+  end
+
   def install
     blit_version = build.head? ? "0.0.0" : version.to_s
+    %w[x86_64 aarch64 armv7 riscv64].each do |arch|
+      resource("agent-#{arch}").stage { (buildpath/"agents/bin").install "blit-agent-linux-#{arch}" }
+    end
     system "cmake", "-S", ".", "-B", "build", "-G", "Ninja",
                     "-DCMAKE_CXX_COMPILER=#{ENV.cxx}",
                     "-DBLIT_NATIVE=OFF",
                     "-DBLIT_VERSION=#{blit_version}",
+                    "-DBLIT_FETCH_AGENTS=OFF",
+                    "-DBLIT_REQUIRE_AGENTS=ON",
                     *std_cmake_args
     system "cmake", "--build", "build"
     prefix.install "build/blit.app"

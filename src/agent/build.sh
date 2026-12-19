@@ -6,9 +6,10 @@
 # no riscv64 image: that one is Debian sid's g++, in an image made once,
 # blit-gcc:riscv64, below), and linked
 # statically so that it runs on any Linux whatever its C library. The
-# binaries go in agents/bin (at the top of the sources) and are kept with
-# them (as the compiled shaders are), so Docker is needed only when the
-# agent changes; blit embeds them.
+# binaries go in agents/bin (at the top of the sources, not kept in git),
+# which a configure takes over the fetched ones (cmake/agents.cmake), so
+# Docker is needed only to work on the agent; blit embeds them. A release
+# of them is made by publish.sh (the agents workflow, on main).
 #
 #   src/agent/build.sh                 every kind
 #   src/agent/build.sh armv7 riscv64   those named

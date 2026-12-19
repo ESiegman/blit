@@ -453,8 +453,9 @@ What it needs:
 - A Linux machine (x86-64, ARM64, 32-bit ARM, armv7, as a Raspberry Pi's
   32-bit system is, or RISC-V, riscv64) or a Mac of the same kind as this
   one. The Linux agents are built with GCC 16 in Docker by
-  `src/agent/build.sh` and kept in `agents/bin/`; blit carries them
-  inside itself (`#embed`). The Mac's own is built with blit.
+  `src/agent/build.sh`, published as a GitHub release and fetched, each
+  checked against its SHA-256, when blit is configured
+  (`cmake/agents.cmake`); blit carries them inside itself (`#embed`). The Mac's own is built with blit.
 - `/bin/sh`, `uname`, `head`, `mkdir` and `cksum` there, which every such
   machine has (without `cksum`, only the copied agent's size is checked).
 - A home there that programs may be run from. Where it is mounted
