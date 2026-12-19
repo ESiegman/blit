@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -208,6 +209,8 @@ def test_a_compiler_caches_hits(t):
     cc = cxx(t)
     p = t.path("cc")
     t.write("cc/x.cpp", "int x() { return 1; }\n")
+    past = time.time() - 10  # (ccache stores nothing for a file written less than a second before: an older one)
+    os.utime(t.path("cc/x.cpp"), (past, past))
     t.write("cc/Makefile", "obj:\n\tccache %s -c x.cpp -o x.o\n" % cc)
     t.write("cc/build/CMakeCache.txt", "CMAKE_CXX_COMPILER_LAUNCHER:STRING=ccache\n")
     env = {"CCACHE_DIR": t.path("ccache")}
