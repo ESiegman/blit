@@ -637,6 +637,8 @@ its folder's. Images, histograms and graphs are left out.
 
 ### Benchmark results
 
+A development build's (Debug) only, as the editor's own benchmark modes are.
+
 **Keep the benchmark results…** keeps a run's results (the file in front,
 else one asked for) in `bench/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things), named by when,
 the commit and whether the tree was dirty, with the machine's power state
