@@ -1695,14 +1695,14 @@ def test_fake_python_and_native_together(t):
     t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
     os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
     env = {"XDG_DATA_HOME": F + "/data", "BLIT_FAKE_DAP_MIXED": "1"}
-    got = fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugmixed;debugrows:Call stack (Python and native):8;wait:500" % (F, F), F + "/py/a.py", env=env)
+    got = fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugmixed;debugrows:Call stack (Python and native):8;debugwait:answers" % (F, F), F + "/py/a.py", env=env)
     check(t, "one stack of the two", got,
           "py:helper@4 py:cb@7 (1 interpreter) c:call_back@ext.c:12 (1 interpreter) py:run@10 py:<module>@12 (4 interpreter) ;; "
           "Call stack (Python and native) 8 | ▸ helper a.py:4 · py | cb a.py:7 · py | 1 interpreter frame | call_back ext.c:12 · C | 1 interpreter frame | run a.py:10 · py | <module> a.py:12 · py")
     t.check("the native debugger attached to debugpy's process", any('"pid":4242' in l for l in logged(t, "attach")), True)
     # (The native side is let go on as its stack comes, just before the
-    # stack shows: the wait above gives that request time to reach it
-    # before this blit ends.)
+    # stack shows: debugwait:answers above waits for that request to have
+    # been answered, and so to have reached it, before this blit ends.)
     t.check("paused for the thread's stack, and let go on", (len(logged(t, "pause")) >= 1, len(logged(t, "continue")) >= 2), (True, True))
     # Without the pair, as before: "not mixed".
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed" % F)
