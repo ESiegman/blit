@@ -290,7 +290,7 @@ def test_kept_running(t):
     off = t.write("off.lua", INIT + "blit.opt.matlab.session = false\n")
     t.check("blit.opt.matlab.session = false: none", go("workdir:%s;frame;matlabdump" % P, P + "/main.m", init=off), "matlab: none (wanted)")
     t.write("q/a.m", "x = 1;\n")
-    t.check("the last MATLAB file closed: gone a while after", go("workdir:%s;frame;matlabwait;matlabdump;key:cmd+w;frame;wait:600;frame;matlabdump" % t.path("none"), t.path("q/a.m"), n=2),
+    t.check("the last MATLAB file closed: gone a while after", go("workdir:%s;frame;matlabwait;matlabdump;key:cmd+w;frame;matlabwait:none;frame;matlabdump" % t.path("none"), t.path("q/a.m"), n=2),
             "matlab: ready ;; matlab: none")
 
 
@@ -315,8 +315,8 @@ def test_command_window(t):
     setup(t)
     P = project(t)
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:x = 1:5;matlabanswered;matlabcmd:plot(x, x);matlabanswered;"
-                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);wait:300;key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
-                  "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % P, P + "/main.m")
+                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);filewait:%s|line pause(20);key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
+                  "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % (P, t.path("matlab.log")), P + "/main.m")
     t.check("what each line printed; the figure; the line typed recalled by its start", got[-3:], [
         "1 plots >Figure 1*",
         ">> | ~MATLAB R2099a, in @/MATLAB/R2099a | >> x = 1:5 | x = |  |      1     2     3     4     5 |  | "
@@ -466,17 +466,17 @@ def test_session_figures(t):
         t.check("its axes, where drawn, and their limits", (bool(m), axes if not m else ""), (True, ""))
         if m:
             x0, y0, x1, y1 = (int(g) for g in m.groups())
-            got = b.last("mouse:%d,%d;wheel:1;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            got = b.last("mouse:%d,%d;wheel:1;settle;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
             for _ in range(50):
                 if "x 0..10 " not in got:
                     break
-                got = b.last("wait:100;frame;plotsaxes")
+                got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, MATLAB drawing it again in its own time)
             t.check("the wheel: drawn again by MATLAB, closer", "x 0..10 " not in got, True)
-            got = b.last("click:%d,%d,2;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            got = b.last("click:%d,%d,2;settle;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
             for _ in range(50):
                 if "x 0..10 " in got:
                     break
-                got = b.last("wait:100;frame;plotsaxes")
+                got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, MATLAB drawing it again in its own time)
             t.check("two clicks: home", got.split(" at ")[1].split(" ", 1)[1].split(" ;")[0], "x 0..10 y 0..100")
         b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
         t.check("exported: MATLAB's PNG, as the preset's size", open(t.path("p/Figure 1.png"), "rb").read()[16:24] if os.path.exists(t.path("p/Figure 1.png")) else b"",
@@ -520,7 +520,7 @@ def test_publish_import_and_viewers(t):
     t.write("p/sec.m", "%% First\nx = 1:3\n%% Second\nplot(x, x)\n")
     os.makedirs(t.path("p/live"), exist_ok=True)
     shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("p/live/waves.mlx"))
-    got = session(t, "workdir:%s;frame;matlabwait;command:Publish the MATLAB script as HTML;matlabanswered;wait:100;frame" % P, P + "/sec.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Publish the MATLAB script as HTML;matlabanswered;settle;frame" % P, P + "/sec.m")
     t.check("published", got[-1], "Published: @/p/html/sec.html")
     t.check("its sections", open(t.path("p/html/sec.html")).read(), "<html><body><h2>First</h2><h2>Second</h2></body></html>\n")
     got = session(t, "workdir:%s;frame;command:Import the live script as a .m;frame;dump" % P, P + "/live/waves.mlx")
@@ -544,14 +544,14 @@ def test_toolbox_and_what_it_needs(t):
     t.write("p/filt.m", "function y = filt(x)\n  y = filter(fir1(8, 0.2), 1, x);\nend\n")
     t.write("p/run_it.m", "y = filt(solve(1));\n")
     t.write("p/.hidden/x.m", "x = 1;\n")
-    got = session(t, "workdir:%s;frame;matlabwait;command:Package the MATLAB toolbox (.mltbx);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/main.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Package the MATLAB toolbox (.mltbx);matlabanswered;settle;frame;docdump:30" % P, P + "/main.m")
     j = " / ".join(got)
     t.check("packaged, said", "Packaged p.mltbx" in j, True)
     t.check("its page: name, version, where", "Toolbox p 1.3.0" in j and "release/p.mltbx" in j, True)
     import zipfile
     names = zipfile.ZipFile(t.path("p/release/p.mltbx")).namelist() if os.path.exists(t.path("p/release/p.mltbx")) else []
     t.check("its files, not the hidden ones", ("fsroot/filt.m" in names, "fsroot/.hidden/x.m" in names), (True, False))
-    got = session(t, "workdir:%s;frame;matlabwait;command:Show what the MATLAB function needs (files and toolboxes);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/run_it.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show what the MATLAB function needs (files and toolboxes);matlabanswered;settle;frame;docdump:30" % P, P + "/run_it.m")
     j = " / ".join(got)
     t.check("said", "run_it.m needs 2 other files and 1 toolbox" in j or "run_it.m needs 3 other files and 1 toolbox" in j, True)
     t.check("the page: the toolbox, the project's files", "Signal Processing Toolbox" in j and "filt.m" in j and "solve.m" in j, True)
@@ -740,7 +740,7 @@ def test_mex(t):
     t.check("its tasks", run(t, "workdir:%s;frame;buildsettle;%s" % (P, tasks), n=2),
             "Build the MEX files = matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''twice.c'\\''' ;; "
             "Build the MEX file = cd ${fileDirname} && matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''${fileBasename}'\\'''")
-    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;wait:500;"
+    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;debugwait:answers;"
                   "matlabcmd:twice;debugwait:stopped;debugdump;key:F5;matlabanswered;matlabcmd:disp(7);matlabanswered;matlabconsole" % (P, P), P + "/main.m")
     stop = next((l for l in got if l.startswith("stopped")), "")
     pid = got[1].split("process ")[-1].split(")")[0] if len(got) > 1 else ""

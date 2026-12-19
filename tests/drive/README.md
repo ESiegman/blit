@@ -65,7 +65,9 @@ Never for a time. A script waits for what it means:
   predictive echo guess left),
   `debugwait:stopped|idle|answers`, `debugoutwait:TEXT` (the program's output has TEXT), `serialstate:STATE`, `rttwait:TEXT`,
   `progresswait:TEXT`, `buildwait[:MS]` (60 s unless told), `scpiwait:N` (the
-  instruments' logs have N readings), `buildsettle` (the task look blit makes
+  instruments' logs have N readings), `filewait:PATH|TEXT` (a file, such as a
+  fake program's log, has TEXT: what that program has got to), `matlabwait:none`
+  (the MATLAB kept running has gone), `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
   `gitwait`, `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the

@@ -1592,6 +1592,12 @@ void App::run_script(const char* script) {
             if (!ran_due_ns_ && ran_looks_ == ran_looks_seen_) std::fprintf(stderr, "ranwait: nothing ended there\n");
             settle_until([&] { return !ran_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
             ran_looks_seen_ = ran_looks_;
+        } else if (verb == "filewait") {  // filewait:PATH|TEXT, until the file PATH has TEXT in it (a fake program's log: what it has got to), the loop run (20 s at most)
+            const size_t bar = arg.find('|');
+            const std::string path = arg.substr(0, bar), want = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
+            std::string text;
+            settle_until([&] { return fs_read(path, &text) && text.find(want) != std::string::npos; }, 20'000);
+            if (text.find(want) == std::string::npos) std::fprintf(stderr, "filewait: %s has no %s\n", path.c_str(), want.c_str());
         } else if (verb == "treewait") {
             settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();
@@ -1938,6 +1944,9 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
+        } else if (verb == "matlabwait" && arg == "none") {  // matlabwait:none, until the MATLAB kept running has gone (its idle time out: 10 s at most)
+            settle_until([&] { return matlab().dump().starts_with("none"); }, 10'000);
+            dirty_ = true;
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
             matlab().tick();
             matlab().settle(60000);
