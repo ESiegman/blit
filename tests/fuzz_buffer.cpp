@@ -7,6 +7,7 @@
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <zlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -85,6 +86,15 @@ namespace {
 std::mt19937_64 rng;
 
 u64 rnd(u64 n) { return n ? rng() % n : 0; }
+
+// The seconds of CPU this thread has had: for a check that something is
+// done "at once" (not quadratic), which a loaded machine's wall clock,
+// the thread waiting its turn, overstates.
+double cpu_seconds() {
+    timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
+}
 
 std::string random_text(size_t n) {
     static const char* const bits[] = {"a", "b", "z", " ", "\n", "\n", "\t", "x", "é", "日本", "😀", "\r\n", "0"};
@@ -721,10 +731,10 @@ void notebook_bounds_test() {
         notebook_read(json, &cells, &script);
         NbLook look;
         look.width = 60;
-        const auto t0 = std::chrono::steady_clock::now();
+        const double t0 = cpu_seconds();
         std::string out;
         for (const MdRow& r : nb_render(script, cells, look)) out += md_row_text(r) + "\n";
-        return std::pair(out, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return std::pair(out, cpu_seconds() - t0);
     };
     auto quoted = [](const std::string& s) {
         std::string q;
@@ -1048,9 +1058,9 @@ void notebook_match_test(int seeds) {
     for (size_t k = 0; k < many.size(); ++k) many[k].kind = "code", many[k].source = "x = " + std::to_string(k);
     changed = many;
     for (size_t k = 0; k < changed.size(); k += 2) changed[k].source += " + 1";
-    const auto t0 = std::chrono::steady_clock::now();
+    const double t0 = cpu_seconds();
     const std::vector<CellMatch> m = notebook_match(changed, many);
-    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double took = cpu_seconds() - t0;
     check(took < 0.3 && m[0].at == 0 && !m[0].same && m[1].at == 1 && m[1].same, "notebook match: 50000 cells, half changed, at once");
 }
 
@@ -4135,10 +4145,14 @@ void tree_test() {
     setenv("BLIT_TRASH_DIR", bin.c_str(), 1);
 
     FileTree tree;
-    // Folders are read on another thread; this waits for the tree to settle.
+    // Folders are read on another thread; this waits for the tree to settle:
+    // its reader idle (busy(): nothing being read or changed, nothing read
+    // waiting to be taken), and then a while with nothing new (a change seen
+    // by the watcher, which tells it). Quiet alone was a guess a loaded
+    // machine's reader could be slower than.
     auto settle = [&] {
-        for (int quiet = 0, i = 0; quiet < 25 && i < 2000; ++i) {
-            quiet = tree.poll() ? 0 : quiet + 1;
+        for (int quiet = 0, i = 0; quiet < 25 && i < 5000; ++i) {
+            quiet = tree.poll() || tree.busy() ? 0 : quiet + 1;
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     };
@@ -4956,7 +4970,7 @@ void script_test() {
         JobSpec f;
         f.argv = {"sh", "-c", "exec >/dev/null 2>&1; trap '' TERM; while :; do sleep 0.05; done"};
         const u64 idf = jobs.start(f);
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));  // (deliberate: a while in which it must not have ended)
         bool ended = false;
         for (JobEvent& ev : jobs.take()) ended = ended || (ev.id == idf && ev.kind == JobEvent::kExit);
         check(!ended && jobs.stop(idf), "a program with its pipes closed still runs, and is stopped");
@@ -8917,7 +8931,7 @@ void instance_test() {
     std::jthread asker([&] { rc = instance_hand_over(w, [] { instance_taken = true; }); });
     check(arrived(3), "instance: a waiting ask arrives");
     for (int i = 0; i < 400 && !instance_taken; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (deliberate: a while in which it must not have given up)
     check(instance_taken && rc == -2, "instance: one that waits hears the files are taken, and goes on waiting");
     int fd = -1;
     {
