@@ -134,8 +134,8 @@ def looks(line):
 def test_machine(t):
     t.init(INIT)
     x = t.write("x.txt", "x\n")
-    got = [l for l in t.once("command:Show the machine;machinewait:2;machinedump;command:Go to the next tab;frame;wait:4000;"
-                             "command:Go to the next tab;machinedump;wait:2500;machinedump;machinedump:top;key:shift+K;machinedump:killed", x)
+    got = [l for l in t.once("command:Show the machine;machinewait:2;machinedump;command:Go to the next tab;frame;wait:4000;"  # (kept: wait:4000, time in which it should not look)
+                             "command:Go to the next tab;machinedump;machinewait:+1;machinedump;machinedump:top;key:shift+K;machinedump:killed", x)
            if not l.startswith("[")]
     shown = [l for l in got if l.startswith("Machine")]
     t.check("its CPU, memory and processes, looked at once a second", re.sub(r"\| \d+ looks? \|", "| N looks |", shown[0]) if shown else got,

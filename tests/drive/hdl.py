@@ -921,7 +921,7 @@ def test_tcl_console(t):
     # A command that takes a while: its lines as they come, the time it has
     # run in the prompt's place, each line once when it ends.
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:foreach x {first wait second} {if {$x eq \"wait\"} {if {[flush stdout] eq \"\"} {after 2500}} else {puts $x}};key:Return;"
-                 "wait:1500;frame;tcldump;tclwait;frame;tcldump" % P, cwd=P)
+                 "tclsays:| first |;frame;tcldump;tclwait;frame;tcldump" % P, cwd=P)
     during, after = got.split(" ;; ")[-2], got.split(" ;; ")[-1]
     t.check("while it runs: its first line, and for how long", (" | first | " in during, during.split(" | ")[-1].startswith("running 0:0")), (True, True))
     t.check("as it ends: each line once, the prompt back", (after.count(" | first | "), " | second | " in after, after.split(" | ")[-1]), (1, True, "> "))

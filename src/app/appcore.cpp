@@ -2335,6 +2335,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "dired") return features_->dired.busy();
     if (which == "man page") return features_->docs_tab.busy();
     if (which == "devdocs") return features_->dev_docs.busy();
+    if (which == "dialogs") return features_->desktop.dialogs_busy();
     if (which == "serial ports") return features_->serial_mon.busy();
     if (which == "firmware") return features_->firmware.busy();
     if (which == "flash") return features_->flashing.busy();

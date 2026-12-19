@@ -3760,6 +3760,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("design there"), "design there");
     add(feature_busy("man page"), "man page");
     add(feature_busy("devdocs"), "devdocs");
+    add(feature_busy("dialogs"), "system dialogs");
     add(feature_busy("probes"), "probes");
     add(feature_busy("flash"), "flash");
     add(feature_busy("firmware"), "firmware");

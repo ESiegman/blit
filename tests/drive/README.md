@@ -67,7 +67,9 @@ Never for a time. A script waits for what it means:
   `progresswait:TEXT`, `buildwait[:MS]` (60 s unless told), `scpiwait:N` (the
   instruments' logs have N readings), `filewait:PATH|TEXT` (a file, such as a
   fake program's log, has TEXT: what that program has got to), `matlabwait:none`
-  (the MATLAB kept running has gone), `buildsettle` (the task look blit makes
+  (the MATLAB kept running has gone), `gpuwait` (the status bar's GPU word read),
+  `debugstoppedwait:N` (N debugging sessions stopped), `tclsays:TEXT` (the Tcl
+  console shows TEXT, its command running or not), `machinewait:N|+N`, `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
   `gitwait`, `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the

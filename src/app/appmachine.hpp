@@ -24,7 +24,7 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     void shown();
     std::string dump(const std::string& arg);
-    void wait(u64 n);
+    void wait(u64 n, bool more = false);
 
 private:
     struct MachineUi;

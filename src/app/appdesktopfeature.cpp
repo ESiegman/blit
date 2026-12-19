@@ -338,6 +338,12 @@ bool DesktopFeature::native_dialog(int mode) {
     return true;
 }
 
+bool DesktopFeature::dialogs_busy() const {
+    if (!ui_) return false;
+    std::lock_guard lock(ui_->mu);
+    return ui_->dialogs > 0 || !ui_->answers.empty();
+}
+
 void DesktopFeature::dialogs_done() {
     if (!ui_) return;
     std::vector<Ui::Answer> answers;

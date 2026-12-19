@@ -220,7 +220,7 @@ def unix_dialogs(t, a, asked, path):
     """The zenity way, with the stand-in: the file it gives opened; with no
     zenity, blit's own box, and why."""
     t.write("bin/zenity", '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 4.0.1; exit 0; fi\necho "$@" >> "%s"\nprintf "%%s\\n" "%s"\n' % (asked, a), 0o755)
-    out = t.once("frame;key:cmd+o;wait:1500;frame;tabsdump", t.path("p/b.txt"), env={"PATH": path, "SDL_FILE_DIALOG_DRIVER": "zenity"})
+    out = t.once("frame;key:cmd+o;settle;frame;tabsdump", t.path("p/b.txt"), env={"PATH": path, "SDL_FILE_DIALOG_DRIVER": "zenity"})
     t.check("the system's dialog asked, and the file it gave opened", "a.txt" in (out[-1] if out else ""), True)
     t.check("asked for a file", "--file-selection" in (open(asked).read() if os.path.exists(asked) else ""), True)
     os.makedirs(t.path("nobin"), exist_ok=True)
