@@ -77,12 +77,12 @@ def test_the_status_word(t):
     t.write("proj/Makefile", "long:\n\t@sleep 6\nshort:\n\t@true\n")
     env = {"BLIT_GPU_SYSFS": t.path("drm")}
     t.init(INIT + "blit.opt.gpu.status = true\n")
-    got = t.once("workdir:%s;frame;buildrun:make long;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    got = t.once("workdir:%s;frame;buildrun:make long;gpuwait;frame;statusdump" % t.path("proj"), env=env)
     t.check("a run live: the GPU's busy and VRAM in the status bar", "GPU 80% 65/192 GB" in got[-1], True)
-    got = t.once("workdir:%s;frame;buildrun:make short;buildwait;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    got = t.once("workdir:%s;frame;buildrun:make short;buildwait;gpuwait;frame;statusdump" % t.path("proj"), env=env)
     t.check("none live: no word", "GPU" in got[-1], False)
     t.init(INIT)
-    got = t.once("workdir:%s;frame;buildrun:make long;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    got = t.once("workdir:%s;frame;buildrun:make long;gpuwait;frame;statusdump" % t.path("proj"), env=env)
     t.check("gpu.status off (the default): no word", "GPU" in got[-1], False)
 
 
@@ -201,7 +201,7 @@ def test_a_run_with_the_debug_agent(t):
     t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")
     # "Dump the GPU's waves": a hung run sent SIGQUIT, its dump opened. (Its
     # process's maps say the agent is loaded: Linux's /proc.)
-    got = t.once(choose + ";command:Dump the GPU's waves;wait:1500;frame", env=env)
+    got = t.once(choose + ";command:Dump the GPU's waves;settle;frame", env=env)
     t.check("not running: said", [l for l in got if l.startswith("blit: ")][-1:], ["blit: The program is not running: Run it first, in ROCm's environment"])
     if t.mac:
         return t.skip("Dump the GPU's waves: /proc is Linux's")
@@ -218,7 +218,7 @@ def test_hipify_statistics(t):
     t.write("port/intro.cu", "".join("line %d\n" % i for i in range(1, 60)))
     t.write("port/stats.txt", open(os.path.join(t.here, "gpu", "hipify-stats.txt")).read())
     t.write("port/Makefile", "port:\n\t@echo \"intro.cu:42:5: warning: CUDA identifier is unsupported in HIP.\"\n\t@cat stats.txt\n")
-    got = t.once("workdir:%s;frame;buildrun:make port;buildwait;wait:300;frame;docdump:16" % p)
+    got = t.once("workdir:%s;frame;buildrun:make port;buildwait;settle;frame;docdump:16" % p)
     t.check("the tab: a summary, each file, then by API and by kind, those not converted first", got[-17:], [
         "> |HIPIFY: 40 references converted, 1 not (97.6%) in 1 file",
         "    intro.cu: 40 converted, 1 not (97.6%); 34 of 174 lines changed",
@@ -282,7 +282,7 @@ def test_the_gpu_machines_report(t):
     t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in version) echo "AMDSMI Tool: 27.1.0+abc | AMDSMI Library version: 26.1.0 | ROCm version: 7.14.0";; '
             'static) printf "GPU: 0\\n    ASIC:\\n        MARKET_NAME: AMD Instinct MI300X VF\\n";; bad-pages) echo "GPU: 0";; metric) printf "GPU: 0\\n    ECC:\\n        TOTAL_CORRECTABLE_COUNT: 0\\n";; esac\n', mode=0o755)
     t.init(INIT)
-    got = t.once("command:Show the GPU machine's report;wait:2000;frame;docdump:14", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "ROCM_PATH": t.path("rocm")})
+    got = t.once("command:Show the GPU machine's report;settle;frame;docdump:14", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "ROCM_PATH": t.path("rocm")})
     i = next(k for k, l in enumerate(got) if l.startswith("GPU report: "))
     t.check("ROCm, the agents counted, amd-smi's version, then its reports", got[i + 1:i + 15], [
         "> |GPU machine: " + got[i + 1].split("GPU machine: ", 1)[-1],

@@ -43,6 +43,7 @@
 #include "appdiag.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
+#include "appgpu.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
@@ -1598,6 +1599,9 @@ void App::run_script(const char* script) {
             std::string text;
             settle_until([&] { return fs_read(path, &text) && text.find(want) != std::string::npos; }, 20'000);
             if (text.find(want) == std::string::npos) std::fprintf(stderr, "filewait: %s has no %s\n", path.c_str(), want.c_str());
+        } else if (verb == "gpuwait") {  // the status bar's GPU word looked for (a frame drawn first), its answer come (10 s at most)
+            frame();
+            settle_until([&] { return !gpu_dumps().asking(); }, 10'000);
         } else if (verb == "treewait") {
             settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();

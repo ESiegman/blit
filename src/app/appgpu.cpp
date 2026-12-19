@@ -50,6 +50,8 @@ constexpr Uint32 kGpuEveryMs = 2000;
 
 }  // namespace
 
+bool GpuDumpFeature::asking() const { return stat_ && stat_->asking; }
+
 bool GpuDumpFeature::live() { return core_.build_live() || core_.debug_running(); }
 
 std::string GpuDumpFeature::word() {
