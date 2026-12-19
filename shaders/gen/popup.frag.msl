@@ -5,140 +5,148 @@
 
 using namespace metal;
 
-struct _25
+struct Frame
 {
-    float4 _m0;
-    float4 _m1;
-    float4 _m2;
-    float4 _m3;
-    float4 _m4;
-    float4 _m5;
-    float4 _m6;
-    float2 _m7;
-    float2 _m8;
-    float2 _m9;
-    float2 _m10;
-    uint _m11;
-    uint _m12;
-    uint _m13;
-    uint _m14;
-    float4 _m15;
-    float4 _m16;
-    float4 _m17;
-    float4 _m18;
-    float4 _m19;
-    float4 _m20;
-    float4 _m21;
-    float4 _m22;
-    float4 _m23;
-    float4 _m24;
-    float4 _m25[32];
-    float4 _m26[8];
-    float4 _m27;
-    uint4 _m28;
+    float4 bg;
+    float4 fg;
+    float4 sel;
+    float4 cur_color;
+    float4 thumb_color;
+    float4 cur_rect;
+    float4 thumb_rect;
+    float2 cell;
+    float2 inv_cell;
+    float2 origin;
+    float2 inv_atlas;
+    uint cols;
+    uint rows;
+    uint atlas_shift;
+    uint cell_base;
+    float4 frame_rect;
+    float4 border;
+    float4 squiggle;
+    float4 guide;
+    float4 tint_rect;
+    float4 tint_color;
+    float4 radii;
+    float4 shadow;
+    float4 inset;
+    float4 fx;
+    float4 palette[32];
+    float4 tones[8];
+    float4 colour_inv;
+    uint4 colour_at;
 };
 
-struct _137
+struct Cells
 {
-    uint _m0[1];
+    uint cells[1];
 };
 
 struct main0_out
 {
-    float4 m_302 [[color(0)]];
+    float4 out_color [[color(0)]];
 };
 
 static inline __attribute__((always_inline))
-float4 _15(thread const uint& _13, thread const float2& _14, constant _25& _27, texture2d<float> _50, sampler _50Smplr)
+float4 colour_of(thread const uint& slot, thread const float2& in_cell, constant Frame& _32, texture2d<float> colours, sampler coloursSmplr)
 {
-    float2 _17 = float2(float(_13 & ((1u << _27._m13) - 1u)), float((_13 >> _27._m13) - _27._m28.y));
-    return _50.sample(_50Smplr, ((((_17 * _27._m7) + _14) + float2(0.5)) * _27._m27.xy), level(0.0));
+    float2 xy = float2(float(slot & ((1u << _32.atlas_shift) - 1u)), float((slot >> _32.atlas_shift) - _32.colour_at.y));
+    return colours.sample(coloursSmplr, ((((xy * _32.cell) + in_cell) + float2(0.5)) * _32.colour_inv.xy), level(0.0));
 }
 
-fragment main0_out main0(constant _25& _27 [[buffer(0)]], const device _137& _139 [[buffer(1)]], texture2d<float> _195 [[texture(0)]], texture2d<float> _50 [[texture(2)]], sampler _195Smplr [[sampler(0)]], sampler _50Smplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+static inline __attribute__((always_inline))
+float glyph_coverage(thread const uint& slot, thread const float2& in_cell, constant Frame& _32, texture2d<float> atlas, sampler atlasSmplr)
+{
+    float2 xy = float2(float(slot & ((1u << _32.atlas_shift) - 1u)), float(slot >> _32.atlas_shift));
+    return atlas.sample(atlasSmplr, ((((xy * _32.cell) + in_cell) + float2(0.5)) * _32.inv_atlas), level(0.0)).x;
+}
+
+fragment main0_out main0(constant Frame& _32 [[buffer(0)]], const device Cells& _176 [[buffer(1)]], texture2d<float> atlas [[texture(0)]], texture2d<float> colours [[texture(2)]], sampler atlasSmplr [[sampler(0)]], sampler coloursSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
-    float2 _73 = floor(gl_FragCoord.xy);
-    float2 _79 = _73 + _27._m9;
-    float2 _85 = floor((_79 + float2(0.5)) * _27._m8);
-    float2 _94 = _79 - (_85 * _27._m7);
-    uint _101 = 0u;
-    bool _107 = _79.x >= 0.0;
-    bool _113;
-    if (_107)
+    float2 px = floor(gl_FragCoord.xy);
+    float2 p = px + _32.origin;
+    float2 c = floor((p + float2(0.5)) * _32.inv_cell);
+    float2 in_cell = p - (c * _32.cell);
+    uint v = 0u;
+    bool _144 = p.x >= 0.0;
+    bool _150;
+    if (_144)
     {
-        _113 = _79.y >= 0.0;
+        _150 = p.y >= 0.0;
     }
     else
     {
-        _113 = _107;
+        _150 = _144;
     }
-    bool _123;
-    if (_113)
+    bool _160;
+    if (_150)
     {
-        _123 = _85.x < float(_27._m11);
-    }
-    else
-    {
-        _123 = _113;
-    }
-    bool _133;
-    if (_123)
-    {
-        _133 = _85.y < float(_27._m12);
+        _160 = c.x < float(_32.cols);
     }
     else
     {
-        _133 = _123;
+        _160 = _150;
     }
-    if (_133)
+    bool _170;
+    if (_160)
     {
-        _101 = _139._m0[(_27._m14 + (uint(_85.y) * _27._m11)) + uint(_85.x)];
+        _170 = c.y < float(_32.rows);
     }
-    uint _157 = _101 & 65535u;
-    float _161 = 0.0;
-    float4 _163 = float4(0.0);
-    if (_157 > 32u)
+    else
     {
-        if (_157 >= _27._m28.x)
+        _170 = _160;
+    }
+    if (_170)
+    {
+        v = _176.cells[(_32.cell_base + (uint(c.y) * _32.cols)) + uint(c.x)];
+    }
+    uint slot = v & 65535u;
+    float a = 0.0;
+    float4 emoji = float4(0.0);
+    if (slot > 32u)
+    {
+        if (slot >= _32.colour_at.x)
         {
-            uint _175 = _157;
-            float2 _177 = _94;
-            _163 = _15(_175, _177, _27, _50, _50Smplr);
+            uint param = slot;
+            float2 param_1 = in_cell;
+            emoji = colour_of(param, param_1, _32, colours, coloursSmplr);
         }
         else
         {
-            float2 _181 = float2(float(_157 & ((1u << _27._m13) - 1u)), float(_157 >> _27._m13));
-            _161 = _195.sample(_195Smplr, ((((_181 * _27._m7) + _94) + float2(0.5)) * _27._m10), level(0.0)).x;
+            uint param_2 = slot;
+            float2 param_3 = in_cell;
+            a = glyph_coverage(param_2, param_3, _32, atlas, atlasSmplr);
         }
     }
-    float3 _218;
-    if ((_101 & 2147483648u) != 0u)
+    float3 _230;
+    if ((v & 2147483648u) != 0u)
     {
-        float3 _227;
-        if (((_101 >> uint(21)) & 7u) != 0u)
+        float3 _239;
+        if (((v >> uint(21)) & 7u) != 0u)
         {
-            _227 = _27._m26[(_101 >> uint(21)) & 7u].xyz;
+            _239 = _32.tones[(v >> uint(21)) & 7u].xyz;
         }
         else
         {
-            _227 = _27._m2.xyz;
+            _239 = _32.sel.xyz;
         }
-        _218 = _227;
+        _230 = _239;
     }
     else
     {
-        _218 = _27._m0.xyz;
+        _230 = _32.bg.xyz;
     }
-    float3 _213 = _218;
-    float3 _248 = mix(_213, _27._m25[(_101 >> uint(16)) & 31u].xyz, float3(_161));
-    _248 = (_248 * (1.0 - _163.w)) + _163.xyz;
-    float2 _272 = fast::min(_73 - _27._m15.xy, (_27._m15.zw - float2(1.0)) - _73);
-    if (fast::min(_272.x, _272.y) < _27._m16.w)
+    float3 back = _230;
+    float3 col = mix(back, _32.palette[(v >> uint(16)) & 31u].xyz, float3(a));
+    col = (col * (1.0 - emoji.w)) + emoji.xyz;
+    float2 edge = fast::min(px - _32.frame_rect.xy, (_32.frame_rect.zw - float2(1.0)) - px);
+    if (fast::min(edge.x, edge.y) < _32.border.w)
     {
-        _248 = _27._m16.xyz;
+        col = _32.border.xyz;
     }
-    out.m_302 = float4(_248, 1.0);
+    out.out_color = float4(col, 1.0);
     return out;
 }
 

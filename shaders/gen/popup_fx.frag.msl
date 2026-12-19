@@ -5,273 +5,281 @@
 
 using namespace metal;
 
-struct _60
+struct Frame
 {
-    float4 _m0;
-    float4 _m1;
-    float4 _m2;
-    float4 _m3;
-    float4 _m4;
-    float4 _m5;
-    float4 _m6;
-    float2 _m7;
-    float2 _m8;
-    float2 _m9;
-    float2 _m10;
-    uint _m11;
-    uint _m12;
-    uint _m13;
-    uint _m14;
-    float4 _m15;
-    float4 _m16;
-    float4 _m17;
-    float4 _m18;
-    float4 _m19;
-    float4 _m20;
-    float4 _m21;
-    float4 _m22;
-    float4 _m23;
-    float4 _m24;
-    float4 _m25[32];
-    float4 _m26[8];
-    float4 _m27;
-    uint4 _m28;
+    float4 bg;
+    float4 fg;
+    float4 sel;
+    float4 cur_color;
+    float4 thumb_color;
+    float4 cur_rect;
+    float4 thumb_rect;
+    float2 cell;
+    float2 inv_cell;
+    float2 origin;
+    float2 inv_atlas;
+    uint cols;
+    uint rows;
+    uint atlas_shift;
+    uint cell_base;
+    float4 frame_rect;
+    float4 border;
+    float4 squiggle;
+    float4 guide;
+    float4 tint_rect;
+    float4 tint_color;
+    float4 radii;
+    float4 shadow;
+    float4 inset;
+    float4 fx;
+    float4 palette[32];
+    float4 tones[8];
+    float4 colour_inv;
+    uint4 colour_at;
 };
 
-struct _331
+struct Cells
 {
-    uint _m0[1];
+    uint cells[1];
 };
 
 struct main0_out
 {
-    float4 m_242 [[color(0)]];
+    float4 out_color [[color(0)]];
 };
 
 static inline __attribute__((always_inline))
-float _14(thread const float2& _11, thread const float2& _12, thread const float& _13)
+float round_box(thread const float2& q, thread const float2& half_size, thread const float& r)
 {
-    float2 _29 = (abs(_11) - _12) + float2(_13);
-    return (length(fast::max(_29, float2(0.0))) + fast::min(fast::max(_29.x, _29.y), 0.0)) - _13;
+    float2 d = (abs(q) - half_size) + float2(r);
+    return (length(fast::max(d, float2(0.0))) + fast::min(fast::max(d.x, d.y), 0.0)) - r;
 }
 
 static inline __attribute__((always_inline))
-float _19(thread const float2& _16, thread const float2& _17, thread const float& _18, constant _60& _62)
+float shade(thread const float2& q, thread const float2& half_size, thread const float& d, constant Frame& _69)
 {
-    if (_62._m22.y <= 0.0)
+    if (_69.shadow.y <= 0.0)
     {
         return 0.0;
     }
-    float2 _88 = _16 - _62._m22.zw;
-    float2 _89 = _17 - float2(_62._m22.x * 0.25);
-    float _90 = _62._m21.x;
-    float _73 = _14(_88, _89, _90);
-    float _94 = 1.0 - smoothstep((-0.60000002384185791015625) * _62._m22.x, 0.60000002384185791015625 * _62._m22.x, _73);
-    float _107 = 1.0 - smoothstep(0.0, fast::max(2.0, _62._m22.x * 0.119999997317790985107421875), _18);
-    return _62._m22.y * (1.0 - ((1.0 - _94) * (1.0 - (0.449999988079071044921875 * _107))));
+    float2 param = q - _69.shadow.zw;
+    float2 param_1 = half_size - float2(_69.shadow.x * 0.25);
+    float param_2 = _69.radii.x;
+    float far = round_box(param, param_1, param_2);
+    float wide = 1.0 - smoothstep((-0.60000002384185791015625) * _69.shadow.x, 0.60000002384185791015625 * _69.shadow.x, far);
+    float close = 1.0 - smoothstep(0.0, fast::max(2.0, _69.shadow.x * 0.119999997317790985107421875), d);
+    return _69.shadow.y * (1.0 - ((1.0 - wide) * (1.0 - (0.449999988079071044921875 * close))));
 }
 
 static inline __attribute__((always_inline))
-float4 _27(thread const uint& _25, thread const float2& _26, constant _60& _62, texture2d<float> _153, sampler _153Smplr)
+float4 colour_of(thread const uint& slot, thread const float2& in_cell, constant Frame& _69, texture2d<float> colours, sampler coloursSmplr)
 {
-    float2 _130 = float2(float(_25 & ((1u << _62._m13) - 1u)), float((_25 >> _62._m13) - _62._m28.y));
-    return _153.sample(_153Smplr, ((((_130 * _62._m7) + _26) + float2(0.5)) * _62._m27.xy), level(0.0));
+    float2 xy = float2(float(slot & ((1u << _69.atlas_shift) - 1u)), float((slot >> _69.atlas_shift) - _69.colour_at.y));
+    return colours.sample(coloursSmplr, ((((xy * _69.cell) + in_cell) + float2(0.5)) * _69.colour_inv.xy), level(0.0));
 }
 
-fragment main0_out main0(constant _60& _62 [[buffer(0)]], const device _331& _333 [[buffer(1)]], texture2d<float> _391 [[texture(0)]], texture2d<float> _153 [[texture(2)]], sampler _391Smplr [[sampler(0)]], sampler _153Smplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+static inline __attribute__((always_inline))
+float glyph_coverage(thread const uint& slot, thread const float2& in_cell, constant Frame& _69, texture2d<float> atlas, sampler atlasSmplr)
+{
+    float2 xy = float2(float(slot & ((1u << _69.atlas_shift) - 1u)), float(slot >> _69.atlas_shift));
+    return atlas.sample(atlasSmplr, ((((xy * _69.cell) + in_cell) + float2(0.5)) * _69.inv_atlas), level(0.0)).x;
+}
+
+fragment main0_out main0(constant Frame& _69 [[buffer(0)]], const device Cells& _370 [[buffer(1)]], texture2d<float> atlas [[texture(0)]], texture2d<float> colours [[texture(2)]], sampler atlasSmplr [[sampler(0)]], sampler coloursSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
-    float2 _174 = floor(gl_FragCoord.xy);
-    bool _184 = _62._m21.x > 0.0;
-    bool _191;
-    if (!_184)
+    float2 px = floor(gl_FragCoord.xy);
+    bool _221 = _69.radii.x > 0.0;
+    bool _228;
+    if (!_221)
     {
-        _191 = _62._m22.y > 0.0;
+        _228 = _69.shadow.y > 0.0;
     }
     else
     {
-        _191 = _184;
+        _228 = _221;
     }
-    bool _200;
-    if (!_191)
+    bool _237;
+    if (!_228)
     {
-        _200 = _62._m16.w > 0.0;
+        _237 = _69.border.w > 0.0;
     }
     else
     {
-        _200 = _191;
+        _237 = _228;
     }
-    bool _181 = _200;
-    float2 _201 = (_62._m15.zw - _62._m15.xy) * 0.5;
-    float2 _211 = (_174 + float2(0.5)) - ((_62._m15.xy + _62._m15.zw) * 0.5);
-    float _224 = -10000.0;
-    if (_181)
+    bool boxed = _237;
+    float2 half_size = (_69.frame_rect.zw - _69.frame_rect.xy) * 0.5;
+    float2 q = (px + float2(0.5)) - ((_69.frame_rect.xy + _69.frame_rect.zw) * 0.5);
+    float d = -10000.0;
+    if (boxed)
     {
-        float2 _229 = _211;
-        float2 _231 = _201;
-        float _233 = _62._m21.x;
-        _224 = _14(_229, _231, _233);
-        if (_224 >= 0.5)
+        float2 param = q;
+        float2 param_1 = half_size;
+        float param_2 = _69.radii.x;
+        d = round_box(param, param_1, param_2);
+        if (d >= 0.5)
         {
-            float2 _243 = _211;
-            float2 _245 = _201;
-            float _247 = _224;
-            out.m_242 = float4(0.0, 0.0, 0.0, _19(_243, _245, _247, _62)) * _62._m23.z;
+            float2 param_3 = q;
+            float2 param_4 = half_size;
+            float param_5 = d;
+            out.out_color = float4(0.0, 0.0, 0.0, shade(param_3, param_4, param_5, _69)) * _69.inset.z;
             return out;
         }
     }
-    float2 _257 = _174 + _62._m9;
-    float2 _263 = float2(float(_62._m11), float(_62._m12)) * _62._m7;
-    float2 _276 = fast::clamp(floor((_257 + float2(0.5)) * _62._m8), float2(0.0), float2(float(_62._m11), float(_62._m12)) - float2(1.0));
-    float2 _296 = _257 - (_276 * _62._m7);
-    bool _306 = _257.x >= 0.0;
-    bool _312;
-    if (_306)
+    float2 p = px + _69.origin;
+    float2 size = float2(float(_69.cols), float(_69.rows)) * _69.cell;
+    float2 c = fast::clamp(floor((p + float2(0.5)) * _69.inv_cell), float2(0.0), float2(float(_69.cols), float(_69.rows)) - float2(1.0));
+    float2 in_cell = p - (c * _69.cell);
+    bool _343 = p.x >= 0.0;
+    bool _349;
+    if (_343)
     {
-        _312 = _257.y >= 0.0;
+        _349 = p.y >= 0.0;
     }
     else
     {
-        _312 = _306;
+        _349 = _343;
     }
-    bool _320;
-    if (_312)
+    bool _357;
+    if (_349)
     {
-        _320 = _257.x < _263.x;
-    }
-    else
-    {
-        _320 = _312;
-    }
-    bool _328;
-    if (_320)
-    {
-        _328 = _257.y < _263.y;
+        _357 = p.x < size.x;
     }
     else
     {
-        _328 = _320;
+        _357 = _349;
     }
-    bool _303 = _328;
-    uint _329 = _333._m0[(_62._m14 + (uint(_276.y) * _62._m11)) + uint(_276.x)];
-    uint _351 = _329 & 65535u;
-    float _355 = 0.0;
-    float4 _357 = float4(0.0);
-    if (_303 && (_351 > 32u))
+    bool _365;
+    if (_357)
     {
-        if (_351 >= _62._m28.x)
+        _365 = p.y < size.y;
+    }
+    else
+    {
+        _365 = _357;
+    }
+    bool in_grid = _365;
+    uint v = _370.cells[(_69.cell_base + (uint(c.y) * _69.cols)) + uint(c.x)];
+    uint slot = v & 65535u;
+    float a = 0.0;
+    float4 emoji = float4(0.0);
+    if (in_grid && (slot > 32u))
+    {
+        if (slot >= _69.colour_at.x)
         {
-            uint _371 = _351;
-            float2 _373 = _296;
-            _357 = _27(_371, _373, _62, _153, _153Smplr);
+            uint param_6 = slot;
+            float2 param_7 = in_cell;
+            emoji = colour_of(param_6, param_7, _69, colours, coloursSmplr);
         }
         else
         {
-            float2 _377 = float2(float(_351 & ((1u << _62._m13) - 1u)), float(_351 >> _62._m13));
-            _355 = _391.sample(_391Smplr, ((((_377 * _62._m7) + _296) + float2(0.5)) * _62._m10), level(0.0)).x;
+            uint param_8 = slot;
+            float2 param_9 = in_cell;
+            a = glyph_coverage(param_8, param_9, _69, atlas, atlasSmplr);
         }
     }
-    float3 _409 = _62._m0.xyz;
-    uint _413 = _329 & 2164260864u;
-    if (_413 != 0u)
+    float3 back = _69.bg.xyz;
+    uint lit = v & 2164260864u;
+    if (lit != 0u)
     {
-        float3 _426;
-        if ((_329 & 2147483648u) != 0u)
+        float3 _438;
+        if ((v & 2147483648u) != 0u)
         {
-            _426 = _62._m2.xyz;
+            _438 = _69.sel.xyz;
         }
         else
         {
-            _426 = _62._m3.xyz;
+            _438 = _69.cur_color.xyz;
         }
-        float3 _421 = _426;
-        bool _441 = (_329 & 2147483648u) != 0u;
-        bool _449;
-        if (_441)
+        float3 tone = _438;
+        bool _453 = (v & 2147483648u) != 0u;
+        bool _461;
+        if (_453)
         {
-            _449 = ((_329 >> uint(21)) & 7u) != 0u;
+            _461 = ((v >> uint(21)) & 7u) != 0u;
         }
         else
         {
-            _449 = _441;
+            _461 = _453;
         }
-        if (_449)
+        if (_461)
         {
-            _421 = _62._m26[(_329 >> uint(21)) & 7u].xyz;
+            tone = _69.tones[(v >> uint(21)) & 7u].xyz;
         }
-        float _459 = _62._m21.y;
-        if (_459 <= 0.0)
+        float r = _69.radii.y;
+        if (r <= 0.0)
         {
-            if (_303)
+            if (in_grid)
             {
-                _409 = _421;
+                back = tone;
             }
         }
         else
         {
-            int2 _473 = int2(_276);
-            bool _476 = (_329 & 33554432u) == 0u;
-            bool _481 = (_329 & 67108864u) == 0u;
-            float _488;
-            if (_476)
+            int2 ci = int2(c);
+            bool left = (v & 33554432u) == 0u;
+            bool right = (v & 67108864u) == 0u;
+            float _500;
+            if (left)
             {
-                _488 = -10000.0;
+                _500 = -10000.0;
             }
             else
             {
-                float _496;
-                if (_473.x == 0)
+                float _508;
+                if (ci.x == 0)
                 {
-                    _496 = -_62._m23.w;
+                    _508 = -_69.inset.w;
                 }
                 else
                 {
-                    _496 = _62._m23.x;
+                    _508 = _69.inset.x;
                 }
-                _488 = _496;
+                _500 = _508;
             }
-            float2 _486 = float2(_488, _62._m23.y);
-            float _512;
-            if (_481)
+            float2 lo = float2(_500, _69.inset.y);
+            float _524;
+            if (right)
             {
-                _512 = 10000.0;
+                _524 = 10000.0;
             }
             else
             {
-                float _527;
-                if (_473.x == (int(_62._m11) - 1))
+                float _539;
+                if (ci.x == (int(_69.cols) - 1))
                 {
-                    _527 = _62._m23.w;
+                    _539 = _69.inset.w;
                 }
                 else
                 {
-                    _527 = -_62._m23.x;
+                    _539 = -_69.inset.x;
                 }
-                _512 = _62._m7.x + _527;
+                _524 = _69.cell.x + _539;
             }
-            float2 _510 = float2(_512, _62._m7.y - _62._m23.y);
-            float2 _545 = _296 + float2(0.5);
-            float2 _549 = fast::max(fast::max((_486 + float2(_459)) - _545, _545 - (_510 - float2(_459))), float2(0.0));
-            _409 = mix(_409, _421, float3(fast::clamp((_459 - length(_549)) + 0.5, 0.0, 1.0)));
+            float2 hi = float2(_524, _69.cell.y - _69.inset.y);
+            float2 at = in_cell + float2(0.5);
+            float2 beyond = fast::max(fast::max((lo + float2(r)) - at, at - (hi - float2(r))), float2(0.0));
+            back = mix(back, tone, float3(fast::clamp((r - length(beyond)) + 0.5, 0.0, 1.0)));
         }
     }
-    float3 _575 = mix(_409, _62._m25[(_329 >> uint(16)) & 31u].xyz, float3(_355));
-    _575 = (_575 * (1.0 - _357.w)) + _357.xyz;
-    float _596 = 1.0;
-    if (_181)
+    float3 col = mix(back, _69.palette[(v >> uint(16)) & 31u].xyz, float3(a));
+    col = (col * (1.0 - emoji.w)) + emoji.xyz;
+    float alpha = 1.0;
+    if (boxed)
     {
-        if (_62._m16.w > 0.0)
+        if (_69.border.w > 0.0)
         {
-            _575 = mix(_575, _62._m16.xyz, float3(fast::clamp((_224 + _62._m16.w) + 0.5, 0.0, 1.0)));
+            col = mix(col, _69.border.xyz, float3(fast::clamp((d + _69.border.w) + 0.5, 0.0, 1.0)));
         }
-        float _617 = fast::clamp(0.5 - _224, 0.0, 1.0);
-        _575 *= _617;
-        float2 _627 = _211;
-        float2 _629 = _201;
-        float _631 = _224;
-        _596 = _617 + ((1.0 - _617) * _19(_627, _629, _631, _62));
+        float inside = fast::clamp(0.5 - d, 0.0, 1.0);
+        col *= inside;
+        float2 param_10 = q;
+        float2 param_11 = half_size;
+        float param_12 = d;
+        alpha = inside + ((1.0 - inside) * shade(param_10, param_11, param_12, _69));
     }
-    out.m_242 = float4(_575, _596) * _62._m23.z;
+    out.out_color = float4(col, alpha) * _69.inset.z;
     return out;
 }
 
