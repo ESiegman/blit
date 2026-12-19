@@ -876,15 +876,15 @@ def test_latex_build_and_synctex(t):
         os.chmod(t.path("bin/" + n), 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
     b = t.blit(t.path("doc/chap.tex"), size="1400x900", env=env)
-    b("frame;command:Build the document (LaTeX or Typst);buildwait;wait:500;frame;pdfwait;frame")
+    b("frame;command:Build the document (LaTeX or Typst);buildwait;settle;frame;pdfwait;frame")
     got = re.sub(r", zoom.*", "", b.one("pdfdump"))
     t.check("built from the chapter: main.tex's PDF beside it", got, "main.pdf: ready, 3 pages, page 1")
     with open(log) as f:
         t.check("latexmk with SyncTeX, on the root", f.read(), "latexmk -pdf -synctex=1 -interaction=nonstopmode -file-line-error main.tex\n")
-    b("command:Show the place in the PDF (SyncTeX);wait:1000;frame;pdfwait;frame")
+    b("command:Show the place in the PDF (SyncTeX);settle;frame;pdfwait;frame")
     t.check("the cursor's place in the PDF: page 3", re.sub(r", zoom.*", "", b.one("pdfdump")), "main.pdf: ready, 3 pages, page 3")
     x0, y0, x1, y1 = at(b.one("pdfpage:3"))
-    b("click:%d,%d,1,cmd;release;wait:1000;frame" % ((x0 + x1) // 4, (max(y0, 0) + 60) // 2))  # (pixels, at twice the points)
+    b("click:%d,%d,1,cmd;release;settle;frame" % ((x0 + x1) // 4, (max(y0, 0) + 60) // 2))  # (pixels, at twice the points)
     t.check("Cmd+click on the PDF: the chapter at line 2", b.one("lua:print(blit.info().name);caretdump"), "blit: chap.tex|*2:1")
     with open(log) as f:
         lines = f.read().splitlines()
@@ -894,6 +894,6 @@ def test_latex_build_and_synctex(t):
     t.write("doc/paper.typ", "= A paper\n")
     t.write("bin/typst", "#!/bin/sh\necho \"typst $*\" >> %s\ncp %s/pages.pdf paper.pdf\n" % (log, pics))
     os.chmod(t.path("bin/typst"), 0o755)
-    b("open:%s;frame;command:Build the document (LaTeX or Typst);buildwait;wait:500;frame;pdfwait;frame" % t.path("doc/paper.typ"))
+    b("open:%s;frame;command:Build the document (LaTeX or Typst);buildwait;settle;frame;pdfwait;frame" % t.path("doc/paper.typ"))
     with open(log) as f:
         t.check("typst compile, and its PDF", (f.read().splitlines()[-1], re.sub(r", page.*", "", b.one("pdfdump"))), ("typst compile paper.typ", "paper.pdf: ready, 3 pages"))
