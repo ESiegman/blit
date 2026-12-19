@@ -223,7 +223,7 @@ def test_scpi_instrument(t):
     out = t.once(connect + "key:i;text:VOLT 3.3;key:Return;key:i;text:VOLT?;key:Return;wait:300;settle;frame;docdump:20", p + "/setup.scpi")
     got = " / ".join(out)
     t.check("the transcript: *IDN? answered, a command, a query answered", re.search(r"Connected / +> \*IDN\? / +BLIT,FAKE-PSU,0001,1.0 / +> VOLT 3.3 / +> VOLT\? / [> |]*3.300", got) is not None, True)
-    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;wait:700;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;scpiwait:5;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
     got = " / ".join(out)
     m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
     t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)

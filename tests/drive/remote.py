@@ -1651,26 +1651,34 @@ def test_the_ports_tab(t):
         there.end()
 
 
-# (Its "ready" and "bye" name the run, so that a wait for one is not met
-# by the last run's still on the screen: a key typed before tty.setraw()
-# is thrown away by it.)
+# (One run for the three ways of echoing, each begun by Return: the shell
+# never echoes between them, so the last echo's time stays the slow one
+# measured here. Its "ready MODE:" is the last thing it writes, so that the
+# cursor is where it will echo once a wait for it is met.)
 SLOW_ECHO = r'''import os, sys, termios, time, tty
 old = termios.tcgetattr(0)
 tty.setraw(0)
-os.write(1, b"ready " + sys.argv[1].encode() + b"\r\n")
+modes = sys.argv[1:]
+os.write(1, b"ready " + modes[0].encode() + b":")
 try:
     while True:
         c = os.read(0, 1)
-        if c in (b"\r", b"\x03", b""):
+        if c in (b"\x03", b""):
             break
-        time.sleep(0.4)
-        if sys.argv[1] == "echo":
+        if c == b"\r":
+            modes.pop(0)
+            if not modes:
+                break
+            os.write(1, b"\r\nready " + modes[0].encode() + b":")
+            continue
+        time.sleep(0.4)  # (the slow echo itself: what the test is of)
+        if modes[0] == "echo":
             os.write(1, c)
-        elif sys.argv[1] == "upper":
+        elif modes[0] == "upper":
             os.write(1, c.upper())
 finally:
     termios.tcsetattr(0, termios.TCSADRAIN, old)
-    os.write(1, b"\r\nbye " + sys.argv[1].encode() + b"\r\n")
+    os.write(1, b"\r\nbye\r\n")
 '''
 
 
@@ -1679,16 +1687,18 @@ def test_predictive_echo(t):
     # 0.4 s late, one after another): once an echo has been seen to take
     # that long, what is typed is shown at once, and goes as its echo comes. An echo that says
     # otherwise stops the guessing until Return; so does none (a password):
-    # gone after three times the last echo's time, c's of bc (0.8 s and the
-    # way there and back: on a busy machine, more than a second), waited for.
+    # gone after three times the last echo's time (c's of bc: 0.8 s and the
+    # way there and back, on a busy machine well over a second), waited for
+    # (termunguessed), as are the echoes.
     there = There(t)
     r = there.r
     t.write("there/work/slow.py", SLOW_ECHO)
     got = run(
         there,
-        "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready echo;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
-        "key:Return;termwait:bye echo;text:python3 slow.py upper;key:Return;termwait:ready upper;text:x;termwait:X;termpredict;text:y;termpredict;"
-        "key:Return;termwait:bye upper;text:python3 slow.py none;key:Return;termwait:ready none;text:pw;termpredict;wait:4500;termpredict",
+        "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo upper none;key:Return;termwait:ready echo:;"
+        "text:a;termpredict;termunguessed;text:bc;termpredict;termunguessed;termpredict;termwait:abc;"
+        "key:Return;termwait:ready upper:;text:x;termwait:X;termpredict;text:y;termpredict;"
+        "key:Return;termwait:ready none:;text:pw;termpredict;termunguessed;termpredict",
         r + "/notes.txt",
         env={"BLIT_TERM_SHELL": SHELL},
         init=there.init,
