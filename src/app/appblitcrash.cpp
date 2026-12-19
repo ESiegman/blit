@@ -16,10 +16,10 @@ std::string crashes_dir() {
 }
 }  // namespace
 
-void OwnCrashFeature::start() { crash_watch(core_.config().crash_reports ? crashes_dir() : std::string(), core_.version()); }
+void OwnCrashFeature::start() { crash_watch(workspace_.config().crash_reports ? crashes_dir() : std::string(), workspace_.version()); }
 
 void OwnCrashFeature::offer() {
-    if (!core_.config().crash_reports) return;
+    if (!workspace_.config().crash_reports) return;
     const std::string dir = crashes_dir();
     if (dir.empty()) return;
     const std::vector<std::string> found = crash_reports_new(dir);
@@ -29,7 +29,7 @@ void OwnCrashFeature::offer() {
     (void)fs_read(last, &text, 64u << 10);
     const std::string why = crash_report_why(text);
     const std::string more = found.size() > 1 ? " (and " + std::to_string(found.size() - 1) + " before)" : std::string();
-    core_.notify_act("blit crashed the last time it ran" + std::string(why.empty() ? "" : " (" + why + ")") + more + ": its report is kept in " + dir +
+    status_.notify_act("blit crashed the last time it ran" + std::string(why.empty() ? "" : " (" + why + ")") + more + ": its report is kept in " + dir +
                    ", on this machine only",
                1, "Open", [this, last] { open(last); });
 }
@@ -37,8 +37,8 @@ void OwnCrashFeature::offer() {
 void OwnCrashFeature::open(const std::string& path) {
     std::string why;
     const std::string readable = crash_report_readable(path, &why);
-    if (readable.empty()) return core_.notify("Cannot open the crash report: " + why, 1);
-    core_.open_file(readable, true);
+    if (readable.empty()) return status_.notify("Cannot open the crash report: " + why, 1);
+    docs_.open_file(readable, true);
 }
 
 }  // namespace blit

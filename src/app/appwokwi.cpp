@@ -14,18 +14,18 @@
 namespace blit {
 
 bool WokwiFeature::ready(std::string* root) {
-    *root = core_.work_root();
+    *root = workspace_.work_root();
     std::string text;
     if (root->empty() || !fs_read(*root + "/wokwi.toml", &text, 1 << 20)) {
-        core_.notify("No wokwi.toml here: run wokwi-cli init in a terminal in the project's folder (it writes wokwi.toml and diagram.json)", 1);
+        status_.notify("No wokwi.toml here: run wokwi-cli init in a terminal in the project's folder (it writes wokwi.toml and diagram.json)", 1);
         return false;
     }
     if (!wokwi_toml(text).ok) {
-        core_.notify("wokwi.toml names no firmware or elf in its [wokwi] section", 1);
+        status_.notify("wokwi.toml names no firmware or elf in its [wokwi] section", 1);
         return false;
     }
     if (const char* t = std::getenv("WOKWI_CLI_TOKEN"); !t || !*t) {
-        core_.notify("WOKWI_CLI_TOKEN is not set: wokwi-cli runs the simulation on Wokwi's servers with a token from its CI dashboard (wokwi.com/dashboard/ci)", 1);
+        status_.notify("WOKWI_CLI_TOKEN is not set: wokwi-cli runs the simulation on Wokwi's servers with a token from its CI dashboard (wokwi.com/dashboard/ci)", 1);
         return false;
     }
     return true;
@@ -34,7 +34,7 @@ bool WokwiFeature::ready(std::string* root) {
 void WokwiFeature::run() {
     std::string root;
     if (!ready(&root)) return;
-    core_.run_command(root, wokwi_command({}), "Wokwi");
+    tasks_.run_command(root, wokwi_command({}), "Wokwi");
 }
 
 void WokwiFeature::scenario() {
@@ -50,8 +50,8 @@ void WokwiFeature::scenario() {
             shown.push_back(found->back());
         }
     }
-    if (found->empty()) return core_.notify("No Wokwi scenario in the project: a YAML file of its name, version and steps", 1);
-    core_.choose("Run a Wokwi scenario", std::move(shown), [this, found, root](int i) {
+    if (found->empty()) return status_.notify("No Wokwi scenario in the project: a YAML file of its name, version and steps", 1);
+    status_.choose("Run a Wokwi scenario", std::move(shown), [this, found, root](int i) {
         if (i < 0 || static_cast<size_t>(i) >= found->size()) return;
         std::string err;
         WokwiRun r;
@@ -59,14 +59,14 @@ void WokwiFeature::scenario() {
         r.vcd = "build/wokwi.vcd";
         r.timeout_ms = 120000;
         const std::string vcd = root + "/" + r.vcd;
-        if (!fs_mkdirs(root + "/build", &err) || !fs_write(vcd, "", &err)) return core_.notify("Wokwi: cannot write " + vcd + ": " + err, 1);
-        core_.run_command(root, wokwi_command(r), "Wokwi: " + r.scenario, [this, vcd, name = r.scenario](int status) {
-            if (status == 0) core_.notify("Wokwi: " + name + " passed");
-            else if (status == 42) core_.notify("Wokwi: " + name + " timed out (2 minutes of simulated time) before its steps were done", 1);
-            else core_.notify("Wokwi: " + name + " failed (exit " + std::to_string(status) + ")", 1);
+        if (!fs_mkdirs(root + "/build", &err) || !fs_write(vcd, "", &err)) return status_.notify("Wokwi: cannot write " + vcd + ": " + err, 1);
+        tasks_.run_command(root, wokwi_command(r), "Wokwi: " + r.scenario, [this, vcd, name = r.scenario](int status) {
+            if (status == 0) status_.notify("Wokwi: " + name + " passed");
+            else if (status == 42) status_.notify("Wokwi: " + name + " timed out (2 minutes of simulated time) before its steps were done", 1);
+            else status_.notify("Wokwi: " + name + " failed (exit " + std::to_string(status) + ")", 1);
             if (fs_kind(vcd) == 1) {
                 std::string head;
-                if (fs_read(vcd, &head, 4096) && !head.empty()) core_.open_waves(vcd);
+                if (fs_read(vcd, &head, 4096) && !head.empty()) panels_.open_waves(vcd);
             }
         });
     });

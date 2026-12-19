@@ -202,6 +202,21 @@ is first asked for), each behind an accessor named for it (ulp(), esp(),
 stack_depth()...), which the command table, the key handlers and the
 wake-ups call.
 
+AppCore itself is made of narrow interfaces, each in a header of its own
+in src/app: BufferAccess (bufferaccess.hpp: the documents open and the file
+in front), PanelHost (panelhost.hpp: a feature's own tabs, the Problems and
+quickfix lists, the side panel), TaskRunner (taskrunner.hpp: a command in a
+terminal tab, a program on a machine, work on a worker and the main
+thread's queue), Status (status.hpp: what the user is told and asked),
+Workspace (workspace.hpp: the settings and the folders worked in) and
+BuildAccess (buildaccess.hpp: the build's targets and run configurations).
+A feature that needs no more than some of them takes just those (its
+constructor names them, and App::Features hands it the same Lent for
+each), so its header includes neither appcore.hpp nor app.hpp and a change
+to the rest of AppCore rebuilds none of it. What AppCore declares beyond
+them (the debugger, git, the HDL tools, the language servers, Python,
+MATLAB, the frame's drawing) is for the features that need more.
+
 What is still App's own is its core (the windows, splits and tabs, the
 documents and their editing, Vim, the find box, the command table, the
 frame) and the features that work in it closely (the language servers,
@@ -212,11 +227,13 @@ same way, a few at a time, as AppCore learns what they need.
 A feature is moved out of App the same way each time: its methods become
 the class's (named without the feature's prefix: todos_show is
 TodosFeature::show), the fields only it uses become its own, what it
-asked of App it asks of AppCore, and App::Features and an accessor are
-added beside the others. AppCore grows only by a narrow call that a
-feature truly needs, said in a comment of what it does, not how App does
-it. Work a worker hands to the main thread goes through App::main_
-(src/base/mainqueue.hpp), AppCore::job, or a feature's own inbox.
+asked of App it asks of AppCore, through the fewest of its interfaces
+that have it, and App::Features and an accessor are added beside the
+others. AppCore grows only by a narrow call that a feature truly needs,
+said in a comment of what it does, not how App does it, and in the
+interface it belongs to if it belongs to one. Work a worker hands to the
+main thread goes through App::main_ (src/base/mainqueue.hpp),
+TaskRunner::job, or a feature's own inbox.
 
 ## Shaders and GPU backends
 

@@ -226,16 +226,16 @@ struct LogFeature::LogUi {
 // followed as it grows (tail -F). v, f and F as in the system log's tab;
 // Enter goes to the line in the file.
 void LogFeature::file_open() {
-    if (!core_.front_doc() || core_.front_doc()->ed.path.empty() || !core_.front_doc()->title.empty()) return core_.notify("No file to read as a log: a file's tab in front", 1);
-    const std::string path = is_remote(core_.front_doc()->ed.path) ? core_.front_doc()->ed.path : full_path(core_.front_doc()->ed.path);
+    if (!docs_.front_doc() || docs_.front_doc()->ed.path.empty() || !docs_.front_doc()->title.empty()) return status_.notify("No file to read as a log: a file's tab in front", 1);
+    const std::string path = is_remote(docs_.front_doc()->ed.path) ? docs_.front_doc()->ed.path : full_path(docs_.front_doc()->ed.path);
     std::string host, there = path;
     if (is_remote(path)) split_remote(path, &host, &there);
     if (!ui_) ui_ = std::make_shared<LogUi>();
     std::shared_ptr<LogUi> ui = ui_;
     u64& id = ui->tabs["file:" + path];
-    const bool had = id && core_.find_doc(id);
+    const bool had = id && docs_.find_doc(id);
     const std::string title = "Log: " + path.substr(path.rfind('/') + 1);
-    Doc* d = core_.view_open(&id, title.c_str());
+    Doc* d = panels_.view_open(&id, title.c_str());
     if (had && d->log && !d->log->ended) return;
     auto t = std::make_shared<LogTab>();
     t->host = host, t->title = title, t->source = path;
@@ -311,15 +311,15 @@ void LogFeature::file_open() {
 // "Show the system log": of the machine the file in front is on.
 void LogFeature::open() {
     std::string host;
-    if (core_.front_doc() && is_remote(core_.front_doc()->ed.path)) {
+    if (docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) {
         std::string there;
-        split_remote(core_.front_doc()->ed.path, &host, &there);
+        split_remote(docs_.front_doc()->ed.path, &host, &there);
     }
     if (!ui_) ui_ = std::make_shared<LogUi>();
     std::shared_ptr<LogUi> ui = ui_;
     u64& id = ui->tabs[host];
-    const bool had = id && core_.find_doc(id);
-    Doc* d = core_.view_open(&id, ("System log: " + machine_name(host)).c_str());
+    const bool had = id && docs_.find_doc(id);
+    Doc* d = panels_.view_open(&id, ("System log: " + machine_name(host)).c_str());
     if (had && d->log && !d->log->ended) return;  // (already followed: brought to the front)
     auto t = std::make_shared<LogTab>();
     t->host = host, t->title = "System log: " + machine_name(host);
@@ -384,7 +384,7 @@ void LogFeature::done() {
     }
     std::vector<u64> touched;
     for (LogUi::Came& c : came) {
-        Doc* d = core_.find_doc(c.doc);
+        Doc* d = docs_.find_doc(c.doc);
         if (!d || !d->log) continue;
         LogTab& t = *d->log;
         for (LogEntry& e : c.entries) {
@@ -397,8 +397,8 @@ void LogFeature::done() {
     }
     // (drawn again only where it is on show)
     for (const u64 id : touched)
-        if (core_.on_show(id))
-            if (Doc* d = core_.find_doc(id); d && d->log) fill(*d);
+        if (panels_.on_show(id))
+            if (Doc* d = docs_.find_doc(id); d && d->log) fill(*d);
 }
 
 // The tab's lines made again from what is kept and shown.
@@ -477,17 +477,17 @@ void LogFeature::fill(Doc& d) {
     // (following: the cursor on the last line; paused, where it was)
     const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size());
     t.drawn_seen = t.seen;
-    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
 }
 
 bool LogFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->log || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     LogTab& t = *d->log;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     auto took = [&] {
-        core_.key_taken();
-        core_.redraw();
+        panels_.key_taken();
+        status_.redraw();
         return true;
     };
     if (!shift && k.key == SDLK_V) {
@@ -508,8 +508,8 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
             return took();
         }
         const u64 id = d->id;
-        core_.ask("Only entries with (a process's name, or text in the message)", t.filter, [this, id](const std::string& s) {
-            Doc* dd = core_.find_doc(id);
+        status_.ask("Only entries with (a process's name, or text in the message)", t.filter, [this, id](const std::string& s) {
+            Doc* dd = docs_.find_doc(id);
             if (!dd || !dd->log) return;
             dd->log->filter = s;
             fill(*dd);
@@ -519,17 +519,17 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
         if (line >= 1 && line - 1 < t.shown.size() && t.shown[line - 1] < t.kept.size() && !t.source.empty()) {  // (a log file's: the line, in the file)
-            if (const u64 at = t.kept[t.shown[line - 1]].line) core_.open_place(t.source, at, 0);
+            if (const u64 at = t.kept[t.shown[line - 1]].line) docs_.open_place(t.source, at, 0);
         } else if (line >= 1 && line - 1 < t.shown.size() && t.shown[line - 1] < t.kept.size()) {
             const LogEntry& e = t.kept[t.shown[line - 1]];
-            Doc* r = core_.new_doc();
+            Doc* r = docs_.new_doc();
             r->title = e.process + " " + e.time;
             r->read_only = true;
             const std::string body = e.time + "  " + level_name(e.level) + "  " + e.process + (e.pid ? "[" + std::to_string(e.pid) + "]" : std::string()) +
                                      (e.where.empty() ? "" : "  " + e.where) + "\n\n" + e.message + "\n";
             r->ed.open_bytes({}, body);
             r->ed.mark_saved();
-            core_.show_doc(r->id);
+            docs_.show_doc(r->id);
         }
         return took();
     }
@@ -538,7 +538,7 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
 
 // (The tests: the tab in front's entries counted, and its lines.)
 std::string LogFeature::dump() {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->log) return "no system log tab";
     const LogTab& t = *d->log;
     std::string out = std::to_string(t.kept.size()) + " kept";
@@ -556,8 +556,8 @@ std::string LogFeature::dump() {
 
 // (The tests: until the tab in front has kept `n` entries, or ended; 10 s at most.)
 void LogFeature::wait(u64 n) {
-    core_.settle_until([&] {
-        Doc* d = core_.front_doc();
+    tasks_.settle_until([&] {
+        Doc* d = docs_.front_doc();
         return !d || !d->log || d->log->kept.size() >= n || d->log->ended;
     }, 10'000);
 }

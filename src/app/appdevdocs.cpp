@@ -142,9 +142,9 @@ bool DevDocsFeature::busy() const { return sets_ && !sets_->fetches.empty(); }
 
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void DevDocsFeature::choose() {
-    core_.notify("Asking DevDocs for its sets\xE2\x80\xA6");
-    net_log("DevDocs list", list_url(core_.config().docs_devdocs));
-    fetch("list", {}, "curl -fsSL --max-time 30 -A blit " + sh_word(list_url(core_.config().docs_devdocs)));
+    status_.notify("Asking DevDocs for its sets\xE2\x80\xA6");
+    net_log("DevDocs list", list_url(workspace_.config().docs_devdocs));
+    fetch("list", {}, "curl -fsSL --max-time 30 -A blit " + sh_word(list_url(workspace_.config().docs_devdocs)));
 }
 
 // (Wake::kDocs) a fetch of DevDocs' has ended.
@@ -163,10 +163,10 @@ void DevDocsFeature::done() {
         it = dd.fetches.erase(it);
         f->th.join();  // (it has said it is done: it ends at once)
         if (f->what == "list") {
-            core_.unnotify("Asking DevDocs for its sets\xE2\x80\xA6");
+            status_.unnotify("Asking DevDocs for its sets\xE2\x80\xA6");
             json::Doc doc;
             if (!f->why.empty() || !doc.parse(f->out)) {
-                core_.notify("DevDocs' list of sets could not be read" + (f->why.empty() ? std::string() : ": " + f->why), 1);
+                status_.notify("DevDocs' list of sets could not be read" + (f->why.empty() ? std::string() : ": " + f->why), 1);
                 continue;
             }
             struct Choice {
@@ -182,15 +182,15 @@ void DevDocsFeature::done() {
                 items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + std::to_string((bytes + (1 << 19)) >> 20) + " MB" : std::string()) +
                                 (sets().sets.contains(slug) ? "  \xC2\xB7 downloaded" : ""));
             }
-            core_.choose("DevDocs set to download", std::move(items), [this, choices](int i) {
+            status_.choose("DevDocs set to download", std::move(items), [this, choices](int i) {
                 if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
                 const auto& c = choices[static_cast<size_t>(i)];
                 const std::string dir = devdocs_dir() + "/" + c.slug;
                 std::string err;
-                if (!fs_mkdirs(dir, &err)) return core_.notify(err, 1);
-                if (!fs_write(dir + "/name", c.name, &err)) return core_.notify(err, 1);
-                core_.notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
-                const std::string base = core_.config().docs_devdocs;
+                if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
+                if (!fs_write(dir + "/name", c.name, &err)) return status_.notify(err, 1);
+                status_.notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
+                const std::string base = workspace_.config().docs_devdocs;
                 net_log("DevDocs set", set_url(base, c.slug, "db.json"));
                 fetch("set", c.slug,
                               "cd " + sh_word(dir) + " && curl -fsSL --max-time 600 -A blit -o index.json.part " + sh_word(set_url(base, c.slug, "index.json")) +
@@ -202,16 +202,16 @@ void DevDocsFeature::done() {
         // A set downloaded: read again (its index), said.
         std::string name;
         fs_read(devdocs_dir() + "/" + f->slug + "/name", &name);
-        core_.unnotify("Downloading DevDocs' " + name + "\xE2\x80\xA6");
+        status_.unnotify("Downloading DevDocs' " + name + "\xE2\x80\xA6");
         if (!f->why.empty()) {
-            core_.notify("DevDocs' " + name + " could not be downloaded: " + f->why, 1);
+            status_.notify("DevDocs' " + name + " could not be downloaded: " + f->why, 1);
             continue;
         }
         dd.sets.erase(f->slug);
         dd.listed = false;
         const DevDocs& again = sets();
         const auto s = again.sets.find(f->slug);
-        core_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : s->second.entries.size()) + " entries");
+        status_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : s->second.entries.size()) + " entries");
     }
 }
 
@@ -224,16 +224,16 @@ bool DevDocsFeature::open(const std::string& slug, const std::string& path, cons
     if (!s.pages) {
         std::string text;
         json::Doc doc;
-        if (!fs_read(devdocs_dir() + "/" + slug + "/db.json", &text, 512u << 20) || !doc.parse(text)) return core_.notify("DevDocs' " + s.name + " cannot be read", 1), true;
+        if (!fs_read(devdocs_dir() + "/" + slug + "/db.json", &text, 512u << 20) || !doc.parse(text)) return status_.notify("DevDocs' " + s.name + " cannot be read", 1), true;
         auto pages = std::make_shared<std::map<std::string, std::string>>();
         for (const json::Value p : doc.root()) pages->emplace(std::string(p.key()), std::string(p.str()));
         s.pages = std::move(pages);
     }
     const std::string page = path.substr(0, path.find('#'));
     const auto p = s.pages->find(page);
-    if (p == s.pages->end()) return core_.notify("No page " + page + " in DevDocs' " + s.name, 1), true;
+    if (p == s.pages->end()) return status_.notify("No page " + page + " in DevDocs' " + s.name, 1), true;
     const HtmlDoc h = html_read(p->second, "devdocs://" + slug + "/" + path);
-    core_.open_page(title.empty() ? (h.title.empty() ? page : h.title) : title, h.markdown, "devdocs://" + slug + "/" + path);
+    panels_.open_page(title.empty() ? (h.title.empty() ? page : h.title) : title, h.markdown, "devdocs://" + slug + "/" + path);
     return true;
 }
 

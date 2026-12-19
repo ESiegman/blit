@@ -401,9 +401,9 @@ void ValidUsageFeature::show(const std::string& vuid) {
     std::shared_ptr<ValidUsage> vu = validusage_;
     {
         std::lock_guard lock(vu->mu);
-        if (vu->busy) return core_.notify("Still reading validusage.json");
+        if (vu->busy) return status_.notify("Still reading validusage.json");
         vu->busy = true;
-        if (!vu->index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) core_.notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
+        if (!vu->index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) status_.notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
     }
     const bool fetch = env("BLIT_VALIDUSAGE").empty();
     std::thread([vu, vuid, fetch] {
@@ -429,7 +429,7 @@ void ValidUsageFeature::sync() {
     }
     if (!got) return;
     const Statement& st = *got;
-    if (!st.why.empty()) return core_.notify(st.why, 1);
+    if (!st.why.empty()) return status_.notify(st.why, 1);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -442,31 +442,31 @@ void ValidUsageFeature::sync() {
     add("\n" + st.command + (st.context.empty() || st.context == "core" ? "" : " " + st.context) + "\n\n", 0);
     add(wrapped(st.text, kWidth) + "\n\n", 0);
     add(std::string(st.version.empty() ? "" : "Vulkan " + st.version + ", ") + st.path, 4);
-    Doc* d = core_.view_open(&vu.tab, st.vuid.c_str());
+    Doc* d = panels_.view_open(&vu.tab, st.vuid.c_str());
     d->title = st.vuid;
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 // Enter on the build's problem i: its statement, for one a VUID names and
 // no line of a file (one with a place, as a shader's, goes there).
 bool ValidUsageFeature::row(size_t i) {
-    const std::vector<BuildProblem>& bp = core_.build_problems();
+    const std::vector<BuildProblem>& bp = build_.build_problems();
     if (i >= bp.size() || !bp[i].path.empty() || !bp[i].code.starts_with("VUID-")) return false;
-    core_.panel_problem_seen(i);
+    panels_.panel_problem_seen(i);
     show(bp[i].code);
     return true;
 }
 
 void ValidUsageFeature::picked() {
-    const std::vector<BuildProblem>& bp = core_.build_problems();
-    const size_t i = core_.panel_problem();
-    if (i >= bp.size() || !bp[i].code.starts_with("VUID-")) return core_.notify("The problem picked names no VUID");
+    const std::vector<BuildProblem>& bp = build_.build_problems();
+    const size_t i = panels_.panel_problem();
+    if (i >= bp.size() || !bp[i].code.starts_with("VUID-")) return status_.notify("The problem picked names no VUID");
     show(bp[i].code);
 }
 
 // (Tests.) The thread done (30 s at most), and what it read shown.
 void ValidUsageFeature::wait() {
-    core_.settle_until(
+    tasks_.settle_until(
         [&] {
             if (!validusage_) return true;
             std::lock_guard lock(validusage_->mu);

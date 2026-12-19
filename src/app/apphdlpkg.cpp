@@ -46,8 +46,8 @@ std::string safe(std::string s) {
 }  // namespace
 
 void HdlPkgFeature::cores_show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("The HDL cores: a project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("The HDL cores: a project folder on this machine", 1);
     std::vector<std::string> bad;
     const std::vector<HdlCore> cores = cores_in(*root, &bad);
     std::string md = hdl_cores_markdown(cores, *root);
@@ -55,15 +55,15 @@ void HdlPkgFeature::cores_show() {
         md += "## Not read\n\n";
         for (const std::string& b : bad) md += "- " + b + "\n";
     }
-    core_.open_page("HDL cores", md);
+    panels_.open_page("HDL cores", md);
 }
 
 void HdlPkgFeature::core_sim() {
-    const std::string* rootp = core_.open_folder();
-    if (!rootp || is_remote(*rootp)) return core_.notify("A simulation from a core: a project folder on this machine", 1);
+    const std::string* rootp = workspace_.open_folder();
+    if (!rootp || is_remote(*rootp)) return status_.notify("A simulation from a core: a project folder on this machine", 1);
     const std::string root = *rootp;
     const std::vector<HdlCore> cores = cores_in(root, nullptr);
-    if (cores.empty()) return core_.notify("No FuseSoC core (.core) or Bender package (Bender.yml) in the project", 1);
+    if (cores.empty()) return status_.notify("No FuseSoC core (.core) or Bender package (Bender.yml) in the project", 1);
     struct Pick {
         size_t core;
         std::string target, toplevel, tool;
@@ -82,22 +82,22 @@ void HdlPkgFeature::core_sim() {
             items.push_back(c.name + "  \xC2\xB7 " + t.name + (t.toplevel.empty() ? "" : "  \xC2\xB7 top " + t.toplevel) + (t.tool.empty() ? "" : "  \xC2\xB7 " + t.tool));
         }
     }
-    core_.choose("A simulation configuration from", items, [this, picks, cores, root](int k) {
+    status_.choose("A simulation configuration from", items, [this, picks, cores, root](int k) {
         if (k < 0 || static_cast<size_t>(k) >= picks.size()) return;
         const Pick& p = picks[static_cast<size_t>(k)];
         const HdlCore& c = cores[p.core];
         std::string tool = sim_tool_canon(p.tool);
         if (tool.empty()) tool = "verilator";
         const HdlFiles f = hdl_core_files(cores, p.core, p.target, tool);
-        if (f.files.empty()) return core_.notify(c.name + (p.target.empty() ? "" : " " + p.target) + " has no files", 1);
+        if (f.files.empty()) return status_.notify(c.name + (p.target.empty() ? "" : " " + p.target) + " has no files", 1);
         const std::string name = safe(c.kind == "FuseSoC" ? c.name.substr(c.name.find_first_not_of(':')) : c.name) + (p.target.empty() ? "" : "-" + p.target);
         std::string why;
         (void)fs_mkdirs(root + "/.blit/cores", &why);  // (what is made in it says if this failed)
         const std::string list = ".blit/cores/" + name + ".f";
-        if (!fs_write(root + "/" + list, hdl_flist(f), &why)) return core_.notify("Cannot write " + list + ": " + why, 1);
+        if (!fs_write(root + "/" + list, hdl_flist(f), &why)) return status_.notify("Cannot write " + list + ": " + why, 1);
         SimConfigs cs;
         std::string text;
-        if (fs_read(root + "/.blit/sim.json", &text) && !sim_configs_read(text, &cs, &why)) return core_.notify(".blit/sim.json: " + why + " (left as it is)", 1);
+        if (fs_read(root + "/.blit/sim.json", &text) && !sim_configs_read(text, &cs, &why)) return status_.notify(".blit/sim.json: " + why + " (left as it is)", 1);
         SimConfig sc;
         sc.name = name, sc.tool = tool, sc.top = p.toplevel;
         sc.filelists = {list};
@@ -105,10 +105,10 @@ void HdlPkgFeature::core_sim() {
         cs.configs.push_back(sc);
         cs.active = name;
         (void)fs_mkdirs(root + "/.blit", &why);  // (what is made in it says if this failed)
-        if (!fs_write(root + "/.blit/sim.json", sim_configs_text(cs), &why)) return core_.notify("Cannot write .blit/sim.json: " + why, 1);
+        if (!fs_write(root + "/.blit/sim.json", sim_configs_text(cs), &why)) return status_.notify("Cannot write .blit/sim.json: " + why, 1);
         std::string missing;
         for (const std::string& m : f.missing) missing += (missing.empty() ? "" : ", ") + m;
-        core_.notify("Simulation configuration " + name + ": " + std::to_string(f.files.size()) + " files from " + std::to_string(f.cores.size()) + (f.cores.size() == 1 ? " core" : " cores") +
+        status_.notify("Simulation configuration " + name + ": " + std::to_string(f.files.size()) + " files from " + std::to_string(f.cores.size()) + (f.cores.size() == 1 ? " core" : " cores") +
                    (missing.empty() ? std::string(" (\"Run the simulation\xE2\x80\xA6\" runs it)") : std::string()) +
                    (missing.empty() ? std::string() : "; not in the project, so left out: " + missing + " (\"Fetch the HDL dependencies\")"),
                missing.empty() ? 0 : 1);
@@ -116,12 +116,12 @@ void HdlPkgFeature::core_sim() {
 }
 
 void HdlPkgFeature::deps_fetch() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Fetching the HDL dependencies: a project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Fetching the HDL dependencies: a project folder on this machine", 1);
     const bool bender = fs_kind(*root + "/Bender.yml") == 1;
     const std::string cmd = bender ? "command -v bender >/dev/null 2>&1 || { echo 'bender is not installed (https://github.com/pulp-platform/bender)' >&2; exit 127; }; bender update && bender checkout"
                                    : "command -v fusesoc >/dev/null 2>&1 || { echo 'fusesoc is not installed (pip install fusesoc)' >&2; exit 127; }; fusesoc library update";
-    core_.run_command(*root, cmd, bender ? "bender update" : "fusesoc library update");
+    tasks_.run_command(*root, cmd, bender ? "bender update" : "fusesoc library update");
 }
 
 }  // namespace blit

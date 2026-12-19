@@ -189,7 +189,7 @@ struct Ppk2Feature::Ppk2Ui {
 };
 
 void Ppk2Feature::record() {
-    if (ui_ && ui_->running) return core_.notify("The PPK2 is recording already (\"Stop recording the PPK2\" stops it)");
+    if (ui_ && ui_->running) return status_.notify("The PPK2 is recording already (\"Stop recording the PPK2\" stops it)");
     std::vector<std::string> items = {
         "Ampere meter: the board powered on its own, at 3.3 V",
         "Ampere meter: the board powered on its own, at 1.8 V",
@@ -211,30 +211,30 @@ void Ppk2Feature::record() {
                     break;
                 }
         }
-        if (mv < 800 || mv > 5000) return core_.notify("The PPK2's voltage is 0.8 V to 5 V (in millivolts: source 3300, ampere 1800)", 1);
+        if (mv < 800 || mv > 5000) return status_.notify("The PPK2's voltage is 0.8 V to 5 V (in millivolts: source 3300, ampere 1800)", 1);
         start(source, mv);
     };
-    core_.choose("PPK2", items, [items, go](int i) {
+    status_.choose("PPK2", items, [items, go](int i) {
         if (i >= 0 && static_cast<size_t>(i) < items.size()) go(items[static_cast<size_t>(i)]);
     });
-    core_.choose_typed(go);
+    status_.choose_typed(go);
 }
 
 void Ppk2Feature::start(bool source, int mv) {
     const std::string dir = helper_dir(), python = helper_python();
-    if (dir.empty() || cache_dir().empty()) return core_.notify("No HOME: nowhere to keep the PPK2's helper", 1);
+    if (dir.empty() || cache_dir().empty()) return status_.notify("No HOME: nowhere to keep the PPK2's helper", 1);
     std::string why;
     if (!fs_mkdirs(dir, &why) || !fs_write(dir + "/blit_ppk2.py", kHelper, &why) || !fs_write(dir + "/requirements.txt", kRequirements, &why))
-        return core_.notify("Cannot write the PPK2's helper: " + why, 1);
+        return status_.notify("Cannot write the PPK2's helper: " + why, 1);
     if (::access(python.c_str(), X_OK) != 0) {
         missing_note("blit-ppk2:python", "");
-        return core_.notify("The PPK2 helper's Python packages are not installed (ppk2-api, pyserial: blit offers to install them)", 1);
+        return status_.notify("The PPK2 helper's Python packages are not installed (ppk2-api, pyserial: blit offers to install them)", 1);
     }
     const std::string out_dir = cache_dir() + "/numbers";
-    if (!fs_mkdirs(out_dir, &why)) return core_.notify("Cannot make " + out_dir + ": " + why, 1);
+    if (!fs_mkdirs(out_dir, &why)) return status_.notify("Cannot make " + out_dir + ": " + why, 1);
     static u32 made = 0;
     const std::string path = out_dir + "/ppk2-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-    if (!fs_write(path, "", &why)) return core_.notify("Cannot write " + path + ": " + why, 1);  // (empty: the tab waits for its header)
+    if (!fs_write(path, "", &why)) return status_.notify("Cannot write " + path + ": " + why, 1);  // (empty: the tab waits for its header)
     if (!ui_) ui_ = std::make_shared<Ppk2Ui>();
     Ppk2Ui& u = *ui_;
     if (!u.jobs) u.jobs = std::make_unique<Jobs>();
@@ -278,12 +278,12 @@ void Ppk2Feature::start(bool source, int mv) {
     };
     u.job = u.jobs->start(std::move(spec));
     u.running = true;
-    core_.show_waves(path, false, false);
-    core_.notify(std::string("Recording the PPK2's current (") + (source ? "source meter, " : "ampere meter, ") + std::to_string(mv) + " mV)\xE2\x80\xA6");
+    panels_.show_waves(path, false, false);
+    status_.notify(std::string("Recording the PPK2's current (") + (source ? "source meter, " : "ampere meter, ") + std::to_string(mv) + " mV)\xE2\x80\xA6");
 }
 
 void Ppk2Feature::stop() {
-    if (!ui_ || !ui_->running) return core_.notify("The PPK2 is not recording");
+    if (!ui_ || !ui_->running) return status_.notify("The PPK2 is not recording");
     ui_->stopping = true;
     ui_->jobs->stop(ui_->job);
 }
@@ -302,19 +302,19 @@ void Ppk2Feature::done() {
         said.swap(u.said);
         if (u.ended) ended = true, u.ended = false, code = u.code, err = u.err;
     }
-    if (wrote) core_.waves_changed(u.path);
-    for (auto& [text, level] : said) core_.notify(text, level);
+    if (wrote) panels_.waves_changed(u.path);
+    for (auto& [text, level] : said) status_.notify(text, level);
     if (!ended) return;
     u.running = false;
     while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     if (code == 3) {
         missing_note("blit-ppk2:python", "");
-        core_.notify("The PPK2 helper's Python packages are not installed (" + (err.empty() ? std::string("ppk2-api, pyserial") : err) + "): blit offers to install them", 1);
+        status_.notify("The PPK2 helper's Python packages are not installed (" + (err.empty() ? std::string("ppk2-api, pyserial") : err) + "): blit offers to install them", 1);
     } else if (code == -1) {
-        core_.notify("The PPK2's helper could not start (its Python: " + helper_python() + ")", 1);
+        status_.notify("The PPK2's helper could not start (its Python: " + helper_python() + ")", 1);
     } else if (code != 0 && code != 128 + 15) {
-        core_.notify("The PPK2 stopped" + (err.empty() ? std::string(" (status ") + std::to_string(code) + ")" : ": " + err), 1);
+        status_.notify("The PPK2 stopped" + (err.empty() ? std::string(" (status ") + std::to_string(code) + ")" : ": " + err), 1);
     }
 }
 
@@ -322,7 +322,7 @@ void Ppk2Feature::done() {
 // else the newest in blit's cache) joined with its logic inputs, the run
 // configuration's board naming them.
 void Ppk2Feature::energy() {
-    if (!core_.build_root().empty() && !core_.built_for(core_.build_root())) return core_.when_built([this] { energy(); });  // (the board's names for its inputs read first)
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { energy(); });  // (the board's names for its inputs read first)
     std::string path = ui_ ? ui_->path : std::string();
     if (path.empty()) {
         std::error_code ec;
@@ -333,16 +333,16 @@ void Ppk2Feature::energy() {
             if (n.starts_with("ppk2-") && n.ends_with(".vcd") && e.last_write_time(e2) > newest) newest = e.last_write_time(e2), path = e.path().string();
         }
     }
-    if (path.empty()) return core_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
+    if (path.empty()) return status_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
     std::string text, why;
-    if (!fs_read(path, &text, 1ull << 30)) return core_.notify("Cannot read " + path, 1);
+    if (!fs_read(path, &text, 1ull << 30)) return status_.notify("Cannot read " + path, 1);
     std::array<std::string, 8> names;
-    if (const BuildTask* c = core_.run_config(); c && c->board.set) names = c->board.ppk2_inputs;
+    if (const BuildTask* c = build_.run_config(); c && c->board.set) names = c->board.ppk2_inputs;
     const EnergyReport r = energy_regions(text, 3300, names);
     const std::string md = energy_markdown(r, std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ui_ && ui_->running ? " (still recording: to now)" : "") + ".");
     const std::string out = cache_dir() + "/numbers/energy.md";
-    if (!fs_write(out, md, &why)) return core_.notify("Could not write " + out + ": " + why, 1);
-    if (!core_.open_report(out, nullptr)) return;
+    if (!fs_write(out, md, &why)) return status_.notify("Could not write " + out + ": " + why, 1);
+    if (!panels_.open_report(out, nullptr)) return;
 }
 
 bool Ppk2Feature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting()); }

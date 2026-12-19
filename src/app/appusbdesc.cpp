@@ -18,11 +18,11 @@ void UsbDescFeature::pick() {
     // registry, take milliseconds.)
     std::vector<UsbDevice> all = usb_list();
     std::erase_if(all, [](const UsbDevice& d) { return d.cls == 9; });
-    if (all.empty()) return core_.notify("No USB devices are plugged in (hubs aside)", 1);
+    if (all.empty()) return status_.notify("No USB devices are plugged in (hubs aside)", 1);
     // The board's (its serial port's device) first.
     std::string port;
     std::string chip;
-    if (const BuildTask* c = core_.board_config()) port = c->board.port, chip = c->board.chip;
+    if (const BuildTask* c = build_.board_config()) port = c->board.port, chip = c->board.chip;
     if (port.empty() && (chip.empty() || esp_chip(chip))) port = esp_port_here(chip, port);  // (else an ESP32's, the one plugged in)
     if (!port.empty())
         std::stable_partition(all.begin(), all.end(), [&](const UsbDevice& d) {
@@ -37,7 +37,7 @@ void UsbDescFeature::pick() {
         items.push_back(std::string(id) + "  " + (d.product.empty() ? std::string("(no product string)") : d.product) + (d.manufacturer.empty() ? "" : "  \xC2\xB7 " + d.manufacturer) +
                         (d.ports.empty() ? "" : "  \xC2\xB7 " + d.ports.front().path));
     }
-    core_.choose("USB device", items, [this, all](int i) {
+    status_.choose("USB device", items, [this, all](int i) {
         if (i < 0 || static_cast<size_t>(i) >= all.size()) return;
         show(all[static_cast<size_t>(i)]);
     });
@@ -49,10 +49,10 @@ void UsbDescFeature::show(const UsbDevice& dev) {
     char id[16];
     std::snprintf(id, sizeof id, "%04x:%04x", dev.vid, dev.pid);
     const std::string name = dev.product.empty() ? std::string(id) : dev.product;
-    if (!usb_descriptors(dev.location, &d, &why)) return core_.notify("Cannot read the descriptors of " + name + ": " + why, 1);
+    if (!usb_descriptors(dev.location, &d, &why)) return status_.notify("Cannot read the descriptors of " + name + ": " + why, 1);
     const UsbDescReport r = usb_desc_check(d);
-    core_.open_page("USB: " + name, usb_desc_markdown(r, name + " (" + id + ")"));
-    if (!r.errors.empty()) core_.notify(name + ": " + std::to_string(r.errors.size()) + (r.errors.size() == 1 ? " error" : " errors") + " in its descriptors", 1);
+    panels_.open_page("USB: " + name, usb_desc_markdown(r, name + " (" + id + ")"));
+    if (!r.errors.empty()) status_.notify(name + ": " + std::to_string(r.errors.size()) + (r.errors.size() == 1 ? " error" : " errors") + " in its descriptors", 1);
 }
 
 }  // namespace blit

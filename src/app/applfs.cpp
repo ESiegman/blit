@@ -19,57 +19,57 @@ std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 
 // The repository and the file in front, relative to it ("" none).
 bool LfsFeature::where(std::string* root, std::string* rel) {
-    *root = core_.git_root();
+    *root = workspace_.git_root();
     if (root->empty()) {
-        const std::string* r = core_.open_folder();
+        const std::string* r = workspace_.open_folder();
         if (r) *root = *r;
     }
-    if (root->empty()) return core_.notify("Not in a Git repository", 1), false;
+    if (root->empty()) return status_.notify("Not in a Git repository", 1), false;
     rel->clear();
-    if (const std::string full = core_.front_path(); !full.empty() && full.starts_with(*root + "/")) *rel = full.substr(root->size() + 1);
+    if (const std::string full = docs_.front_path(); !full.empty() && full.starts_with(*root + "/")) *rel = full.substr(root->size() + 1);
     return true;
 }
 
 void LfsFeature::fetch(bool all) {
     std::string root, rel;
     if (!where(&root, &rel)) return;
-    if (!all && rel.empty()) return core_.notify("No file of the repository in front", 1);
+    if (!all && rel.empty()) return status_.notify("No file of the repository in front", 1);
     std::vector<std::string> argv = {"git", "lfs", "pull"};
     if (!all) argv.push_back("--include=" + rel);
-    core_.notify(all ? std::string("Fetching the Git LFS files\xE2\x80\xA6") : "Fetching " + leaf_of(rel) + "\xE2\x80\xA6");
-    const u64 doc = core_.front_id();
-    core_.host_run("", std::move(argv), root, [this, root, rel, all, doc](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify("git lfs pull: " + (err.empty() ? out : err), 1);
-        if (all) return core_.notify("The Git LFS files are fetched");
+    status_.notify(all ? std::string("Fetching the Git LFS files\xE2\x80\xA6") : "Fetching " + leaf_of(rel) + "\xE2\x80\xA6");
+    const u64 doc = docs_.front_id();
+    tasks_.host_run("", std::move(argv), root, [this, root, rel, all, doc](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return status_.notify("git lfs pull: " + (err.empty() ? out : err), 1);
+        if (all) return status_.notify("The Git LFS files are fetched");
         LfsPointer still;
         const std::string full = root + "/" + rel;
-        if (lfs_pointer_here(full, &still)) return core_.notify(leaf_of(rel) + " is still a pointer: the LFS server did not give it (git lfs pull said: " + (err.empty() ? out : err) + ")", 1);
+        if (lfs_pointer_here(full, &still)) return status_.notify(leaf_of(rel) + " is still a pointer: the LFS server did not give it (git lfs pull said: " + (err.empty() ? out : err) + ")", 1);
         // (Opened again as what it now is.)
-        core_.close_tab(doc);
-        core_.open_file(full.c_str());
-        core_.notify("Fetched " + leaf_of(rel));
+        docs_.close_tab(doc);
+        docs_.open_file(full.c_str());
+        status_.notify("Fetched " + leaf_of(rel));
     });
 }
 
 void LfsFeature::lock(bool lock) {
     std::string root, rel;
     if (!where(&root, &rel)) return;
-    if (rel.empty()) return core_.notify("No file of the repository in front", 1);
-    core_.host_run("", {"git", "lfs", lock ? "lock" : "unlock", rel}, root, [this, rel, lock](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(std::string("git lfs ") + (lock ? "lock" : "unlock") + ": " + (err.empty() ? out : err), 1);
-        core_.notify((lock ? "Locked " : "Unlocked ") + rel);
+    if (rel.empty()) return status_.notify("No file of the repository in front", 1);
+    tasks_.host_run("", {"git", "lfs", lock ? "lock" : "unlock", rel}, root, [this, rel, lock](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return status_.notify(std::string("git lfs ") + (lock ? "lock" : "unlock") + ": " + (err.empty() ? out : err), 1);
+        status_.notify((lock ? "Locked " : "Unlocked ") + rel);
     });
 }
 
 void LfsFeature::show() {
     std::string root, rel;
     if (!where(&root, &rel)) return;
-    core_.host_run("", {"git", "lfs", "ls-files", "--long"}, root, [this, root](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify("git lfs ls-files: " + (err.empty() ? out : err) + " (is Git LFS installed?)", 1);
+    tasks_.host_run("", {"git", "lfs", "ls-files", "--long"}, root, [this, root](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return status_.notify("git lfs ls-files: " + (err.empty() ? out : err) + " (is Git LFS installed?)", 1);
         std::vector<LfsFile> files = lfs_ls_files(out);
-        core_.host_run("", {"git", "lfs", "locks", "--json"}, root, [this, files = std::move(files)](int c2, const std::string& o2, const std::string& e2) {
+        tasks_.host_run("", {"git", "lfs", "locks", "--json"}, root, [this, files = std::move(files)](int c2, const std::string& o2, const std::string& e2) {
             const bool read = c2 == 0;
-            core_.open_page("Git LFS", lfs_markdown(files, read ? lfs_locks(o2) : std::vector<LfsLock>{}, read, read ? std::string() : (e2.empty() ? o2 : e2)));
+            panels_.open_page("Git LFS", lfs_markdown(files, read ? lfs_locks(o2) : std::vector<LfsLock>{}, read, read ? std::string() : (e2.empty() ? o2 : e2)));
         });
     });
 }

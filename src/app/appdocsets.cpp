@@ -159,16 +159,16 @@ bool DocsetsFeature::open(size_t set, const std::string& path, const std::string
     Docsets& ds = docsets();
     if (set >= ds.sets.size()) return false;
     if (path.starts_with("http://") || path.starts_with("https://")) {
-        core_.docs_url(path);
+        panels_.docs_url(path);
         return true;
     }
     const std::string file = ds.sets[set].dir + "/Contents/Resources/Documents/" + path.substr(0, path.find('#'));
     std::string text;
-    if (!fs_read(file, &text, 64u << 20)) return core_.notify("Cannot read " + file, 1), true;
+    if (!fs_read(file, &text, 64u << 20)) return status_.notify("Cannot read " + file, 1), true;
     const size_t hash = path.find('#');
     const std::string url = "file://" + file + (hash == std::string::npos ? std::string() : path.substr(hash));
     const HtmlDoc h = html_read(text, url);
-    core_.open_page(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
+    panels_.open_page(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
     return true;
 }
 
@@ -202,15 +202,15 @@ void DocsetsFeature::search() {
         const char* where = "~/.local/share/Zeal/Zeal/docsets";
         const char* who = "Zeal";
 #endif
-        return core_.notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
+        return status_.notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
     }
     std::vector<std::string> items;
     std::vector<std::pair<size_t, std::string>> where;
     entries(&items, &where);
     for (const Docsets::Set& s : ds.sets)
-        if (!s.why.empty()) core_.notify("Docset " + s.name + ": " + s.why, 1);
-    if (items.empty()) return core_.notify("The docsets have no entries", 1);
-    core_.choose("Docsets", std::move(items), [this, where](int i) {
+        if (!s.why.empty()) status_.notify("Docset " + s.name + ": " + s.why, 1);
+    if (items.empty()) return status_.notify("The docsets have no entries", 1);
+    status_.choose("Docsets", std::move(items), [this, where](int i) {
         if (i >= 0 && static_cast<size_t>(i) < where.size()) open(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
     });
 }
@@ -262,9 +262,9 @@ bool DocsetsFeature::is_markup_path(const std::string& path) { return markup_of(
 
 // A markup file (the one in front) read through its program into the Docs tab.
 void DocsetsFeature::markup_open() {
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     const Markup* m = markup_of(d.ed.path);
-    if (!m) return core_.notify("Not a markup blit reads through another program", 1);
+    if (!m) return status_.notify("Not a markup blit reads through another program", 1);
     if (!markup_ui_) markup_ui_ = std::make_shared<MarkupUi>();
     std::shared_ptr<MarkupUi> ui = markup_ui_;
     std::string host, there;
@@ -273,7 +273,7 @@ void DocsetsFeature::markup_open() {
     const std::string url = is_remote(d.ed.path) ? std::string() : "file://" + full_path(d.ed.path);
     std::string text = d.ed.buf.text(0, d.ed.buf.size());
     ++ui->working;
-    core_.notify("Reading " + leaf + "\xE2\x80\xA6");
+    status_.notify("Reading " + leaf + "\xE2\x80\xA6");
     std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
     ui->workers.emplace_back([ui, host, leaf, url, text = std::move(text), m](std::stop_token stop) {
         MarkupUi::Done done;
@@ -310,14 +310,14 @@ void DocsetsFeature::markup_done() {
     }
     for (MarkupUi::Done& x : done) {
         ui.working = ui.working ? ui.working - 1 : 0;
-        core_.unnotify("Reading " + x.title + "\xE2\x80\xA6");
+        status_.unnotify("Reading " + x.title + "\xE2\x80\xA6");
         if (!x.why.empty()) {
-            core_.notify(x.title + ": " + x.why, 1);
+            status_.notify(x.title + ": " + x.why, 1);
             continue;
         }
         markup_engine_ = x.engine;
         const HtmlDoc h = html_read(x.html, x.url);
-        core_.open_page(h.title.empty() ? x.title : h.title, h.markdown, x.url);
+        panels_.open_page(h.title.empty() ? x.title : h.title, h.markdown, x.url);
     }
     std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
 }

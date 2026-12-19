@@ -1,7 +1,7 @@
 #pragma once
 // JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to
 // fold, filter, copy from and see as a table (appjson.cpp): a feature of
-// its own, through AppCore.
+// its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -9,14 +9,17 @@
 #include <stop_token>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
 #include "json.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class JsonTreeFeature {
 public:
-    explicit JsonTreeFeature(AppCore& core) : core_(core) {}
+    JsonTreeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
     bool busy() const;
     void tree_open();
     void done();
@@ -32,7 +35,10 @@ private:
     static std::string host_of(const std::string& path);
     void filter(u64 doc, const std::string& expr);
     void table(Doc& d, json::Value v, const std::string& path);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
     std::shared_ptr<JsonUi> ui_state_;
     std::string clip_;  // (what yp, yy copied last: the tests')
 };

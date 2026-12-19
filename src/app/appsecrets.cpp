@@ -18,15 +18,15 @@
 namespace blit {
 
 void SecretsFeature::scan() {
-    const std::string root = core_.git_root();
-    if (root.empty() || is_remote(root)) return core_.notify("Scanning for secrets: a git repository on this machine", 1);
+    const std::string root = workspace_.git_root();
+    if (root.empty() || is_remote(root)) return status_.notify("Scanning for secrets: a git repository on this machine", 1);
     // (gitleaks' report holds the secrets whole: a file of the user's alone,
     // a new name each time, taken away once read.)
     std::string err;
     (void)fs_mkdirs(cache_dir(), &err);  // (what is made in it says if this failed)
     std::string report = cache_dir() + "/gitleaks-XXXXXX";
     const int fd = ::mkstemp(report.data());
-    if (fd < 0) return core_.notify("Scanning for secrets: no file for gitleaks' report in " + cache_dir(), 1);
+    if (fd < 0) return status_.notify("Scanning for secrets: no file for gitleaks' report in " + cache_dir(), 1);
     ::close(fd);
     // (In a folder not trusted, with what keeps its own git settings from
     // running anything, git.hpp: on blit's git, and for the git gitleaks
@@ -40,11 +40,11 @@ void SecretsFeature::scan() {
                             "if command -v gitleaks >/dev/null 2>&1; then "
                             "{ gitleaks git --pre-commit --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + " . || "
                             "gitleaks protect --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + "; } >/dev/null 2>&1; echo '@@blit-gitleaks' >&2; fi";
-    core_.host_run({}, {"sh", "-c", cmd}, root, [this, root, report](int, const std::string& diff, const std::string& errs) {
+    tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, root, report](int, const std::string& diff, const std::string& errs) {
         // (The diff looked at, and gitleaks' report read, on a worker: a
         // lockfile or a minified bundle is megabytes of added lines.)
         const bool leaks = errs.find("@@blit-gitleaks") != std::string::npos;
-        core_.job([this, root, report, diff, leaks](std::stop_token) -> std::function<void()> {
+        tasks_.job([this, root, report, diff, leaks](std::stop_token) -> std::function<void()> {
             std::vector<SecretHit> hits = secret_scan_diff(diff);
             // (gitleaks' report read, and taken away, whether or not it ran.)
             std::string json;
@@ -63,8 +63,8 @@ void SecretsFeature::scan() {
                 problems.push_back(std::move(b));
             }
             return [this, problems = std::move(problems), found = hits.size(), leaks] mutable {
-                core_.problems(&problems_, "Secrets", std::move(problems));
-                core_.notify(found == 0 ? std::string("No secret in the changes") + (leaks ? " (gitleaks and blit's rules)" : " (blit's rules; gitleaks is not installed)")
+                panels_.problems(&problems_, "Secrets", std::move(problems));
+                status_.notify(found == 0 ? std::string("No secret in the changes") + (leaks ? " (gitleaks and blit's rules)" : " (blit's rules; gitleaks is not installed)")
                                       : std::to_string(found) + (found == 1 ? " possible secret" : " possible secrets") + " in the changes: see Problems",
                            found == 0 ? 0 : 1);
             };

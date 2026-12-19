@@ -1,12 +1,16 @@
 #pragma once
 // "Configure the project (Kconfig)" (appkconfig.cpp): a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -14,7 +18,7 @@ struct KcValue;
 
 class KconfigFeature {
 public:
-    explicit KconfigFeature(AppCore& core) : core_(core) {}
+    KconfigFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void open();
     void done();
     bool key(const SDL_KeyboardEvent& k);
@@ -24,7 +28,11 @@ private:
     struct KcUi;
     void fill(i64 at);
     void set(u32 item, const KcValue& v);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
     std::shared_ptr<KcUi> ui_;
 };
 

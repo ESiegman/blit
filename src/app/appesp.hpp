@@ -1,10 +1,15 @@
 #pragma once
 // ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built,
 // flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash
-// encryption checked (appsecboot.cpp): a feature of its own, through
-// AppCore.
-#include "appcore.hpp"
+// encryption checked (appsecboot.cpp): a feature of its own, through the
+// parts of AppCore it takes.
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
 #include "fsimage.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -12,7 +17,7 @@ struct EspPart;
 
 class EspFeature {
 public:
-    explicit EspFeature(AppCore& core) : core_(core) {}
+    EspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     void parts_show();
     void nvs_pick();
     void nvs_read_board();
@@ -29,7 +34,12 @@ private:
     bool board(std::string* chip, std::string* port);
     void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
     void fs_unpack(const std::string& image, FsKind kind, u32 size);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
     struct FsLast {
         FsKind kind{};
         std::string out;
