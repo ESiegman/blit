@@ -275,7 +275,9 @@ def test_kconfig(t):
         run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Down;key:Tab;key:Down;key:Down;key:Return;kconfigwait:(•) USB;key:Up;key:Up;key:Up;key:Return;findwait;key:ctrl+u;text:921600;key:Return;kconfigwait:921600;key:s;kconfigwait:as sdkconfig;kconfigdump"),
         "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves|▾ ESP System Settings|    UART console baud rate: 921600 •  ESP_CONSOLE_UART_BAUDRATE|  ▾ Channel for console output: USB CDC  ESP_CONSOLE_UART|      ( ) Default: UART0 •  ESP_CONSOLE_UART_DEFAULT|      (•) USB CDC •  ESP_CONSOLE_USB_CDC|▸ [ ] Use ANSI terminal colors in log output  LOG_COLORS ~ confserver with ~/home/esp/esp-idf",
     )
-    time.sleep(0.2)
+    # (Its blit has ended by now, the file written as it saved; waited for
+    # all the same, where the write was still to come.)
+    drive.wait_for(lambda: "921600" in open(t.path("hello/sdkconfig")).read(), seconds=10)
     with open(t.path("hello/sdkconfig")) as f:
         saved = f.read()
     t.check("sdkconfig as saved: its target kept", " ".join(sorted(l for l in saved.split("\n") if l)), 'CONFIG_ESPTOOLPY_MONITOR_BAUD=74880 CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600 CONFIG_ESP_CONSOLE_UART_DEFAULT=n CONFIG_ESP_CONSOLE_USB_CDC=y CONFIG_IDF_TARGET="esp32s3" CONFIG_LOG_ADDR=0x1000 CONFIG_LOG_COLORS=n CONFIG_LOG_TAG="app"')

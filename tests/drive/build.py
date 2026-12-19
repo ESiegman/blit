@@ -166,8 +166,12 @@ def test_a_fresh_cmake_project_runs(t):
     t.check("before a build: the Build tab's Build", run(t, P, "buildsettle;builddump"), "CMake: >Build Test Configure")
     got = run(t, P, "buildrun;buildwait;buildsettle;builddump", n=1)
     t.check("built: its executable is what the Run button runs", got.split(" (last")[0], "CMake: Build Test Clean Configure >Run app")
-    time.sleep(1.1)  # (make's times are to the second on some machines)
     t.write("fresh/main.cpp", '#include <cstdio>\nint main() { std::puts("second run"); }\n')
+    # (Its time set two seconds on, not slept for: make's times are to the
+    # second on some machines, and an edit in the same second as the build
+    # was not newer than its object.)
+    later = time.time() + 2
+    os.utime(t.path("fresh/main.cpp"), (later, later))
     t.check("run again: built first, the edit in it", run(t, P, "buildsettle;buildrun;buildwait;buildtextwait:second run;builddump", n=2), "CMake: Build Test Clean Configure >Run app (last: 0)")
     t.check("a session keeps none of it (blit's default, not a choice)", run(t, P, "buildsettle;sessiondump").find("build\t") < 0, True)
 

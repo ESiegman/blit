@@ -501,12 +501,23 @@ def free_port():
 
 
 def listening(port, seconds=20):
-    """Something listens on the port (as /proc/net/tcp says: a connection
-    made to see would be debugpy's one client)."""
+    """Something listens on the port (as /proc/net/tcp says, or on a Mac a
+    bind there refused: a connection made to see would be debugpy's one
+    client)."""
+    import socket
     import time
-    if not os.path.exists("/proc/net/tcp"):  # (a Mac: given its moment)
-        time.sleep(3)
-        return True
+    if not os.path.exists("/proc/net/tcp"):
+        def taken():
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("127.0.0.1", port))
+                return False
+            except OSError:
+                return True
+            finally:
+                s.close()
+        return drive.wait_for(taken, seconds=seconds, step=0.1)
     until = time.time() + seconds
     while time.time() < until:
         for name in ("/proc/net/tcp", "/proc/net/tcp6"):
@@ -676,7 +687,7 @@ def test_plots_drawn_again_at_a_new_size(t):
     t.check("read again: the tab shows it at its new size", any(("PNG %dx%d" % wider) in l for l in out), True)
     t.write("p/end", "")
     b("key:cmd+alt+Left;termwait:ended;command:Make the split narrower;command:Make the split narrower;frame")
-    time.sleep(1)
+    time.sleep(1)  # (deliberate: a while in which an ended process must draw nothing)
     b("frame")
     t.check("its process ended: not drawn again", plot_size(t), wider)
     b.close()

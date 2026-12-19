@@ -55,8 +55,8 @@ static void say(int fd, const std::string& line) {
 }
 
 template <class F>
-static bool wait_for(F&& f) {
-    for (int i = 0; i < 200; ++i) {
+static bool wait_for(F&& f) {  // (10 s at most: a condition, not a time, so as long as a loaded machine needs)
+    for (int i = 0; i < 1000; ++i) {
         if (f()) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }

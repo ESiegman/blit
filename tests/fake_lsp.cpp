@@ -220,7 +220,7 @@ bool still_reading() {
     pollfd p{0, POLLIN, 0};
     if (poll(&p, 1, close_input_ms) != 0) return true;
     close(0);
-    usleep(2'000'000);
+    usleep(2'000'000);  // (deliberate: a server that has stopped reading lingers a while before it ends)
     return false;
 }
 

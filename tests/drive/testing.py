@@ -578,7 +578,7 @@ def test_skipped():
 
 
 def test_slow():
-    time.sleep(3)
+    time.sleep(3)  # (deliberate: a test still running while the others are marked)
 '''
 
 
