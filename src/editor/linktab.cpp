@@ -72,6 +72,8 @@ void LinkTab::make_link() {
     e.opened = [this] { link_open(); };
     e.closed = [this](const std::string& why) { link_closed(why); };
     link_ = std::make_unique<Loopback>(std::move(o), std::move(e));
+    link_made_ = true;
+    if (sysview_due_.exchange(false)) link_->send(std::string_view("\x01\x04\x05", 3));
 }
 
 void LinkTab::start() {
@@ -171,7 +173,9 @@ void LinkTab::rename(const std::string& name) {
 
 void LinkTab::retarget(const StreamPlan& plan) {
     if (spec_.pushed || !spec_.plan.file.empty() || (plan.port == spec_.plan.port && plan.listen == spec_.plan.listen && plan.greeting == spec_.plan.greeting)) return;
+    link_made_ = false;
     link_.reset();
+    sysview_due_ = false;
     {
         std::lock_guard lock(mu_);
         const std::string name = spec_.plan.name;
@@ -289,7 +293,15 @@ void LinkTab::link_open() {
 // SystemView's host commands (SEGGER_SYSVIEW_Int.h): 1 start, 2 stop, 4 the
 // task list, 5 the system's description; down the channel's own down-buffer.
 void LinkTab::sysview_start() {
-    if (link_) link_->send(std::string_view("\x01\x04\x05", 3));
+    if (spec_.pushed || !spec_.plan.file.empty()) {  // (no link of its own made: one pushed to it, a file)
+        if (link_) link_->send(std::string_view("\x01\x04\x05", 3));
+        return;
+    }
+    if (!link_made_) {
+        sysview_due_ = true;
+        if (!link_made_ || !sysview_due_.exchange(false)) return;  // (make_link sends it)
+    }
+    link_->send(std::string_view("\x01\x04\x05", 3));
 }
 
 std::string LinkTab::sysview_bytes() {

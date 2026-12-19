@@ -15,7 +15,10 @@ HIP = "#include <hip/hip_runtime.h>\n__global__ void saxpy(float a, const float*
 
 def scan(t, folder, then=""):
     """The targets found in the folder (a line each), then what `then` prints."""
-    out = t.once("workdir:%s;frame;wait:1500;frame;targets;%s" % (folder, then), size="1400x900")
+    # (buildsettle: the folder looked through for its targets and its run
+    # configurations read, which a frame then picks the board of; a fixed
+    # wait was too short for both on a loaded CI machine.)
+    out = t.once("workdir:%s;frame;buildsettle;frame;targets;%s" % (folder, then), size="1400x900")
     return [l for l in out if not l.startswith("[") and not l.startswith("blit:")]
 
 
@@ -128,7 +131,7 @@ def test_chooser_rows_take_a_click(t):
     t.write("both/main.cpp", "int main() {}\n")
     t.write("both/kernels/saxpy.hip", HIP)
     b = t.blit(size="1400x900")
-    b("workdir:%s;frame;wait:1500;frame" % t.path("both"))
+    b("workdir:%s;frame;buildsettle;frame" % t.path("both"))
 
     def dump():
         return [l for l in b("frame;studiodump") if l.startswith("task: ")][-1]

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -208,6 +209,8 @@ def test_a_compiler_caches_hits(t):
     cc = cxx(t)
     p = t.path("cc")
     t.write("cc/x.cpp", "int x() { return 1; }\n")
+    past = time.time() - 10  # (ccache stores nothing for a file written less than a second before: an older one)
+    os.utime(t.path("cc/x.cpp"), (past, past))
     t.write("cc/Makefile", "obj:\n\tccache %s -c x.cpp -o x.o\n" % cc)
     t.write("cc/build/CMakeCache.txt", "CMAKE_CXX_COMPILER_LAUNCHER:STRING=ccache\n")
     env = {"CCACHE_DIR": t.path("ccache")}
@@ -264,7 +267,10 @@ def test_fuzz_a_target(t):
     # can take past buildwait's minute, and the crash file comes after it.)
     # (Added to what the nightly's sanitized run sets, not in place of it.)
     quick = {"ASAN_OPTIONS": ":".join(o for o in (t.env.get("ASAN_OPTIONS", ""), "symbolize=0") if o), "DEBUGINFOD_URLS": ""}
-    got = t.once("workdir:%s;frame;command:Fuzz a target…;wait:2000;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait;wait:300;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
+    # (text:60, the run's seconds: it ends at its crash, which a loaded
+    # machine takes longer to come to, or at 60 s, which is buildwait's own
+    # limit: waited for past that.)
+    got = t.once("workdir:%s;frame;command:Fuzz a target…;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait:150000;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
     j = " / ".join(got)
     t.check("the target found in the build, libFuzzer's", "build/parse_fuzz  (libFuzzer)" in j, True)
     crashes = os.listdir(t.path("p/fuzz/crashes/parse_fuzz")) if os.path.isdir(t.path("p/fuzz/crashes/parse_fuzz")) else []

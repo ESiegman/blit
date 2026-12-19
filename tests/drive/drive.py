@@ -209,12 +209,19 @@ class Blit:
         return [l for l in out if l.startswith("settle:")]
 
     def close(self):
+        """Told to quit, and waited for: what it keeps as it ends (a wave
+        view, a session) is written by then, for the next blit of the test
+        to find. (Ending joins its threads, which on a loaded CI machine
+        has taken more than the 20 s once waited, and a blit killed then
+        had kept nothing; one that hangs is still killed, at the step's
+        limit, and said in the transcript.)"""
         if self.proc.poll() is None:
             try:
                 self.proc.stdin.write(json.dumps({"quit": True}) + "\n")
                 self.proc.stdin.flush()
-                self.proc.wait(timeout=20)
+                self.proc.wait(timeout=self.timeout if self.timeout > 0 else None)
             except Exception:
+                self.transcript.append(({"quit": True}, {"error": "did not end once told to quit: killed"}))
                 self.proc.kill()
                 self.proc.wait()
 
@@ -268,6 +275,7 @@ class Test:
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
                 "BLIT_PLUGIN_DIR": self.path("data", "blit", "plugins"),  # (the plugins of this test's own, none but where it writes them: not those installed here)
                 "BLIT_LOGIN_ENV": "0",  # (no login shell's environment taken, as a desktop's launch would: the test's own, but where a test asks)
+                "BLIT_SNAPSHOT_MS": "3600000",  # (no session written by the snapshots' timer, 5 s after a tab opens, where a slow run outlives it: the test's next blit took that one's tabs; session.py's own where it is the test)
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
                 "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/editor/trust.hpp; a test of trust takes it away)
@@ -280,6 +288,13 @@ class Test:
                 "SHELL": self.write("login-sh", LOGIN_SH, 0o755),
             }
         )
+        # (A GPU of its own where the machine has one too: a desktop's small
+        # built-in one (a Ryzen's two-unit 610M) is busy all the time with
+        # the suites' blits at once, and a program blit starts waits, as it
+        # starts, for the GPU to finish what blit gave it (amdgpu's flush of
+        # the device's file): a task's printf took a minute. Not where this
+        # run names one.)
+        self.env.setdefault("BLIT_GPU_PREFER", "discrete")
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)

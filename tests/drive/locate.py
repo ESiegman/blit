@@ -197,12 +197,15 @@ int main(void) {
 
 def test_reduce_with_cvise(t):
     # A C file, where C-Vise is installed: it reduces, the file is put back.
+    # (C-Vise tries one candidate at a time, each pass of its own on even
+    # this small a file: on a loaded CI runner that is more than buildwait's
+    # 60 s, so this waits for its end longer.)
     setup(t)
     if not shutil.which("cvise") or not shutil.which("cc"):
         t.skip("no C-Vise or cc on %s" % t.machine)
     f = t.write("cv/bad.c", BAD_C)
     P = t.path("cv")
-    out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:cc -c bad.c -o /dev/null;key:Return;frame;text:broken here;key:Return;buildwait;frame" % P, f, timeout=300)
+    out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:cc -c bad.c -o /dev/null;key:Return;frame;text:broken here;key:Return;buildwait:240000;frame" % P, f, timeout=300)
     with open(P + "/bad.c.reduced") as r:
         left = r.read()
     # (C-Vise keeps whatever still makes cc say the words: GCC quotes the line it fails on.)

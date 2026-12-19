@@ -593,7 +593,10 @@ def test_vivado_build_in_the_warm_session(t):
     # comes, its phases as a batch run's; a failure in it fails the task.
     # With fpga.warm_build "never", a fresh vivado.
     sample = open(os.path.join(t.here, "progress", "vivado-build.txt")).read()
-    console = "command:Open the Tcl console…;frame;text:Vivado;key:Return;frame;tclwait;"
+    # (tclwait for the console's Vivado's banner: with nothing sent yet,
+    # tclwait alone waits for nothing, and the task's fresh vivado could
+    # start before the console's had.)
+    console = "command:Open the Tcl console…;frame;text:Vivado;key:Return;frame;tclwait:v2025.1 (64-bit);"
     got, runs = warm(t, console + "buildrun:Vivado build;buildwait;progressdump;builddump:text;tcldump", sample)
     t.check("one vivado, the console's", runs, ["tcl"])
     t.check("the task's row: the build's stages done", next((l for l in got if l.startswith("button:")), ""), "button: ▶ Vivado build | row: done")

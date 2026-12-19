@@ -397,7 +397,7 @@ def test_a_live_figure(t):
         for _ in range(50):  # (where its axes are drawn: once the figure has been laid out, a frame or two on)
             if not axes.startswith("axes 0 at 0,0,0,0"):
                 break
-            axes = b.last("wait:100;frame;plotsaxes")
+            axes = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, matplotlib drawing it in its own time)
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes, where drawn, and their limits", bool(m), True)
         if not m:
@@ -416,7 +416,7 @@ def test_a_live_figure(t):
             for _ in range(100):
                 if lims(got) != was:
                     break
-                got = b.last("wait:100;frame;plotsaxes")
+                got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, matplotlib drawing it in its own time)
             return lims(got)
         panned = after("click:%d,%d;drag:%d,%d;release" % (cx, cy, cx - (x1 - x0) // 10, cy), [0, 10, 0, 100])
         t.check("dragged a tenth of the way left: panned a tenth to the right", [round(v) for v in panned], [1, 11, 0, 100])
@@ -429,9 +429,9 @@ def test_a_live_figure(t):
         for _ in range(50):
             if home == [0, 10, 0, 100]:
                 break
-            home = lims(b.last("wait:100;frame;plotsaxes"))
+            home = lims(b.last("wait:100;frame;plotsaxes"))  # (kept: a poll, matplotlib drawing it in its own time)
         t.check("two clicks: home", home, [0, 10, 0, 100])
-        out = b("key:q;wait:300;plotsdump")
+        out = b("key:q;settle;plotsdump")
         t.check("q: let go", [re.sub(r"@\d+", "", l) for l in out], ["blit: The figure is let go", "1 plots >line"])
         for _ in range(100):
             if os.path.exists(t.path("p/done")):
@@ -501,12 +501,23 @@ def free_port():
 
 
 def listening(port, seconds=20):
-    """Something listens on the port (as /proc/net/tcp says: a connection
-    made to see would be debugpy's one client)."""
+    """Something listens on the port (as /proc/net/tcp says, or on a Mac a
+    bind there refused: a connection made to see would be debugpy's one
+    client)."""
+    import socket
     import time
-    if not os.path.exists("/proc/net/tcp"):  # (a Mac: given its moment)
-        time.sleep(3)
-        return True
+    if not os.path.exists("/proc/net/tcp"):
+        def taken():
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("127.0.0.1", port))
+                return False
+            except OSError:
+                return True
+            finally:
+                s.close()
+        return drive.wait_for(taken, seconds=seconds, step=0.1)
     until = time.time() + seconds
     while time.time() < until:
         for name in ("/proc/net/tcp", "/proc/net/tcp6"):
@@ -676,7 +687,7 @@ def test_plots_drawn_again_at_a_new_size(t):
     t.check("read again: the tab shows it at its new size", any(("PNG %dx%d" % wider) in l for l in out), True)
     t.write("p/end", "")
     b("key:cmd+alt+Left;termwait:ended;command:Make the split narrower;command:Make the split narrower;frame")
-    time.sleep(1)
+    time.sleep(1)  # (deliberate: a while in which an ended process must draw nothing)
     b("frame")
     t.check("its process ended: not drawn again", plot_size(t), wider)
     b.close()
@@ -764,7 +775,7 @@ def test_packages_and_dependencies(t):
     a = t.write("pk/a.py", "import os\nimport cv2.data\n")
     t.write("bin/uv", '#!/bin/sh\necho "uv $*" >> %s\n' % t.path("uv.log"), 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
-    got = run(t, "workdir:%s;frame;pywait;command:Show the Python packages;wait:3000;frame;pytools:packages" % t.path("pk"), a, env=env, keep=lambda l: not l.startswith("blit: "))
+    got = run(t, "workdir:%s;frame;pywait;command:Show the Python packages;settle;frame;pytools:packages" % t.path("pk"), a, env=env, keep=lambda l: not l.startswith("blit: "))
     check(t, "the packages, against uv.lock", got,
           "3 packages installed for pk · uv.lock: 1 differ |  | package      installed     locked | extra_thing  0.1           - | numpy        1.26.4        2.0.0   differs | Requests     2.31.0        2.31.0 |  | Locked, not installed: rich 13.7.0")
     run(t, "workdir:%s;frame;pywait;vim:2G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
@@ -869,7 +880,7 @@ def test_toml_schemas(t):
     t.write("bin/taplo", '#!/bin/sh\nexec %s --section evenBetterToml.schema.enabled --section evenBetterToml.schema.associations --configured %s\n' % (fake, t.path("configured")), 0o755)
     f = t.write("tm/pyproject.toml", '[project]\nname = "tm"\n')
     init = t.write("lsp.lua", "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n")
-    run(t, "workdir:%s;frame;lspsettle;wait:500" % t.path("tm"), f, env={"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}, init=init)
+    run(t, "workdir:%s;frame;lspsettle;filewait:%s|pyproject.json" % (t.path("tm"), t.path("configured")), f, env={"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}, init=init)
     got = configured(t, 2)
     check(t, "the schema of pyproject.toml, SchemaStore's", got.split(" ;; ")[0] + " ;; " + ("pyproject.json" in got and "yes" or got), "evenBetterToml.schema.enabled = true ;; yes")
 
@@ -897,11 +908,11 @@ def test_regex_tester(t):
     # own re, each match's line and groups.
     setup(t)
     f = t.write("rx/conf.ini", "alpha=1\n# none here\nbeta=22\n")
-    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(?P<key>\\w+)=(\\d+);key:Return;wait:500;settle;frame;docdump:20;statusdump" % t.path("rx"), f)
+    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(?P<key>\\w+)=(\\d+);key:Return;settle;frame;docdump:20;statusdump" % t.path("rx"), f)
     j = " / ".join(got)
     t.check("said", "2 matches" in j, True)
     t.check("the page: lines and groups", "alpha=1" in j and "beta" in j and "22" in j and "key" in j, True)
-    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;wait:500;settle;frame;statusdump" % t.path("rx"), f)
+    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;settle;frame;statusdump" % t.path("rx"), f)
     t.check("a pattern that will not compile, said", "does not compile: missing )" in " / ".join(got), True)
 
 

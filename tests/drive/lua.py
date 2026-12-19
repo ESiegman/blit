@@ -878,7 +878,7 @@ def test_key_contexts(t):
     )
     t.check(
         "each where it is, the text's left as it was",
-        run(t, "key:ctrl+Y;key:ctrl+`;wait:200;key:ctrl+Y;key:ctrl+`;command:Show Files;panel;key:ctrl+Y;lua:local n = {} for _, m in ipairs(blit.maps()) do n[#n + 1] = m.context end table.sort(n) print(table.concat(n, ','))"),
+        run(t, "key:ctrl+Y;key:ctrl+`;settle;key:ctrl+Y;key:ctrl+`;command:Show Files;panel;key:ctrl+Y;lua:local n = {} for _, m in ipairs(blit.maps()) do n[#n + 1] = m.context end table.sort(n) print(table.concat(n, ','))"),
         "ctrl y in the text ; ctrl y in the terminal ; ctrl y in the files ; files,terminal",
     )
     fresh(t)

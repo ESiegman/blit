@@ -561,8 +561,11 @@ std::string MachineFeature::dump(const std::string& arg) {
     return out;
 }
 
-// (The tests: until the Machine tab in front has looked `n` times, or failed; 15 s at most.)
-void MachineFeature::wait(u64 n) {
+// (The tests: until the Machine tab in front has looked `n` times, or failed; 15 s at most.
+// more: n more times than it has now.)
+void MachineFeature::wait(u64 n, bool more) {
+    if (more)
+        if (Doc* d = core_.front_doc(); d && d->machine) n += d->machine->looks;
     core_.settle_until([&] {
         Doc* d = core_.front_doc();
         return !d || !d->machine || d->machine->looks >= n || !d->machine->why.empty();

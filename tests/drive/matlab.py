@@ -265,9 +265,17 @@ def test_kept_running(t):
     setup(t)
     P = project(t)
     os.makedirs(t.path("none"), exist_ok=True)
-    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "3"}
+    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300"}
+    runs = [0]
     def go(script, *files, init=None, n=1):
-        e = dict(kept, **({"BLIT_INIT": init} if init else {}))
+        # (MATLAB held at its start until what waits for it does: let go
+        # then, so that "starting" is what blit says before, however slow
+        # this machine is to get there.)
+        runs[0] += 1
+        hold = t.path("hold-%d" % runs[0])
+        let_go = "lua:os.execute('touch %s');" % hold
+        script = script.replace("matlabwait", let_go + "matlabwait").replace("buildwait", let_go + "buildwait")
+        e = dict(kept, FAKE_MATLAB_HOLD=hold, **({"BLIT_INIT": init} if init else {}))
         out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *files, size="1400x800", env=e)]
         return " ;; ".join(out[-n:])
     t.check("a MATLAB file open: started, then ready; the run's problems as a MATLAB of its own would have them",
@@ -282,7 +290,7 @@ def test_kept_running(t):
     off = t.write("off.lua", INIT + "blit.opt.matlab.session = false\n")
     t.check("blit.opt.matlab.session = false: none", go("workdir:%s;frame;matlabdump" % P, P + "/main.m", init=off), "matlab: none (wanted)")
     t.write("q/a.m", "x = 1;\n")
-    t.check("the last MATLAB file closed: gone a while after", go("workdir:%s;frame;matlabwait;matlabdump;key:cmd+w;frame;wait:600;frame;matlabdump" % t.path("none"), t.path("q/a.m"), n=2),
+    t.check("the last MATLAB file closed: gone a while after", go("workdir:%s;frame;matlabwait;matlabdump;key:cmd+w;frame;matlabwait:none;frame;matlabdump" % t.path("none"), t.path("q/a.m"), n=2),
             "matlab: ready ;; matlab: none")
 
 
@@ -307,8 +315,8 @@ def test_command_window(t):
     setup(t)
     P = project(t)
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:x = 1:5;matlabanswered;matlabcmd:plot(x, x);matlabanswered;"
-                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);wait:300;key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
-                  "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % P, P + "/main.m")
+                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);filewait:%s|line pause(20);key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
+                  "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % (P, t.path("matlab.log")), P + "/main.m")
     t.check("what each line printed; the figure; the line typed recalled by its start", got[-3:], [
         "1 plots >Figure 1*",
         ">> | ~MATLAB R2099a, in @/MATLAB/R2099a | >> x = 1:5 | x = |  |      1     2     3     4     5 |  | "
@@ -318,13 +326,12 @@ def test_command_window(t):
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
     t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
     # (Opened while MATLAB starts, the first line says so, until it is ready.
-    # Its start takes a second, as a real one's takes longer: blit looks for
+    # Its start held until the console has been looked at: blit looks for
     # its ready as soon as it says anything, so one that starts at once is
-    # ready by the first frame. A sanitizer's blit is slow enough to its
-    # first frame that MATLAB is ready by then even so: not checked there.)
-    if t.sanitized:
-        t.skip("a sanitizer's build: MATLAB is ready before the first frame")
-    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_START="1"))
+    # ready by the first frame, as one that took a second was on a loaded
+    # machine.)
+    hold = t.path("hold-console")
+    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;lua:os.execute('touch %s');matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % (P, hold), P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_HOLD=hold))
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [
         "~MATLAB R2099a, in @/MATLAB/R2099a (starting: what is typed runs once it is ready)", "~MATLAB R2099a, in @/MATLAB/R2099a"])
@@ -444,22 +451,32 @@ def test_session_figures(t):
     b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
     try:
         b("workdir:%s;frame;matlabwait;matlabcmd:plot([0 10], [0 100]);matlabanswered;plotswait:1;frame;frame" % P)
-        axes = b.last("plotsaxes")
+        # (The figure's picture comes from MATLAB after the figure: its axes
+        # are at 0,0,0,0 until it is drawn, and a wheel there misses them.)
+        axes = [b.last("plotsaxes")]
+
+        def drawn():
+            axes[0] = b.last("frame;plotsaxes")
+            return " at 0,0,0,0 " not in axes[0]
+
+        if " at 0,0,0,0 " in axes[0]:
+            drive.wait_for(drawn, seconds=30)
+        axes = axes[0]
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes, where drawn, and their limits", (bool(m), axes if not m else ""), (True, ""))
         if m:
             x0, y0, x1, y1 = (int(g) for g in m.groups())
-            got = b.last("mouse:%d,%d;wheel:1;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            got = b.last("mouse:%d,%d;wheel:1;settle;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
             for _ in range(50):
                 if "x 0..10 " not in got:
                     break
-                got = b.last("wait:100;frame;plotsaxes")
+                got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, MATLAB drawing it again in its own time)
             t.check("the wheel: drawn again by MATLAB, closer", "x 0..10 " not in got, True)
-            got = b.last("click:%d,%d,2;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            got = b.last("click:%d,%d,2;settle;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
             for _ in range(50):
                 if "x 0..10 " in got:
                     break
-                got = b.last("wait:100;frame;plotsaxes")
+                got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, MATLAB drawing it again in its own time)
             t.check("two clicks: home", got.split(" at ")[1].split(" ", 1)[1].split(" ;")[0], "x 0..10 y 0..100")
         b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
         t.check("exported: MATLAB's PNG, as the preset's size", open(t.path("p/Figure 1.png"), "rb").read()[16:24] if os.path.exists(t.path("p/Figure 1.png")) else b"",
@@ -503,7 +520,7 @@ def test_publish_import_and_viewers(t):
     t.write("p/sec.m", "%% First\nx = 1:3\n%% Second\nplot(x, x)\n")
     os.makedirs(t.path("p/live"), exist_ok=True)
     shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("p/live/waves.mlx"))
-    got = session(t, "workdir:%s;frame;matlabwait;command:Publish the MATLAB script as HTML;matlabanswered;wait:100;frame" % P, P + "/sec.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Publish the MATLAB script as HTML;matlabanswered;settle;frame" % P, P + "/sec.m")
     t.check("published", got[-1], "Published: @/p/html/sec.html")
     t.check("its sections", open(t.path("p/html/sec.html")).read(), "<html><body><h2>First</h2><h2>Second</h2></body></html>\n")
     got = session(t, "workdir:%s;frame;command:Import the live script as a .m;frame;dump" % P, P + "/live/waves.mlx")
@@ -527,14 +544,14 @@ def test_toolbox_and_what_it_needs(t):
     t.write("p/filt.m", "function y = filt(x)\n  y = filter(fir1(8, 0.2), 1, x);\nend\n")
     t.write("p/run_it.m", "y = filt(solve(1));\n")
     t.write("p/.hidden/x.m", "x = 1;\n")
-    got = session(t, "workdir:%s;frame;matlabwait;command:Package the MATLAB toolbox (.mltbx);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/main.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Package the MATLAB toolbox (.mltbx);matlabanswered;settle;frame;docdump:30" % P, P + "/main.m")
     j = " / ".join(got)
     t.check("packaged, said", "Packaged p.mltbx" in j, True)
     t.check("its page: name, version, where", "Toolbox p 1.3.0" in j and "release/p.mltbx" in j, True)
     import zipfile
     names = zipfile.ZipFile(t.path("p/release/p.mltbx")).namelist() if os.path.exists(t.path("p/release/p.mltbx")) else []
     t.check("its files, not the hidden ones", ("fsroot/filt.m" in names, "fsroot/.hidden/x.m" in names), (True, False))
-    got = session(t, "workdir:%s;frame;matlabwait;command:Show what the MATLAB function needs (files and toolboxes);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/run_it.m")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show what the MATLAB function needs (files and toolboxes);matlabanswered;settle;frame;docdump:30" % P, P + "/run_it.m")
     j = " / ".join(got)
     t.check("said", "run_it.m needs 2 other files and 1 toolbox" in j or "run_it.m needs 3 other files and 1 toolbox" in j, True)
     t.check("the page: the toolbox, the project's files", "Signal Processing Toolbox" in j and "filt.m" in j and "solve.m" in j, True)
@@ -723,7 +740,7 @@ def test_mex(t):
     t.check("its tasks", run(t, "workdir:%s;frame;buildsettle;%s" % (P, tasks), n=2),
             "Build the MEX files = matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''twice.c'\\''' ;; "
             "Build the MEX file = cd ${fileDirname} && matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''${fileBasename}'\\'''")
-    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;wait:500;"
+    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;debugwait:answers;"
                   "matlabcmd:twice;debugwait:stopped;debugdump;key:F5;matlabanswered;matlabcmd:disp(7);matlabanswered;matlabconsole" % (P, P), P + "/main.m")
     stop = next((l for l in got if l.startswith("stopped")), "")
     pid = got[1].split("process ")[-1].split(")")[0] if len(got) > 1 else ""

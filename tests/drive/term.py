@@ -124,7 +124,7 @@ def test_a_shell(t):
     t.check("and back from it", got, "the shell's screen as it was")
     t.check(
         "a word chosen with a double click, copied, and pasted after the prompt",
-        run(t, pts(origin(t), "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;click:24,52,2;release;key:%s;key:%s;termwait:$ copy-me;termdump" % (k["copy"], k["paste"]))),
+        run(t, pts(origin(t), "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;termlast:$;click:24,52,2;release;key:%s;key:%s;termwait:$ copy-me;termdump" % (k["copy"], k["paste"]))),
         "$ echo copy-m''e|copy-me|$ copy-me @2,9 15x74",
     )
     t.check("the shell ends: its tab goes", run(t, "term;frame;termwait:$;text:exit;key:Return;termend;frame;dump"), ">[untitled*]")
@@ -447,7 +447,7 @@ SLOW_IPYTHON = r'''#!/usr/bin/env python3
 import codeop, contextlib, io, os, time, tty
 tty.setraw(0)
 def say(text):
-    time.sleep(0.3)
+    time.sleep(0.3)  # (deliberate: a console slow to answer, as one on another machine is; what the test is of)
     os.write(1, text.replace("\n", "\r\n").encode())
 def whole(src):
     if src.split("\n")[-1][:1] in (" ", "\t"):

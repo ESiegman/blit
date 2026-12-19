@@ -32,6 +32,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "apprtt.hpp"
+#include "appscpi.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -42,6 +43,7 @@
 #include "appdiag.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
+#include "appgpu.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
@@ -1643,6 +1645,15 @@ void App::run_script(const char* script) {
             if (!ran_due_ns_ && ran_looks_ == ran_looks_seen_) std::fprintf(stderr, "ranwait: nothing ended there\n");
             settle_until([&] { return !ran_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
             ran_looks_seen_ = ran_looks_;
+        } else if (verb == "filewait") {  // filewait:PATH|TEXT, until the file PATH has TEXT in it (a fake program's log: what it has got to), the loop run (20 s at most)
+            const size_t bar = arg.find('|');
+            const std::string path = arg.substr(0, bar), want = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
+            std::string text;
+            settle_until([&] { return fs_read(path, &text) && text.find(want) != std::string::npos; }, 20'000);
+            if (text.find(want) == std::string::npos) std::fprintf(stderr, "filewait: %s has no %s\n", path.c_str(), want.c_str());
+        } else if (verb == "gpuwait") {  // the status bar's GPU word looked for (a frame drawn first), its answer come (10 s at most)
+            frame();
+            settle_until([&] { return !gpu_dumps().asking(); }, 10'000);
         } else if (verb == "treewait") {
             settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();
@@ -1852,6 +1863,8 @@ void App::run_script(const char* script) {
         } else if (verb == "termpredict") {  // the terminal in front's predictive echo: what is guessed, not yet echoed, and the last echo's time
             frame();
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
+        } else if (verb == "termunguessed") {  // the terminal in front's guesses (termpredict) all gone: echoed, or not in time (30 s at most)
+            if (!terms().wait_unguessed()) std::fprintf(stderr, "termunguessed: guesses still there\n");
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
             python().settle();  // (the Python console starts once its Python is known)
             if (!terms().wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
@@ -1895,6 +1908,19 @@ void App::run_script(const char* script) {
         } else if (verb == "debugwait") {  // debugwait:stopped, debugwait:idle, or debugwait:answers (every request answered)
             python().settle();  // (a Python program's session starts once its Python, and debugpy for it, are there)
             debug().wait(arg);
+        } else if (verb == "debugoutwait") {  // debugoutwait:TEXT, what debugdump prints has TEXT in it: the program's output read to there, after its end (10 s at most)
+            if (!settle_until([&] { return dbg().debug_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "debugoutwait: no \"%s\"\n", arg.c_str());
+        } else if (verb == "debugstoppedwait") {  // debugstoppedwait:N, until N of the sessions (debugdump's "sessions: ..." before its first ;) say stopped (20 s at most)
+            const size_t want = std::strtoull(arg.c_str(), nullptr, 10);
+            auto stopped = [&] {
+                const std::string d = dbg().debug_dump();
+                if (!d.starts_with("sessions: ")) return size_t{0};
+                const std::string s = d.substr(0, d.find(';'));
+                size_t n = 0;
+                for (size_t at = 0; (at = s.find(" stopped", at)) != std::string::npos; at += 8) ++n;
+                return n;
+            };
+            if (!settle_until([&] { return stopped() >= want; }, 20'000)) std::fprintf(stderr, "debugstoppedwait: %zu stopped\n", stopped());
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
         } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
@@ -1985,6 +2011,9 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
+        } else if (verb == "matlabwait" && arg == "none") {  // matlabwait:none, until the MATLAB kept running has gone (its idle time out: 10 s at most)
+            settle_until([&] { return matlab().dump().starts_with("none"); }, 10'000);
+            dirty_ = true;
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
             matlab().tick();
             matlab().settle(60000);
@@ -2095,8 +2124,8 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return (container_tabs().dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
-        } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
-            machine().wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most); machinewait:+N, N more times than now
+            machine().wait(std::strtoull(arg.c_str() + (arg.starts_with('+') ? 1 : 0), nullptr, 10), arg.starts_with('+'));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
             std::fprintf(stderr, "%s\n", machine().dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
@@ -2200,8 +2229,25 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "pareto: %s\n", assembly().sweep_pareto_dump().c_str());
         } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
             std::fprintf(stderr, "probes: %s\n", dbg().debug_probe_dump().c_str());
-        } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)
-            if (!settle_until([&] { return dbg().debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
+        } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them; livepwait:ranged, one has a range of two values and a sparkline of two bars or more (10 s at most)
+            // ("[LOW … HIGH]  ▁▃": LOW below HIGH, then two of U+2581..U+2588.)
+            auto ranged = [](const std::string& d) {
+                for (size_t at = d.find('['); at != std::string::npos; at = d.find('[', at + 1)) {
+                    const char* p = d.c_str() + at + 1;
+                    char* end = nullptr;
+                    const unsigned long long lo = std::strtoull(p, &end, 10);
+                    if (end == p || std::strncmp(end, " \xE2\x80\xA6 ", 5) != 0) continue;
+                    p = end + 5;
+                    const unsigned long long hi = std::strtoull(p, &end, 10);
+                    if (end == p || std::strncmp(end, "]  ", 3) != 0 || lo >= hi) continue;
+                    int bars = 0;
+                    for (p = end + 3; p[0] == '\xE2' && p[1] == '\x96' && static_cast<unsigned char>(p[2]) >= 0x81 && static_cast<unsigned char>(p[2]) <= 0x88; p += 3) ++bars;
+                    if (bars >= 2) return true;
+                }
+                return false;
+            };
+            if (!settle_until([&] { const std::string d = dbg().debug_probe_dump(); return arg == "ranged" ? ranged(d) : d.find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "livepwait: %s\n", dbg().debug_probe_dump().c_str());
         } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
             std::fprintf(stderr, "scope: %s\n", dbg().debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
@@ -2285,6 +2331,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tcl().dump().c_str());
         } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
             settle_until([&] { return !tcl().busy() && (arg.empty() || tcl().dump().find(arg) != std::string::npos); }, 20'000);
+        } else if (verb == "tclsays") {  // tclsays:TEXT, the Tcl console's lines (tcldump's) have TEXT, its command still running or not (20 s at most)
+            if (!settle_until([&] { return tcl().dump().find(arg) != std::string::npos; }, 20'000)) std::fprintf(stderr, "tclsays: no \"%s\"\n", arg.c_str());
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
@@ -2401,6 +2449,9 @@ void App::run_script(const char* script) {
         } else if (verb == "rttwait") {  // rttwait:TEXT, what rttdump prints has TEXT in it (10 s at most)
             if (!settle_until([&] { return rtt().dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
+        } else if (verb == "scpiwait") {  // scpiwait:N, the instruments' logs have taken N readings between them (10 s at most)
+            const u64 n = static_cast<u64>(std::atoll(arg.c_str()));
+            if (!settle_until([&] { return scpi().readings() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(scpi().readings()), static_cast<unsigned long long>(n));
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
@@ -2555,9 +2606,11 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
             builds().build_settle();
-            settle_until([&] { return !lab_busy(); }, 10'000);
-        } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
-            if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
+            // (Looked through, not only not being looked through: the first
+            // look starts with the first frame, which may not have been yet.)
+            settle_until([&] { return lab_scanned() && !lab_busy(); }, 10'000);
+        } else if (verb == "buildwait") {  // buildwait[:MS], the task run has ended, and the targets being listed are (60 s at most, or MS)
+            if (!build_wait(arg.empty() ? 60'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
             std::fprintf(stderr, "%s\n", build_progress_dump().c_str());
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)

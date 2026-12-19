@@ -2,7 +2,9 @@
 # printed it on 2026-12-05 (the Basys 3 on the Arch Linux lab box, the FPGA
 # template's bitstream): its bar written once, already at 100%, so its
 # lines give no time to tell.
-@pace 5
+# (@pace 30: the run long enough that its own time is not 0.0 s too,
+# where blit starts its programs at once; its one bar still gives none.)
+@pace 30
 Jtag frequency : requested 6.00MHz    -> real 6.00MHz   
 Open file build/top.bit DONE
 Parse file DONE

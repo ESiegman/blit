@@ -56,7 +56,7 @@ def test_serial_dock(t):
     # Serial with no run configuration's board: a picker docked along the
     # bottom (the ports plugged in, the speed), and hidden again.
     t.write("notes.md", MD)
-    out = t.once("frame;serialdock;frame;wait:1500;frame;serialdock:?;serialdock;frame;serialdock:?", t.path("notes.md"), size="1400x900")
+    out = t.once("frame;serialdock;frame;settle;frame;serialdock:?;serialdock;frame;serialdock:?", t.path("notes.md"), size="1400x900")
     out = [l for l in out if l.startswith("serial dock:")]
     import re
 

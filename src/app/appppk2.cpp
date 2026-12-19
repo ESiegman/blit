@@ -178,6 +178,7 @@ struct Ppk2Feature::Ppk2Ui {
     u64 job = 0;
     bool running = false;
     std::atomic<bool> starting{false};  // (started, and neither recording yet nor ended: what settle waits for)
+    std::atomic<bool> stopping{false};  // (told to stop, and not yet ended: what settle waits for too, its file written to its end by then)
     std::string path;
     std::mutex mu;  // (the rest)
     bool wrote = false;
@@ -243,6 +244,7 @@ void Ppk2Feature::start(bool source, int mv) {
     }
     u.path = path;
     u.starting = true;
+    u.stopping = false;
     JobSpec spec;
     spec.argv = {python, dir + "/blit_ppk2.py", "--out", path, "--mode", source ? "source" : "ampere", "--mv", std::to_string(mv)};
     if (const char* port = std::getenv("BLIT_PPK2_PORT"); port && *port) spec.argv.insert(spec.argv.end(), {"--port", port});
@@ -266,7 +268,7 @@ void Ppk2Feature::start(bool source, int mv) {
             } else if (e.kind == JobEvent::kErr) {
                 ui->err += e.out + e.err;
             } else {
-                ui->ended = true, ui->starting = false;
+                ui->ended = true, ui->starting = false, ui->stopping = false;
                 ui->code = e.code;
                 ui->err += e.err;
                 ui->wrote = true;
@@ -282,6 +284,7 @@ void Ppk2Feature::start(bool source, int mv) {
 
 void Ppk2Feature::stop() {
     if (!ui_ || !ui_->running) return core_.notify("The PPK2 is not recording");
+    ui_->stopping = true;
     ui_->jobs->stop(ui_->job);
 }
 
@@ -342,6 +345,6 @@ void Ppk2Feature::energy() {
     if (!core_.open_report(out, nullptr)) return;
 }
 
-bool Ppk2Feature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_->jobs->waiting()); }
+bool Ppk2Feature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting()); }
 
 }  // namespace blit

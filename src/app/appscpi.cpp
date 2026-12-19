@@ -41,6 +41,7 @@ struct ScpiFeature::ScpiUi {
     std::string log_query;
     double log_every = 0;
     bool stop = false, posted = false, connected = false, ended = false;
+    bool sending = false;  // (a command taken off the queue, its answer not yet said: what settle waits for too)
     std::vector<std::pair<std::string, u8>> said;
     std::vector<std::pair<double, double>> values;  // (seconds since the log began, value)
     std::thread th;
@@ -112,7 +113,7 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
             if (!logged.empty()) u->cv.wait_until(l, next, ready);
             else u->cv.wait_for(l, std::chrono::milliseconds(500), ready);
             if (u->stop) return;
-            if (!u->queue.empty()) cmd = std::move(u->queue.front()), u->queue.pop_front();
+            if (!u->queue.empty()) cmd = std::move(u->queue.front()), u->queue.pop_front(), u->sending = true;
             else if (!logged.empty() && clock::now() >= next) log_due = true, query = logged;
         }
         if (!cmd.empty()) {
@@ -120,6 +121,10 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
             std::string answer;
             if (!link->send(cmd, q ? &answer : nullptr, &why)) say(cmd + ": " + why, 4);
             else if (q) say(answer, 0);
+            if (const auto u = w.lock()) {
+                std::lock_guard l(u->mu);
+                u->sending = false;
+            }
             continue;
         }
         if (!log_due) continue;
@@ -225,9 +230,18 @@ void ScpiFeature::done() {
 bool ScpiFeature::busy() const {
     for (const auto& [id, u] : tabs_) {
         std::lock_guard l(u->mu);
-        if (u->posted || (!u->queue.empty() && !u->ended)) return true;
+        if (u->posted || u->sending || (!u->queue.empty() && !u->ended)) return true;
     }
     return false;
+}
+
+u64 ScpiFeature::readings() const {
+    u64 n = 0;
+    for (const auto& [id, u] : tabs_) {
+        std::lock_guard l(u->mu);
+        n += u->samples + u->values.size();
+    }
+    return n;
 }
 
 void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
