@@ -49,6 +49,8 @@
 // by name: what is not named starts at zero, as it should.
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 
+namespace gpupick = blit::gpupick;
+
 namespace {
 
 constexpr int kMaxFrames = 3;
