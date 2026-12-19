@@ -92,7 +92,7 @@ inline i64 stamp_of(const std::string& path) {
 #endif
 }
 
-// "file", "dir", or nothing.
+// "file", "dir", or nothing (nullptr: not there, a link to nothing among them).
 // (A path on another machine is asked of it, when it is connected; scripts run on the main thread, which does not wait for that.)
 inline const char* kind_of(const std::string& path) {
     if (is_remote(path)) {
@@ -125,7 +125,13 @@ inline std::vector<DirEntry> list_dir(const std::string& path) {
             const char* name = e->d_name;
             if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
             bool dir = e->d_type == DT_DIR;
-            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) dir = kind_of(path + "/" + name) == std::string_view("dir");
+            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
+                // (A link to nothing, or one that cannot be asked, is left out: a
+                // plugin folder's link to a folder since removed must not stop blit.)
+                const char* kind = kind_of(path + "/" + name);
+                if (!kind) continue;
+                dir = std::string_view(kind) == "dir";
+            }
             out.push_back({name, dir});
         }
         ::closedir(d);

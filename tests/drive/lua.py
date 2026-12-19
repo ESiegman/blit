@@ -449,6 +449,13 @@ def test_modules_and_plugins(t):
     t.write("data/blit/plugins/thing/plugin/go.lua", 'print("the plugin ran")\n')
     init(t, 'print(require("mine").hi())\nrequire("thing").setup({ x = 7 })\nINIT_DONE = true\n')
     t.check("require from lua/, a plugin's modules, plugin/ files after init.lua", run(t, ""), "module ; thing set up with 7 ; config plugin/ ran after init.lua: true ; the plugin ran")
+    # A link in plugins/ to a folder since removed (and one in a folder
+    # blit.fs.list reads): left out, not a crash, the other plugins loaded.
+    os.symlink(t.path("gone"), os.path.join(t.P, "dangling"))
+    t.write("work/list/real.txt", "x\n")
+    os.symlink(t.path("gone"), t.path("work", "list", "dangling"))
+    init(t, 'require("thing").setup({ x = 8 })\nfor _, e in ipairs(blit.fs.list(%r)) do print(e.name .. " " .. e.type) end\nINIT_DONE = true\n' % t.path("work", "list"))
+    t.check("a link to nothing in plugins/ and in blit.fs.list: left out", run(t, ""), "thing set up with 8 ; real.txt file ; config plugin/ ran after init.lua: true ; the plugin ran")
     fresh(t)
     R, src = t.path("repo.git"), t.path("src")
 
