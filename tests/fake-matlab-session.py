@@ -1,7 +1,8 @@
 """A stand-in for MATLAB kept at its prompt (tests/fake-matlab.sh runs it for
 `matlab -nodesktop -nosplash -r "blit_session('start', 'FOLDER', OWNER)"`, as blit's
 session and its debug adapter start MATLAB): no MATLAB runs. It writes
-FOLDER/ready (its pid) after FAKE_MATLAB_START seconds, then reads lines at
+FOLDER/ready (its pid) once FAKE_MATLAB_HOLD's file is there and after
+FAKE_MATLAB_START seconds, then reads lines at
 its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
 
 - a run of `matlab -batch` (blit_session('run', JOB) ...): the statement
@@ -1510,6 +1511,15 @@ def main():
     SH = sys.argv[2]
     m = re.match(r"blit_session\('start', '(.*)', *(\d+)\)", statement)  # (as MATLAB's blit_session.m reads it: a verb's ('done', 0) is not a start)
     folder = m.group(1).replace("''", "'")
+    # (A start that takes a while, as a real MATLAB's does: FAKE_MATLAB_HOLD
+    # names a file the test makes once it has seen blit say "starting", so
+    # that a loaded machine's slow blit does not find it ready already;
+    # FAKE_MATLAB_START, seconds, where no test looks at the start itself.)
+    hold = os.environ.get("FAKE_MATLAB_HOLD")
+    if hold:
+        end = time.time() + 120
+        while not os.path.exists(hold) and time.time() < end:
+            time.sleep(0.02)
     time.sleep(float(os.environ.get("FAKE_MATLAB_START", "0") or 0))
     with open(os.path.join(folder, "ready.part"), "w") as f:
         f.write("%d\n" % os.getpid())

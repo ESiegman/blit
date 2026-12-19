@@ -265,9 +265,17 @@ def test_kept_running(t):
     setup(t)
     P = project(t)
     os.makedirs(t.path("none"), exist_ok=True)
-    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "3"}
+    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300"}
+    runs = [0]
     def go(script, *files, init=None, n=1):
-        e = dict(kept, **({"BLIT_INIT": init} if init else {}))
+        # (MATLAB held at its start until what waits for it does: let go
+        # then, so that "starting" is what blit says before, however slow
+        # this machine is to get there.)
+        runs[0] += 1
+        hold = t.path("hold-%d" % runs[0])
+        let_go = "lua:os.execute('touch %s');" % hold
+        script = script.replace("matlabwait", let_go + "matlabwait").replace("buildwait", let_go + "buildwait")
+        e = dict(kept, FAKE_MATLAB_HOLD=hold, **({"BLIT_INIT": init} if init else {}))
         out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *files, size="1400x800", env=e)]
         return " ;; ".join(out[-n:])
     t.check("a MATLAB file open: started, then ready; the run's problems as a MATLAB of its own would have them",
@@ -318,13 +326,12 @@ def test_command_window(t):
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
     t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
     # (Opened while MATLAB starts, the first line says so, until it is ready.
-    # Its start takes a second, as a real one's takes longer: blit looks for
+    # Its start held until the console has been looked at: blit looks for
     # its ready as soon as it says anything, so one that starts at once is
-    # ready by the first frame. A sanitizer's blit is slow enough to its
-    # first frame that MATLAB is ready by then even so: not checked there.)
-    if t.sanitized:
-        t.skip("a sanitizer's build: MATLAB is ready before the first frame")
-    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_START="1"))
+    # ready by the first frame, as one that took a second was on a loaded
+    # machine.)
+    hold = t.path("hold-console")
+    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;lua:os.execute('touch %s');matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % (P, hold), P + "/main.m", size="1400x800", env=dict(SESSION, FAKE_MATLAB_HOLD=hold))
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [
         "~MATLAB R2099a, in @/MATLAB/R2099a (starting: what is typed runs once it is ready)", "~MATLAB R2099a, in @/MATLAB/R2099a"])
@@ -444,7 +451,17 @@ def test_session_figures(t):
     b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
     try:
         b("workdir:%s;frame;matlabwait;matlabcmd:plot([0 10], [0 100]);matlabanswered;plotswait:1;frame;frame" % P)
-        axes = b.last("plotsaxes")
+        # (The figure's picture comes from MATLAB after the figure: its axes
+        # are at 0,0,0,0 until it is drawn, and a wheel there misses them.)
+        axes = [b.last("plotsaxes")]
+
+        def drawn():
+            axes[0] = b.last("frame;plotsaxes")
+            return " at 0,0,0,0 " not in axes[0]
+
+        if " at 0,0,0,0 " in axes[0]:
+            drive.wait_for(drawn, seconds=30)
+        axes = axes[0]
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes, where drawn, and their limits", (bool(m), axes if not m else ""), (True, ""))
         if m:
