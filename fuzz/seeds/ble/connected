@@ -1,0 +1,8 @@
+{"connected": "AA:BB:CC:DD:EE:FF", "mtu": 247, "services": [{"uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e", "description": "Nordic UART", "chars": [{"uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "description": "RX", "handle": 12, "properties": ["write", "write-without-response"]}, {"uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e", "description": "TX", "handle": 14, "properties": ["notify"]}]}]}
+{"read": 12, "hex": "48656c6c6f"}
+{"value": 14, "hex": "01020304"}
+{"wrote": 12}
+{"notifying": 14}
+{"stopped": 14}
+{"error": "not permitted", "handle": 12}
+{"disconnected": true}

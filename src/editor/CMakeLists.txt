@@ -10,6 +10,7 @@ target_sources(blit PRIVATE
   atspi.cpp
   benchres.cpp
   bitfields.cpp
+  ble.cpp
   blockdesign.cpp
   boarddebug.cpp
   boards.cpp
