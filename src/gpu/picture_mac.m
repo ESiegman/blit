@@ -640,26 +640,23 @@ int blit_pdf_links(BlitPdf* pdf, int page, BlitPdfLink** out) {
         const Shown sh = shown_of(cgp);
         int n = 0;
         for (PDFAnnotation* a in all) {
+            // (A damaged annotation's subtype can be something other than a
+            // name, which PDFKit's own `type` then throws on: "-[NSNull
+            // substringFromIndex:]". Looked at first, and such a one
+            // skipped: blit, linked by GCC, cannot catch what PDFKit throws.)
+            if (![[a valueForAnnotationKey:PDFAnnotationKeySubtype] isKindOfClass:[NSString class]]) continue;
+            if (![a.type isEqualToString:@"Link"]) continue;
             BlitPdfLink* l = links + n;
-            // (A damaged annotation, as PDFKit reads it, can throw when it
-            // is asked what it is: "-[NSNull substringFromIndex:]" from its
-            // type. It is skipped, not the end of blit.)
-            @try {
-                if (![a.type isEqualToString:@"Link"]) continue;
-                l->page = -1;
-                NSURL* url = [a.action isKindOfClass:[PDFActionURL class]] ? ((PDFActionURL*)a.action).URL : a.URL;
-                PDFDestination* dest = [a.action isKindOfClass:[PDFActionGoTo class]] ? ((PDFActionGoTo*)a.action).destination : a.destination;
-                if (url.absoluteString.length) {
-                    l->url = strdup(url.absoluteString.UTF8String);
-                } else if (!place_of(pdf, kit, dest, &l->page, &l->y)) {
-                    continue;
-                }
-                shown_box(&sh, a.bounds, l->box);
-                ++n;
-            } @catch (NSException* e) {
-                free(l->url);
-                memset(l, 0, sizeof *l);
+            l->page = -1;
+            NSURL* url = [a.action isKindOfClass:[PDFActionURL class]] ? ((PDFActionURL*)a.action).URL : a.URL;
+            PDFDestination* dest = [a.action isKindOfClass:[PDFActionGoTo class]] ? ((PDFActionGoTo*)a.action).destination : a.destination;
+            if (url.absoluteString.length) {
+                l->url = strdup(url.absoluteString.UTF8String);
+            } else if (!place_of(pdf, kit, dest, &l->page, &l->y)) {
+                continue;
             }
+            shown_box(&sh, a.bounds, l->box);
+            ++n;
         }
         if (!n) {
             free(links);
