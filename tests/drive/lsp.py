@@ -1252,6 +1252,9 @@ def test_database_without_a_configuration(t):
     fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
     started = t.path("started.txt")
     t.init(one("clangd", fake, "--started", started))
+    # (The file opened once the folder is chosen: opened as blit starts,
+    # clangd could start before the script chose the folder, with no
+    # database to give it, as a slow machine's first frame had it.)
     W = t.path("gcc")
     sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include"
     t.write("gcc/.root", "")
@@ -1261,7 +1264,7 @@ def test_database_without_a_configuration(t):
         {"directory": W + "/build", "file": W + "/b.c", "arguments": ["/usr/bin/cc", "-isystem", sdk, "-I" + sdk, "-c", W + "/b.c"]},
     ]))
     cache = t.path("cache")
-    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    t.once("workdir:%s;open:%s/a.cpp;lspwait;frame" % (W, W), env={"BLIT_CACHE_DIR": cache})
     args = read(started).splitlines()[:-1]
     t.check("its compilers, for their own headers", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16,/usr/bin/cc"])
     dirs = [a.split("=", 1)[1] for a in args if a.startswith("--compile-commands-dir=")]
@@ -1272,7 +1275,7 @@ def test_database_without_a_configuration(t):
             ["/opt/gcc/bin/g++-16 -I%s/inc -O2 -c %s/a.cpp" % (W, W), ["/usr/bin/cc", "-c", W + "/b.c"]])
     # (Commands clangd takes as they are: not given a database, it finds the folder's itself.)
     t.write("gcc/build/compile_commands.json", json.dumps([{"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W}]))
-    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    t.once("workdir:%s;open:%s/a.cpp;lspwait;frame" % (W, W), env={"BLIT_CACHE_DIR": cache})
     args = read(started).splitlines()[:-1]
     t.check("as they are: its compilers alone", [a for a in args if a.startswith(("--query-driver", "--compile-commands-dir"))], ["--query-driver=/opt/gcc/bin/g++-16"])
     # (A "compiler" that is an interpreter, which clangd's `-E -v -x c++ -`
@@ -1281,10 +1284,10 @@ def test_database_without_a_configuration(t):
     t.write("gcc/build/compile_commands.json", json.dumps([
         {"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W},
         {"directory": W + "/build", "file": W + "/b.cpp", "command": "/usr/bin/python3 -c %s/b.cpp" % W}]))
-    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    t.once("workdir:%s;open:%s/a.cpp;lspwait;frame" % (W, W), env={"BLIT_CACHE_DIR": cache})
     args = read(started).splitlines()[:-1]
     t.check("an interpreter named as the compiler: left out", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16"])
-    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache, "BLIT_TRUST_PROJECTS": None})
+    t.once("workdir:%s;open:%s/a.cpp;lspwait;frame" % (W, W), env={"BLIT_CACHE_DIR": cache, "BLIT_TRUST_PROJECTS": None})
     args = read(started).splitlines()[:-1]
     t.check("a folder not trusted: no compiler of its database's run", [a for a in args if a.startswith("--query-driver")], [])
 
@@ -1313,7 +1316,7 @@ def test_a_database_made(t):
             if os.path.exists(t.path("other/" + gone)):
                 os.remove(t.path("other/" + gone))
         t.write("other/" + name, text)
-        out = t.once("workdir:%s;lspwait;frame;settle;toastdump" % t.path("other"), t.path("other/src/b.cpp"), size="1400x800")
+        out = t.once("workdir:%s;open:%s;lspwait;frame;settle;toastdump" % (t.path("other"), t.path("other/src/b.cpp")), size="1400x800")
         t.check("a %s above: nothing said" % name, any("No compile_commands.json" in l for l in out), False)
     # A template's: configured after its folder was opened, the database
     # written in build/debug (the folder its .clangd names) is heard there,
