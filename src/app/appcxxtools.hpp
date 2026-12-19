@@ -19,7 +19,8 @@ public:
     void cmake_targets_show();
     void cmake_add_to_target();
     void conan_install();
-    void cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd);
+    void cache_stats_before(const std::string& dir, const std::string& cmd);  // (before the run is started)
+    void cache_stats_start(u64 doc);  // (and once it has its terminal)
     void cache_stats_end(u64 doc);
     void elf_inspect(const std::string& path = {});
     void elf_compare(const std::string& a = {}, const std::string& b = {});

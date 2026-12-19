@@ -48,6 +48,7 @@ struct CxxToolsUi {
         bool ready = false, ended = false;
     };
     std::map<u64, Stats> stats;  // by the run's terminal
+    Stats next;                  // (read before the run it is for has started: cache_stats_before)
     std::string last_said;       // (the tests')
 };
 
@@ -326,9 +327,14 @@ void CxxToolsFeature::conan_install() {
 
 // ---------------------------------------------------------------- a compiler cache's hits
 
-// The run's start: if its build goes through ccache or sccache (a launcher
-// in its CMake cache, or named in its command), the cache's counts now.
-void CxxToolsFeature::cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd) {
+// Before the run starts: if its build goes through ccache or sccache (a
+// launcher in its CMake cache, or named in its command), the cache's counts
+// now. Read here, before the build is started, and not on a thread beside
+// it: a quick build's compile could be counted before they were read, and
+// its hit not seen.
+void CxxToolsFeature::cache_stats_before(const std::string& dir, const std::string& cmd) {
+    CxxToolsUi& u = ui_of(cxxtools_);
+    u.next = {};
     if (is_remote(dir)) return;
     std::string tool;
     for (const char* t : {"sccache", "ccache"})
@@ -344,16 +350,16 @@ void CxxToolsFeature::cache_stats_start(u64 doc, const std::string& dir, const s
                         if (leaf(e.value).starts_with(t)) tool = t;
     }
     if (tool.empty() || on_path(tool).empty()) return;
+    std::string out;
+    if (!fs_run(dir, tool + (tool == "ccache" ? " --print-stats" : " --show-stats") + " 2>/dev/null", &out, 3000)) return;
+    u.next = {tool, read_cache_stats(out), true, false};
+}
+
+// The run started, in the terminal doc: the counts read before it, its own.
+void CxxToolsFeature::cache_stats_start(u64 doc) {
     CxxToolsUi& u = ui_of(cxxtools_);
-    u.stats[doc] = {tool, {}, false, false};
-    core_.host_run({}, {tool, tool == "ccache" ? "--print-stats" : "--show-stats"}, dir, [this, doc](int, const std::string& out, const std::string&) {
-        CxxToolsUi& x = ui_of(cxxtools_);
-        const auto it = x.stats.find(doc);
-        if (it == x.stats.end()) return;
-        it->second.before = read_cache_stats(out);
-        it->second.ready = true;
-        if (it->second.ended) cache_stats_end(doc);  // (a run quicker than the question)
-    });
+    if (u.next.tool.empty()) return;
+    u.stats[doc] = std::exchange(u.next, {});
 }
 
 void CxxToolsFeature::cache_stats_end(u64 doc) {
