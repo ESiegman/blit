@@ -642,6 +642,57 @@ struct Bench {
         return 0;
     }
 
+    // An IDE's load all at once, the scene set by the script: the file in
+    // front (a large C++ one) with its language server attached, and in
+    // other splits a terminal a program pours output into and the wave tab
+    // on a dump. Whole turns of the main loop, each scrolling the file a
+    // step and every eighth typing a key where the view is (a change for
+    // the server, its diagnostics back), with what the terminal, the server
+    // and the waves' workers sent taken in as the loop takes it: what a
+    // frame costs the main thread under that load, its p99 the latency held
+    // to ("mixed").
+    int mixed() {
+        const int n = a.opt_.frames > 0 ? a.opt_.frames : 2000;
+        const double ch = a.text_ch();
+        const double max = a.max_scroll_y();
+        Editor& ed = a.pane_->doc->ed;
+        Series step, turn;
+        u64 typed = 0;
+        a.dirty_ = true;
+        for (int i = 0; i < 30; ++i) a.loop_once(0);  // warm up: pipelines, atlas, every split drawn once
+        a.gpu_->wait_idle();
+        const u64 t0 = now_ns();
+        for (int i = 0; i < n; ++i) {
+            const u64 l0 = now_ns();
+            a.pane_->target_y = max > 0 ? std::fmod(i * 3.37 * ch, max) : 0;
+            snap();
+            if (i % 8 == 7) {
+                const u64 row = std::min<u64>(static_cast<u64>(a.pane_->scroll_y / ch) + 10, ed.buf.line_count() - 1);
+                ed.move_to(ed.buf.line_start(row), false);
+                SDL_Event e{};
+                e.type = SDL_EVENT_TEXT_INPUT;
+                e.text.text = "x";
+                a.handle(e);
+                snap();
+                ++typed;
+            }
+            const u64 l1 = now_ns();
+            a.dirty_ = true;
+            a.loop_once(0);
+            const u64 l2 = now_ns();
+            step.add(static_cast<double>(l1 - l0) * 1e-3);
+            turn.add(static_cast<double>(l2 - l0) * 1e-3);
+        }
+        const u64 t1 = now_ns();
+        a.gpu_->wait_idle();
+        header("mixed");
+        std::printf(",\"frames\":%d,\"typed\":%llu", n, static_cast<unsigned long long>(typed));
+        step.print("step_us");
+        turn.print("loop_us");
+        std::printf(",\"fps_submit\":%.0f}\n", n / (static_cast<double>(t1 - t0) * 1e-9));
+        return 0;
+    }
+
     // The wave tab in front (the file a dump): frames while it zooms (in,
     // then out, about the middle) or pans, a step a frame, tiles standing in
     // stretched while workers paint; then how long after one step until
@@ -794,6 +845,7 @@ int App::run_bench() {
     // before each frame as the main loop takes it.
     if (!std::strcmp(name, "term")) return b.frames("term", opt_.frames > 0 ? opt_.frames : 300, [&](int) { term_sync(); }), 0;
     if (!std::strcmp(name, "wavezoom") || !std::strcmp(name, "wavepan")) return b.wave(name);
+    if (!std::strcmp(name, "mixed")) return b.mixed();
     if (!std::strcmp(name, "inspect")) return b.inspect();
     std::fprintf(stderr, "unknown benchmark: %s\n", name);
     return 1;

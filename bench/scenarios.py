@@ -211,6 +211,21 @@ add("wave_pan", 1, "The wave tab panning, a step a frame", off("--bench", "wavep
     frame_cpu() + [Measure(r"stderr:every tile sharp, ms: p50 ([\d.]+)", "a page's pan to every tile sharp, p50", "ms")],
     suite=False, needs=("wave",))
 
+# The p99 of a frame under an IDE's load all at once: a 50,000-line C++
+# file with the test language server attached and its diagnostics in, a
+# terminal beside it taking in the 1 GB log as it pours, and under that the
+# wave tab on a million cycles. Whole turns of the main loop, scrolling the
+# file a step each and typing a key into it every eighth.
+add("mixed", 1, "A frame under load: 50k lines of C++, a language server, a terminal, a wave",
+    off("--bench", "mixed", "--script",
+        "ready;diag;key:cmd+\\;term;termwait:worker-00;key:cmd+shift+\\;open:{data}/wave-1m.vcd;wavewait;"
+        "key:cmd+alt+Left", "{data}/real-50k.cpp"),
+    [Measure("loop_us.p99", "a main loop turn under load, p99", "µs"),
+     Measure("loop_us.p50", "a main loop turn under load, p50", "µs"),
+     Measure("loop_us.max", "a main loop turn under load, most", "µs")],
+    init="lsp", env={"BLIT_TERM_SHELL": "exec cat {data}/log-1g.txt"}, label="mixed", suite=False,
+    needs=("real", "wave"))
+
 # Memory for a working session (BENCH.md had none): 30 of blit's own
 # sources open as tabs, coloured, the test language server attached to
 # them, the 1 GB log, and the wave tab on a million cycles; after a
@@ -341,6 +356,12 @@ def prepare(data, build, names, src_root, log=sys.stderr):
         text = b"".join(open(paths[f], "rb").read() for f in parts)
         with open(real, "wb") as f:
             f.write(text)
+    real50 = os.path.join(data, "real-50k.cpp")
+    if "real" in needs and not os.path.exists(real50):
+        with open(real, "rb") as f:
+            lines = f.read().split(b"\n")[:50000]
+        with open(real50, "wb") as f:
+            f.write(b"\n".join(lines) + b"\n")
     wave = os.path.join(data, "wave-1m.vcd")
     if "wave" in needs and not os.path.exists(wave):
         log.write("writing %s\n" % wave)
