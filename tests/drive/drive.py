@@ -209,12 +209,19 @@ class Blit:
         return [l for l in out if l.startswith("settle:")]
 
     def close(self):
+        """Told to quit, and waited for: what it keeps as it ends (a wave
+        view, a session) is written by then, for the next blit of the test
+        to find. (Ending joins its threads, which on a loaded CI machine
+        has taken more than the 20 s once waited, and a blit killed then
+        had kept nothing; one that hangs is still killed, at the step's
+        limit, and said in the transcript.)"""
         if self.proc.poll() is None:
             try:
                 self.proc.stdin.write(json.dumps({"quit": True}) + "\n")
                 self.proc.stdin.flush()
-                self.proc.wait(timeout=20)
+                self.proc.wait(timeout=self.timeout if self.timeout > 0 else None)
             except Exception:
+                self.transcript.append(({"quit": True}, {"error": "did not end once told to quit: killed"}))
                 self.proc.kill()
                 self.proc.wait()
 

@@ -422,7 +422,8 @@ def test_the_view_kept(t):
     W = setup(t)
     icarus = W + "/icarus.vcd"
     kept = t.state(W, "waves", "icarus.json")
-    before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;wavedump", icarus)).replace(">", " ")
+    # (A frame after the last key: the view is kept as a frame draws it.)
+    before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;frame;wavedump", icarus)).replace(">", " ")
     t.check("the view kept in blit's state folder", "kept" if os.path.isfile(kept) else "not kept", "kept")
     got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
     t.check("and brought back as it was (but for the row chosen)", got, before)
