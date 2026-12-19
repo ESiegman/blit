@@ -10,7 +10,7 @@ shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
 Cmd+B does, and Option+K (Alt+K on Linux), then any keys, looks those keys
 up. The scripts' commands are there too.
 
-![the command search, every command with its keys](media/commands.png)
+![the command search, every command with its keys](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/commands.png)
 
 blit is a modal editor: it starts in Normal mode, where keys are commands,
 and `i` is what makes typing type. The modes and keys are Neovim's defaults;
@@ -225,9 +225,9 @@ This page has the keys for every day. Each tool's own keys are on its page:
 
 ## The command menu
 
-![the command menu: backslash in Normal mode, its groups, then the Git keys](media/menu.gif)
+![the command menu: backslash in Normal mode, its groups, then the Git keys](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/menu.gif)
 
-![the command menu, opened with Cmd+; in Insert mode: its groups and keys](media/cmdmenu.png)
+![the command menu, opened with Cmd+; in Insert mode: its groups and keys](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/cmdmenu.png)
 
 `\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and

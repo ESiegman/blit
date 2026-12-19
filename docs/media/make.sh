@@ -3,7 +3,10 @@
 # by a Debug build's offscreen harness on the demo project beside this file:
 #
 #   docs/media/make.sh build-debug/blit [NAME...]
+#   docs/media/publish.sh
 #
+# The pictures are not committed on main (.gitignore): publish.sh puts them
+# on the gh-pages branch, which README.md and docs/*.md show them from.
 # With names, only those are made again. Needs ffmpeg for the animations,
 # clangd for the language-server shots, lldb-dap (Xcode) for the debugger
 # and xctrace for the profile; cmake for the build; uv (with the network the

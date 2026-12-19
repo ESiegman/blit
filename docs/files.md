@@ -24,7 +24,7 @@ not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
 
-![the preview of a note: a sequence diagram, a table, coloured code and a pie](media/markdown.png)
+![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
 
 It draws headings (each level its own, below), **bold**, *italic*, `code`,
 ~~struck~~ text, links and autolinks (and links defined elsewhere with
@@ -386,7 +386,7 @@ eighth of it more each way), drawn over the overview. The range keys use
 the whole array's range; the value under the mouse is the finest one
 fetched there.
 
-![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](media/image.png)
+![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/image.png)
 
 #### Comparing two pictures
 
@@ -420,7 +420,7 @@ pages one under another, fitted to the width of the widest, on the
 theme's background. The row at the bottom says which page is in the
 middle of the view, of how many, and the zoom.
 
-![a PDF with the matches of Cmd+F lit up](media/pdf.png)
+![a PDF with the matches of Cmd+F lit up](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pdf.png)
 
 | | |
 |---|---|
@@ -573,7 +573,7 @@ separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
 many rows, how they are sorted and filtered, and what is being worked on.
 
-![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](media/table.png)
+![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/table.png)
 
 | | |
 |---|---|

@@ -18,7 +18,7 @@ from the start. A blit built from its sources has none: run
 
 Run `blit`. With no file to open, it shows the welcome page:
 
-![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](media/welcome.png)
+![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/welcome.png)
 
 Each item has a letter key (`p` New project, `d` Open a folder, `o` Open a
 file, `r` Connect to a server), and the arrows move between them.

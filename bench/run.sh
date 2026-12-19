@@ -1,5 +1,7 @@
 #!/bin/sh
-# Runs the whole benchmark suite and writes bench/results/LABEL.jsonl.
+# Runs the whole benchmark suite and writes bench/results/LABEL.jsonl (not
+# committed: only the latest baseline, r32-dock-after.jsonl, is; the older
+# runs are assets of the bench-results-2026-11 release).
 #   bench/run.sh LABEL [--no-window]
 # Offscreen runs draw into a texture with no window. Window runs open a real
 # window for a few seconds each (startup, frame pacing, idle).

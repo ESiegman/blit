@@ -788,7 +788,7 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
-![the Tests tab: pytest's tests run, one failing, with what it said](media/tests.png)
+![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
@@ -867,7 +867,7 @@ fails if any of them failed, not only the last. A CTest test is debugged
 in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
 (valgrind, env, timeout) in front of its program.
 
-![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](media/testrun.gif)
+![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/testrun.gif)
 
 ### Until it fails
 
@@ -910,7 +910,7 @@ coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
 
-![pytest's coverage: lines the tests ran in green, those they did not in red, and each file's share](media/coverage.png)
+![pytest's coverage: lines the tests ran in green, those they did not in red, and each file's share](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/coverage.png)
 
 MATLAB's tests run with coverage through matlab.unittest's
 `CodeCoveragePlugin`, over the folder the tests are in (or the one above
@@ -1062,7 +1062,7 @@ the form's bottom line. On another machine a Libraries row says
 *Looking…* until what the machine has has come, and Enter there opens the
 search when it does.
 
-![the New project form](media/newproject.png)
+![the New project form](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/newproject.png)
 
 | Kind | What it is | Its choices |
 |---|---|---|

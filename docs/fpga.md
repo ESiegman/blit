@@ -20,7 +20,7 @@ its cells). Its sections are the numbered headings ("1. Slice Logic",
 "1.1 ..."), an underlined line ("Design Summary"), a heading in a box of
 dashes ("| Timer Settings") and yosys's `=== name ===`.
 
-![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](media/fpgareport.png)
+![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fpgareport.png)
 
 - `gO` lists the sections; one chosen is gone to.
 - **Enter** on a table's line opens that table in the table view, to sort
@@ -183,7 +183,7 @@ opens `build/post_route.dcp` (which blit's `build.tcl` writes, with
 `build/post_synth.dcp`), or a project run's `*_routed.dcp`, in Vivado's
 session, for timing closure at the console. Its tab is in the terminals' split:
 
-![Vivado's Tcl console: commands and their results, a report opened above it](media/tcl.png)
+![Vivado's Tcl console: commands and their results, a report opened above it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tcl.png)
 
 - The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
   through what was typed before, **Tab** completes a command's name from
@@ -252,7 +252,7 @@ Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
 and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`.
 
-![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](media/inspector.png)
+![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/inspector.png)
 
 Under the ports come the checks, which are in the Problems tab too: a name
 the constraints use that no port of the top has, a port with no pin, a
@@ -318,7 +318,7 @@ port.
 
 ## The ILA tab
 
-![the ILA tab: probes and triggers sent to Vivado, a capture taken and opened at its trigger](media/ila.png)
+![the ILA tab: probes and triggers sent to Vivado, a capture taken and opened at its trigger](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/ila.png)
 
 ### Marking signals
 

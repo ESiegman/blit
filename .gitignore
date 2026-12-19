@@ -16,3 +16,16 @@ __pycache__/
 
 # Benchmark notes: local only, never committed
 BENCH.md
+
+# CTest's own output when run from the source tree
+Testing/
+
+# Benchmark runs: local only. The latest baseline stays; the older runs are
+# assets of the bench-results-2026-11 release.
+bench/results/*.jsonl
+!bench/results/r32-dock-after.jsonl
+
+# The pictures docs/media/make.sh makes: published on the gh-pages branch
+# by docs/media/publish.sh, not committed here.
+/docs/media/*.png
+/docs/media/*.gif

@@ -8,7 +8,7 @@ On this page: [Using it](#using-it) · [Modal editing](#modal-editing) · [The w
 
 Started with no file, blit shows its welcome page:
 
-![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](media/welcome.png)
+![the welcome page: New project, Open a folder, Open a file and Connect to a server, recent projects, and templates for C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF and MATLAB](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/welcome.png)
 
 - Four big buttons along the top: **New project** (the New project tab,
   see [New projects](build-and-test.md#new-projects)), **Open a folder**,
@@ -42,7 +42,7 @@ In the plain frame (`blit.opt.editor.toolbar = false`, see
 name, the same items with their keys at the left and their shortcuts at
 the right, and the recent files. Up and Down (`j` and `k`) go down it.
 
-![the plain start screen, with a key for each action](media/start.png)
+![the plain start screen, with a key for each action](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/start.png)
 
 The files and folders opened lately (up to 30) are kept in `recent` in
 blit's data folder (`~/.local/share/blit`, or under `$XDG_DATA_HOME`).
@@ -211,7 +211,7 @@ cursor's line and column. The cursor is a block on a character in Normal and
 Visual mode, a bar in Insert mode, and a line under the character in Replace
 mode or while an operator waits for its motion.
 
-![a word changed, then the change repeated with n and .](media/vimdot.gif)
+![a word changed, then the change repeated with n and .](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/vimdot.gif)
 
 Commands take a character as it is drawn: a letter and its marks, an emoji
 sequence, a flag, a Hangul syllable written in jamo or an Indic conjunct
@@ -420,7 +420,7 @@ Outside Insert mode a chord on a key that edits (Cmd+Return,
 Cmd+Backspace, Cmd+Delete, Cmd+Tab; Ctrl's and Alt's on Linux) changes
 nothing: the text is Vim's to change there.
 
-![Visual Block mode: a block chosen across four lines](media/vim.png)
+![Visual Block mode: a block chosen across four lines](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/vim.png)
 
 **Visual Block mode** (Ctrl-V) selects a rectangle; `$` takes it to the end
 of every line, `o` and `O` move the cursor to another corner. `d x y c s r`
@@ -902,7 +902,7 @@ one mode to the other; the same one again leaves it. Asking for the side
 panel (showing it, or one of its tabs) leaves the mode too, so that the
 panel is there to be used.
 
-![distraction-free mode, then presentation mode](media/focus.gif)
+![distraction-free mode, then presentation mode](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/focus.gif)
 
 Presenting a Markdown file shows its preview rather than its source, as
 a tab in front of the file in its split (the file's own tab comes back
@@ -927,7 +927,7 @@ at the first save of a session, the text as it was last read from there,
 so the machine is never asked for it. Putting a version back is an edit
 like any other; saving it writes it there as any save does.
 
-![a file's local history, one version against the text now](media/history.png)
+![a file's local history, one version against the text now](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/history.png)
 
 "Show the file's local history" lists the versions, newest first: how long
 ago, whether at a save or while typing, and when. Moving through them
@@ -1014,9 +1014,9 @@ false` turns it off.
 
 ## Splits
 
-![a tab dragged to the right edge, becoming a split of its own](media/splitdrag.gif)
+![a tab dragged to the right edge, becoming a split of its own](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/splitdrag.gif)
 
-![three splits, each with its own tabs, and a terminal](media/splits.png)
+![three splits, each with its own tabs, and a terminal](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/splits.png)
 
 The window can be divided into splits, side by side or one above the other,
 and each of those divided again (up to sixteen in all). Every split has its
@@ -1199,9 +1199,9 @@ it off.
 
 ## Looks
 
-![choosing a theme: each one put on as the list comes to it](media/theme.gif)
+![choosing a theme: each one put on as the list comes to it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/theme.gif)
 
-![the side panel's file tree beside the code and a Markdown preview](media/hero.png)
+![the side panel's file tree beside the code and a Markdown preview](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/hero.png)
 
 Every box is laid out by the same rules (`src/editor/look.hpp`): text starts 11
 points from the edge of its box or of the window, in every box and bar; a
