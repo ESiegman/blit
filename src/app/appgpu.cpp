@@ -57,7 +57,11 @@ bool GpuDumpFeature::live() { return core_.build_live() || core_.debug_running()
 std::string GpuDumpFeature::word() {
     if (!core_.config().gpu_status) return {};
     if (!stat_) stat_ = std::make_shared<GpuUi>();
-    if (!stat_->ticking && live()) tick();
+    if (!live()) {  // (nothing live: the word goes now, not at the next look's time)
+        stat_->word.clear();
+        return {};
+    }
+    if (!stat_->ticking) tick();
     return stat_->word;
 }
 

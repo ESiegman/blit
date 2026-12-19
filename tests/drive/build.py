@@ -167,11 +167,15 @@ def test_a_fresh_cmake_project_runs(t):
     got = run(t, P, "buildrun;buildwait;buildsettle;builddump", n=1)
     t.check("built: its executable is what the Run button runs", got.split(" (last")[0], "CMake: Build Test Clean Configure >Run app")
     t.write("fresh/main.cpp", '#include <cstdio>\nint main() { std::puts("second run"); }\n')
-    # (Its time set two seconds on, not slept for: make's times are to the
-    # second on some machines, and an edit in the same second as the build
-    # was not newer than its object.)
-    later = time.time() + 2
-    os.utime(t.path("fresh/main.cpp"), (later, later))
+    # (What the build made, and the rest of the folder, set ten seconds back,
+    # not slept for: make's times are to the second on some machines, and an
+    # edit in the same second as the build was not newer than its object.
+    # Not the edit set on instead: a time in the future, make skips linking.)
+    past = time.time() - 10
+    for top, dirs, files in os.walk(P):
+        for name in files + dirs:
+            if os.path.join(top, name) != t.path("fresh/main.cpp"):
+                os.utime(os.path.join(top, name), (past, past), follow_symlinks=False)
     t.check("run again: built first, the edit in it", run(t, P, "buildsettle;buildrun;buildwait;buildtextwait:second run;builddump", n=2), "CMake: Build Test Clean Configure >Run app (last: 0)")
     t.check("a session keeps none of it (blit's default, not a choice)", run(t, P, "buildsettle;sessiondump").find("build\t") < 0, True)
 
