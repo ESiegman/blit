@@ -16,6 +16,7 @@ public:
     void connect();
     void done();
     bool busy() const;
+    u64 readings() const;  // the readings the logs have taken so far, those not yet written in too (the tests' scpiwait)
     void send_lines();
     bool key(const SDL_KeyboardEvent& k);
 

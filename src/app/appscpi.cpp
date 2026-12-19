@@ -230,6 +230,15 @@ bool ScpiFeature::busy() const {
     return false;
 }
 
+u64 ScpiFeature::readings() const {
+    u64 n = 0;
+    for (const auto& [id, u] : tabs_) {
+        std::lock_guard l(u->mu);
+        n += u->samples + u->values.size();
+    }
+    return n;
+}
+
 void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
     {
         std::lock_guard l(u.mu);

@@ -459,6 +459,16 @@ bool TermsFeature::wait_front(const std::string& text) {
         10'000);
 }
 
+// The tests: no guess left in the terminal in front (predictive echo):
+// each echoed, or gone with none in time (three times the last echo's
+// time, which on a busy machine is more than any fixed wait allows for).
+bool TermsFeature::wait_unguessed() {
+    Doc* const d = core_.front_doc();
+    if (!d->term) return false;
+    const std::shared_ptr<TermView> v = d->term;
+    return core_.settle_until([&] { return !TermTabs::guessing(*v); }, 30'000);
+}
+
 std::vector<TermView*> TermsFeature::on_show() {
     std::vector<TermView*> out;
     core_.each_split([&](Pane*, Doc& d, int, int, int, int) {

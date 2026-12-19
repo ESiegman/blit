@@ -1831,7 +1831,7 @@ private:
     int build_reserve(const Pane& p) const;  // the room the Run button takes from p's tab bar
     void build_layout(int w, FrameDesc& fd);
     bool build_mouse_down(const SDL_MouseButtonEvent& b);
-    bool build_wait();  // (false: still going at its limit)
+    bool build_wait(u64 ms = 60'000);  // (false: still going at its limit)
     std::string build_wait_left() const;  // (what build_wait still waits for, in words)
     void panel_show_build();
     // Tasks of .blit/tasks.json (appbuild.cpp): the variables their commands

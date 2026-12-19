@@ -32,6 +32,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "apprtt.hpp"
+#include "appscpi.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -1800,6 +1801,8 @@ void App::run_script(const char* script) {
         } else if (verb == "termpredict") {  // the terminal in front's predictive echo: what is guessed, not yet echoed, and the last echo's time
             frame();
             if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
+        } else if (verb == "termunguessed") {  // the terminal in front's guesses (termpredict) all gone: echoed, or not in time (30 s at most)
+            if (!terms().wait_unguessed()) std::fprintf(stderr, "termunguessed: guesses still there\n");
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
             python().settle();  // (the Python console starts once its Python is known)
             if (!terms().wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
@@ -2349,6 +2352,9 @@ void App::run_script(const char* script) {
         } else if (verb == "rttwait") {  // rttwait:TEXT, what rttdump prints has TEXT in it (10 s at most)
             if (!settle_until([&] { return rtt().dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
+        } else if (verb == "scpiwait") {  // scpiwait:N, the instruments' logs have taken N readings between them (10 s at most)
+            const u64 n = static_cast<u64>(std::atoll(arg.c_str()));
+            if (!settle_until([&] { return scpi().readings() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(scpi().readings()), static_cast<unsigned long long>(n));
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
@@ -2503,9 +2509,11 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
             builds().build_settle();
-            settle_until([&] { return !lab_busy(); }, 10'000);
-        } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
-            if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
+            // (Looked through, not only not being looked through: the first
+            // look starts with the first frame, which may not have been yet.)
+            settle_until([&] { return lab_scanned() && !lab_busy(); }, 10'000);
+        } else if (verb == "buildwait") {  // buildwait[:MS], the task run has ended, and the targets being listed are (60 s at most, or MS)
+            if (!build_wait(arg.empty() ? 60'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
             std::fprintf(stderr, "%s\n", build_progress_dump().c_str());
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)

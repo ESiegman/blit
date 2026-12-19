@@ -61,9 +61,11 @@ Never for a time. A script waits for what it means:
   probe picker, ...) and two turns in a row bring nothing new; it says what
   still is at its limit.
 - the waits for a condition: `termwait:TEXT`, `termlast:TEXT`,
-  `termfront:PROGRAM` (before a Ctrl+C), `termend`,
+  `termfront:PROGRAM` (before a Ctrl+C), `termend`, `termunguessed` (no
+  predictive echo guess left),
   `debugwait:stopped|idle|answers`, `serialstate:STATE`, `rttwait:TEXT`,
-  `progresswait:TEXT`, `buildwait`, `buildsettle` (the task look blit makes
+  `progresswait:TEXT`, `buildwait[:MS]` (60 s unless told), `scpiwait:N` (the
+  instruments' logs have N readings), `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
   `gitwait`, `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the
