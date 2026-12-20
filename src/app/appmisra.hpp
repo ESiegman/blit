@@ -1,17 +1,23 @@
 #pragma once
 // "Check the code against MISRA C (cppcheck)" (appmisra.cpp): a feature of
-// its own, through AppCore.
-#include "appcore.hpp"
+// its own, through the parts of AppCore it takes.
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class MisraFeature {
 public:
-    explicit MisraFeature(AppCore& core) : core_(core) {}
+    MisraFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void check();  // cppcheck's misra addon over the project, the findings by rule after
 
 private:
-    AppCore& core_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
 };
 
 }  // namespace blit

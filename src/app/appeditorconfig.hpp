@@ -1,19 +1,22 @@
 #pragma once
 // What .editorconfig files say of a file, read and kept to as it is saved
-// (appeditorconfig.cpp): a feature of its own, through AppCore.
-#include "appcore.hpp"
+// (appeditorconfig.cpp): a feature of its own, through the parts of AppCore
+// it takes.
+#include "bufferaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class EditorConfigFeature {
 public:
-    explicit EditorConfigFeature(AppCore& core) : core_(core) {}
+    EditorConfigFeature(BufferAccess& docs, Workspace& workspace) : docs_(docs), workspace_(workspace) {}
     void load(Doc& d);       // its .editorconfig's properties taken
     void on_save(Doc& d);    // trim_trailing_whitespace and insert_final_newline, before it is written
     std::string dump();      // (the tests: the file in front's properties and where each came from)
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    Workspace& workspace_;
 };
 
 }  // namespace blit

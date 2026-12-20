@@ -1,17 +1,23 @@
 #pragma once
 // "Show which interrupts and tasks share which globals" (appirqshare.cpp):
-// a feature of its own, through AppCore.
-#include "appcore.hpp"
+// a feature of its own, through the parts of AppCore it takes.
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class IrqShareFeature {
 public:
-    explicit IrqShareFeature(AppCore& core) : core_(core) {}
+    IrqShareFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();
 
 private:
-    AppCore& core_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
 };
 
 }  // namespace blit

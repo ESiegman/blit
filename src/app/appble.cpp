@@ -188,12 +188,12 @@ bool BleFeature::helper_ready(std::string* python) {
     *python = helper_python();
     std::string why;
     if (dir.empty() || !fs_mkdirs(dir, &why) || !fs_write(dir + "/blit_ble.py", kHelper, &why) || !fs_write(dir + "/requirements.txt", kRequirements, &why)) {
-        core_.notify("Cannot write the BLE helper: " + why, 1);
+        status_.notify("Cannot write the BLE helper: " + why, 1);
         return false;
     }
     if (::access(python->c_str(), X_OK) != 0) {
         missing_note("blit-ble:python", "");
-        core_.notify("The BLE helper's Python package is not installed (bleak: blit offers to install it)", 1);
+        status_.notify("The BLE helper's Python package is not installed (bleak: blit offers to install it)", 1);
         return false;
     }
     return true;
@@ -202,21 +202,21 @@ bool BleFeature::helper_ready(std::string* python) {
 void BleFeature::scan() {
     std::string python;
     if (!helper_ready(&python)) return;
-    core_.notify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
-    core_.host_run({}, {python, "-u", helper_dir() + "/blit_ble.py", "scan", "5"}, helper_dir(), [this](int code, const std::string& out, const std::string& err) {
-        core_.unnotify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
+    status_.notify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
+    tasks_.host_run({}, {python, "-u", helper_dir() + "/blit_ble.py", "scan", "5"}, helper_dir(), [this](int code, const std::string& out, const std::string& err) {
+        status_.unnotify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
         BleScan scan = ble_scan_read(out);
         std::vector<BleDevice>& devs = scan.devices;
         const std::string& error = scan.error;
         if (code == 3) missing_note("blit-ble:python", "");
         if (devs.empty())
-            return core_.notify(!error.empty() ? "BLE: " + error : code != 0 ? "The BLE scan failed" + (err.empty() ? std::string() : ": " + err.substr(0, err.find('\n'))) : "No BLE devices are advertising nearby", error.empty() && code == 0 ? 0 : 1);
+            return status_.notify(!error.empty() ? "BLE: " + error : code != 0 ? "The BLE scan failed" + (err.empty() ? std::string() : ": " + err.substr(0, err.find('\n'))) : "No BLE devices are advertising nearby", error.empty() && code == 0 ? 0 : 1);
         std::stable_sort(devs.begin(), devs.end(), [](const BleDevice& a, const BleDevice& b) { return a.rssi > b.rssi; });
         std::vector<std::string> items;
         for (const BleDevice& d : devs)
             items.push_back((d.name.empty() ? std::string("(no name)") : d.name) + "  \xC2\xB7 " + d.addr + "  \xC2\xB7 " + std::to_string(d.rssi) + " dBm" +
                             (d.services.empty() ? "" : "  \xC2\xB7 " + d.services));
-        core_.choose("BLE device", items, [this, devs](int i) {
+        status_.choose("BLE device", items, [this, devs](int i) {
             if (i >= 0 && static_cast<size_t>(i) < devs.size()) connect(devs[static_cast<size_t>(i)].addr, devs[static_cast<size_t>(i)].name);
         });
     });
@@ -226,7 +226,7 @@ void BleFeature::connect(const std::string& addr, const std::string& name) {
     std::string python;
     if (!helper_ready(&python)) return;
     if (ui_ && ui_->addr == addr && !ui_->ended) {
-        core_.view_open(&ui_->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
+        panels_.view_open(&ui_->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
         return;
     }
     u64 tab = ui_ ? ui_->tab : 0;
@@ -238,7 +238,7 @@ void BleFeature::connect(const std::string& addr, const std::string& name) {
     spec.argv = {python, "-u", script, "connect", addr};
     spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kInherit;
     Process p;
-    if (std::string why; !process_start(spec, &p, &why)) return core_.notify("BLE: could not start its helper: " + why, 1);
+    if (std::string why; !process_start(spec, &p, &why)) return status_.notify("BLE: could not start its helper: " + why, 1);
     u->pid = p.pid, u->to = p.in;
     std::weak_ptr<BleUi> w = u;
     u->reader = std::thread([w, fd = p.out] {
@@ -269,14 +269,14 @@ void BleFeature::connect(const std::string& addr, const std::string& name) {
         ::close(fd);
     });
     ui_ = u;
-    core_.view_open(&u->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
+    panels_.view_open(&u->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
     fill();
 }
 
 void BleFeature::fill() {
     if (!ui_) return;
     BleUi& u = *ui_;
-    if (!core_.tab_open(u.tab)) return;
+    if (!panels_.tab_open(u.tab)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -304,8 +304,8 @@ void BleFeature::fill() {
         if (!c.value.empty() || c.changes) put("      = " + ble_printable(c.value) + (c.changes > 1 ? "  (" + std::to_string(c.changes) + " values)" : ""), 0, c.handle);
         if (!c.error.empty()) put("      ! " + c.error, 4, c.handle);
     }
-    const i64 line = core_.tab_in_front(u.tab) ? static_cast<i64>(core_.front_cursor_line()) : (u.link.chars.empty() ? 0 : 3);
-    core_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), line, 0);
+    const i64 line = panels_.tab_in_front(u.tab) ? static_cast<i64>(docs_.front_cursor_line()) : (u.link.chars.empty() ? 0 : 3);
+    panels_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), line, 0);
 }
 
 void BleFeature::done() {
@@ -320,7 +320,7 @@ void BleFeature::done() {
         u.posted = false;
         ended = u.ended, code = u.code;
     }
-    if (!core_.tab_open(u.tab)) {  // (its tab closed: the device let go)
+    if (!panels_.tab_open(u.tab)) {  // (its tab closed: the device let go)
         ui_.reset();
         return;
     }
@@ -333,7 +333,7 @@ void BleFeature::done() {
                 --u.asked;
                 break;
             }
-        if (const std::string said = ble_take(&u.link, line); !said.empty()) core_.notify(said);
+        if (const std::string said = ble_take(&u.link, line); !said.empty()) status_.notify(said);
     }
     if (ended) {
         if (code == 3) missing_note("blit-ble:python", ""), u.link.state = "bleak is not installed";
@@ -349,16 +349,16 @@ bool BleFeature::busy() const {
 }
 
 void BleFeature::command(const std::string& line) {
-    if (!ui_ || ui_->to < 0 || ui_->ended) return core_.notify("Not connected to a BLE device", 1);
+    if (!ui_ || ui_->to < 0 || ui_->ended) return status_.notify("Not connected to a BLE device", 1);
     const std::string l = line + "\n";
-    if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) core_.notify("BLE: the helper is not listening", 1);
+    if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) status_.notify("BLE: the helper is not listening", 1);
     else if (line != "quit") ++ui_->asked;
 }
 
 bool BleFeature::key(const SDL_KeyboardEvent& k) {
-    if (!ui_ || !core_.tab_in_front(ui_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    if (!ui_ || !panels_.tab_in_front(ui_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     BleUi& u = *ui_;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const i64 h = line < u.char_of_line.size() ? u.char_of_line[line] : 0;
     const BleChar* c = nullptr;
     for (const BleChar& x : u.link.chars)
@@ -369,16 +369,16 @@ bool BleFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_KP_ENTER:
         case SDLK_R:
             if (!c) return k.key == SDLK_R;
-            core_.key_taken();
-            if (!has("read")) return core_.notify(c->uuid.substr(0, 8) + " cannot be read (" + (c->props.empty() ? std::string("no properties") : "it is " + c->props.front()) + ")", 1), true;
+            panels_.key_taken();
+            if (!has("read")) return status_.notify(c->uuid.substr(0, 8) + " cannot be read (" + (c->props.empty() ? std::string("no properties") : "it is " + c->props.front()) + ")", 1), true;
             command("read " + std::to_string(h));
             return true;
         case SDLK_W: {
             if (!c) return false;
-            core_.key_taken();
-            if (!has("write") && !has("write-without-response")) return core_.notify(c->uuid.substr(0, 8) + " cannot be written", 1), true;
+            panels_.key_taken();
+            if (!has("write") && !has("write-without-response")) return status_.notify(c->uuid.substr(0, 8) + " cannot be written", 1), true;
             const bool nr = !has("write");
-            core_.ask("Write to " + c->uuid.substr(0, 8) + " (bytes in hex: 01ff, or \"text\")", {}, [this, h, nr](const std::string& typed) {
+            status_.ask("Write to " + c->uuid.substr(0, 8) + " (bytes in hex: 01ff, or \"text\")", {}, [this, h, nr](const std::string& typed) {
                 std::string hex;
                 if (typed.size() >= 2 && typed.front() == '"' && typed.back() == '"') {
                     char b[4];
@@ -386,8 +386,8 @@ bool BleFeature::key(const SDL_KeyboardEvent& k) {
                 } else {
                     for (const char ch : typed)
                         if (std::isxdigit(static_cast<unsigned char>(ch))) hex += ch;
-                        else if (ch != ' ' && ch != ':') return core_.notify("Not bytes in hex: " + typed, 1);
-                    if (hex.size() % 2) return core_.notify("An odd number of hex digits: " + typed, 1);
+                        else if (ch != ' ' && ch != ':') return status_.notify("Not bytes in hex: " + typed, 1);
+                    if (hex.size() % 2) return status_.notify("An odd number of hex digits: " + typed, 1);
                 }
                 command(std::string(nr ? "writenr " : "write ") + std::to_string(h) + " " + hex);
             });
@@ -395,8 +395,8 @@ bool BleFeature::key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_N:
             if (!c) return false;
-            core_.key_taken();
-            if (!has("notify") && !has("indicate")) return core_.notify(c->uuid.substr(0, 8) + " has no notifications", 1), true;
+            panels_.key_taken();
+            if (!has("notify") && !has("indicate")) return status_.notify(c->uuid.substr(0, 8) + " has no notifications", 1), true;
             command(std::string(c->notifying ? "stop " : "notify ") + std::to_string(h));
             return true;
         default: return false;

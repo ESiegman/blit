@@ -117,8 +117,8 @@ std::shared_ptr<const AddrSource> elf_source(const std::string& path, std::strin
 
 CrashOptions CrashFeature::options(const BuildTask* task, const std::string& cmd) {
     // The run configuration whose board and patterns these are.
-    const BuildTask* c = task && task->config ? task : core_.board_config();
-    if (!c) c = core_.run_config();
+    const BuildTask* c = task && task->config ? task : build_.board_config();
+    if (!c) c = build_.run_config();
     CrashOptions o = options_of(c);
     o.quiet = CrashScan::decodes_itself(cmd);
     return o;
@@ -126,7 +126,7 @@ CrashOptions CrashFeature::options(const BuildTask* task, const std::string& cmd
 
 CrashOptions CrashFeature::options_of(const BuildTask* c) {
     CrashOptions o;
-    o.root = core_.build_root();
+    o.root = workspace_.build_root();
     std::string elf;
     if (c) {
         o.patterns = c->crash;

@@ -1,14 +1,19 @@
 #pragma once
 // "Wrap the lines in variants", "Switch the variant", where a build came
 // from and benchmark results kept and compared (appvariant.cpp,
-// appprov.cpp, appbenchres.cpp): a feature of its own, through AppCore.
-#include "appcore.hpp"
+// appprov.cpp, appbenchres.cpp): a feature of its own, through the parts of
+// AppCore it takes.
+#include "bufferaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class VariantFeature {
 public:
-    explicit VariantFeature(AppCore& core) : core_(core) {}
+    VariantFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void bench_keep();
     void bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started);
     void bench_compare_pick();
@@ -22,7 +27,11 @@ private:
     void bench_keep_text(const std::string& from, const std::string& text, bool lines = false);
     void bench_compare_files(const std::string& base, const std::string& now);
     std::string variants_active(const std::string& path);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
     u32 bench_compares_ = 0;
     std::string bench_variants_;
 };

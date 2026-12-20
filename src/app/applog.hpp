@@ -1,16 +1,19 @@
 #pragma once
 // The system log's tab: journalctl's or log stream's entries as they come,
 // filtered; a log file read the same way (applog.cpp): a feature of its
-// own, through AppCore.
+// own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
 
 namespace blit {
 
 class LogFeature {
 public:
-    explicit LogFeature(AppCore& core) : core_(core) {}
+    LogFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void open();
     void file_open();  // "Read the file as a log"
     void done();
@@ -21,7 +24,10 @@ public:
 private:
     struct LogUi;
     void fill(Doc& d);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
     std::shared_ptr<LogUi> ui_;
 };
 

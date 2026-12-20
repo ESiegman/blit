@@ -1,0 +1,51 @@
+#pragma once
+// TaskRunner: work done apart from the frame. A command in a terminal
+// tab, a program on a machine, work on a worker thread or on the one
+// that reaches other machines, each giving back what is to run on the
+// main thread, and the main thread's queue itself.
+// One of the narrow interfaces AppCore is made of (appcore.hpp): a
+// feature that needs no more than these takes them, not the whole of
+// AppCore. App lends it (App::Lent, appcore.cpp); calls are from the
+// main thread.
+#include <functional>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+class MainQueue;
+
+class TaskRunner {
+public:
+    virtual ~TaskRunner() = default;
+
+    // A command run in a terminal tab of the build panel, in `dir`, titled
+    // `title`; `ended` given its exit status on the main thread.
+    virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
+
+    // A program run on a machine (host "": this one), what it said given to
+    // `done` on the main thread.
+    virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
+
+    // (The tests: the main loop turned until `done` says so, false at the
+    // limit.)
+    virtual bool settle_until(const std::function<bool()>& done, u64 limit_ms) = 0;
+
+    // `work` run on the worker that reads and writes files on other machines
+    // (after what it was asked before), what it gives back then run on the
+    // main thread (false: there is none, a build without other machines,
+    // and it was not taken).
+    virtual bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) = 0;
+
+    // `work` run on a worker thread (stop: blit is closing), what it gives
+    // back then run on the main thread.
+    virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
+
+    // The main thread's queue, which a worker posts to.
+    virtual MainQueue& main_queue() = 0;
+};
+
+}  // namespace blit

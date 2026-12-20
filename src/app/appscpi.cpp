@@ -157,23 +157,23 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
 
 ScpiFeature::ScpiUi* ScpiFeature::front() {
     for (const auto& [id, u] : tabs_)
-        if (core_.tab_in_front(u->tab)) return u.get();
+        if (panels_.tab_in_front(u->tab)) return u.get();
     return nullptr;
 }
 
 void ScpiFeature::connect() {
-    core_.ask("Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", last_, [this](const std::string& typed) {
+    status_.ask("Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", last_, [this](const std::string& typed) {
         if (typed.empty()) return;
         std::string why;
         const ScpiAddress a = scpi_address(typed, &why);
-        if (a.kind == ScpiAddress::kNone) return core_.notify("Not an instrument's address: " + why, 1);
+        if (a.kind == ScpiAddress::kNone) return status_.notify("Not an instrument's address: " + why, 1);
         last_ = typed;
         auto u = std::make_shared<ScpiUi>();
         u->name = typed, u->addr = a;
         u->lines.emplace_back("Connecting\xE2\x80\xA6", 4);
         u->queue.emplace_back("*IDN?");
         u->lines.emplace_back("> *IDN?", 3);
-        core_.view_open(&u->tab, ("Instrument: " + typed).c_str());
+        panels_.view_open(&u->tab, ("Instrument: " + typed).c_str());
         tabs_[u->tab] = u;
         u->th = std::thread(&ScpiFeature::run, std::weak_ptr<ScpiUi>(u), a);
         fill(*u);
@@ -181,7 +181,7 @@ void ScpiFeature::connect() {
 }
 
 void ScpiFeature::fill(ScpiUi& u) {
-    if (!core_.tab_open(u.tab)) return;
+    if (!panels_.tab_open(u.tab)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -197,7 +197,7 @@ void ScpiFeature::fill(ScpiUi& u) {
     put("", 0);
     for (const auto& [l, st] : u.lines) put(l, st);
     const i64 last = static_cast<i64>(off.size()) - 1;
-    core_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), last, 0);
+    panels_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), last, 0);
 }
 
 void ScpiFeature::done() {
@@ -216,7 +216,7 @@ void ScpiFeature::done() {
             u.lines.front().first = connected ? "Connected" : "Not connected";
             ended = true;  // (the tab filled again)
         }
-        if (!core_.tab_open(u.tab)) {  // (its tab closed: the link too)
+        if (!panels_.tab_open(u.tab)) {  // (its tab closed: the link too)
             it = tabs_.erase(it);
             continue;
         }
@@ -247,7 +247,7 @@ u64 ScpiFeature::readings() const {
 void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
     {
         std::lock_guard l(u.mu);
-        if (u.ended) return core_.notify("The instrument's link has ended: connect to it again", 1);
+        if (u.ended) return status_.notify("The instrument's link has ended: connect to it again", 1);
         for (std::string& c : cmds) {
             u.lines.emplace_back("> " + c, 3);
             u.queue.push_back(std::move(c));
@@ -258,7 +258,7 @@ void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
 }
 
 void ScpiFeature::ask(ScpiUi& u) {
-    core_.ask("Send to " + u.name + " (a query ends with ?)", {}, [this, tab = u.tab](const std::string& cmd) {
+    status_.ask("Send to " + u.name + " (a query ends with ?)", {}, [this, tab = u.tab](const std::string& cmd) {
         if (cmd.empty()) return;
         for (auto& [id, x] : tabs_)
             if (x->tab == tab) return send(*x, {cmd});
@@ -266,20 +266,20 @@ void ScpiFeature::ask(ScpiUi& u) {
 }
 
 void ScpiFeature::log(ScpiUi& from) {
-    core_.ask("Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) {
+    status_.ask("Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) {
         const size_t e = typed.rfind(" every ");
         const std::string q = e == std::string::npos ? typed : typed.substr(0, e);
         const double every = e == std::string::npos ? 1.0 : std::atof(typed.c_str() + e + 7);
-        if (q.empty() || !scpi_is_query(q) || every < 0.01) return core_.notify("Log what: a query and how often, as MEAS:VOLT? every 0.5", 1);
+        if (q.empty() || !scpi_is_query(q) || every < 0.01) return status_.notify("Log what: a query and how often, as MEAS:VOLT? every 0.5", 1);
         for (auto& [id, x] : tabs_) {
             if (x->tab != tab) continue;
             ScpiUi& u = *x;
             const std::string dir = cache_dir() + "/numbers";
             std::string why;
-            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return core_.notify("Nowhere to keep the readings", 1);
+            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);
             static u32 made = 0;
             u.vcd_path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return core_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
+            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return status_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;
@@ -289,8 +289,8 @@ void ScpiFeature::log(ScpiUi& from) {
             }
             u.cv.notify_all();
             u.lines.emplace_back("Logging " + q + " every " + std::to_string(every).substr(0, std::to_string(every).find_last_not_of('0') + 1) + " s", 4);
-            core_.show_waves(u.vcd_path, false, false);
-            core_.view_open(&u.tab, ("Instrument: " + u.name).c_str());
+            panels_.show_waves(u.vcd_path, false, false);
+            panels_.view_open(&u.tab, ("Instrument: " + u.name).c_str());
             fill(u);
             return;
         }
@@ -311,7 +311,7 @@ void ScpiFeature::log_values(ScpiUi& u, const std::vector<std::pair<double, doub
         std::fclose(f);
     }
     u.last_value = values.back().second, u.any_value = true, u.samples += values.size();
-    core_.waves_changed(u.vcd_path);
+    panels_.waves_changed(u.vcd_path);
 }
 
 void ScpiFeature::stop_log(ScpiUi& u) {
@@ -331,10 +331,10 @@ void ScpiFeature::stop_log(ScpiUi& u) {
 // The editor's lines (the selection, or the line the cursor is on, which
 // then moves down one) to the instrument in front last.
 void ScpiFeature::send_lines() {
-    if (tabs_.empty()) return core_.notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
+    if (tabs_.empty()) return status_.notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
     ScpiUi* to = nullptr;
     for (auto& [id, u] : tabs_) to = u.get();  // (the one connected last: the largest tab id)
-    const std::string code = core_.front_selection(true);
+    const std::string code = docs_.front_selection(true);
     std::vector<std::string> cmds;
     for (size_t at = 0; at < code.size();) {
         size_t nl = code.find('\n', at);
@@ -356,11 +356,11 @@ bool ScpiFeature::key(const SDL_KeyboardEvent& k) {
     switch (k.key) {
         case SDLK_I:
         case SDLK_RETURN:
-        case SDLK_KP_ENTER: core_.key_taken(), ask(*u); return true;
-        case SDLK_L: core_.key_taken(), log(*u); return true;
+        case SDLK_KP_ENTER: panels_.key_taken(), ask(*u); return true;
+        case SDLK_L: panels_.key_taken(), log(*u); return true;
         case SDLK_X:
             if (u->logging.empty()) return false;
-            core_.key_taken(), stop_log(*u);
+            panels_.key_taken(), stop_log(*u);
             return true;
         default: return false;
     }

@@ -1,0 +1,80 @@
+#pragma once
+// Status: what the user is told and asked. The messages (a toast, one
+// with a button, one kept in the list, an offer to install a tool), the
+// box at the top's questions (a list to choose from, a line, a file or a
+// folder, a yes or no) and the window drawn again.
+// One of the narrow interfaces AppCore is made of (appcore.hpp): a
+// feature that needs no more than these takes them, not the whole of
+// AppCore. App lends it (App::Lent, appcore.cpp); calls are from the
+// main thread.
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+
+class Status {
+public:
+    virtual ~Status() = default;
+
+    // The user told: 0 information, 1 a warning, 2 an error (`detail`: more
+    // of it, in the messages' log); a note of what is under way taken down
+    // once it is done.
+    virtual void notify(const std::string& text, int level = 0, const std::string& detail = {}) = 0;
+    virtual void unnotify(const std::string& text) = 0;
+    // A message with a button, `act` called when it is pressed.
+    virtual void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) = 0;
+    // The user offered to install a tool blit knows (install.hpp's key) on
+    // a machine (host "": this one).
+    virtual void install_offer(const std::string& key, const std::string& host) = 0;
+
+    // One of `items` chosen by the user in the box at the top (-1: none;
+    // `typed`: what is typed there to start).
+    virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed = {}) = 0;
+
+    // The list just opened by choose(): Enter where no item matches what
+    // is typed gives the typed text to `typed`.
+    virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
+    // A line typed by the user, a file or a folder picked, in the box at
+    // the top, starting from `typed` (nothing called if it is closed).
+    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) = 0;
+    virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
+    virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
+
+    // A yes or no asked of the user, and waited for (Return: `yes`, or `no`
+    // where enter_yes is false).
+    virtual bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true) = 0;
+
+    // A list to choose from, at item `at`, `moved` called as each is passed
+    // over (to show it), `chose` with the one chosen, `cancelled` if none.
+    virtual void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) = 0;
+
+    // A line said under the list just opened by choose() or ask() (warning:
+    // what went wrong, not a question).
+    virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;
+
+    // A list to choose from whose rows change as the user types: `typed` told
+    // each new text, find_set_items() bringing its rows; whether the box at the
+    // top is open.
+    virtual void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
+    virtual void find_set_items(std::vector<std::string> items) = 0;
+    virtual bool find_open() = 0;
+
+    // The window drawn again: what a feature shows has changed.
+    virtual void redraw() = 0;
+
+    // A message kept in the messages' list (not shown as a toast).
+    virtual void keep_message(const std::string& text, int level) = 0;
+
+    // Whether the box at the top is asking a question (sudo's password).
+    virtual bool asking() = 0;
+
+    // A missing program offered in a message with Install on it (text: what it
+    // says), or on the message that said it was missing already, if one did.
+    virtual void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) = 0;
+};
+
+}  // namespace blit

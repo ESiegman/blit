@@ -70,14 +70,14 @@ std::string python_body(const Editor& ed, u64 from, size_t indent) {
 bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (!core_.inserting()) return false;
-    Doc& d = *core_.front_doc();
+    if (!docs_.inserting()) return false;
+    Doc& d = *docs_.front_doc();
     Editor& ed = d.ed;
     if (d.read_only || d.vendor_locked() || d.drawn_over() || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
     const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
     if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
-    const std::string lang = core_.front_language();
+    const std::string lang = docs_.front_language();
     const std::string ind = indent_of(before);
     DocSig sig;
     std::string body;
@@ -93,7 +93,7 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
         u64 first = 0;
         if (!python_def_ending(ed, above, &def, &first) || ind.size() <= indent_of(line_text(ed, first)).size()) return false;
         if (!docstub_python(def, python_body(ed, line + 1, indent_of(line_text(ed, first)).size()), &sig)) return false;
-        body = docstub_text("python", sig, core_.config().docstring_style);
+        body = docstub_text("python", sig, workspace_.config().docstring_style);
         if (what == "'''") std::ranges::replace(body, '"', '\'');
     } else if (what == "%" && lang == "matlab" && after.empty() && line > 0) {
         u64 above = line - 1;
@@ -103,16 +103,16 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     } else {
         return false;
     }
-    core_.snippet(body, start + ind.size(), end, {});
-    core_.redraw();
+    docs_.snippet(body, start + ind.size(), end, {});
+    status_.redraw();
     return true;
 }
 
 void DocCommentFeature::insert() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     Editor& ed = d.ed;
-    if (d.read_only || d.drawn_over()) return core_.notify("Not in a file of code", 1);
-    const std::string lang = core_.front_language();
+    if (d.read_only || d.drawn_over()) return status_.notify("Not in a file of code", 1);
+    const std::string lang = docs_.front_language();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;
     u64 at_line = 0;  // (the comment goes on a new line before this one)
@@ -124,7 +124,7 @@ void DocCommentFeature::insert() {
             if (t.empty() || t.starts_with("//") || t.starts_with("*") || t.starts_with("/*") || t.starts_with("#")) continue;
             if (docstub_c(c_decl_from(ed, l), &sig)) at_line = l, ind = indent_of(line_text(ed, l)), body = docstub_text("c", sig, "");
         }
-        if (body.empty()) return core_.notify("No function declared at the cursor", 1);
+        if (body.empty()) return status_.notify("No function declared at the cursor", 1);
     } else if (lang == "python") {
         // (the def the cursor is in or on)
         for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();) {
@@ -143,9 +143,9 @@ void DocCommentFeature::insert() {
                     if (indent_of(bt).size() > def_ind.size()) ind = indent_of(bt);
                     break;
                 }
-            if (docstub_python(def, python_body(ed, colon + 1, def_ind.size()), &sig)) body = docstub_text("python", sig, core_.config().docstring_style);
+            if (docstub_python(def, python_body(ed, colon + 1, def_ind.size()), &sig)) body = docstub_text("python", sig, workspace_.config().docstring_style);
         }
-        if (body.empty()) return core_.notify("The cursor is in no def", 1);
+        if (body.empty()) return status_.notify("The cursor is in no def", 1);
     } else if (lang == "matlab") {
         for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();)
             if (docstub_matlab(line_text(ed, l), &sig)) {
@@ -154,9 +154,9 @@ void DocCommentFeature::insert() {
                 if (at_line < ed.buf.line_count() && !trimmed(line_text(ed, at_line)).empty()) ind = indent_of(line_text(ed, at_line));
                 body = docstub_text("matlab", sig, "");
             }
-        if (body.empty()) return core_.notify("The cursor is in no function", 1);
+        if (body.empty()) return status_.notify("The cursor is in no function", 1);
     } else {
-        return core_.notify("Documentation comments are written for C, C++, Python and MATLAB", 1);
+        return status_.notify("Documentation comments are written for C, C++, Python and MATLAB", 1);
     }
     // (a line of its own: the comment's indent on it, the snippet after that)
     const bool past_end = at_line >= ed.buf.line_count();
@@ -165,8 +165,8 @@ void DocCommentFeature::insert() {
     ed.replace(at, at, past_end ? nl + ind : ind + nl);
     const u64 from = at + (past_end ? nl.size() : 0) + ind.size();
     ed.move_to(from, false);
-    core_.snippet(body, from, from, {});
-    core_.redraw();
+    docs_.snippet(body, from, from, {});
+    status_.redraw();
 }
 
 }  // namespace blit

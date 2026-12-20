@@ -224,15 +224,15 @@ bool JsonTreeFeature::busy() const { return ui_state_ && ui_state_->working; }
 
 // "Show as a tree": the JSON file in front (its text as it is now).
 void JsonTreeFeature::tree_open() {
-    Doc* d = core_.front_doc();
-    if (!d || d->drawn_over() || d->jtree) return core_.notify(d && d->jtree ? "Already a JSON tree" : "No JSON file in front", d && d->jtree ? 0 : 1);
+    Doc* d = docs_.front_doc();
+    if (!d || d->drawn_over() || d->jtree) return status_.notify(d && d->jtree ? "Already a JSON tree" : "No JSON file in front", d && d->jtree ? 0 : 1);
     const std::string path = d->ed.path;
-    if (!path.ends_with(".json") && !path.ends_with(".geojson") && !path.ends_with(".ipynb") && core_.front_language() != "json") return core_.notify("Not a JSON file", 1);
+    if (!path.ends_with(".json") && !path.ends_with(".geojson") && !path.ends_with(".ipynb") && docs_.front_language() != "json") return status_.notify("Not a JSON file", 1);
     std::string text = d->ed.buf.text(0, d->ed.buf.size());
     const std::string name = path.empty() ? std::string("untitled") : path.substr(path.find_last_of('/') + 1);
     std::shared_ptr<JsonUi> ui = ui_made();
     ++ui->working;
-    core_.notify("Reading " + name + "\xE2\x80\xA6");
+    status_.notify("Reading " + name + "\xE2\x80\xA6");
     ui->workers.emplace_back([ui, path, name, text = std::move(text)](std::stop_token) mutable {
         JsonUi::Done done;
         done.path = path, done.name = name;
@@ -276,13 +276,13 @@ void JsonTreeFeature::done() {
     }
     for (JsonUi::Done& x : done) {
         ui.working = ui.working ? ui.working - 1 : 0;
-        if (x.doc == 0) core_.unnotify("Reading " + x.name + "\xE2\x80\xA6");
+        if (x.doc == 0) status_.unnotify("Reading " + x.name + "\xE2\x80\xA6");
         if (!x.why.empty()) {
-            core_.notify(x.why, 1);
+            status_.notify(x.why, 1);
             continue;
         }
         if (x.doc) {  // (a filter's answer for a tab that is open)
-            Doc* d = core_.find_doc(x.doc);
+            Doc* d = docs_.find_doc(x.doc);
             if (!d || !d->jtree) continue;
             JsonTab& t = *d->jtree;
             t.doc = std::move(x.doc_read), t.filter = x.filter, t.engine = x.engine, t.results = x.results;
@@ -295,7 +295,7 @@ void JsonTreeFeature::done() {
         t->whole = t->doc = std::move(x.doc_read);
         t->open = {"$"};
         u64& id = ui.tabs[x.path.empty() ? x.name : x.path];
-        Doc* d = core_.view_open(&id, ("JSON: " + x.name).c_str());
+        Doc* d = panels_.view_open(&id, ("JSON: " + x.name).c_str());
         d->jtree = t;
         fill(*d, "$");
     }
@@ -321,7 +321,7 @@ void JsonTreeFeature::fill(Doc& d, const std::string& keep) {
         if (cut == std::string::npos || cut == 0) break;
         p.resize(cut);
     }
-    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 // The path of the line the cursor is on (the status bar's).
@@ -333,15 +333,15 @@ std::string JsonTreeFeature::at(const Doc& d) const {
 }
 
 bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->jtree || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     JsonTab& t = *d->jtree;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     const JsonTab::Row* row = line < t.rows.size() ? &t.rows[line] : nullptr;
     auto took = [&] {
-        core_.key_taken();
-        core_.redraw();
+        panels_.key_taken();
+        status_.redraw();
         return true;
     };
     auto toggle = [&](int how) {  // (1 open, 0 close, -1 the other way)
@@ -381,7 +381,7 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
             };
             all(all, t.doc->root(), "$");
             fill(*d, row ? row->path : "$");
-            if (n > kOpenAllMost) core_.notify("Opened as far as " + std::to_string(kOpenAllMost) + " values");
+            if (n > kOpenAllMost) status_.notify("Opened as far as " + std::to_string(kOpenAllMost) + " values");
         } else if (shift && k.key == SDLK_M) {  // zM: all closed
             t.open = {"$"};
             fill(*d, row ? row->path : "$");
@@ -399,9 +399,9 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
         if (!shift && (k.key == SDLK_P || k.key == SDLK_Y) && row && !row->more) {
             std::string s = row->path;
             if (k.key == SDLK_Y) s.clear(), json::dump(s, row->v);
-            if (core_.windowed()) SDL_SetClipboardText(s.c_str());
+            if (workspace_.windowed()) SDL_SetClipboardText(s.c_str());
             clip_ = s;
-            core_.notify(k.key == SDLK_P ? "Copied " + s : std::string("Copied the value"));
+            status_.notify(k.key == SDLK_P ? "Copied " + s : std::string("Copied the value"));
         }
         return took();
     }
@@ -412,12 +412,12 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
         const u64 id = d->id;
         std::string jq;
         const bool known = Engine::which_known(host_of(t.path), "jq", &jq);
-        core_.ask("Filter (" + std::string(known && !jq.empty() ? "a jq expression" : "jq, or .a.b[3], .a[].name") + ")", t.filter,
+        status_.ask("Filter (" + std::string(known && !jq.empty() ? "a jq expression" : "jq, or .a.b[3], .a[].name") + ")", t.filter,
                     [this, id](const std::string& e) { filter(id, e); });
         return took();
     }
     if (shift && k.key == SDLK_F) {
-        if (t.filter.empty()) return core_.notify("No filter"), took();
+        if (t.filter.empty()) return status_.notify("No filter"), took();
         t.doc = t.whole, t.filter.clear(), t.engine.clear(), t.results = 0;
         t.open = {"$"};
         fill(*d, "$");
@@ -439,7 +439,7 @@ std::string JsonTreeFeature::host_of(const std::string& path) {
 // A filter on a tab's file: jq where it is installed (on the file's
 // machine: the file's text given it), else blit's own paths.
 void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
-    Doc* d = core_.find_doc(doc);
+    Doc* d = docs_.find_doc(doc);
     if (!d || !d->jtree) return;
     JsonTab& t = *d->jtree;
     if (expr.find_first_not_of(' ') == std::string::npos) return;
@@ -498,7 +498,7 @@ void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
 // t: an array (of objects: their keys the columns; of values: one column)
 // as a table, in a tab of its own.
 void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
-    if (!v.is_array() && !v.is_object()) return core_.notify("Not an array: no table");
+    if (!v.is_array() && !v.is_object()) return status_.notify("Not an array: no table");
     std::vector<std::string> names;
     std::unordered_map<std::string, size_t> col;
     bool objects = false;
@@ -549,7 +549,7 @@ void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
         t->add(cells);
     }
     t->done();
-    core_.table_show_source(d.jtree->name + " " + path, std::move(t));
+    panels_.table_show_source(d.jtree->name + " " + path, std::move(t));
 }
 
 }  // namespace blit

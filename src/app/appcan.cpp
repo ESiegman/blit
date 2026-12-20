@@ -86,7 +86,7 @@ std::string hex_text(std::string_view data) {
 // frames shown raw), then fn.
 void CanFeature::dbc_then(std::function<void()> fn) {
     if (!ui_) ui_ = std::make_shared<CanUi>();
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::vector<std::string> found = root ? files_under(*root, {".dbc", ".DBC"}, 4, 50) : std::vector<std::string>{};
     auto use = [this, fn](const std::string& path) {
         CanUi& u = *ui_;
@@ -94,13 +94,13 @@ void CanFeature::dbc_then(std::function<void()> fn) {
         if (!path.empty()) {
             std::string text;
             if (!fs_read(path, &text)) {
-                core_.notify("Cannot read " + path, 1);
+                status_.notify("Cannot read " + path, 1);
             } else {
                 std::vector<std::string> errors;
                 u.dbc = dbc_read(text, &errors);
                 u.dbc_name = path.substr(path.rfind('/') + 1);
                 if (!errors.empty())
-                    core_.notify(u.dbc_name + ": " + std::to_string(errors.size()) + (errors.size() == 1 ? " line" : " lines") + " not read (" + errors.front() + ")", 1);
+                    status_.notify(u.dbc_name + ": " + std::to_string(errors.size()) + (errors.size() == 1 ? " line" : " lines") + " not read (" + errors.front() + ")", 1);
             }
         }
         fn();
@@ -108,7 +108,7 @@ void CanFeature::dbc_then(std::function<void()> fn) {
     if (found.size() <= 1) return use(found.empty() ? std::string() : found.front());
     std::vector<std::string> items;
     for (const std::string& f : found) items.push_back(f.substr(root->size() + 1));
-    core_.choose("DBC", items, [found, use](int i) {
+    status_.choose("DBC", items, [found, use](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) use(found[static_cast<size_t>(i)]);
     });
 }
@@ -121,12 +121,12 @@ bool CanFeature::begin(const std::string& source) {
     const std::string dir = cache_dir() + "/numbers";
     std::string why;
     if (cache_dir().empty() || !fs_mkdirs(dir, &why)) {
-        core_.notify("Nowhere to keep the bus's VCD" + (why.empty() ? std::string() : ": " + why), 1);
+        status_.notify("Nowhere to keep the bus's VCD" + (why.empty() ? std::string() : ": " + why), 1);
         return false;
     }
     static u32 made = 0;
     u.vcd_path = dir + "/can-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-    return fs_write(u.vcd_path, u.vcd->header(), &why) || (core_.notify("Cannot write " + u.vcd_path + ": " + why, 1), false);
+    return fs_write(u.vcd_path, u.vcd->header(), &why) || (status_.notify("Cannot write " + u.vcd_path + ": " + why, 1), false);
 }
 
 // Lines of frames: the rows and the VCD.
@@ -188,33 +188,33 @@ void CanFeature::fill(bool front) {
     }
     if (u.rows.empty()) put(u.running ? "(no frames yet)" : "(no frames)", 4);
     // (one on show filled where it is, its cursor kept; else a tab in front)
-    const i64 at = u.tab && !front ? core_.tab_cursor_line(u.tab) : -1;
-    if (at < 0) core_.view_open(&u.tab, "CAN bus");
-    core_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), at < 0 ? 0 : at, 0);
+    const i64 at = u.tab && !front ? panels_.tab_cursor_line(u.tab) : -1;
+    if (at < 0) panels_.view_open(&u.tab, "CAN bus");
+    panels_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), at < 0 ? 0 : at, 0);
 }
 
 void CanFeature::open_log() {
-    const std::string* root = core_.open_folder();
-    core_.ask_file("CAN log", root ? *root + "/" : std::string(), [this](const std::string& p) {
+    const std::string* root = workspace_.open_folder();
+    status_.ask_file("CAN log", root ? *root + "/" : std::string(), [this](const std::string& p) {
         if (p.empty()) return;
         const std::string path = full_path(p);
         std::string text;
-        if (!fs_read(path, &text, 256u << 20)) return core_.notify("Cannot read " + path, 1);
+        if (!fs_read(path, &text, 256u << 20)) return status_.notify("Cannot read " + path, 1);
         dbc_then([this, path, text = std::move(text)] {
-            if (ui_->running) return core_.notify("Stop watching the bus first (x in its tab)", 1);
+            if (ui_->running) return status_.notify("Stop watching the bus first (x in its tab)", 1);
             if (!begin(path.substr(path.rfind('/') + 1))) return;
             feed(text);
-            core_.show_waves(ui_->vcd_path, false, false);
+            panels_.show_waves(ui_->vcd_path, false, false);
             fill(true);  // (in front of the wave)
-            if (!ui_->frames) core_.notify("No CAN frames in " + path + " (candump's, python-can's or an ASC log's)", 1);
+            if (!ui_->frames) status_.notify("No CAN frames in " + path + " (candump's, python-can's or an ASC log's)", 1);
         });
     });
 }
 
 void CanFeature::watch() {
-    if (ui_ && ui_->running) return core_.notify("Already watching " + ui_->iface + " (x in its tab stops it)");
+    if (ui_ && ui_->running) return status_.notify("Already watching " + ui_->iface + " (x in its tab stops it)");
     std::string typed = ui_ && !ui_->iface.empty() ? ui_->iface : std::string("can0");
-    core_.ask("CAN interface (can0, or slcan:/dev/ttyACM0, pcan:PCAN_USBBUS1)", typed, [this](const std::string& iface) {
+    status_.ask("CAN interface (can0, or slcan:/dev/ttyACM0, pcan:PCAN_USBBUS1)", typed, [this](const std::string& iface) {
         if (iface.empty()) return;
         dbc_then([this, iface] { start(iface); });
     });
@@ -251,13 +251,13 @@ void CanFeature::start(const std::string& iface) {
     };
     u.job = u.jobs->start(std::move(spec));
     u.running = u.starting = true;
-    core_.show_waves(u.vcd_path, false, false);
+    panels_.show_waves(u.vcd_path, false, false);
     fill(true);  // (in front of the wave)
-    core_.notify("Watching " + iface + (u.dbc_name.empty() ? std::string() : " through " + u.dbc_name) + "\xE2\x80\xA6");
+    status_.notify("Watching " + iface + (u.dbc_name.empty() ? std::string() : " through " + u.dbc_name) + "\xE2\x80\xA6");
 }
 
 void CanFeature::stop() {
-    if (!ui_ || !ui_->running) return core_.notify("The CAN bus is not being watched");
+    if (!ui_ || !ui_->running) return status_.notify("The CAN bus is not being watched");
     ui_->jobs->stop(ui_->job);
 }
 
@@ -281,7 +281,7 @@ void CanFeature::done() {
     u.starting = false;
     if (!got.empty()) {
         feed(got);
-        core_.waves_changed(u.vcd_path);
+        panels_.waves_changed(u.vcd_path);
     }
     if (ended) u.running = false;
     fill();
@@ -290,9 +290,9 @@ void CanFeature::done() {
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     std::string interface, channel;
     const bool py = python_can(u.iface, &interface, &channel);
-    if (code == -1 || code == 127) core_.notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : not_installed("candump", "") + " (can-utils)", 1);
-    else if (code != 0 && code != 128 + 15 && code != 128 + 2) core_.notify("Watching " + u.iface + " stopped" + (err.empty() ? " (status " + std::to_string(code) + ")" : ": " + err), 1);
-    else core_.notify("Stopped watching " + u.iface + ": " + std::to_string(u.frames) + (u.frames == 1 ? " frame" : " frames"));
+    if (code == -1 || code == 127) status_.notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : not_installed("candump", "") + " (can-utils)", 1);
+    else if (code != 0 && code != 128 + 15 && code != 128 + 2) status_.notify("Watching " + u.iface + " stopped" + (err.empty() ? " (status " + std::to_string(code) + ")" : ": " + err), 1);
+    else status_.notify("Stopped watching " + u.iface + ": " + std::to_string(u.frames) + (u.frames == 1 ? " frame" : " frames"));
 }
 
 bool CanFeature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_->posted); }
@@ -301,11 +301,11 @@ bool CanFeature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_
 // watched (else the one typed).
 void CanFeature::send() {
     std::string iface = ui_ && !ui_->iface.empty() ? ui_->iface : std::string("can0");
-    core_.ask("Send on " + iface + " (ID#DATA, e.g. 123#DEADBEEF; IFACE ID#DATA for another bus)", {}, [this, iface](const std::string& typed) {
+    status_.ask("Send on " + iface + " (ID#DATA, e.g. 123#DEADBEEF; IFACE ID#DATA for another bus)", {}, [this, iface](const std::string& typed) {
         std::string bus = iface, frame = typed;
         if (const size_t sp = typed.rfind(' '); sp != std::string::npos) bus = typed.substr(0, sp), frame = typed.substr(sp + 1);
         CanFrame f;
-        if (!can_frame_read("(0) x " + frame, &f)) return core_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
+        if (!can_frame_read("(0) x " + frame, &f)) return status_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
         std::string interface, channel;
         std::vector<std::string> argv;
         if (python_can(bus, &interface, &channel)) {
@@ -321,26 +321,26 @@ void CanFeature::send() {
         } else {
             argv = {"cansend", bus, frame};
         }
-        const std::string* root = core_.open_folder();
-        core_.host_run({}, argv, root ? *root : std::string(), [this, bus, frame](int code, const std::string& out, const std::string& err) {
-            if (code == 0) return core_.notify("Sent " + frame + " on " + bus);
+        const std::string* root = workspace_.open_folder();
+        tasks_.host_run({}, argv, root ? *root : std::string(), [this, bus, frame](int code, const std::string& out, const std::string& err) {
+            if (code == 0) return status_.notify("Sent " + frame + " on " + bus);
             std::string why = err.empty() ? out : err;
             while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
             if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-            core_.notify("Could not send " + frame + " on " + bus + (why.empty() ? " (status " + std::to_string(code) + ")" : ": " + why), 1);
+            status_.notify("Could not send " + frame + " on " + bus + (why.empty() ? " (status " + std::to_string(code) + ")" : ": " + why), 1);
         });
     });
 }
 
 bool CanFeature::key(const SDL_KeyboardEvent& k) {
-    if (!ui_ || !ui_->tab || !core_.tab_in_front(ui_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    if (!ui_ || !ui_->tab || !panels_.tab_in_front(ui_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     if (k.key == SDLK_S) {
-        core_.key_taken();
+        panels_.key_taken();
         send();
         return true;
     }
     if (k.key == SDLK_X && ui_->running) {
-        core_.key_taken();
+        panels_.key_taken();
         stop();
         return true;
     }

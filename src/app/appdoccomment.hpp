@@ -1,20 +1,25 @@
 #pragma once
 // "Document the function (Doxygen, docstring or help block)"
-// (appdoccomment.cpp): a feature of its own, through AppCore.
+// (appdoccomment.cpp): a feature of its own, through the parts of AppCore
+// it takes.
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class DocCommentFeature {
 public:
-    explicit DocCommentFeature(AppCore& core) : core_(core) {}
+    DocCommentFeature(BufferAccess& docs, Status& status, Workspace& workspace) : docs_(docs), status_(status), workspace_(workspace) {}
     bool key(const SDL_KeyboardEvent& k);  // Enter after /**, """ or %: a documentation comment from the function's signature
     void insert();
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
 };
 
 }  // namespace blit

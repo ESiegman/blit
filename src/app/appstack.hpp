@@ -1,12 +1,16 @@
 #pragma once
-// "Show the stack depth" (appstack.cpp): a feature of its own, through
-// AppCore.
+// "Show the stack depth" (appstack.cpp): a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -14,7 +18,7 @@ class StackGraph;
 
 class StackFeature {
 public:
-    explicit StackFeature(AppCore& core) : core_(core) {}
+    StackFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     std::shared_ptr<const StackGraph> graph() const;  // (the stack depths last worked out, if any)
     void show();
     void done();
@@ -25,7 +29,11 @@ public:
 private:
     struct StackUi;
     void fill(i64 at);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
     std::shared_ptr<StackUi> ui_;
 };
 

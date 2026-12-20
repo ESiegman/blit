@@ -102,18 +102,18 @@ std::string VariantFeature::bench_power() {
 // asked for) copied into the project's bench/, with the commit, whether the tree was
 // dirty, the file it came from and the power state now beside it.
 void VariantFeature::bench_keep() {
-    std::string path = core_.front_doc() ? full_path(core_.front_doc()->ed.path) : std::string();
+    std::string path = docs_.front_doc() ? full_path(docs_.front_doc()->ed.path) : std::string();
     if (path.empty() || !(path.ends_with(".json") || path.ends_with(".jsonl")))
-        return core_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
+        return status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
             if (typed.empty()) return;
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             const std::string full = typed[0] == '/' || !root ? typed : *root + "/" + typed;
             std::string text;
-            if (!fs_read(full, &text, 256u << 20)) return core_.notify("No such file: " + full, 1);
+            if (!fs_read(full, &text, 256u << 20)) return status_.notify("No such file: " + full, 1);
             bench_keep_text(full, text);
         });
     std::string text;
-    if (!fs_read(path, &text, 256u << 20)) return core_.notify("Could not read " + path, 1);
+    if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1);
     bench_keep_text(path, text);
 }
 
@@ -121,11 +121,11 @@ void VariantFeature::bench_keep_text(const std::string& from, const std::string&
     std::vector<BenchRun> runs;
     std::vector<std::string> names;
     std::string why;
-    if (!bench_read(text, &runs, &names, &why)) return core_.notify(from + ": " + why, 1);
-    const std::string* root = core_.open_folder();
-    const std::string dir = project_state(root ? *root : core_.default_workdir(), "bench");
+    if (!bench_read(text, &runs, &names, &why)) return status_.notify(from + ": " + why, 1);
+    const std::string* root = workspace_.open_folder();
+    const std::string dir = project_state(root ? *root : workspace_.default_workdir(), "bench");
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
     std::string commit, dirty;
     if (root) {
         // (In a folder not trusted, with what keeps its own git settings from running anything: git.hpp.)
@@ -147,10 +147,10 @@ void VariantFeature::bench_keep_text(const std::string& from, const std::string&
     std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
     const std::string name = std::string(when) + (commit.empty() ? "" : "-" + commit + (trim_nl(dirty).empty() ? "" : "+dirty"));
     const std::string ext = lines || from.ends_with(".jsonl") ? ".jsonl" : ".json";
-    if (!fs_write(dir + "/" + name + ext, text, &err)) return core_.notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
+    if (!fs_write(dir + "/" + name + ext, text, &err)) return status_.notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
     const std::string power = bench_power();
     (void)fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);  // (a note beside the results, which are kept: without it they show no commit)
-    core_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
+    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
 }
 
 // A task's run has ended well (Builds' bench_ended): the benchmark results it
@@ -208,9 +208,9 @@ void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const st
             kept = true;
         }
     if (kept) return;
-    const Doc* d = core_.find_doc(term);
+    const Doc* d = docs_.find_doc(term);
     TermLines lines;
-    if (!d || !d->term || !core_.term_lines(*d, &lines)) return;
+    if (!d || !d->term || !panels_.term_lines(*d, &lines)) return;
     // (its output from the first line that starts a JSON object to the last that ends one)
     const std::string& out = lines.text;
     size_t a = std::string::npos, b = std::string::npos;
@@ -239,8 +239,8 @@ void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const st
 // kept (the newest first) or a file (or a file of blit's bench tool, its
 // two sides); their comparison in the table view.
 void VariantFeature::bench_compare_pick() {
-    const std::string* root = core_.open_folder();
-    const std::string dir = project_state(root ? *root : core_.default_workdir(), "bench");
+    const std::string* root = workspace_.open_folder();
+    const std::string dir = project_state(root ? *root : workspace_.default_workdir(), "bench");
     std::vector<std::string> kept;
     for (const FsEntry& e : fs_list(dir))
         if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);
@@ -255,12 +255,12 @@ void VariantFeature::bench_compare_pick() {
     }
     rows.push_back("A file\xE2\x80\xA6");
     auto pick = [this, kept](const std::string& prompt, std::vector<std::string> list, std::function<void(std::string)> then) {
-        core_.choose(prompt, std::move(list), [this, kept, then](int i) {
+        status_.choose(prompt, std::move(list), [this, kept, then](int i) {
             if (i < 0) return;
             if (static_cast<size_t>(i) < kept.size()) return then(kept[static_cast<size_t>(i)]);
-            core_.ask("Benchmark results (a file)", {}, [this, then](const std::string& typed) {
+            status_.ask("Benchmark results (a file)", {}, [this, then](const std::string& typed) {
                 if (typed.empty()) return;
-                const std::string* r = core_.open_folder();
+                const std::string* r = workspace_.open_folder();
                 then(typed[0] == '/' || !r ? typed : *r + "/" + typed);
             });
         });
@@ -280,8 +280,8 @@ void VariantFeature::bench_compare_pick() {
 void VariantFeature::bench_compare_files(const std::string& base_path, const std::string& now_path) {
     auto read_one = [this](const std::string& path, std::vector<BenchRun>* runs, std::vector<std::string>* names, std::string* power) {
         std::string text, why;
-        if (!fs_read(path, &text, 256u << 20)) return core_.notify("Could not read " + path, 1), false;
-        if (!bench_read(text, runs, names, &why)) return core_.notify(path + ": " + why, 1), false;
+        if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1), false;
+        if (!bench_read(text, runs, names, &why)) return status_.notify(path + ": " + why, 1), false;
         std::string meta;
         if (fs_read(path.substr(0, path.rfind('.')) + ".meta", &meta))
             if (const size_t at = meta.find("power "); at != std::string::npos) *power = meta.substr(at + 6, meta.find('\n', at) - at - 6);
@@ -324,15 +324,15 @@ void VariantFeature::bench_compare_files(const std::string& base_path, const std
     }
     const std::string dir = cache_dir() + "/bench";
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return core_.notify(err, 1);
+    if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
     const std::string out = dir + "/compare-" + std::to_string(++bench_compares_) + ".csv";
-    if (!fs_write(out, csv, &err)) return core_.notify(err, 1);
-    if (!core_.open_file(out.c_str())) return;
+    if (!fs_write(out, csv, &err)) return status_.notify(err, 1);
+    if (!docs_.open_file(out.c_str())) return;
     std::string title = "Bench: " + base_name + " \xE2\x86\x92 " + now_name + " (" + std::to_string(faster) + " faster, " + std::to_string(slower) + " slower)";
     if (!bpower.empty() && !npower.empty() && bpower != npower) title += " \xC2\xB7 power differs: " + bpower + " \xE2\x86\x92 " + npower;
-    core_.front_doc()->title = title;
-    core_.table_cell_inks(core_.front_doc()->id, inks);
-    core_.redraw();
+    docs_.front_doc()->title = title;
+    panels_.table_cell_inks(docs_.front_doc()->id, inks);
+    status_.redraw();
 }
 
 }  // namespace blit

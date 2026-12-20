@@ -12,11 +12,11 @@
 namespace blit {
 
 void IrqShareFeature::show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Shared globals: a firmware project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Shared globals: a firmware project folder on this machine", 1);
     const std::string r = *root;
-    core_.notify("Reading the firmware's sources\xE2\x80\xA6");
-    core_.job([this, r](std::stop_token) -> std::function<void()> {
+    status_.notify("Reading the firmware's sources\xE2\x80\xA6");
+    tasks_.job([this, r](std::stop_token) -> std::function<void()> {
         std::vector<IrqFile> files;
         for (ArchFile& f : arch_files(r)) {
             const std::string& p = f.path;
@@ -25,19 +25,19 @@ void IrqShareFeature::show() {
         }
         auto report = std::make_shared<IrqReport>(irq_share(files));
         return [this, r, report] {
-            core_.unnotify("Reading the firmware's sources\xE2\x80\xA6");
-            if (!report->files) return core_.notify("No C or C++ files in the project", 1);
+            status_.unnotify("Reading the firmware's sources\xE2\x80\xA6");
+            if (!report->files) return status_.notify("No C or C++ files in the project", 1);
             const std::string md = irq_share_markdown(*report, [&](const std::string& path, u32 line) {
                 return "[" + path + ":" + std::to_string(line) + "](" + r + "/" + path + "#L" + std::to_string(line) + ")";
             });
             const std::string dir = project_state(r, "firmware");
             std::string err;
-            if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
+            if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
             const std::string path = dir + "/shared-globals.md";
-            if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-            if (!core_.open_report(path, nullptr)) return;
+            if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+            if (!panels_.open_report(path, nullptr)) return;
             const size_t n = report->candidates.size();
-            core_.notify(n ? std::to_string(n) + (n == 1 ? " candidate race" : " candidate races") + " among " + std::to_string(report->entries.size()) + " entry points" : "No candidate race among " + std::to_string(report->entries.size()) + " entry points");
+            status_.notify(n ? std::to_string(n) + (n == 1 ? " candidate race" : " candidate races") + " among " + std::to_string(report->entries.size()) + " entry points" : "No candidate race among " + std::to_string(report->entries.size()) + " entry points");
         };
     });
 }

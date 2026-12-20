@@ -29,24 +29,24 @@ std::vector<CxxUnit> units_in(const std::string& root) {
 }  // namespace
 
 void CxxModulesFeature::show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("The C++ module graph: a project folder on this machine", 1);
-    core_.open_page("C++ modules", cxx_modules_markdown(units_in(*root), *root));
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("The C++ module graph: a project folder on this machine", 1);
+    panels_.open_page("C++ modules", cxx_modules_markdown(units_in(*root), *root));
 }
 
 void CxxModulesFeature::go() {
-    const std::string* root = core_.open_folder();
-    if (!root || core_.front_path().empty()) return;
-    CxxUnit here = cxx_module_unit(core_.front_text());
-    CxxUnit one = cxx_module_unit(core_.front_line());
-    if (one.imports.empty()) return core_.notify("No import on this line", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || docs_.front_path().empty()) return;
+    CxxUnit here = cxx_module_unit(docs_.front_text());
+    CxxUnit one = cxx_module_unit(docs_.front_line());
+    if (one.imports.empty()) return status_.notify("No import on this line", 1);
     std::string m = one.imports.front().first;
     if (m.starts_with(':')) m = here.module.substr(0, here.module.find(':')) + m;
-    if (m == "std" || m == "std.compat") return core_.notify("std is the standard library's module: no source of the project's", 1);
-    if (m.starts_with('<') || m.starts_with('"')) return core_.notify(m + " is a header unit: Go to definition opens the header", 1);
+    if (m == "std" || m == "std.compat") return status_.notify("std is the standard library's module: no source of the project's", 1);
+    if (m.starts_with('<') || m.starts_with('"')) return status_.notify(m + " is a header unit: Go to definition opens the header", 1);
     const std::string file = cxx_module_file(units_in(*root), m);
-    if (file.empty()) return core_.notify("No unit in the project declares " + m + " (export module " + m + ";)", 1);
-    core_.open_file(file);
+    if (file.empty()) return status_.notify("No unit in the project declares " + m + " (export module " + m + ";)", 1);
+    docs_.open_file(file);
 }
 
 }  // namespace blit

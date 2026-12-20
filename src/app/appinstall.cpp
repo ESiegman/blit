@@ -77,7 +77,7 @@ void InstallFeature::sync() {
         told = m.times;
         if (first) u.offers.push_back(m);
         if (u.busy.contains(k) || u.installed.contains(k)) continue;
-        core_.install_toast(missing_text(m.key, m.host), install_title(m.key), m.host, [this, key = m.key, host = m.host] { offer(key, host); });
+        status_.install_toast(missing_text(m.key, m.host), install_title(m.key), m.host, [this, key = m.key, host = m.host] { offer(key, host); });
     }
 }
 
@@ -85,8 +85,8 @@ void InstallFeature::offer(const std::string& key, const std::string& host) {
     if (!install_) install_ = std::make_shared<InstallUi>();
     InstallUi& u = *install_;
     const std::string title = install_title(key);
-    if (!u.busy.insert(install_key(key, host)).second) return core_.notify(title + " on " + machine_name(host) + ": already being installed");
-    core_.notify("Finding how to install " + title + " on " + machine_name(host) + "\xE2\x80\xA6");
+    if (!u.busy.insert(install_key(key, host)).second) return status_.notify(title + " on " + machine_name(host) + ": already being installed");
+    status_.notify("Finding how to install " + title + " on " + machine_name(host) + "\xE2\x80\xA6");
     ++u.pending;
     std::shared_ptr<InstallUi> keep = install_;
     u.threads.emplace_back([keep, key, host](std::stop_token) {
@@ -131,18 +131,18 @@ void InstallFeature::done() {
         const std::string where = machine_name(p.host);
         if (d.ran) {
             u.busy.erase(install_key(p.key, p.host));
-            if (!d.log.empty()) core_.keep_message(d.log, 0);
+            if (!d.log.empty()) status_.keep_message(d.log, 0);
             if (!d.why.empty()) {
-                core_.notify(d.why, kError, d.why + (d.log.empty() ? "" : "\n" + d.log));
+                status_.notify(d.why, kError, d.why + (d.log.empty() ? "" : "\n" + d.log));
                 continue;
             }
             u.installed.insert(install_key(p.key, p.host));
-            core_.notify(p.title + (p.title.ends_with("packages") ? " are" : " is") + " installed on " + where);
+            status_.notify(p.title + (p.title.ends_with("packages") ? " are" : " is") + " installed on " + where);
             continue;
         }
         if (!p.ok()) {
             u.busy.erase(install_key(p.key, p.host));
-            core_.notify(p.why.empty() ? "blit found no way to install " + p.title + " on " + where : p.why, kWarn);
+            status_.notify(p.why.empty() ? "blit found no way to install " + p.title + " on " + where : p.why, kWarn);
             continue;
         }
         // Asked first, with where each part comes from.
@@ -150,14 +150,14 @@ void InstallFeature::done() {
         if (p.root() && !d.host.root) footer += d.host.sudo_free ? "; as root, with sudo" : d.host.sudo ? "; as root, with sudo (its password asked)" : "";
         auto plan = std::make_shared<InstallPlan>(p);
         auto host = std::make_shared<InstallHost>(d.host);
-        core_.choose("Install " + p.title + " on " + where + "?", {"Install", "Not now"}, [this, plan, host](int i) {
+        status_.choose("Install " + p.title + " on " + where + "?", {"Install", "Not now"}, [this, plan, host](int i) {
             if (!install_) return;
             InstallUi& ui = *install_;
             if (i != 0) {
                 ui.busy.erase(install_key(plan->key, plan->host));
                 return;
             }
-            core_.notify("Installing " + plan->title + " on " + machine_name(plan->host) + "\xE2\x80\xA6");
+            status_.notify("Installing " + plan->title + " on " + machine_name(plan->host) + "\xE2\x80\xA6");
             ++ui.pending;
             std::shared_ptr<InstallUi> keep = install_;
             ui.threads.emplace_back([keep, plan, host](std::stop_token stop) {
@@ -184,9 +184,9 @@ void InstallFeature::done() {
                 post_wake(Wake::kInstall);
             });
         });
-        core_.find_ask_footer(footer);
+        status_.find_ask_footer(footer);
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 void InstallFeature::list() {
@@ -195,15 +195,15 @@ void InstallFeature::list() {
     std::vector<MissingSeen> left;
     for (const MissingSeen& m : u.offers)
         if (!u.installed.contains(install_key(m.key, m.host))) left.push_back(m);
-    if (left.empty()) return core_.notify("Nothing blit can install has been found missing");
+    if (left.empty()) return status_.notify("Nothing blit can install has been found missing");
     std::vector<std::string> items;
     for (const MissingSeen& m : left) items.push_back(install_title(m.key) + " on " + machine_name(m.host));
-    core_.choose("Install a missing program", std::move(items), [this, left](int i) {
+    status_.choose("Install a missing program", std::move(items), [this, left](int i) {
         if (i >= 0 && static_cast<size_t>(i) < left.size()) offer(left[static_cast<size_t>(i)].key, left[static_cast<size_t>(i)].host);
     });
 }
 
-bool InstallFeature::idle() const { return !install_ || install_->pending == 0 || core_.asking(); }  // (or waiting for sudo's password)
+bool InstallFeature::idle() const { return !install_ || install_->pending == 0 || status_.asking(); }  // (or waiting for sudo's password)
 
 std::string InstallFeature::plan_dump(const std::string& key, const std::string& host) {
     InstallHost h;

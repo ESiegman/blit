@@ -1,18 +1,21 @@
 #pragma once
 // "Connect to an instrument (SCPI)…" and "Send the lines to the instrument"
-// (appscpi.cpp): a feature of its own, through AppCore.
+// (appscpi.cpp): a feature of its own, through the parts of AppCore it
+// takes.
 #include <SDL3/SDL_events.h>
 
 #include <map>
 #include <memory>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
 
 namespace blit {
 
 class ScpiFeature {
 public:
-    explicit ScpiFeature(AppCore& core) : core_(core) {}
+    ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status) : docs_(docs), panels_(panels), status_(status) {}
     void connect();
     void done();
     bool busy() const;
@@ -30,7 +33,9 @@ private:
     void log(ScpiUi& u);
     void stop_log(ScpiUi& u);
     void log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
     std::map<u64, std::shared_ptr<ScpiUi>> tabs_;  // (by its tab)
     std::string last_;
 };
