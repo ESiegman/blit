@@ -648,12 +648,27 @@ bool App::adopt_font(std::unique_ptr<Font> f, std::string* err) {
 }
 
 bool App::load_font(std::string* err) {
+    // (From a window on a display of another scale, a key there: the first
+    // window's font made again at the first window's scale, with that
+    // window's own put back in its place meanwhile. Its own is made again
+    // at the new size as it is next drawn: window_font.)
+    AppWindow* const on = scoped_ && scope_ && scope_->swapped ? window_of(win_on_) : nullptr;
+    auto unswap = [&] {
+        std::swap(font_, on->font);
+        std::swap(scale_, on->scale);
+        scope_->swapped = !scope_->swapped;
+    };
+    if (on) unswap();
     auto f = std::make_unique<Font>();
     std::string warnings;
-    if (!f->init(font_spec(scale_), err, &warnings)) return false;
-    f->set_gamma(text_gamma_);
-    print_warnings("font", warnings);
-    return adopt_font(std::move(f), err);
+    bool ok = f->init(font_spec(scale_), err, &warnings);
+    if (ok) {
+        f->set_gamma(text_gamma_);
+        print_warnings("font", warnings);
+        ok = adopt_font(std::move(f), err);
+    }
+    if (on) unswap();
+    return ok;
 }
 
 // Sets the colours from the current theme, including the ink palette and
@@ -2587,6 +2602,8 @@ Renderer::Result App::frame(FrameStats* st) {
     if (draw) {
         // The first window with its own splits alone (if there are others:
         // appwindows.cpp); off a display, the window a script has chosen.
+        if (!win_ && drive_window_)  // (off a display, the chosen window's own font, at the scale a script gave it: windowscale)
+            if (AppWindow* w = window_of(drive_window_)) window_font(*w);
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
         {
             const perf::Scope render_time(perf::kRender);

@@ -701,10 +701,16 @@ private:
     bool pane_zoom(Pane& p, int zoom);
     void pane_zoom_step(int d);  // the commands: bigger (1), smaller (-1), the window's again (0)
     void rescale_pane(Pane& p, int old_cw, int old_ch);
-    Font* zoom_font(float pt, std::string* err);
+    // A split's text is drawn at its window's display scale (pane_scale:
+    // the first window's, or that of a window on a display of another
+    // scale), each size at each scale a font of its own.
+    float pane_scale(const Pane& p);
+    std::vector<Pane*> all_panes();  // (panes_, and those a WindowScope has put aside)
+    Font* zoom_font(float pt, float scale, std::string* err);
     bool zoom_sync(bool tight);  // the fonts kept and the renderer's pages for them; tight: only those in use
     void zoom_tick();            // (each frame: a size unused a while let go)
-    std::vector<std::tuple<Pane*, int, int>> zoom_cells() const;  // the zoomed splits' cells, before the window's font changes
+    void zoom_fit();             // each zoomed split's font at its window's scale (a window moved to another display, a tab to another window)
+    std::vector<std::tuple<Pane*, int, int>> zoom_cells();  // the zoomed splits' cells, before the window's font changes
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);

@@ -1121,7 +1121,9 @@ minute, for a split zoomed back to it, then let go. A zoomed split's
 colour emoji are drawn from an outline font when one has them (the colour
 pictures are the window's size's alone). Up to four sizes fit beside the
 window's at usual sizes; past that blit says so and the split keeps the
-size it had.
+size it had. A zoomed split in a window on a display of another scale (a
+Retina laptop's beside a monitor) is drawn at that display's scale, and
+drawn again at the new one when its window or its tab moves to another.
 
 When a debug session starts, blit switches to the folder's layout called
 `debug` if there is one, else opens the side panel on its Debug tab; when

@@ -646,11 +646,13 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     // The styles' ASCII blocks are set aside when the atlas is big enough to
     // spare them, which it is at any reasonable size.
     first_slot_ = next_slot_ = slots_ >= 2 * kAsciiSlots ? kAsciiSlots : 128;
+    used_.assign(static_cast<size_t>(kPict >> shift_), 0);
     // The last rows are colour glyphs' own (colour emoji), and the colour
     // atlas (RGBA) is those rows alone: the shader samples it there.
     colour_rows_ = std::clamp<u32>(rows / 16, 1, 8);
     colour_row0_ = rows - colour_rows_;
     colour_base_ = next_colour_ = colour_row0_ * cols_;
+    row_end_ = colour_base_;
     colour_h_ = static_cast<int>(colour_rows_) * cell_h_;
     colour_px_.assign(static_cast<size_t>(atlas_w_) * static_cast<size_t>(colour_h_) * 4, 0);
     // (Nothing to send yet: the renderer clears the texture it makes for
@@ -691,6 +693,7 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     draw_tofu(kTofu, 1);
     tofu_wide_ = first_slot_;  // (the first two slots after the ASCII blocks, kept through every restart)
     first_slot_ = next_slot_ = first_slot_ + 2;
+    lru_row0_ = (first_slot_ + cols_ - 1) >> shift_;
     draw_tofu(tofu_wide_, 2);
     setup_ascii(0);
     ligatures_ = std::any_of(joins_, joins_ + 128, [](bool b) { return b; });
@@ -820,7 +823,10 @@ u32 Font::lookup_lined(u32 cp, u32 s) {
     const u32 key = cp | (s << 21);  // code points end below 1 << 21
     const u32 mask = static_cast<u32>(map_.size()) - 1;
     for (u32 h = hash_u32(key) & mask; map_[h].key != kEmpty; h = (h + 1) & mask)
-        if (map_[h].key == key) return map_[h].slot;
+        if (map_[h].key == key) {
+            use(map_[h].slot);
+            return map_[h].slot;
+        }
     if ((map_used_ + 1) * 2 >= map_.size()) reset_atlas();
     const u32 base_style = s & (kFaces - 1);
     const u32 base = base_style ? lookup_styled(cp, base_style) : glyph(cp);
@@ -938,6 +944,9 @@ void Font::reset_atlas() {
     }
     sequences_.clear();
     next_slot_ = first_slot_;
+    row_end_ = colour_base_;
+    free_rows_.clear();
+    std::fill(used_.begin(), used_.end(), 0u);
     next_colour_ = colour_base_;
     generation_ = ++g_generation;
 }
@@ -983,8 +992,6 @@ void Font::reset_colour() {
 }
 
 void Font::hold_atlas(bool on) {
-    hold_ = false;
-    if (on) reset_atlas();  // (the whole atlas for the try)
     hold_ = on;
     full_ = false;
 }
@@ -996,14 +1003,95 @@ u32 Font::alloc_slots(u32 width) {
         if (width == 2 && next_slot_ % cols_ == cols_ - 1) ++next_slot_;
     };
     align();
-    if (next_slot_ + width > colour_base_) {  // (past it: the colour glyphs')
-        reset_atlas();
-        if (full_) return kNoSlot;
+    if (next_slot_ + width > row_end_) {  // (the run used up: past it, another glyph's, or the colour glyphs')
+        if (!next_row()) return kNoSlot;
         align();
     }
     const u32 slot = next_slot_;
     next_slot_ += width;
+    used_[slot >> shift_] = tick_;
     return slot;
+}
+
+// The next run of slots: a row let go, or rows let go now, or, where none
+// can be, the whole atlas (false: held, and full).
+bool Font::next_row() {
+    if (free_rows_.empty() && !evict()) {
+        reset_atlas();
+        return !full_;
+    }
+    const u32 r = free_rows_.back();
+    free_rows_.pop_back();
+    next_slot_ = r << shift_;
+    row_end_ = next_slot_ + cols_;
+    return true;
+}
+
+// The oldest quarter of the rows (of those that can be let go), none used
+// in this frame, let go: every glyph, slice and mark in them forgotten, and
+// what was shaped with them shaped again. False when there are none such:
+// all were used in this frame (the screen needs about the whole atlas), or
+// no frame has begun, or the frame's last try holds the atlas and it has
+// not let go of anything in this frame (cells kept from an earlier frame
+// may have slots of rows it has not been asked for again).
+bool Font::evict() {
+    if (hold_ && generation_ == tick_gen_) return false;
+    const u32 row1 = colour_row0_;
+    if (lru_row0_ >= row1) return false;
+    std::vector<u32> old;
+    for (u32 r = lru_row0_; r < row1; ++r)
+        if (used_[r] < tick_) old.push_back(r);
+    if (old.empty()) return false;
+    const size_t n = std::min<size_t>(old.size(), std::max<u32>(1, (row1 - lru_row0_) / 4));
+    std::ranges::partial_sort(old, old.begin() + static_cast<std::ptrdiff_t>(n), [&](u32 a, u32 b) { return used_[a] < used_[b] || (used_[a] == used_[b] && a < b); });
+    old.resize(n);
+    std::vector<u8> dead(used_.size(), 0);
+    for (const u32 r : old) {
+        dead[r] = 1;
+        used_[r] = 0;
+        std::fill_n(slot_cp_.begin() + static_cast<std::ptrdiff_t>(r << shift_), cols_, 0u);
+    }
+    const auto gone = [&](u64 packed) { return dead[(packed & (kPict - 1)) >> shift_] != 0; };
+    for (u32 cp = 128; cp < 0x10000; ++cp)
+        if (bmp_[cp] && gone(bmp_[cp])) bmp_[cp] = 0;
+    // The tables keep their entries in other rows, placed again.
+    std::vector<Ent> kept;
+    kept.reserve(map_used_);
+    for (const Ent& e : map_)
+        if (e.key != kEmpty && !gone(e.slot)) kept.push_back(e);
+    std::fill(map_.begin(), map_.end(), Ent{kEmpty, 0});
+    u32 mask = static_cast<u32>(map_.size()) - 1;
+    for (const Ent& e : kept) {
+        u32 h = hash_u32(e.key) & mask;
+        while (map_[h].key != kEmpty) h = (h + 1) & mask;
+        map_[h] = e;
+    }
+    map_used_ = static_cast<u32>(kept.size());
+    auto refill = [&](std::vector<MarkEnt>& table, u32* used, auto&& keep) {
+        std::vector<MarkEnt> live;
+        live.reserve(*used);
+        for (const MarkEnt& e : table)
+            if (e.key != kEmptyMark && keep(e)) live.push_back(e);
+        std::fill(table.begin(), table.end(), MarkEnt{kEmptyMark, 0});
+        const u32 m = static_cast<u32>(table.size()) - 1;
+        for (const MarkEnt& e : live) {
+            u32 h = hash_u64(e.key) & m;
+            while (table[h].key != kEmptyMark) h = (h + 1) & m;
+            table[h] = e;
+        }
+        *used = static_cast<u32>(live.size());
+    };
+    refill(marks_, &marks_used_, [&](const MarkEnt& e) { return !gone(e.slot) && !gone(e.key); });  // (a mark over a glyph let go: its base slot is another's now)
+    refill(slices_, &slices_used_, [&](const MarkEnt& e) { return !gone(e.slot); });
+    // (Runs are shaped again, which finds the slices kept: cheaper than
+    // looking through each for a slot let go.)
+    std::fill(short_runs_.begin(), short_runs_.end(), ShortRun{});
+    short_used_ = 0;
+    long_runs_.clear();
+    free_rows_.assign(old.rbegin(), old.rend());  // (taken from the back: the oldest first)
+    ++evictions_;
+    generation_ = ++g_generation;
+    return true;
 }
 
 // Slots of the colour glyphs' own rows (see colour_base()).
@@ -1054,7 +1142,10 @@ u32 Font::lookup(u32 cp) {
     const u32 mask = static_cast<u32>(map_.size()) - 1;
     if (cp >= 0x10000) {
         for (u32 h = hash_u32(cp) & mask; map_[h].key != kEmpty; h = (h + 1) & mask)
-            if (map_[h].key == cp) return map_[h].slot;
+            if (map_[h].key == cp) {
+                use(map_[h].slot);
+                return map_[h].slot;
+            }
         if (map_used_ * 2 >= map_.size()) reset_atlas();
     }
     // Drawn in colour, or from a font: decided first, for a colour glyph's
@@ -1246,7 +1337,10 @@ u32 Font::lookup_styled(u32 cp, u32 s) {
     const u32 key = cp | (s << 21);  // code points end below 1 << 21
     u32 mask = static_cast<u32>(map_.size()) - 1;
     for (u32 h = hash_u32(key) & mask; map_[h].key != kEmpty; h = (h + 1) & mask)
-        if (map_[h].key == key) return map_[h].slot;
+        if (map_[h].key == key) {
+            use(map_[h].slot);
+            return map_[h].slot;
+        }
     if ((map_used_ + 1) * 2 >= map_.size()) reset_atlas();
     if (full_) return glyph(cp);  // (held, and no room: as the regular face has it, or a box)
 
@@ -1275,7 +1369,10 @@ u32 Font::mark(u32 base, u32 cp, u32 half) {
     const u64 key = base | static_cast<u64>(half) << 16 | static_cast<u64>(cp) << 18;
     const u32 mask = static_cast<u32>(marks_.size()) - 1;
     for (u32 h = hash_u64(key) & mask; marks_[h].key != kEmptyMark; h = (h + 1) & mask)
-        if (marks_[h].key == key) return marks_[h].slot;
+        if (marks_[h].key == key) {
+            use(marks_[h].slot);
+            return marks_[h].slot;
+        }
     if (marks_used_ * 2 >= marks_.size()) {
         reset_atlas();
         return base;  // (the slot asked about is gone with the rest; the frame is made again)
@@ -1383,7 +1480,10 @@ u32 Font::icon(u32 id) {
     const u32 key = 0x7F000000u | id;  // above every character and style
     u32 mask = static_cast<u32>(map_.size()) - 1;
     for (u32 h = hash_u32(key) & mask; map_[h].key != kEmpty; h = (h + 1) & mask)
-        if (map_[h].key == key) return map_[h].slot;
+        if (map_[h].key == key) {
+            use(map_[h].slot);
+            return map_[h].slot;
+        }
     if ((map_used_ + 1) * 2 >= map_.size()) reset_atlas();
     const u32 slot = alloc_slots(2);
     if (slot == kNoSlot) return tofu_wide_;
@@ -2040,7 +2140,10 @@ u32 Font::slice_slot(u32 s, u32 gid, int k, int left, int top) {
                     static_cast<u64>((top + 2048) & 0xFFF) << 10 | static_cast<u64>(k + 32);
     u32 mask = static_cast<u32>(slices_.size()) - 1;
     for (u32 h = hash_u64(key) & mask; slices_[h].key != kEmptyMark; h = (h + 1) & mask)
-        if (slices_[h].key == key) return slices_[h].slot;
+        if (slices_[h].key == key) {
+            use(slices_[h].slot);
+            return slices_[h].slot;
+        }
     if (slices_used_ * 2 >= slices_.size()) reset_atlas();
     const u32 slot = alloc_slots(1);
     if (slot == kNoSlot) return kNoSlot;  // (held, and no room: the run is drawn without its ligatures)
@@ -2127,7 +2230,10 @@ void Font::ligate_run(u32* cells, u32 n) {
     }
     const u32 s = (cells[0] >> kStyleShift) & (kStyles - 1);
     const u32 gen = generation_;
-    auto put = [&](u32 i, u32 slot) { cells[i] = (cells[i] & 0xFFFF0000u) | slot; };
+    auto put = [&](u32 i, u32 slot) {
+        cells[i] = (cells[i] & 0xFFFF0000u) | slot;
+        use(slot);
+    };
     char text[kMaxRun + 1];
     text[0] = static_cast<char>('0' + s);  // the long-run cache key starts with the style
     char* const chars = text + 1;

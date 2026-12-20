@@ -2747,6 +2747,9 @@ void App::run_script(const char* script) {
             if (n == 0) drive_window_ = 0;
             else if (n > 0 && static_cast<size_t>(n) <= windows_.size()) drive_window_ = windows_[static_cast<size_t>(n) - 1]->id;
             else std::fprintf(stderr, "window: no window %d\n", n);
+        } else if (verb == "windowscale") {  // windowscale:S, the chosen window's display scale (off a display: the tests' window on a display of another scale; the first window's is 2, or --scale's)
+            if (AppWindow* w = window_of(drive_window_)) w->scale = static_cast<float>(std::atof(arg.c_str()));
+            else std::fprintf(stderr, "windowscale: the first window's scale is --scale's\n");
         } else if (verb == "windowclose" || verb == "windowfocus") {  // the chosen window's close button pressed, or it brought to the front
             e.type = verb == "windowclose" ? SDL_EVENT_WINDOW_CLOSE_REQUESTED : SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle(e);
