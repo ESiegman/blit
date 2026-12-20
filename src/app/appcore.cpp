@@ -298,10 +298,16 @@ struct App::Lent final : AppCore {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (size_t i = 0; i < p->docs.size(); ++i)
                 if (p->docs[i]->id == id) {
+                    // (The pane is taken before the tab closes: closing its
+                    // last tab closes the pane too, erasing it from panes_,
+                    // and p, an element of it, is gone. Read after, it gave
+                    // a pane that was freed or another's, as the one to go
+                    // back to, and the tabs drawn next were freed ones.)
                     Pane* const keep = app.pane_;
-                    app.pane_ = p.get();
+                    Pane* const in = p.get();
+                    app.pane_ = in;
                     app.tab_close(i, true);
-                    if (keep != p.get()) app.pane_ = keep;  // (else it may have closed with its last tab)
+                    if (keep != in) app.pane_ = keep;  // (else it may have closed with its last tab)
                     return;
                 }
     }
