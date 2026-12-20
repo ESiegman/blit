@@ -30,6 +30,7 @@
 #include "appcontainers.hpp"
 #include "appjson.hpp"
 #include "build.hpp"
+#include "containers.hpp"
 #include "datafile.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
@@ -67,17 +68,6 @@ std::string docker_failed(int code, const std::string& err, const std::string& h
     return engine + ": " + first_line(err);
 }
 
-// Podman's ports ([{host_ip, container_port, host_port, protocol}]) as docker writes them.
-std::string podman_ports(const json::Value& ports) {
-    std::string s;
-    for (const json::Value p : ports) {
-        const std::string ip(p["host_ip"].str());
-        s += (s.empty() ? "" : ", ") + (ip.empty() ? std::string("0.0.0.0") : ip) + ":" + std::to_string(static_cast<long long>(p["host_port"].number())) + "->" +
-             std::to_string(static_cast<long long>(p["container_port"].number())) + "/" + std::string(p["protocol"].str().empty() ? "tcp" : p["protocol"].str());
-    }
-    return s;
-}
-
 std::string padded(std::string s, size_t n) {
     if (s.size() > n) s = s.substr(0, n - 1) + "\xE2\x80\xA6";
     size_t w = 0;
@@ -92,11 +82,7 @@ struct ContainersTab {
     std::string host, title;
     std::string engine = "docker";  // or "podman": where docker is not, podman is asked
     bool watching = false;          // (its events and stats asked for)
-    struct Row {
-        enum Kind : u8 { kNone, kContainer, kImage, kCompose } kind = kNone;
-        std::string id, name, image, state, status, ports, created, size, files;
-        std::string cpu, mem;
-    };
+    using Row = ContainerRow;  // (containers.hpp)
     std::vector<Row> containers, images, compose;
     std::vector<Row> lines;  // (each line's, as drawn)
     std::string why;         // (why it could not be listed)
@@ -199,19 +185,7 @@ void ContainersFeature::watch(Doc& d) {
             if (!engine_capture(host, docker_argv(engine, {"stats", "--no-stream", "--format", engine == "podman" ? "json" : "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
             ContainersUi::Came c;
             c.doc = doc, c.kind = ContainersUi::Came::kStats;
-            if (engine == "podman") {  // (one array: name, cpu_percent, mem_usage)
-                json::Doc j;
-                if (j.parse(out))
-                    for (const json::Value v : j.root()) c.stats.push_back({std::string(v["name"].str()), {std::string(v["cpu_percent"].str()), std::string(v["mem_usage"].str())}});
-            } else
-                for (size_t at = 0; at < out.size();) {
-                    size_t nl = out.find('\n', at);
-                    if (nl == std::string::npos) nl = out.size();
-                    json::Doc j;
-                    if (j.parse(out.substr(at, nl - at)))
-                        c.stats.push_back({std::string(j.root()["Name"].str()), {std::string(j.root()["CPUPerc"].str()), std::string(j.root()["MemUsage"].str())}});
-                    at = nl + 1;
-                }
+            for (ContainerStats& s : container_stats_read(out, engine == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
             ui->post(std::move(c));
         }
     });
@@ -230,15 +204,6 @@ void ContainersFeature::list(Doc& d) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kList;
         c.engine = known.empty() ? "docker" : known;
-        auto lines = [](const std::string& out, auto&& each) {
-            for (size_t at = 0; at < out.size();) {
-                size_t nl = out.find('\n', at);
-                if (nl == std::string::npos) nl = out.size();
-                json::Doc j;
-                if (j.parse(out.substr(at, nl - at))) each(j.root());
-                at = nl + 1;
-            }
-        };
         std::string out, err, why;
         int code = 0;
         bool ran = engine_capture(host, docker_argv(c.engine, {"ps", "-a", "--no-trunc", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why);
@@ -253,63 +218,18 @@ void ContainersFeature::list(Doc& d) {
         }
         if (!ran) c.why = why;
         else if (code != 0) c.why = docker_failed(code, err, host, c.engine);
-        else if (c.engine == "podman") {
-            // (Podman's: one array; Names a list, Ports objects.)
-            json::Doc j;
-            if (j.parse(out))
-                for (const json::Value v : j.root()) {
-                    ContainersTab::Row r;
-                    r.kind = ContainersTab::Row::kContainer;
-                    r.id = std::string(v["Id"].str()).substr(0, 12), r.image = std::string(v["Image"].str());
-                    r.name = v["Names"].is_array() && v["Names"].size() ? std::string(v["Names"].at(0).str()) : r.id;
-                    r.state = std::string(v["State"].str()), r.status = std::string(v["Status"].str()), r.ports = podman_ports(v["Ports"]);
-                    r.created = std::string(v["CreatedAt"].str());
-                    if (r.status.empty()) r.status = r.state;
-                    c.containers.push_back(std::move(r));
-                }
-        } else
-            lines(out, [&](const json::Value& v) {
-                ContainersTab::Row r;
-                r.kind = ContainersTab::Row::kContainer;
-                r.id = std::string(v["ID"].str()).substr(0, 12), r.name = std::string(v["Names"].str()), r.image = std::string(v["Image"].str());
-                r.state = std::string(v["State"].str()), r.status = std::string(v["Status"].str()), r.ports = std::string(v["Ports"].str());
-                r.created = std::string(v["RunningFor"].str());
-                if (r.state.empty()) r.state = r.status.starts_with("Up") ? "running" : "exited";
-                c.containers.push_back(std::move(r));
-            });
+        else c.containers = containers_read(out, c.engine == "podman");
         if (c.why.empty() && c.engine == "podman") {
             out.clear(), err.clear();
-            json::Doc j;
-            if (engine_capture(host, docker_argv("podman", {"images", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0 && j.parse(out))
-                for (const json::Value v : j.root()) {
-                    ContainersTab::Row r;
-                    r.kind = ContainersTab::Row::kImage;
-                    r.id = std::string(v["Id"].str()), r.created = std::string(v["CreatedSince"].str());
-                    r.size = v["Size"].is_number() ? std::format("{:.0f}MB", v["Size"].number() / 1e6) : std::string(v["Size"].str());
-                    r.name = v["Names"].is_array() && v["Names"].size() ? std::string(v["Names"].at(0).str()) : "<none>";
-                    c.images.push_back(std::move(r));
-                }
+            if (engine_capture(host, docker_argv("podman", {"images", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+                c.images = container_images_read(out, true);
         } else if (c.why.empty()) {
             out.clear(), err.clear();
             if (engine_capture(host, docker_argv("docker", {"images", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
-                lines(out, [&](const json::Value& v) {
-                    ContainersTab::Row r;
-                    r.kind = ContainersTab::Row::kImage;
-                    r.id = std::string(v["ID"].str()), r.size = std::string(v["Size"].str()), r.created = std::string(v["CreatedSince"].str());
-                    r.name = std::string(v["Repository"].str()) + ":" + std::string(v["Tag"].str());
-                    c.images.push_back(std::move(r));
-                });
+                c.images = container_images_read(out, false);
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0) {
-                json::Doc j;
-                if (j.parse(out))
-                    for (const json::Value v : j.root()) {
-                        ContainersTab::Row r;
-                        r.kind = ContainersTab::Row::kCompose;
-                        r.name = std::string(v["Name"].str()), r.status = std::string(v["Status"].str()), r.files = std::string(v["ConfigFiles"].str());
-                        c.compose.push_back(std::move(r));
-                    }
-            }
+            if (engine_capture(host, docker_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+                c.compose = compose_read(out);
         }
         ui->post(std::move(c));
     });

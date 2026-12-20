@@ -8,6 +8,7 @@
 // (appcmake.cpp).
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common.hpp"
@@ -63,5 +64,10 @@ std::string cmake_compile_db_dir(const std::string& root, std::vector<std::strin
 // The configure presets `cmake --list-presets` prints (its conditions
 // applied, its includes read): each name.
 std::vector<std::string> cmake_listed_presets(std::string_view printed);
+
+// A build folder's targets, "all" first, from what build_option's command
+// printed: CMake's help, then a form feed and (with Ninja) Ninja's own list
+// of what it makes. `said`: the help printed anything.
+std::vector<std::string> cmake_targets(std::string_view out, bool* said);
 
 }  // namespace blit

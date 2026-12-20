@@ -12,12 +12,12 @@
 
 #include "appcpp.hpp"
 #include "apptest.hpp"
+#include "coredumps.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
-#include "json.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
 #include "remarks.hpp"
@@ -260,16 +260,9 @@ void CppDepthFeature::crash_pick() {
 #if !defined(__APPLE__)
 void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     if (!listed) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
-    json::Doc doc;
-    if (!doc.parse(out) || !doc.root().is_array()) return status_.notify("coredumpctl said what blit cannot read");
-    struct Core {
-        i64 pid = 0;
-        std::string exe;
-        u64 time = 0;
-    };
+    using Core = CoreDump;
     std::vector<Core> cores;
-    for (const json::Value c : doc.root())
-        if (c["corefile"].str() == "present") cores.push_back({c["pid"].integer(), std::string(c["exe"].str()), static_cast<u64>(c["time"].integer())});
+    if (!coredumps_read(out, &cores)) return status_.notify("coredumpctl said what blit cannot read");
     if (cores.empty()) return status_.notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
     std::ranges::sort(cores, [](const Core& a, const Core& b) { return a.time > b.time; });
     if (cores.size() > 200) cores.resize(200);
@@ -363,14 +356,11 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
 #else
             std::string out;
             if (fs_run(dir, "coredumpctl list --no-pager --json=short -S @" + std::to_string(started_at) + " 2>/dev/null", &out, 10000) && !out.empty()) {
-                json::Doc doc;
-                if (doc.parse(out) && doc.root().is_array()) {
+                if (std::vector<CoreDump> cores; coredumps_read(out, &cores)) {
                     i64 pid = 0;
                     std::string exe;
-                    for (const json::Value c : doc.root()) {
-                        const std::string e(c["exe"].str());
-                        if (c["corefile"].str() == "present" && e.substr(e.find_last_of('/') + 1) == program) pid = c["pid"].integer(), exe = e;
-                    }
+                    for (const CoreDump& c : cores)
+                        if (c.exe.substr(c.exe.find_last_of('/') + 1) == program) pid = c.pid, exe = c.exe;
                     if (pid)
                         return [this, program, how, pid, exe] {
                             status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {

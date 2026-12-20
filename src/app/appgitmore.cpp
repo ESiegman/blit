@@ -26,50 +26,7 @@ namespace blit {
 
 namespace {
 
-// One entry of the reflog: the commit HEAD was at, and what moved it there
-// ("commit: Fix the parser", "rebase (finish): returning to refs/heads/main",
-// "checkout: moving from main to side").
-struct Reflog {
-    std::string full, hash, when, what;
-};
-
-// `git reflog --format=%H%x1f%h%x1f%gd%x1f%gs` (%gd with --date=relative: "HEAD@{3 minutes ago}").
-std::vector<Reflog> parse_reflog(std::string_view text) {
-    std::vector<Reflog> out;
-    while (!text.empty()) {
-        const size_t nl = text.find('\n');
-        std::string_view l = text.substr(0, nl);
-        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
-        Reflog e;
-        std::string* const fields[] = {&e.full, &e.hash, &e.when, &e.what};
-        for (std::string* f : fields) {
-            const size_t sep = l.find('\x1f');
-            *f = l.substr(0, sep);
-            l = sep == std::string_view::npos ? std::string_view{} : l.substr(sep + 1);
-        }
-        if (e.when.starts_with("HEAD@{") && e.when.ends_with('}')) e.when = e.when.substr(6, e.when.size() - 7);
-        if (!e.full.empty()) out.push_back(std::move(e));
-    }
-    return out;
-}
-
 const std::vector<std::string> kReflogArgs = {"reflog", "-n", "300", "--date=relative", "--format=%H%x1f%h%x1f%gd%x1f%gs", "--"};
-
-// Commits as `git log --format=%h %s` lists them, a few by name and the
-// rest counted ("abc1234 Fix it, def5678 Start and 3 more").
-std::string some_commits(std::string_view text, size_t* count) {
-    std::vector<std::string_view> lines;
-    while (!text.empty()) {
-        const size_t nl = text.find('\n');
-        if (nl) lines.push_back(text.substr(0, nl));
-        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
-    }
-    *count = lines.size();
-    std::string out;
-    for (size_t i = 0; i < lines.size() && i < 3; ++i) out += (i ? ", " : "") + std::string(lines[i]);
-    if (lines.size() > 3) out += " and " + std::to_string(lines.size() - 3) + " more";
-    return out;
-}
 
 // A file's path from the top of a repository ("": not in it). (Git names
 // the top by its real path: so is the file here.)
@@ -93,13 +50,13 @@ void GitMoreFeature::reflog() {
     if (!repo_.git_status_known()) return status_.notify("Not in a git repository");
     repo_.git_ask(kReflogArgs, "Reflog", [this](bool ok, std::string text) {
         if (!ok) return status_.notify("git reflog: " + text, 1);
-        const std::vector<Reflog> log = parse_reflog(text);
+        const std::vector<GitReflog> log = parse_reflog(text);
         if (log.empty()) return status_.notify("The reflog is empty");
         std::vector<std::string> rows;
-        for (const Reflog& e : log) rows.push_back(e.hash + "  " + e.what + "  \xC2\xB7 " + e.when);
+        for (const GitReflog& e : log) rows.push_back(e.hash + "  " + e.what + "  \xC2\xB7 " + e.when);
         status_.choose("Where HEAD has been", std::move(rows), [this, log](int i) {
             if (i < 0 || static_cast<size_t>(i) >= log.size()) return;
-            const Reflog& e = log[static_cast<size_t>(i)];
+            const GitReflog& e = log[static_cast<size_t>(i)];
             reflog_entry(e.full, e.hash + " (" + e.what + ", " + e.when + ")");
         });
     });
@@ -170,7 +127,7 @@ void GitMoreFeature::undo() {
     if (!repo_.git_status_known()) return status_.notify("Not in a git repository");
     repo_.git_ask(kReflogArgs, "Undo", [this](bool ok, std::string text) {
         if (!ok) return status_.notify("git reflog: " + text, 1);
-        const std::vector<Reflog> log = parse_reflog(text);
+        const std::vector<GitReflog> log = parse_reflog(text);
         if (log.empty()) return status_.notify("Nothing to undo: the reflog is empty");
         const std::string& what = log[0].what;
         const std::string_view verb = std::string_view(what).substr(0, what.find(':'));

@@ -1,0 +1,38 @@
+#pragma once
+// A log read (applog.cpp shows it): a log file's lines, each its time and
+// level as the line says them, and macOS's log stream and journalctl's
+// JSON entries.
+#include <string>
+#include <string_view>
+
+#include "common.hpp"
+#include "json.hpp"
+
+namespace blit {
+
+// Levels, from the most to the least serious; what each machine calls them.
+enum LogLevel : u8 { kLogFault, kLogError, kLogWarning, kLogNotice, kLogInfo, kLogDebug };
+
+// An entry of a log, as the Log tab lists it.
+struct LogEntry {
+    std::string time;  // "12:34:56.789"
+    u8 level = kLogInfo;
+    std::string process;
+    i64 pid = 0;
+    std::string where;  // (macOS: subsystem and category; Linux: the unit)
+    std::string message;
+    u64 line = 0;       // (a log file's: the line it is, from 1)
+};
+
+// A word of a log file's line that says its level: ERROR, WARN, [W],
+// UVM_ERROR, error: (a compiler's, a simulator's). Not found: none (-1).
+int log_line_level(std::string_view l);
+
+// A time at the start of a log file's line, taken off it: "12:34:56.789",
+// "2026-12-03T12:34:56Z", "[2026-12-03 12:34:56,123]". Empty: none.
+std::string log_line_time(std::string_view* l);
+
+// One entry of either machine's JSON, read (false: not one).
+bool log_entry_read(const json::Value& v, LogEntry* e);
+
+}  // namespace blit

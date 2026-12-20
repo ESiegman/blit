@@ -96,64 +96,69 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "build buildsdk cmakeproj vscode projenv simrun",
+    "build": "compiledb build buildsdk cmakeproj vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """serial serial_linux probes flash boards boarddebug rtt svd corereg packs livewatch
         embcheck scpi pump loopback""",
-    "fpga": """hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex netlist schematic blockdesign
-        formal fsm rtlfuzz timingpaths filelist report fpgapareto fpgaresults hls ila tclsession cdc
-        vivadomsgs simprof svconfig svcov svlog svreg svregress svuvm svxtrace lintwaive wavecapture
-        wavecompare wavedecode wavedrom waveflow wavetabs wavetile waveview wavevirtual apphdl
-        apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave appfpgagen appfpgamsg appfpgaresults
-        appfuzz apphls appila applintwaive appreport appschematic appsim appsv apptcl apptiming
-        appblocks""",
+    "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
+        netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
+        fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom waveflow wavetabs
+        wavetile waveview wavevirtual apphdl apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
+        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila applintwaive appreport
+        appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """remotefiles share instance forward secret appremote appremotemore appshare appinstance
-        appforward appcontainer appcontainers appdesktop.hpp appdesktopfeature appupdate""",
+    "remote": """forwardspec containers remotefiles share instance forward secret appremote
+        appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
+        appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare energy lfs fsimage
-        kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp appfirmware appflash
-        appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad applfs appmcuboot
-        appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi appsecboot appserial
-        appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture appprov""",
-    "debug": """debugger dap crash hungstacks heaptrace bitfields appdebug appdebugview appcrash
-        appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz appbitfields""",
+    "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
+        energy lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
+        appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
+        applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
+        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
+        appprov""",
+    "debug": """valgrind debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
+        appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
+        appbitfields""",
     "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo appprofile
-        apptrace appomniprobe appbenchres""",
-    "python": """pyasync pyimportgraph pyimports pyvalue cython variants apppyasync apppyconsole
-        apppyimports apppython apppytools appcython appvariant""",
+    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
+        appprofile apptrace appomniprobe appbenchres""",
+    "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
+        apppyconsole apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",
-    "matlab": """matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui appmex appmltbx
-        appslx appplots""",
+    "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
+        appmex appmltbx appslx appplots""",
     "tests": "tests testpick mutation apptest appmutation",
     "git": """git gitpanel syntaxdiff hexdiff workset todos secretscan vulnscan archmodel callorder
-        appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets appvulns
-        apparch appcallorder""",
-    "forge": "ghactions appghactions appci appgitlab apppr appissues",
-    "docs": "doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex apppdf",
+        appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
+        appvulns apparch appcallorder""",
+    "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
+    "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
+        apppdf""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF) and the features that open them.
-    "views": "tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable appcompare",
+    "views": """foldercmp tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
+        appcompare""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": """builds appcmake appcxxtools appcxxmodules appclang appcpp appsize""",
+    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize",
     "scripts": "scripthooks appplugin appplugins",
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig.
-    "editor": """appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox appleader dired appdired
-        appdiag applog appscratch apparchive appeditorconfig""",
+    "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
+        appleader dired appdired appdiag applog appscratch apparchive appeditorconfig""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic

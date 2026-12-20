@@ -16,6 +16,7 @@
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "frame.hpp"
+#include "forgeread.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -24,19 +25,6 @@
 #include "textbox.hpp"
 
 namespace blit {
-
-struct PrInfo {
-    i64 number = 0;
-    std::string title, author, branch, base, decision;
-    bool draft = false;
-};
-
-struct PrComment {
-    i64 id = 0, reply_to = 0;
-    std::string path, author, body;
-    i64 line = 0;  // in the pull request's version of the file (0: the line has changed since: not placed)
-    bool taken_out = false;  // on a line the pull request takes out (its side is LEFT, its line the base's): listed, not placed
-};
 
 struct PrUi {
     std::vector<PrInfo> open;
@@ -118,20 +106,7 @@ void PrFeature::list() {
            [this](int code, const std::string& out, const std::string& err) {
                if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                PrUi& u = *pr_;
-               u.open.clear();
-               json::Doc doc;
-               if (doc.parse(out))
-                   for (const json::Value p : doc.root()) {
-                       PrInfo i;
-                       i.number = p["number"].integer();
-                       i.title = std::string(p["title"].str());
-                       i.author = std::string(p["author"]["login"].str());
-                       i.branch = std::string(p["headRefName"].str());
-                       i.base = std::string(p["baseRefName"].str());
-                       i.draft = p["isDraft"].boolean();
-                       i.decision = std::string(p["reviewDecision"].str());
-                       u.open.push_back(std::move(i));
-                   }
+               u.open = pr_list_read(out);
                if (u.open.empty()) return status_.notify("No open pull requests");
                std::vector<std::string> rows;
                for (const PrInfo& i : u.open) {
@@ -222,20 +197,7 @@ void PrFeature::comments(i64 n, bool show) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         PrUi& u = *pr_;
         u.number = n;
-        u.comments.clear();
-        json::Doc doc;
-        if (doc.parse(out))
-            for (const json::Value c : doc.root()) {
-                PrComment m;
-                m.id = c["id"].integer();
-                m.reply_to = c["in_reply_to_id"].integer();
-                m.path = std::string(c["path"].str());
-                m.author = std::string(c["user"]["login"].str());
-                m.body = std::string(c["body"].str());
-                m.line = c["line"].integer();
-                m.taken_out = c["side"].str() == "LEFT";
-                u.comments.push_back(std::move(m));
-            }
+        u.comments = pr_comments_read(out);
         for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
         status_.redraw();
         if (!show) return;
@@ -426,20 +388,7 @@ void PrFeature::tab(i64 n) {
             // (its lines' comments kept, as pr_comments keeps them: threads, and the notes after the lines)
             PrUi& u = *pr_;
             u.number = n;
-            u.comments.clear();
-            json::Doc cdoc;
-            if (code2 == 0 && cdoc.parse(out2))
-                for (const json::Value c : cdoc.root()) {
-                    PrComment m;
-                    m.id = c["id"].integer();
-                    m.reply_to = c["in_reply_to_id"].integer();
-                    m.path = std::string(c["path"].str());
-                    m.author = std::string(c["user"]["login"].str());
-                    m.body = std::string(c["body"].str());
-                    m.line = c["line"].integer();
-                    m.taken_out = c["side"].str() == "LEFT";
-                    u.comments.push_back(std::move(m));
-                }
+            u.comments = code2 == 0 ? pr_comments_read(out2) : std::vector<PrComment>{};
             for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
             tab_fill(n, *view);
         });

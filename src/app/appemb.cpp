@@ -36,6 +36,7 @@
 #include "embcheck.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
+#include "ioc.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
@@ -789,21 +790,9 @@ std::string ioc_in(const std::string& root, const Doc* front) {
 }
 
 std::map<std::string, std::string, std::less<>> ioc_rcc(const std::string& path) {
-    std::map<std::string, std::string, std::less<>> out;
     std::string text;
-    if (path.empty() || !fs_read(path, &text, 16u << 20)) return out;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        std::string_view l(text.data() + at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        if (l.starts_with("RCC.")) {
-            const size_t eq = l.find('=');
-            if (eq != std::string_view::npos) out[std::string(l.substr(4, eq - 4))] = std::string(l.substr(eq + 1));
-        }
-        at = nl + 1;
-    }
-    return out;
+    if (path.empty() || !fs_read(path, &text, 16u << 20)) return {};
+    return ioc_rcc_read(text);
 }
 
 }  // namespace

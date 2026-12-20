@@ -8,6 +8,7 @@
 #include "doc.hpp"
 #include "builds.hpp"
 #include "git.hpp"
+#include "pydeps.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -23,6 +24,7 @@
 #include "json.hpp"
 #include "build.hpp"
 #include "remote.hpp"
+#include "valgrind.hpp"
 
 namespace blit {
 
@@ -59,62 +61,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-// A distribution's name as the lock files and pip compare them (PEP 503).
-std::string normal_name(std::string s) {
-    s = lower(std::move(s));
-    for (char& c : s)
-        if (c == '_' || c == '.') c = '-';
-    return s;
-}
-
-// The versions a lock file pins, by name: uv.lock's and poetry.lock's
-// [[package]] tables (name = "x", version = "1.2"), a requirements file's
-// `name==1.2` lines.
-std::map<std::string, std::string> lock_pins(std::string_view text, bool toml) {
-    std::map<std::string, std::string> out;
-    std::string name;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        std::string_view l = text.substr(at, nl - at);
-        at = nl + 1;
-        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
-        if (toml) {
-            auto value = [&](std::string_view key) -> std::string {
-                if (!l.starts_with(key)) return {};
-                const size_t q = l.find('"'), e = q == std::string_view::npos ? q : l.find('"', q + 1);
-                return e == std::string_view::npos ? std::string() : std::string(l.substr(q + 1, e - q - 1));
-            };
-            if (l == "[[package]]") name.clear();
-            else if (std::string n = value("name = "); !n.empty()) name = normal_name(n);
-            else if (std::string v = value("version = "); !v.empty() && !name.empty()) out[name] = v, name.clear();
-            continue;
-        }
-        if (const size_t hash = l.find('#'); hash != std::string_view::npos) l = l.substr(0, hash);
-        const size_t eq = l.find("==");
-        if (eq == std::string_view::npos || l.starts_with('-')) continue;
-        std::string n(l.substr(0, eq)), v(l.substr(eq + 2));
-        if (const size_t br = n.find('['); br != std::string::npos) n.resize(br);
-        while (!n.empty() && n.back() == ' ') n.pop_back();
-        if (const size_t sc = v.find_first_of(" ;\\"); sc != std::string::npos) v.resize(sc);
-        if (!n.empty() && !v.empty()) out[normal_name(n)] = v;
-    }
-    return out;
-}
-
-// What a module is installed as, where its name is not its distribution's.
-std::string distribution_of(std::string module) {
-    module = module.substr(0, module.find('.'));
-    static const std::map<std::string, std::string> known = {
-        {"cv2", "opencv-python"}, {"PIL", "pillow"}, {"sklearn", "scikit-learn"}, {"skimage", "scikit-image"}, {"yaml", "pyyaml"},
-        {"bs4", "beautifulsoup4"}, {"dateutil", "python-dateutil"}, {"dotenv", "python-dotenv"}, {"jwt", "pyjwt"}, {"serial", "pyserial"},
-        {"usb", "pyusb"}, {"Crypto", "pycryptodome"}, {"OpenGL", "pyopengl"}, {"attr", "attrs"}, {"google.protobuf", "protobuf"}, {"zmq", "pyzmq"},
-        {"magic", "python-magic"}, {"docx", "python-docx"}, {"pptx", "python-pptx"}, {"fitz", "pymupdf"}, {"wx", "wxpython"}, {"gi", "pygobject"}};
-    if (const auto it = known.find(module); it != known.end()) return it->second;
-    std::string d = module;
-    std::ranges::replace(d, '_', '-');
-    return d;
-}
-
 // The folder whose Python a Python command is about: the file in front's
 // subproject, else the working folder.
 std::string python_dir(const std::string* root, const std::string& workdir, const std::string& front) {
@@ -122,75 +68,6 @@ std::string python_dir(const std::string* root, const std::string& workdir, cons
     if (front.ends_with(".py") || front.ends_with(".pyi") || front.ends_with(".ipynb") || front.ends_with("pyproject.toml"))
         if (const std::string near = parent_of(is_remote(front) ? front : full_path(front)); near.starts_with(dir + "/")) dir = near;
     return dir;
-}
-
-// Valgrind's XML (--xml=yes): each error's kind, what it says, and its
-// stack, as problems: at the stack's first frame in a file of the
-// project's (else its first with a file), the rest of the stack its notes.
-std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::string& root) {
-    std::vector<BuildProblem> out;
-    auto between = [](std::string_view s, std::string_view open, std::string_view close, size_t from = 0) -> std::string_view {
-        const size_t a = s.find(open, from);
-        if (a == std::string_view::npos) return {};
-        const size_t b = s.find(close, a + open.size());
-        return b == std::string_view::npos ? std::string_view{} : s.substr(a + open.size(), b - a - open.size());
-    };
-    auto unxml = [](std::string_view s) {
-        std::string o;
-        for (size_t i = 0; i < s.size(); ++i) {
-            if (s[i] != '&') {
-                o += s[i];
-                continue;
-            }
-            static constexpr std::pair<std::string_view, char> kEnt[] = {{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}};
-            bool done = false;
-            for (const auto& [e, c] : kEnt)
-                if (s.substr(i, e.size()) == e) o += c, i += e.size() - 1, done = true;
-            if (!done) o += '&';
-        }
-        return o;
-    };
-    for (size_t at = 0; (at = xml.find("<error>", at)) != std::string_view::npos;) {
-        const size_t end = xml.find("</error>", at);
-        if (end == std::string_view::npos) break;
-        const std::string_view e = xml.substr(at, end - at);
-        at = end;
-        std::string what = unxml(between(e, "<what>", "</what>"));
-        if (what.empty()) what = unxml(between(between(e, "<xwhat>", "</xwhat>"), "<text>", "</text>"));
-        struct Frame {
-            std::string path, fn;
-            u32 line = 0;
-        };
-        std::vector<Frame> frames;
-        const std::string_view stack = between(e, "<stack>", "</stack>");
-        for (size_t f = 0; (f = stack.find("<frame>", f)) != std::string_view::npos;) {
-            const size_t fe = stack.find("</frame>", f);
-            const std::string_view fr = stack.substr(f, fe == std::string_view::npos ? std::string_view::npos : fe - f);
-            f = fe == std::string_view::npos ? stack.size() : fe;
-            Frame x;
-            x.fn = unxml(between(fr, "<fn>", "</fn>"));
-            const std::string dir = unxml(between(fr, "<dir>", "</dir>")), file = unxml(between(fr, "<file>", "</file>"));
-            if (!file.empty()) x.path = dir.empty() || file.starts_with('/') ? file : dir + "/" + file;
-            x.line = static_cast<u32>(std::atoi(std::string(between(fr, "<line>", "</line>")).c_str()));
-            frames.push_back(std::move(x));
-        }
-        size_t at_frame = frames.size();
-        for (size_t i = 0; i < frames.size() && at_frame == frames.size(); ++i)
-            if (!frames[i].path.empty() && !root.empty() && frames[i].path.starts_with(root + "/")) at_frame = i;
-        for (size_t i = 0; i < frames.size() && at_frame == frames.size(); ++i)
-            if (!frames[i].path.empty()) at_frame = i;
-        if (at_frame == frames.size()) continue;  // (no frame with a file: nowhere to put it)
-        BuildProblem b;
-        b.path = frames[at_frame].path;
-        b.line = std::max(1u, frames[at_frame].line);
-        b.severity = 1;
-        b.message = what + (frames[at_frame].fn.empty() ? std::string() : " (in " + frames[at_frame].fn + ")");
-        b.code = unxml(between(e, "<kind>", "</kind>"));
-        for (const Frame& f : frames)
-            if (!f.path.empty()) b.notes.push_back({f.path, std::max(1u, f.line), 0, (f.fn.empty() ? std::string("?") : f.fn)});
-        out.push_back(std::move(b));
-    }
-    return out;
 }
 
 }  // namespace

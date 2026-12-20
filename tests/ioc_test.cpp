@@ -114,6 +114,10 @@ int main(int argc, char** argv) {
     }
     check("dual", sides, "0:0.6 0:9.6 2:9.6 2:0.6 ");
     check("not an ioc", ioc.read("hello=1\n", &why) ? "ok" : why, "not an STM32CubeMX project (no Mcu.Name)");
+    // Its clocks: the RCC lines, by key.
+    std::string rcc;
+    for (const auto& [k, v] : ioc_rcc_read("Mcu.Name=X\r\nRCC.SYSCLKFreq_VALUE=72000000\r\nRCC.HSE_VALUE=8000000\nRCC.Broken\nPA5.Signal=GPIO\n")) rcc += k + "=" + v + " ";
+    check("clocks", rcc, "HSE_VALUE=8000000 SYSCLKFreq_VALUE=72000000 ");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("ioc: all passed\n");

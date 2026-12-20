@@ -21,6 +21,7 @@
 #include "buildread.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "forgeread.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -98,38 +99,6 @@ std::string artefact_dir(i64 run, const std::string& name) {
 
 }  // namespace
 
-// A log's line as the runner wrote it, with its paths as the repository's
-// here: the checkout's folder on a runner (/home/runner/work/R/R/,
-// /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/) is `root`.
-std::string ci_path_map(std::string_view line, const std::string& root) {
-    std::string out;
-    size_t at = 0;
-    while (at < line.size()) {
-        size_t best = std::string::npos, len = 0;
-        for (const std::string_view head : {std::string_view("/home/runner/work/"), std::string_view("/Users/runner/work/"), std::string_view("D:\\a\\"), std::string_view("D:/a/")}) {
-            const size_t p = line.find(head, at);
-            if (p == std::string::npos || p >= best) continue;
-            // (its repository's name, twice: R/R/)
-            const char sep = head.back();
-            const size_t a = p + head.size(), b = line.find(sep, a);
-            if (b == std::string::npos || b == a) continue;
-            const std::string_view repo = line.substr(a, b - a);
-            const std::string twice = std::string(repo) + sep;
-            if (line.substr(b + 1, twice.size()) != twice) continue;
-            best = p, len = head.size() + 2 * twice.size();
-        }
-        if (best == std::string::npos) {
-            out += line.substr(at);
-            break;
-        }
-        out += line.substr(at, best - at);
-        out += root + "/";
-        at = best + len;
-    }
-    // (Windows's separators on what was mapped stay as the tools wrote them)
-    return out;
-}
-
 // "CI: Show the runs": the latest, the newest first.
 void CiFeature::runs() {
     if (forge_.gitlab_origin()) return forge_.gitlab_pipelines();  // (GitLab's: through glab, appgitlab.cpp)
@@ -138,17 +107,14 @@ void CiFeature::runs() {
     forge_.pr_run({"run", "list", "--limit", "30", "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"},
            [this](int code, const std::string& out, const std::string& err) {
                if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-               json::Doc doc;
                std::vector<std::string> rows;
                std::vector<std::pair<i64, std::string>> runs;
-               if (doc.parse(out))
-                   for (const json::Value r : doc.root()) {
-                       const std::string title = std::string(r["workflowName"].str()) + " #" + std::to_string(r["number"].integer());
-                       runs.push_back({r["databaseId"].integer(), title});
-                       std::string when = ago(r["createdAt"].str());
-                       rows.push_back(mark(r["status"].str(), r["conclusion"].str()) + " " + title + "  " + std::string(r["displayTitle"].str()) + "  \xC2\xB7 " +
-                                      std::string(r["headBranch"].str()) + ", " + std::string(r["event"].str()) + (when.empty() ? "" : ", " + when));
-                   }
+               for (const CiRun& r : ci_runs_read(out)) {
+                   const std::string title = r.workflow + " #" + std::to_string(r.number);
+                   runs.push_back({r.id, title});
+                   const std::string when = ago(r.created);
+                   rows.push_back(mark(r.status, r.conclusion) + " " + title + "  " + r.title + "  \xC2\xB7 " + r.branch + ", " + r.event + (when.empty() ? "" : ", " + when));
+               }
                if (runs.empty()) return status_.notify("No CI runs");
                status_.choose("CI runs", std::move(rows), [this, runs](int k) {
                    if (k >= 0 && static_cast<size_t>(k) < runs.size()) show_run(runs[static_cast<size_t>(k)].first, runs[static_cast<size_t>(k)].second);
@@ -162,9 +128,8 @@ void CiFeature::show_run(i64 run, const std::string& title) {
     forge_.pr_run({"run", "view", std::to_string(run), "--json", "jobs,displayTitle,status,conclusion,headBranch,headSha,event"},
            [this, run, title](int code, const std::string& out, const std::string& err) {
                if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-               json::Doc doc;
-               if (!doc.parse(out)) return status_.notify("gh's answer could not be read", 1);
-               const json::Value v = doc.root();
+               CiRunView v;
+               if (!ci_run_read(out, &v)) return status_.notify("gh's answer could not be read", 1);
                auto tab = std::make_shared<CiTab>();
                tab->run = run, tab->title = title;
                std::string text;
@@ -176,24 +141,22 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                    text += line + "\n";
                    tab->rows.push_back(std::move(row));
                };
-               put(mark(v["status"].str(), v["conclusion"].str()) + " " + title + "  " + std::string(v["displayTitle"].str()), 3, {});
-               put(std::string(v["headBranch"].str()) + ", " + std::string(v["event"].str()) + ", " + std::string(v["headSha"].str()).substr(0, 10), 4, {});
+               put(mark(v.status, v.conclusion) + " " + title + "  " + v.title, 3, {});
+               put(v.branch + ", " + v.event + ", " + v.sha.substr(0, 10), 4, {});
                put("", 0, {});
-               for (const json::Value j : v["jobs"]) {
-                   const i64 job = j["databaseId"].integer();
-                   const bool failed = j["conclusion"].str() == "failure";
-                   const std::string name(j["name"].str());
-                   put(mark(j["status"].str(), j["conclusion"].str()) + " " + name, failed ? 3 : 0, job_row(job, failed, name));
-                   for (const json::Value s : j["steps"]) {
-                       const bool sf = s["conclusion"].str() == "failure";
-                       put("    " + mark(s["status"].str(), s["conclusion"].str()) + " " + std::string(s["name"].str()), sf ? 3 : 4, job_row(job, sf, name));
+               for (const CiJob& j : v.jobs) {
+                   const bool failed = j.conclusion == "failure";
+                   put(mark(j.status, j.conclusion) + " " + j.name, failed ? 3 : 0, job_row(j.id, failed, j.name));
+                   for (const CiStep& s : j.steps) {
+                       const bool sf = s.conclusion == "failure";
+                       put("    " + mark(s.status, s.conclusion) + " " + s.name, sf ? 3 : 4, job_row(j.id, sf, j.name));
                    }
                }
                // Then its artefacts, under its jobs (none, if gh cannot say).
                forge_.pr_run({"api", "repos/{owner}/{repo}/actions/runs/" + std::to_string(run) + "/artifacts"},
                       [this, run, title, tab, text = std::move(text), off = std::move(off), style = std::move(style)](int code2, const std::string& out2, const std::string&) mutable {
-                          json::Doc arts;
-                          if (code2 == 0 && arts.parse(out2) && arts.root()["artifacts"].size() > 0) {
+                          const std::vector<CiArtefact> arts = code2 == 0 ? ci_artefacts_read(out2) : std::vector<CiArtefact>{};
+                          if (!arts.empty()) {
                               auto put2 = [&](const std::string& line, u8 st, CiTab::Row row) {
                                   off.push_back(static_cast<u32>(text.size()));
                                   style.push_back(st);
@@ -202,11 +165,11 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                               };
                               put2("", 0, {});
                               put2("Artefacts", 3, {});
-                              for (const json::Value a : arts.root()["artifacts"]) {
+                              for (const CiArtefact& a : arts) {
                                   CiTab::Row row;
-                                  row.artefact = std::string(a["name"].str());
-                                  row.size = static_cast<u64>(a["size_in_bytes"].integer());
-                                  row.expired = a["expired"].boolean();
+                                  row.artefact = a.name;
+                                  row.size = a.size;
+                                  row.expired = a.expired;
                                   put2("    \xF0\x9F\x93\xA6 " + row.artefact + "  " + bytes_said(row.size) + (row.expired ? "  (expired)" : ""), row.expired ? 4 : 0, row);
                               }
                           }

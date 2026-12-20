@@ -8104,6 +8104,14 @@ void git_test(int seeds) {
         check(full.size() == 1 && full[0].full == "abc1234ffff" && full[0].parents == std::vector<std::string>{"p1", "p2"} && full[0].refs == "HEAD -> main, tag: v1" &&
                   full[0].time == 1700000000,
               "history: parents, what points at it, and when");
+        // The reflog, a log's commits in a line, and what a decoration names.
+        const std::vector<GitReflog> reflog = parse_reflog("abc1234ffff\x1f" "abc1234\x1f" "HEAD@{3 minutes ago}\x1f" "commit: Fix it\n\n");
+        check(reflog.size() == 1 && reflog[0].hash == "abc1234" && reflog[0].when == "3 minutes ago" && reflog[0].what == "commit: Fix it", "parse_reflog");
+        size_t counted = 0;
+        check(some_commits("a1 One\nb2 Two\nc3 Three\nd4 Four\ne5 Five\n", &counted) == "a1 One, b2 Two, c3 Three and 2 more" && counted == 5, "some_commits");
+        const std::vector<GitRef> refs = refs_of("HEAD -> main, origin/main, origin/HEAD, tag: v1, feature/x");
+        check(refs.size() == 4 && refs[0].name == "main" && refs[0].head && refs[1].remote && refs[2].tag && refs[2].name == "v1" && refs[3].remote,
+              "refs_of: HEAD's branch, the server's (its HEAD left out), a tag");
         // The lanes of a graph, as text.
         auto lanes = [](std::vector<std::pair<std::string, std::vector<std::string>>> commits) {
             std::vector<GitCommit> made;

@@ -2970,4 +2970,54 @@ std::string Git::busy() const {
     return w_->acts.busy;
 }
 
+std::vector<GitReflog> parse_reflog(std::string_view text) {
+    std::vector<GitReflog> out;
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        std::string_view l = text.substr(0, nl);
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+        GitReflog e;
+        std::string* const fields[] = {&e.full, &e.hash, &e.when, &e.what};
+        for (std::string* f : fields) {
+            const size_t sep = l.find('\x1f');
+            *f = l.substr(0, sep);
+            l = sep == std::string_view::npos ? std::string_view{} : l.substr(sep + 1);
+        }
+        if (e.when.starts_with("HEAD@{") && e.when.ends_with('}')) e.when = e.when.substr(6, e.when.size() - 7);
+        if (!e.full.empty()) out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::string some_commits(std::string_view text, size_t* count) {
+    std::vector<std::string_view> lines;
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        if (nl) lines.push_back(text.substr(0, nl));
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+    }
+    *count = lines.size();
+    std::string out;
+    for (size_t i = 0; i < lines.size() && i < 3; ++i) out += (i ? ", " : "") + std::string(lines[i]);
+    if (lines.size() > 3) out += " and " + std::to_string(lines.size() - 3) + " more";
+    return out;
+}
+
+std::vector<GitRef> refs_of(std::string_view s) {
+    std::vector<GitRef> out;
+    while (!s.empty()) {
+        const size_t comma = s.find(", ");
+        std::string_view r = s.substr(0, comma);
+        s = comma == std::string_view::npos ? std::string_view{} : s.substr(comma + 2);
+        GitRef ref;
+        if (r.starts_with("HEAD -> ")) r.remove_prefix(8), ref.head = true;
+        else if (r.starts_with("tag: ")) r.remove_prefix(5), ref.tag = true;
+        else if (r.ends_with("/HEAD")) continue;
+        else ref.remote = r.find('/') != std::string_view::npos && r != "HEAD";  // (a branch may have a / in its name: then it shows as the server's, quietly)
+        ref.name = r;
+        out.push_back(std::move(ref));
+    }
+    return out;
+}
+
 }  // namespace blit

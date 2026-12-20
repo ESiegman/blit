@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "forwardspec.hpp"
 #include "loopback.hpp"
 
 namespace blit {
@@ -108,30 +109,6 @@ private:
     std::vector<std::string> errors_;  // (mu_)
     std::jthread thread_;              // (last: stopped and joined first)
 };
-
-// A port listening on a machine (listening_ports: `ss -ltnpH`'s lines, or
-// `lsof -nP -iTCP -sTCP:LISTEN`'s): its number, where it listens
-// ("loopback", "all", or the address), and the program, where it is said.
-struct ListeningPort {
-    u16 port = 0;
-    std::string where, program;
-};
-std::vector<ListeningPort> listening_ports(std::string_view text);
-
-// A server's address printed in a terminal (a web app's, a notebook's): the
-// port, and the address to open where one was printed whole ("" where only
-// the port was said). Read from a line of output, its escapes taken out:
-// http(s)://localhost:PORT, 127.0.0.1, 0.0.0.0, [::1] (Jupyter's with its
-// ?token=), a bare 0.0.0.0:PORT or 127.0.0.1:PORT or localhost:PORT, and
-// "listening on port N" (or "serving", "running", in any case). Each port once.
-struct PrintedPort {
-    u16 port = 0;
-    std::string url;
-};
-std::vector<PrintedPort> ports_printed(std::string_view line);
-// The URL with its host and port made those a forward listens on here
-// (http://0.0.0.0:8888/lab?token=x, 8889: http://localhost:8889/lab?token=x).
-std::string url_reached(const std::string& url, u16 port);
 
 // The loopback module's way of connecting (loopback.hpp) to a port on
 // `host`, the end as that machine names it ("127.0.0.1:19021"): blit's

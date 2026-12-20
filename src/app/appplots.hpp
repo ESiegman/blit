@@ -14,6 +14,7 @@
 #include "layoutaccess.hpp"
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
+#include "plotfiles.hpp"
 #include "status.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
@@ -21,14 +22,6 @@
 namespace blit {
 
 struct Doc;
-
-// What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
-// the Plots tab's data tips and brushing.
-struct PlotSeries {
-    int axes = 0;
-    std::string name;
-    std::vector<double> x, y;
-};
 
 class PlotsFeature {
 public:

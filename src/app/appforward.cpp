@@ -76,75 +76,10 @@ void wake() {
 
 constexpr int kPortsEveryS = 5;  // (the project's machine's listening ports looked at that often)
 
-bool all_digits(std::string_view s) { return !s.empty() && s.size() <= 5 && s.find_first_not_of("0123456789") == std::string_view::npos; }
-
 std::string trimmed(std::string t) {
     while (!t.empty() && t.back() == ' ') t.pop_back();
     while (!t.empty() && t.front() == ' ') t.erase(0, 1);
     return t;
-}
-
-int port_number(std::string_view s) { return all_digits(s) ? std::atoi(std::string(s).c_str()) : 0; }
-
-// What was typed for -L (a port there reached here): the target there, and
-// the port here (0: none named).
-bool parse_typed(std::string t, std::string* target, u16* local) {
-    t = trimmed(std::move(t));
-    *local = 0;
-    if (all_digits(t)) {
-        *target = "localhost:" + t;
-        return std::atoi(t.c_str()) > 0 && std::atoi(t.c_str()) < 65536;
-    }
-    // A port here first: "9000:host:8000" (but "host:8000" and "[::1]:8000" are a target alone).
-    if (const size_t colon = t.find(':'); colon != std::string::npos && all_digits(std::string_view(t).substr(0, colon)) &&
-                                         t.find(':', colon + 1) != std::string::npos) {
-        const int l = std::atoi(t.substr(0, colon).c_str());
-        if (l <= 0 || l > 65535) return false;
-        *local = static_cast<u16>(l);
-        t.erase(0, colon + 1);
-    }
-    const size_t last = t.rfind(':');
-    if (last == std::string::npos || last == 0 || !all_digits(std::string_view(t).substr(last + 1))) return false;
-    const int port = std::atoi(t.c_str() + last + 1);
-    if (port <= 0 || port > 65535) return false;
-    *target = t;
-    return true;
-}
-
-// And for -R (a port there reaching one here): "9000" (localhost:9000
-// here), "9000:3000" (localhost:3000 here), "9000:host:3000".
-bool parse_reverse(std::string t, u16* there, std::string* target) {
-    t = trimmed(std::move(t));
-    const size_t colon = t.find(':');
-    const std::string_view first = std::string_view(t).substr(0, colon);
-    const int p = port_number(first);
-    if (!all_digits(first) || p > 65535) return false;  // (0: one that machine gives)
-    *there = static_cast<u16>(p);
-    if (colon == std::string::npos) return p > 0 && (*target = "localhost:" + t, true);
-    const std::string rest = t.substr(colon + 1);
-    if (const int q = port_number(rest); q > 0 && q < 65536) return *target = "localhost:" + rest, true;
-    const size_t last = rest.rfind(':');
-    const int q = last == std::string::npos || last == 0 ? 0 : port_number(std::string_view(rest).substr(last + 1));
-    if (q <= 0 || q > 65535) return false;
-    *target = rest;
-    return true;
-}
-
-// "-R ..." or "-L ..." (or "R ...", "L ..."): which, and the rest.
-bool reverse_of(std::string* t) {
-    std::string s = trimmed(*t);
-    for (const char* pre : {"-R ", "R ", "-r ", "r "})
-        if (s.starts_with(pre)) return *t = s.substr(std::strlen(pre)), true;
-    for (const char* pre : {"-L ", "L ", "-l ", "l "})
-        if (s.starts_with(pre)) return *t = s.substr(std::strlen(pre)), false;
-    *t = s;
-    return false;
-}
-
-bool parses(std::string t) {
-    std::string target;
-    u16 n;
-    return reverse_of(&t) ? parse_reverse(t, &n, &target) : parse_typed(t, &target, &n);
 }
 
 std::string lower(std::string s) {
@@ -153,59 +88,6 @@ std::string lower(std::string s) {
 }
 
 }  // namespace
-
-// The ports listening on a machine, as `ss -ltnpH` (Linux) or `lsof -nP
-// -iTCP -sTCP:LISTEN` (macOS) print them: each port once (v4 and v6 the
-// same), lowest first, with the program listening where the tool says.
-std::vector<ListeningPort> listening_ports(std::string_view text) {
-    std::vector<ListeningPort> out;
-    auto add = [&](const std::string& addr, const std::string& program) {
-        const size_t colon = addr.rfind(':');
-        if (colon == std::string::npos) return;
-        const int port = port_number(std::string_view(addr).substr(colon + 1));
-        if (port <= 0 || port > 65535) return;
-        std::string a = addr.substr(0, colon);
-        if (a.size() > 1 && a.front() == '[') a = a.substr(1, a.size() - 2);
-        if (a == "*" || a == "0.0.0.0" || a == "::") a = "all";
-        else if (a == "127.0.0.1" || a == "::1" || a == "localhost") a = "loopback";
-        for (ListeningPort& p : out)
-            if (p.port == port) {
-                if (p.program.empty()) p.program = program;
-                if (p.where != a && a == "all") p.where = a;
-                return;
-            }
-        out.push_back({static_cast<u16>(port), a, program});
-    };
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        const std::string line(text.substr(at, nl - at));
-        at = nl + 1;
-        std::vector<std::string> w;
-        for (size_t i = 0; i < line.size();) {
-            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
-            const size_t j = line.find_first_of(" \t", i);
-            if (i < line.size()) w.push_back(line.substr(i, j == std::string::npos ? std::string::npos : j - i));
-            i = j == std::string::npos ? line.size() : j;
-        }
-        if (w.size() >= 4 && w[0] == "LISTEN") {  // ss: LISTEN 0 4096 127.0.0.1:8888 0.0.0.0:* users:(("jupyter-lab",pid=12,fd=5))
-            std::string program;
-            if (w.size() >= 6) {
-                const size_t q = w[5].find("((\"");
-                if (q != std::string::npos) program = w[5].substr(q + 3, w[5].find('"', q + 3) - q - 3);
-            }
-            add(w[3], program);
-        } else if (w.size() >= 10 && w.back() == "(LISTEN)" && w[0] != "COMMAND") {  // lsof: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME (LISTEN)
-            std::string program = w[0];
-            for (size_t k = 0; k + 2 < program.size(); ++k)  // (lsof's \x20 for a space)
-                if (program.compare(k, 4, "\\x20") == 0) program.replace(k, 4, " ");
-            add(w[w.size() - 2], program);
-        }
-    }
-    std::ranges::sort(out, {}, &ListeningPort::port);
-    return out;
-}
 
 void ForwardFeature::forward_pick() {
     const std::string root = workspace_.build_root();
@@ -258,7 +140,7 @@ void ForwardFeature::forward_rows() {
     const std::string typed = trimmed(u.typed), low = lower(typed);
     std::vector<std::string> items;
     u.rows.clear();
-    if (!typed.empty() && parses(typed) && !u.host.empty()) {
+    if (!typed.empty() && forward_spec_parses(typed) && !u.host.empty()) {
         items.push_back(typed);
         u.rows.push_back({u.host, typed});
     }
@@ -281,12 +163,12 @@ void ForwardFeature::forward_rows() {
 
 void ForwardFeature::forward_open(const std::string& host, const std::string& typed_in) {
     std::string typed = typed_in;
-    const bool reverse = reverse_of(&typed);
+    const bool reverse = forward_spec_reverse(&typed);
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     if (reverse) {
         u16 there = 0;
         std::string target;
-        if (!parse_reverse(typed, &there, &target)) return status_.notify("Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)", 1);
+        if (!forward_spec_remote(typed, &there, &target)) return status_.notify("Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)", 1);
         for (const std::shared_ptr<Reverse>& r : forwardui_->back)
             if (r->host() == host && r->there() == there && there && r->target() == target) return status_.notify("localhost:" + std::to_string(there) + " on " + host + " reaches " + r->target() + " here already");
         std::shared_ptr<Reverse> r = Reverse::open(host, there, target);
@@ -296,7 +178,7 @@ void ForwardFeature::forward_open(const std::string& host, const std::string& ty
     }
     std::string target;
     u16 local = 0;
-    if (!parse_typed(typed, &target, &local)) return status_.notify("Not a port: " + typed_in + " (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)", 1);
+    if (!forward_spec_local(typed, &target, &local)) return status_.notify("Not a port: " + typed_in + " (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)", 1);
     for (const std::shared_ptr<Forward>& f : forwardui_->open)
         if (f->host() == host && f->target() == target && (!local || f->port() == local))
             return status_.notify(f->address() + " here reaches " + target + " on " + host + " already");

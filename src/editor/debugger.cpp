@@ -14,6 +14,7 @@
 // (appdebug.cpp); what the debugger asks of the rest of blit is
 // Debugger::Host (debugger.hpp).
 #include "debugger.hpp"
+#include "debugtext.hpp"
 #include "strutil.hpp"
 #include "pyvalue.hpp"
 #include "pathmap.hpp"
@@ -227,176 +228,7 @@ std::string debugger_missing(std::string_view errors, const std::string& remote)
 // (which counts a breakpoint's hits from 0, where the others count from 1).
 constexpr std::string_view kGdbSays = "blit-debugger: gdb";
 
-// What a board's gdb server said last as an error, among what it and gdb
-// wrote as errors (OpenOCD's "Error: ..." lines, probe-rs's), as more of
-// why an attach failed: " (WORDS)", or "" when it said none.
-std::string server_said(std::string_view errors) {
-    std::string last;
-    for (size_t at = 0; at < errors.size();) {
-        const size_t nl = std::min(errors.find('\n', at), errors.size());
-        std::string_view line = errors.substr(at, nl - at);
-        at = nl + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
-        if (line.starts_with("Error") || line.starts_with("error") || line.starts_with("ERROR") || line.find(" ERROR ") != std::string_view::npos) last = line;
-    }
-    return last.empty() ? std::string() : " (" + last + ")";
-}
-
-// Why an expression could not be evaluated, in a line: a debugger's
-// "error:" line, without where in the expression it was ("<user
-// expression 1>:1:1: use of undeclared identifier 'x'" is the last part).
-// A C++ name as shown (its own kept for the debugger): libc++'s and
-// libstdc++'s inline namespaces, ABI tags and default allocators left out,
-// "std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"
-// as "std::vector<geo::Point>::operator[]".
-std::string display_name(std::string_view name) {
-    std::string s(name);
-    for (const std::string_view ns : {"std::__1::", "std::__cxx11::", "std::__ndk1::"})
-        for (size_t at; (at = s.find(ns)) != std::string::npos;) s.replace(at, ns.size(), "std::");
-    for (size_t at; (at = s.find("[abi:")) != std::string::npos;) {
-        const size_t end = s.find(']', at);
-        if (end == std::string::npos) break;
-        s.erase(at, end - at + 1);
-    }
-    // (", std::allocator<T>>" after T: the default, left out.)
-    for (size_t at = 0; (at = s.find(", std::allocator<", at)) != std::string::npos;) {
-        size_t i = at + 17;
-        int depth = 1;
-        while (i < s.size() && depth) depth += s[i] == '<' ? 1 : s[i] == '>' ? -1 : 0, ++i;
-        if (depth) break;
-        s.erase(at, i - at);
-    }
-    return s;
-}
-
-std::string why_not(std::string_view m) {
-    std::string_view line;
-    // (debugpy's is Python's traceback: its last line says what it was, "NameError: name 'x' is not defined".)
-    if (m.starts_with("Traceback (most recent call last):")) {
-        while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.remove_suffix(1);
-        if (const size_t nl = m.rfind('\n'); nl != std::string_view::npos) m.remove_prefix(nl + 1);
-    }
-    for (size_t at = 0; at <= m.size();) {
-        const size_t nl = std::min(m.find('\n', at), m.size());
-        const std::string_view l = m.substr(at, nl - at);
-        if (const size_t e = l.find("error: "); e != std::string_view::npos) {
-            line = l.substr(e + 7);
-            break;
-        }
-        if (line.empty()) line = l;
-        at = nl + 1;
-    }
-    if (line.starts_with('<'))
-        if (const size_t close = line.find('>'); close != std::string_view::npos)
-            if (const size_t sp = line.find(": ", close); sp != std::string_view::npos) line = line.substr(sp + 2);
-    while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) line.remove_suffix(1);
-    std::string out = line.empty() ? std::string("not available") : std::string(line);
-    // (lldb's hint, on a later line, is what says why: "perhaps because it
-    // was optimized out". Kept, in short where it is that.)
-    if (const size_t h = m.find("Hint: "); h != std::string_view::npos) {
-        std::string_view hint = m.substr(h + 6);
-        hint = hint.substr(0, std::min(hint.find('\n'), hint.size()));
-        if (hint.find("optimized out") != std::string_view::npos || hint.find("optimised out") != std::string_view::npos) out += " (optimized out: a Debug build has it)";
-        else if (!hint.empty()) out += " (" + std::string(hint) + ")";
-    } else if (m.find("DW_OP_entry_value") != std::string_view::npos || m.find("variable not available") != std::string_view::npos) {
-        out = "optimized out";
-    }
-    return out;
-}
-
 std::string trimmed(std::string_view s) { return std::string(str_trim(s, " \t")); }
-
-// An address as the debugger writes it ("0x1000004FC") or a number: 0 where it is neither.
-u64 address_of(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    u64 base = 10;
-    if (s.starts_with("0x") || s.starts_with("0X")) s.remove_prefix(2), base = 16;
-    u64 v = 0;
-    for (const char c : s) {
-        const int d = c >= '0' && c <= '9' ? c - '0' : base == 16 && c >= 'a' && c <= 'f' ? c - 'a' + 10 : base == 16 && c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-        if (d < 0) break;
-        v = v * base + static_cast<u64>(d);
-    }
-    return v;
-}
-
-// A pointer's value as the debuggers write it: "0x00005555...",
-// "(Item *) 0x5555...", "0x5555... \"text\"" (a char *); 0 where the value is
-// no pointer (a number, a struct's "{...}") or is NULL.
-// A value as the Variables and Watch rows show it (X): an integer's (in
-// decimal, or in hex as gdb writes a pointer) in hex (1) or binary (2),
-// what follows it kept ("65 'A'" is "0x41 'A'"); a negative one as its
-// two's complement in 32 bits where it fits there, else 64. Anything else
-// (a float, a name, a struct) as it is.
-std::string value_in(const std::string& v, u8 fmt) {
-    if (fmt == 0 || v.empty()) return v;
-    const size_t end = std::min(v.find(' '), v.size());
-    std::string_view head(v.data(), end);
-    const bool neg = head.starts_with('-');
-    if (neg) head.remove_prefix(1);
-    u64 x = 0;
-    if (head.size() > 2 && (head.starts_with("0x") || head.starts_with("0X"))) {
-        if (head.size() > 18) return v;
-        for (const char c : head.substr(2)) {
-            if (!std::isxdigit(static_cast<unsigned char>(c))) return v;
-            x = x * 16 + static_cast<u64>(std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : std::tolower(static_cast<unsigned char>(c)) - 'a' + 10);
-        }
-    } else {
-        if (head.empty() || head.size() > 20) return v;
-        for (const char c : head) {
-            if (!std::isdigit(static_cast<unsigned char>(c))) return v;
-            const u64 next = x * 10 + static_cast<u64>(c - '0');
-            if (next / 10 != x) return v;  // (too large)
-            x = next;
-        }
-    }
-    u32 bits = 0;  // (a negative one's width)
-    if (neg && x) {
-        bits = x <= 0x80000000ull ? 32 : 64;
-        x = static_cast<u64>(-static_cast<i64>(x));
-        if (bits == 32) x &= 0xFFFFFFFFull;
-    }
-    std::string out;
-    if (fmt == 1) {
-        char buf[24];
-        std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(x));
-        out = buf;
-    } else {
-        u32 n = bits;
-        if (!n) {
-            n = 1;
-            while (n < 64 && (x >> n)) ++n;
-            n = (n + 3) / 4 * 4;
-        }
-        out = "0b";
-        for (u32 i = n; i-- > 0;) {
-            out += (x >> i) & 1 ? '1' : '0';
-            if (i && i % 4 == 0) out += '_';
-        }
-    }
-    return out + v.substr(end);
-}
-
-u64 pointer_value(std::string_view v) {
-    while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
-    if (v.starts_with("(")) {  // (a cast before it: a pointer's type ends in '*')
-        const size_t close = v.find(") ");
-        if (close == std::string_view::npos || close == 0 || v[close - 1] != '*') return 0;
-        v.remove_prefix(close + 2);
-    }
-    if (!v.starts_with("0x") || v.size() < 3) return 0;
-    return address_of(v);
-}
-
-// What gdb says as it puts a breakpoint somewhere ("Breakpoint 2 at
-// 0x5555...: file count.c, line 7.", "Breakpoint 1 (-source ...) pending.").
-bool gdb_breakpoint_said(std::string_view s) {
-    if (!s.starts_with("Breakpoint ")) return false;
-    s.remove_prefix(11);
-    size_t n = 0;
-    while (n < s.size() && std::isdigit(static_cast<unsigned char>(s[n]))) ++n;
-    return n > 0 && (s.substr(n).starts_with(" at 0x") || s.substr(n).starts_with(" ("));
-}
 
 // Runs of style as a tab's text is put together.
 struct Runs {
@@ -605,12 +437,6 @@ u64 pause_wait_ns() {
     return ns;
 }
 
-// A signal, as the debugger handles it (the signals tab).
-struct DebugSignal {
-    std::string name, what;
-    bool stop = false, print = false, pass = false;
-};
-
 struct DebugSession {
     std::string name;  // what it debugs: the program, a process, a core
     // The session, and what its debugger says it can do (initialize's answer).
@@ -786,13 +612,7 @@ struct DebugSession {
             v.was = v.changed ? it->second : std::string();
         }
     }
-    // An instruction of the disassembly's, as the debugger gave it (the
-    // file and line gdb gives only where they change, filled in).
-    struct DisIns {
-        u64 addr = 0;
-        std::string symbol, path, text;
-        i64 line = -1;
-    };
+    using DisIns = DisasmIns;  // (an instruction of the disassembly's: debugtext.hpp)
     // Data breakpoints: a variable's writes watched, by the debugger's id for it.
     struct Data {
         std::string id, name;
@@ -2041,37 +1861,6 @@ void Debugger::debug_freeze_toggle() {
 
 namespace {
 
-// The signals table as the debugger says it: gdb's `info signals` ("SIGHUP
-// Yes Yes Yes Hangup": stop, print, pass, what it is), lldb's `process
-// handle` ("SIGHUP true true true": pass, stop, notify).
-std::vector<DebugSignal> read_signals(std::string_view text, bool gdb) {
-    std::vector<DebugSignal> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        const std::string_view line = text.substr(at, nl - at);
-        at = nl + 1;
-        if (!line.starts_with("SIG") && !line.starts_with("EXC_")) continue;
-        std::vector<std::string_view> words;
-        size_t k = 0;
-        while (k < line.size() && words.size() < 4) {
-            while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
-            const size_t from = k;
-            while (k < line.size() && line[k] != ' ' && line[k] != '\t') ++k;
-            if (k > from) words.push_back(line.substr(from, k - from));
-        }
-        if (words.size() < 4) continue;
-        auto yes = [](std::string_view w) { return w == "Yes" || w == "true"; };
-        DebugSignal s;
-        s.name = std::string(words[0]);
-        while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
-        s.what = std::string(line.substr(k));
-        if (gdb) s.stop = yes(words[1]), s.print = yes(words[2]), s.pass = yes(words[3]);
-        else s.pass = yes(words[1]), s.stop = yes(words[2]), s.print = yes(words[3]);
-        out.push_back(std::move(s));
-    }
-    return out;
-}
-
 // The command that makes a signal so.
 std::string signal_command(const std::string& name, const std::array<bool, 3>& set, bool gdb) {
     if (gdb) return "handle " + name + (set[0] ? " stop" : " nostop") + (set[1] || set[0] ? " print" : " noprint") + (set[2] ? " pass" : " nopass");
@@ -2905,62 +2694,6 @@ static std::string undebuggable_why(const BuildTask& c) {
            ": give its board a \"debug\" (openocd, probe-rs, jlink, qemu) in .blit/run.json, or choose an SWD probe";
 }
 
-// A breakpoint's condition the debugger could not evaluate, as it says so
-// (it stops there all the same, as at a plain breakpoint): lldb's "Stopped
-// due to an error evaluating condition of breakpoint 1.1: \"cond\"" and its
-// "error: <user expression 0>:1:1: why" after; gdb's "Error in testing
-// condition for breakpoint 1:" (older: "Error in testing breakpoint
-// condition 1:") and why on the next line. The condition (where said) and
-// why; false when nothing so was said.
-static bool cond_failure(std::string_view text, std::string* cond, std::string* why, i64* id) {
-    size_t at = text.rfind("error evaluating condition");
-    bool lldb = at != std::string_view::npos;
-    if (!lldb) at = text.rfind("Error in testing condition");
-    if (at == std::string_view::npos) at = text.rfind("Error in testing breakpoint condition");
-    if (at == std::string_view::npos) return false;
-    const size_t eol = std::min(text.find('\n', at), text.size());
-    const std::string_view head = text.substr(at, eol - at);
-    cond->clear(), why->clear();
-    *id = 0;
-    if (const size_t k = head.find("breakpoint "); k != std::string_view::npos) *id = std::atoll(std::string(head.substr(k + 11)).c_str());
-    else if (const size_t c = head.find("condition "); c != std::string_view::npos) *id = std::atoll(std::string(head.substr(c + 10)).c_str());
-    if (const size_t q = head.find('"'); q != std::string_view::npos && head.rfind('"') > q) *cond = std::string(head.substr(q + 1, head.rfind('"') - q - 1));
-    for (size_t p = eol + 1; p < text.size();) {
-        const size_t e = std::min(text.find('\n', p), text.size());
-        std::string_view line = text.substr(p, e - p);
-        p = e + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
-        if (line.empty() || line.starts_with("Couldn't parse")) continue;
-        if (lldb && !line.starts_with("error:")) continue;
-        if (line.starts_with("error: ")) line.remove_prefix(7);
-        if (line.starts_with("<user expression")) {  // ("<user expression 0>:1:1: ")
-            const size_t c = line.find(": ");
-            if (c != std::string_view::npos) line.remove_prefix(c + 2);
-        }
-        *why = std::string(line);
-        break;
-    }
-    if (why->empty()) *why = "the debugger could not evaluate it";
-    return true;
-}
-
-// A debugger's command line (a run configuration's debug.adapter) named
-// as the program it starts: "arm-none-eabi-gdb", "codelldb".
-static std::string adapter_name(const std::string& line) {
-    size_t at = 0;
-    while (at < line.size()) {
-        at = line.find_first_not_of(' ', at);
-        if (at == std::string::npos) break;
-        const size_t end = std::min(line.find(' ', at), line.size());
-        std::string w = line.substr(at, end - at);
-        at = end;
-        std::erase(w, '"'), std::erase(w, '\'');
-        if (w.empty() || w == "exec" || w == "env" || w.find('=') != std::string::npos) continue;
-        return base_name(w);
-    }
-    return "its own";
-}
-
 // The run configuration's debug arguments, where it debugs Python, laid over an attach's.
 static std::string py_over(const BuildTask* c) {
     if (!c || c->debug.arguments.empty()) return {};
@@ -3343,22 +3076,6 @@ bool mixed_stack(const DebugSession& u, const std::vector<DebugSession>& others,
     m->py = &py->second, m->native = &u.frames, m->py_own = false;
     m->rows = mix_stack(u.frames, py->second, j >= 0 ? others[static_cast<size_t>(j)].py_minor : 0, false);
     return true;
-}
-
-// gdb's `info threads`: each thread's number and its system id ("Thread 0x7ffff7d8a740 (LWP 4242)").
-std::map<i64, i64> gdb_thread_ids(std::string_view text) {
-    std::map<i64, i64> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        std::string_view line = text.substr(at, nl - at);
-        at = nl + 1;
-        size_t k = 0;
-        while (k < line.size() && (line[k] == ' ' || line[k] == '*')) ++k;
-        const i64 num = std::atoll(std::string(line.substr(k, 12)).c_str());
-        const size_t lwp = line.find("(LWP ");
-        if (num > 0 && lwp != std::string_view::npos) out[num] = std::atoll(std::string(line.substr(lwp + 5, 12)).c_str());
-    }
-    return out;
 }
 
 }  // namespace
@@ -4585,23 +4302,6 @@ bool Debugger::debug_board_stopped(const json::Value& body) {
 }
 
 // ---------------------------------------------------------------- a board's fault
-
-namespace {
-
-// A register's value as a debugger writes it: gdb's "1627389958", "-7" (a
-// signed type's), "0x5c <UsageFault_Handler+4>"; lldb's "0x0000005c".
-// False for what is no number ("{...}", "<unavailable>").
-bool register_value(std::string_view s, u64* v) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    const bool minus = s.starts_with('-');
-    if (minus) s.remove_prefix(1);
-    if (s.empty() || !std::isdigit(static_cast<unsigned char>(s.front()))) return false;
-    const u64 n = address_of(s);
-    *v = minus ? ~n + 1 : n;
-    return true;
-}
-
-}  // namespace
 
 namespace {
 
@@ -7059,47 +6759,6 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
 
 namespace {
 
-// What a completions answer makes of what is typed: each completion, the
-// whole of what would be typed with it in. lldb's own commands (with their
-// help, "frame -- Commands for ...") only where a command can be typed.
-std::vector<std::string> completions_of(const std::string& typed, const json::Value& targets, bool commands) {
-    // The word being typed, which a completion takes the place of (where the debugger says no other place).
-    size_t word = typed.size();
-    while (word > 0 && (std::isalnum(static_cast<unsigned char>(typed[word - 1])) || typed[word - 1] == '_')) --word;
-    std::vector<std::string> all;
-    for (const json::Value t : targets) {
-        const std::string label(t["label"].str());
-        if (!commands && label.find(" -- ") != std::string::npos && label.ends_with(".")) continue;  // (not an expression)
-        std::string text(t["text"].exists() ? t["text"].str() : t["label"].str());
-        if (const size_t d = text.find(" -- "); d != std::string::npos) text.resize(d);
-        std::string whole;
-        if (t["start"].exists()) {
-            // (Its start is counted from 1, as blit asked; debugpy counts
-            // from 0 all the same. blit asks at the end of what is typed,
-            // so a range counted from 0 ends just there and one counted
-            // from 1 never does: that settles it, even for a length of 0
-            // (Tab straight after a dot). Else what a completion takes the
-            // place of is the start of it ("desc" of "describe"): where
-            // that is so only counted from 0, it is counted from 0.)
-            const i64 start = std::max<i64>(0, t["start"].integer()), length = std::max<i64>(0, t["length"].integer());
-            auto begins = [&](size_t at) {
-                if (at > typed.size()) return false;
-                const std::string_view was = std::string_view(typed).substr(at, static_cast<size_t>(length));
-                return text.starts_with(was);
-            };
-            size_t at = static_cast<size_t>(std::max<i64>(0, start - 1));
-            if (start > 0 && (static_cast<size_t>(start + length) == typed.size() || (!begins(at) && begins(static_cast<size_t>(start))))) at = static_cast<size_t>(start);
-            at = std::min(at, typed.size());
-            const size_t len = std::min<size_t>(static_cast<size_t>(length), typed.size() - at);
-            whole = typed.substr(0, at) + text + typed.substr(at + len);
-        } else {
-            whole = text.starts_with(typed.substr(word)) ? typed.substr(0, word) + text : typed + text;
-        }
-        if (std::ranges::find(all, whole) == all.end()) all.push_back(std::move(whole));
-    }
-    return all;
-}
-
 // What several completions share (more than is typed, or nothing).
 std::string completions_share(const std::vector<std::string>& all) {
     std::string common = all.empty() ? std::string() : all[0];
@@ -7309,29 +6968,6 @@ void Debugger::debug_disasm_open() {
 // (Those before it: lldb counts back by instructions; gdb cannot, and is
 // asked from 128 bytes before, which it reads from the next it can. An answer
 // that has not the frame's instruction in it is asked for again from there.)
-namespace {
-
-// The debugger's instructions, as kept (each named by the file and line
-// gdb gives only where they change, filled in).
-std::vector<DebugSession::DisIns> disasm_read(const json::Value& all) {
-    std::vector<DebugSession::DisIns> out;
-    std::string file;
-    for (const json::Value x : all) {
-        DebugSession::DisIns i;
-        i.addr = address_of(x["address"].str());
-        i.symbol = std::string(x["symbol"].str());
-        const std::string_view named = x["location"]["path"].str();
-        if (!named.empty()) file = std::string(named);
-        i.path = file;
-        i.line = x["line"].integer(-1);
-        i.text = trimmed(x["instruction"].str());
-        out.push_back(std::move(i));
-    }
-    return out;
-}
-
-}  // namespace
-
 void Debugger::debug_disasm_ask(bool from_ip) {
     State& u = *s_;
     if (u.disasm_doc && !host_.editor_of(u.disasm_doc)) u.disasm_doc = 0, u.disasm_addrs.clear(), u.disasm_ins.clear();  // (closed)

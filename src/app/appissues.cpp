@@ -8,6 +8,7 @@
 #include "appissues.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "forgeread.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
 
@@ -35,18 +36,15 @@ std::string labels_of(const json::Value v) {
 void IssuesFeature::list() {
     forge_.pr_run({"issue", "list", "--limit", "50", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        json::Doc doc;
         std::vector<std::string> rows;
         std::vector<i64> numbers;
-        if (doc.parse(out))
-            for (const json::Value i : doc.root()) {
-                const i64 n = i["number"].integer();
-                std::string row = "#" + std::to_string(n) + "  " + std::string(i["title"].str()) + "  \xC2\xB7 " + std::string(i["author"]["login"].str());
-                if (const std::string l = labels_of(i["labels"]); !l.empty()) row += "  \xC2\xB7 " + l;
-                if (const size_t c = i["comments"].size()) row += "  \xC2\xB7 " + std::to_string(c) + (c == 1 ? " comment" : " comments");
-                rows.push_back(std::move(row));
-                numbers.push_back(n);
-            }
+        for (const IssueRow& i : issues_read(out)) {
+            std::string row = "#" + std::to_string(i.number) + "  " + i.title + "  \xC2\xB7 " + i.author;
+            if (!i.labels.empty()) row += "  \xC2\xB7 " + i.labels;
+            if (i.comments) row += "  \xC2\xB7 " + std::to_string(i.comments) + (i.comments == 1 ? " comment" : " comments");
+            rows.push_back(std::move(row));
+            numbers.push_back(i.number);
+        }
         if (numbers.empty()) return status_.notify("No open issues");
         status_.choose("Issues", std::move(rows), [this, numbers](int k) {
             if (k >= 0 && static_cast<size_t>(k) < numbers.size()) tab(numbers[static_cast<size_t>(k)]);

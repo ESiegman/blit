@@ -1,0 +1,79 @@
+// What a debugger says, read (debugtext.hpp): why an expression failed, a
+// value in hex and binary, a pointer, a C++ name tidied, gdb's and lldb's
+// signals and threads, a failed condition, a gdb server's error, DAP's
+// completions and disassembly.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "debugtext.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+int main() {
+    check("lldb's why", why_not("error: <user expression 1>:1:1: use of undeclared identifier 'x'\n"), "use of undeclared identifier 'x'");
+    check("Python's why", why_not("Traceback (most recent call last):\n  File \"<string>\", line 1\nNameError: name 'x' is not defined\n"),
+          "NameError: name 'x' is not defined");
+    check("optimized out", why_not("error: Couldn't materialize\nHint: The expression tried to read a variable that was optimized out\n"),
+          "Couldn't materialize (optimized out: a Debug build has it)");
+    check("nothing said", why_not(""), "not available");
+    check("hex", value_in("65 'A'", 1), "0x41 'A'");
+    check("binary", value_in("5", 2), "0b0101");
+    check("negative, 32 bits", value_in("-1", 1), "0xffffffff");
+    check("not a number", value_in("{...}", 1), "{...}");
+    check("address", std::to_string(address_of(" 0x1F")), "31");
+    check("pointer, cast", std::to_string(pointer_value("(Item *) 0x10")), "16");
+    check("no pointer", std::to_string(pointer_value("42")), "0");
+    check("register, gdb's", std::to_string([] { u64 v = 0; return register_value("0x5c <UsageFault_Handler+4>", &v) ? v : 999; }()), "92");
+    check("no register", std::to_string([] { u64 v = 0; return register_value("<unavailable>", &v) ? 1 : 0; }()), "0");
+    check("a C++ name", display_name("std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"),
+          "std::vector<geo::Point>::operator[]");
+    check("gdb's breakpoint", gdb_breakpoint_said("Breakpoint 2 at 0x5555: file count.c, line 7.") ? "yes" : "no", "yes");
+    check("not one", gdb_breakpoint_said("Breakpoint hit") ? "yes" : "no", "no");
+    check("server said", server_said("Info : x\nError: no device found\r\nmore\n"), " (Error: no device found)");
+    std::string sig;
+    for (const DebugSignal& s : read_signals("Signal        Stop\tPrint\tPass to program\tDescription\nSIGHUP        Yes\tYes\tYes\t\tHangup\nSIGINT        Yes\tYes\tNo\t\tInterrupt\n", true))
+        sig += s.name + (s.stop ? "s" : "-") + (s.print ? "p" : "-") + (s.pass ? "P" : "-") + " " + s.what + "|";
+    check("gdb's signals", sig, "SIGHUPspP Hangup|SIGINTsp- Interrupt|");
+    sig.clear();
+    for (const DebugSignal& s : read_signals("NAME         PASS   STOP   NOTIFY\nSIGHUP       true   false  true\n", false))
+        sig += s.name + (s.stop ? "s" : "-") + (s.print ? "p" : "-") + (s.pass ? "P" : "-") + "|";
+    check("lldb's signals", sig, "SIGHUP-pP|");
+    std::string cond, why;
+    i64 id = 0;
+    const bool lldb = cond_failure("Stopped due to an error evaluating condition of breakpoint 1.1: \"n > \"\nCouldn't parse conditional expression:\n"
+                                   "error: <user expression 0>:1:4: expected expression\n",
+                                   &cond, &why, &id);
+    check("lldb's condition", std::string(lldb ? "yes " : "no ") + cond + "|" + why + "|" + std::to_string(id), "yes n > |expected expression|1");
+    const bool gdb = cond_failure("Error in testing condition for breakpoint 3:\nNo symbol \"q\" in current context.\n", &cond, &why, &id);
+    check("gdb's condition", std::string(gdb ? "yes " : "no ") + why + "|" + std::to_string(id), "yes No symbol \"q\" in current context.|3");
+    check("no condition failed", cond_failure("Breakpoint 1, main ()", &cond, &why, &id) ? "yes" : "no", "no");
+    std::string ids;
+    for (const auto& [n, lwp] : gdb_thread_ids("  Id   Target Id\n* 1    Thread 0x7ffff7d8a740 (LWP 4242) \"a\" main ()\n  2    Thread 0x7 (LWP 4243) \"a\" f ()\n"))
+        ids += std::to_string(n) + ":" + std::to_string(lwp) + " ";
+    check("gdb's threads", ids, "1:4242 2:4243 ");
+    check("an adapter's name", adapter_name("env A=1 exec \"/opt/arm/bin/arm-none-eabi-gdb\" -i dap"), "arm-none-eabi-gdb");
+    check("no adapter", adapter_name("  "), "its own");
+    json::Doc doc;
+    doc.parse(R"({"targets":[{"label":"count","text":"count"},{"label":"frame -- Commands for frames."},{"label":"counter","start":1,"length":3}],)"
+              R"("instructions":[{"address":"0x10","symbol":"main","instruction":"  push rbp ","location":{"path":"/p/a.c"},"line":3},)"
+              R"({"address":"0x11","instruction":"mov rbp, rsp"}]})");
+    std::string all;
+    for (const std::string& c : completions_of("cou", doc.root()["targets"], false)) all += c + "|";
+    check("completions", all, "count|counter|");
+    std::string ins;
+    for (const DisasmIns& i : disasm_read(doc.root()["instructions"]))
+        ins += std::to_string(i.addr) + " " + i.symbol + " " + i.text + " " + i.path + ":" + std::to_string(i.line) + "|";
+    check("disassembly", ins, "16 main push rbp /p/a.c:3|17  mov rbp, rsp /p/a.c:-1|");
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("debugtext: all passed\n");
+    return failed ? 1 : 0;
+}
