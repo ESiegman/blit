@@ -1,5 +1,5 @@
-// The side panel's tabs and how each area adds its own: App::PanelTab,
-// App::PanelDraw and BLIT_PANEL.
+// The side panel's tabs (the panel itself: apppanel.cpp), and how each area
+// adds its own: App::PanelTab, App::PanelDraw and BLIT_PANEL.
 //
 // Each tab is in its area's file, in a block of its own at its end:
 //

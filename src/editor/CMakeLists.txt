@@ -90,6 +90,16 @@ target_sources(blit PRIVATE
   look.cpp
   loopback.cpp
   luaapi.cpp
+  luaapi_build.cpp
+  luaapi_debug.cpp
+  luaapi_embedded.cpp
+  luaapi_fs.cpp
+  luaapi_git.cpp
+  luaapi_layout.cpp
+  luaapi_lsp.cpp
+  luaapi_panel.cpp
+  luaapi_plugin.cpp
+  luaapi_share.cpp
   markdown.cpp
   matfile.cpp
   matlabdap.cpp

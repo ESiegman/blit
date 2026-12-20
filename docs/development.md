@@ -251,6 +251,59 @@ commands go in the App file of its area, src/app/appcommands_git.cpp,
 appcommands_embedded.cpp and the like; a new command goes in the block of
 its area, and a new area is a block of its own in its file.
 
+The side panel's tabs are added the same way, each by its area, in a
+block at the end of its file (src/app/apppanel.hpp):
+
+```cpp
+BLIT_PANEL(Git, 300) {
+    tab.icon = 0xE725;  // (a branch, in a Nerd Font)
+    tab.mark = "G";
+    tab.gen = [this] { return std::array<u64, 2>{git().gen(), 0}; };
+    tab.key_first = [this](const SDL_KeyboardEvent& k) { return git().panel_key(k); };
+    tab.draw = [this](PanelDraw& d) { git().panel_draw(d.box, d.focus); };
+}
+```
+
+The block fills in the tab's App::PanelTab: what its tab shrinks to (an
+icon, else a mark) and its hooks, each optional: `shown` (made the tab
+shown), `key_first` and `key` (before and after the panel's own keys),
+`text`, `click`, `wheel`, `draw` (into the panel's cells, with the
+helpers App::PanelDraw gives), `gen` (drawn again when what it returns
+changes), `program` (it offers the program the build made), `palette`
+and `paint` (drawn over the panel, in pixels). The Name is the tab's name
+as its tab shows it and a session keeps it. App::panel_create runs the
+blocks in the order of their numbers, and a tab's number
+(App::panel_tab(), as AppCore and blit.layout know it) is its place in
+that order, so a new tab goes after Targets (800). Files and Problems are
+at the end of src/app/apppanel.cpp; a feature of its own registers its
+tab in the App file of its area (Git's in appcommands_git.cpp). A
+plugin's tab (blit.panel) is not one of these: it comes after them all.
+
+Lua's API is split by area the same way. The table `blit` and its own
+functions (kTop), blit.opt and blit.ui are in src/editor/luaapi.cpp;
+each area's tables are in a file of its own, src/editor/luaapi_git.cpp,
+luaapi_lsp.cpp and the like, as a specialization of ScriptApi::Area (a
+member of ScriptApi, App's friend, so its functions reach App as before),
+registered at the end of the file (src/editor/luaapi.hpp):
+
+```cpp
+namespace { struct GitLua; }
+template <> struct ScriptApi::Area<GitLua> : ScriptApi {
+    static int git_on(lua_State* L) { ... }
+};
+namespace {
+using Api = ScriptApi::Area<GitLua>;
+const luaL_Reg kGit[] = {{"on", api<Api::git_on>}, {nullptr, nullptr}};
+}
+BLIT_LUA(git, 2400, kGit)
+```
+
+open_api puts every table into `blit` as blit.NAME in the order of their
+numbers, and lua_meta_text lists them the same way for lua-language-server.
+What more than one area's functions use (app(L), ui(L), owner(L), the
+JSON helpers) is ScriptApi's own, in luaapi.hpp. A new function goes in
+its area's table; a new table is a BLIT_LUA line in its area's file.
+
 A feature is moved out of App the same way each time: its methods become
 the class's (named without the feature's prefix: todos_show is
 TodosFeature::show), the fields only it uses become its own, what it

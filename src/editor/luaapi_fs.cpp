@@ -1,0 +1,158 @@
+// blit.fs and blit.secret: files, as a script reads and writes them (on
+// another machine too), and secrets kept in the system's keychain.
+// (Each area's table: luaapi.hpp, BLIT_LUA.)
+#include "luaapi.hpp"
+
+#include "secret.hpp"
+
+namespace blit {
+
+namespace {
+struct FsLua;
+}  // namespace
+
+template <>
+struct ScriptApi::Area<FsLua> : ScriptApi {
+    static int fs_list(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.fs.list: a folder is wanted");
+        const std::vector<DirEntry> all = list_dir(std::string(str_at(L, 1)));
+        lua_createtable(L, static_cast<int>(all.size()), 0);
+        for (size_t i = 0; i < all.size(); ++i) {
+            lua_createtable(L, 0, 2);
+            lua_pushlstring(L, all[i].name.data(), all[i].name.size());
+            lua_setfield(L, -2, "name");
+            lua_pushstring(L, all[i].dir ? "dir" : "file");
+            lua_setfield(L, -2, "type");
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return 1;
+    }
+
+    // blit.secret.get(key) -> the secret, or nil (and why, where it could
+    // not be asked); blit.secret.set(key, value) and blit.secret.delete(key)
+    // -> true, or nil and why. Kept by the system (secret.hpp): the
+    // keychain on macOS, the Secret Service elsewhere, under "blit".
+    // The key a script's secret is kept under: a plugin's own ("plugin:NAME:
+    // key"), a project's .blit/init.lua's own ("project:FOLDER:key"), so
+    // that neither reads another's nor blit's (its saved ssh passwords); the
+    // user's own init.lua's as it is, but not one of blit's own keys.
+    static bool secret_key(lua_State* L, std::string* key) {
+        const std::string who = owner(L);
+        if (!who.empty()) return *key = "plugin:" + who + ":" + *key, true;
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (!ar.source || ar.source[0] != '@') continue;
+            const std::string_view src = ar.source + 1;
+            if (src.ends_with("/.blit/init.lua")) return *key = "project:" + std::string(src.substr(0, src.size() - 15)) + ":" + *key, true;
+            break;
+        }
+        for (const char* own : {"ssh ", "askpass ", "plugin:", "project:"})
+            if (key->starts_with(own)) return false;
+        return true;
+    }
+
+    static int secret_get(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.get: a key is wanted");
+        std::string key(str_at(L, 1)), value, why;
+        if (!secret_key(L, &key)) return fail("blit.secret.get: that key is blit's own");
+        if (!::blit::secret_get(key, &value, &why)) {
+            lua_pushnil(L);
+            if (why.empty()) return 1;
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushlstring(L, value.data(), value.size());
+        return 1;
+    }
+
+    static int secret_set(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.secret.set: a key and its secret are wanted");
+        std::string key(str_at(L, 1)), why;
+        if (!secret_key(L, &key)) return fail("blit.secret.set: that key is blit's own");
+        if (!::blit::secret_set(key, std::string(str_at(L, 2)), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    static int secret_delete(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.delete: a key is wanted");
+        std::string key(str_at(L, 1)), why;
+        if (!secret_key(L, &key)) return fail("blit.secret.delete: that key is blit's own");
+        if (!::blit::secret_delete(key, &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    // blit.fs.read(path [, most]) -> text, or nil and why; blit.fs.write(path, text) and
+    // blit.fs.mkdir(path) -> true, or nil and why. (Another machine's paths too: ssh://host/...)
+    static int fs_read(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.fs.read: a path is wanted");
+        i64 limit = 16 << 20;
+        if (!opt_int(L, 2, limit, &limit)) return fail("blit.fs.read: the most to read is a whole number");
+        const u64 most = static_cast<u64>(std::max<i64>(1, limit));
+        const std::string path(str_at(L, 1));
+        std::string text;
+        if (!::blit::fs_read(path, &text, most)) {
+            lua_pushnil(L);
+            lua_pushstring(L, ("cannot read " + path).c_str());
+            return 2;
+        }
+        lua_pushlstring(L, text.data(), text.size());
+        return 1;
+    }
+
+    static int fs_write(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.fs.write: a path and the text are wanted");
+        const std::string path(str_at(L, 1));
+        std::string err;
+        if (!::blit::fs_write(path, str_at(L, 2), &err)) {
+            lua_pushnil(L);
+            lua_pushstring(L, ("cannot write " + path + ": " + err).c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    static int fs_mkdir(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.fs.mkdir: a path is wanted");
+        const std::string path(str_at(L, 1));
+        std::string err;
+        if (!fs_mkdirs(path, &err)) {
+            lua_pushnil(L);
+            lua_pushstring(L, ("cannot make " + path + ": " + err).c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    static int fs_exists(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.fs.exists: a path is wanted");
+        const char* k = kind_of(std::string(str_at(L, 1)));
+        if (k) lua_pushstring(L, k);
+        else lua_pushnil(L);
+        return 1;
+    }
+};
+
+namespace {
+using Api = ScriptApi::Area<FsLua>;
+const luaL_Reg kFs[] = {{"list", api<Api::fs_list>},   {"exists", api<Api::fs_exists>}, {"read", api<Api::fs_read>},
+                        {"write", api<Api::fs_write>}, {"mkdir", api<Api::fs_mkdir>},   {nullptr, nullptr}};
+const luaL_Reg kSecret[] = {{"get", api<Api::secret_get>}, {"set", api<Api::secret_set>}, {"delete", api<Api::secret_delete>}, {nullptr, nullptr}};
+}  // namespace
+
+BLIT_LUA(fs, 200, kFs)
+BLIT_LUA(secret, 1800, kSecret)
+
+}  // namespace blit

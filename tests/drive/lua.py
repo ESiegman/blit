@@ -997,6 +997,26 @@ def test_version_git_and_diagnostics(t):
     t.check("and cleared", "a.txt:2" in got, False)
 
 
+def test_every_area_s_table_and_tab(t):
+    # Each area adds its own table to `blit` (BLIT_LUA, in its luaapi_*.cpp)
+    # and its own tab to the side panel (BLIT_PANEL): every one is there,
+    # blit.layout knows each tab by its name, and Ctrl+Tab goes through them
+    # in the bar's order (a tab's number is its place there).
+    fresh(t)
+    init(t, "")
+    tables = ["ui", "fs", "build", "project", "tests", "panel", "toolbar", "status", "menu", "theme", "plugin", "tree", "doc",
+              "complete", "hover", "layout", "quickfix", "secret", "serial", "debug", "vivado", "pane", "share", "git", "lsp", "diagnostics"]
+    names = ", ".join("'%s'" % n for n in tables)
+    got = run(t, "lua:local gone = {} for _, n in ipairs({%s}) do local k = 0 for _, f in pairs(type(blit[n]) == 'table' and blit[n] or {}) do if type(f) == 'function' then k = k + 1 end end if k == 0 then gone[#gone + 1] = n end end print('missing:' .. table.concat(gone, ' '))" % names)
+    t.check("every area's table, with its functions", got, "missing:")
+    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets"]
+    got = run(t, "lua:local out = {} for _, n in ipairs({%s}) do blit.layout.set({panel = n}) out[#out + 1] = blit.layout.get().panel.tab end print(table.concat(out, ' '))" % ", ".join("'%s'" % n for n in tabs))
+    t.check("every area's tab, by its name", got, " ".join(tabs))
+    step = "key:ctrl+Tab;lua:print(blit.layout.get().panel.tab)"
+    got = run(t, "key:cmd+shift+e;lua:print(blit.layout.get().panel.tab);" + ";".join([step] * len(tabs)))
+    t.check("in the bar's order", got, " ; ".join(tabs + ["files"]))
+
+
 def test_clean_start(t):
     # blit --clean runs no init.lua and no plugins (to get out of one that
     # breaks blit), and says so.

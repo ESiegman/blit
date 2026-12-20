@@ -220,16 +220,14 @@ inline int traceback(lua_State* L) {
 }
 
 
-// The API, put into a Lua state: the table `blit` (and blit.opt, blit.ui,
-// blit.fs, blit.build, blit.project in it) left on the stack, print and
-// os.exit made blit's; and the hook that stops a script that runs too long
-// (src/editor/luaapi.cpp).
 // What a completion or hover source's `done` is (its upvalues: the buffer,
-// where, the source's id).
+// where, the source's id). (src/editor/luaapi_lsp.cpp)
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[], kDebug[], kVivado[], kPane[], kShare[], kGit[], kLsp[], kDiagnostics[];
-extern const char* const kPrelude;
+// The API, put into a Lua state: the table `blit` (its own functions,
+// blit.opt, and every area's table: BLIT_LUA, src/editor/luaapi.hpp) left
+// on the stack, print and os.exit made blit's; and the hook that stops a
+// script that runs too long (src/editor/luaapi.cpp).
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
 // JSON text as a Lua value, on the stack (nil: null, or not JSON). (luaapi.cpp)
