@@ -300,6 +300,13 @@ if(BLIT_DEV)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
   endif()
+  # The performance HUD's figures and the ring of the last commands, and a
+  # crash report carrying them (tests/perfhud_test.cpp).
+  if(NOT WIN32)
+    add_executable(blit_perfhud_test tests/perfhud_test.cpp src/editor/perfhud.cpp src/editor/crash.cpp)
+    target_link_libraries(blit_perfhud_test PRIVATE blit_core)
+    add_test(NAME perfstats COMMAND blit_perfhud_test)
+  endif()
   # Firmware libraries: the registries' searches read, the commands that add one (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
@@ -736,6 +743,8 @@ if(BLIT_DEV)
     blit_drive_test(library)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
     blit_drive_test(owncrash)
+    # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
+    blit_drive_test(perfhud)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

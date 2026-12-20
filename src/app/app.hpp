@@ -1530,6 +1530,29 @@ private:
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
     void term_sync();
     void term_layout(FrameDesc& fd);
+
+    // The performance HUD (appperfhud.cpp, perf.hud): its lines, the memory
+    // it shows (read twice a second), its box (x y w h, px; w 0: none); and
+    // the chords kept for a crash report (perfhud.hpp's ring).
+    struct PerfLine {
+        std::string text;
+        u32 ink = 0, style = 0;
+    };
+    struct PerfMemory {
+        u64 resident = 0, peak = 0, own = 0, text = 0, lua = 0, atlas = 0, terms = 0, pictures = 0;
+    };
+    static constexpr u32 kPerfGraphRows = 2;
+    void perf_note_key(const SDL_KeyboardEvent& k);
+    void perf_memory(bool hud);
+    int perf_wait_ms() const;
+    std::vector<PerfLine> perf_lines();
+    void perf_layout(int w, int h, FrameDesc& fd);
+    std::string perf_dump();
+    PerfMemory perf_mem_;
+    u64 perf_mem_ns_ = 0;
+    bool perf_mem_full_ = false;  // (the last read had the parts' sizes, the HUD's)
+    std::vector<u32> perf_cells_;
+    int perf_box_[4] = {};
     bool term_hit(int px, int py, Pane** pane);
     bool term_mouse_down(const SDL_MouseButtonEvent& b);
     bool term_mouse_motion(const SDL_MouseMotionEvent& m);

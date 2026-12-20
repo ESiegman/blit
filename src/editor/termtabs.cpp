@@ -1228,6 +1228,12 @@ std::shared_ptr<StreamTab> TermTabs::stream(const TermView& v) {
 bool TermTabs::keep(const TermView& v) { return v.keep; }
 bool TermTabs::python(const TermView& v) { return v.python; }
 bool TermTabs::ended(const TermView& v) { return v.ended; }
+u64 TermTabs::memory_bytes(TermView& v) {
+    const std::lock_guard lock(v.mu);
+    u64 cells = static_cast<u64>(v.term.cols()) * v.term.rows();
+    for (size_t i = 0, n = v.term.history(); i < n; ++i) cells += v.term.history_line(i).capacity();
+    return cells * sizeof(TermCell);
+}
 bool TermTabs::lasting(const TermView& v) { return v.conn && v.conn->lasting(); }
 bool TermTabs::follow(const TermView& v) { return v.follow; }
 const std::string& TermTabs::follow_path(const TermView& v) { return v.follow_path; }

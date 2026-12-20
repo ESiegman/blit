@@ -549,6 +549,15 @@ void PictureStore::device_lost() {
     ++m.gen;
 }
 
+u64 PictureStore::gpu_bytes() const {
+    u64 n = 0;
+    for (const auto& [path, p] : impl_->known) {
+        n += static_cast<u64>(std::max(p.w, 0)) * static_cast<u64>(std::max(p.h, 0)) * 4;
+        if (p.frame_gpu.size() > 1) n += static_cast<u64>(p.frame_gpu.size() - 1) * static_cast<u64>(std::max(p.frames_w, 0)) * static_cast<u64>(std::max(p.frames_h, 0)) * 4;
+    }
+    return n;
+}
+
 bool PictureStore::busy() const {
     const Impl& m = *impl_;
     for (const auto& [path, p] : m.known)
