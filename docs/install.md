@@ -391,7 +391,27 @@ who draws the window's decorations, the
 monospace font fontconfig gives, the inotify limits, the folders above,
 what the login shell's PATH has that blit's lacks, whether motion is
 reduced, how Save with sudo would ask, and whether the desktop portal is
-running. Paste it into a bug report.
+running; then the toolchains (below). Paste it into a bug report.
+
+**Toolchains and PATH.** The end of `blit --doctor`, and the command
+**Show the toolchains and PATH** (`\ xT`) in a tab, list the compilers, debuggers
+and build tools that programs blit starts would run (cc, gcc, clang and
+clangd, CMake, Ninja, gdb and lldb, Python and pip, Rust, Go, Node, the
+Arm GNU toolchain, OpenOCD, probe-rs, Verilator, Yosys and git), each
+with its version and the copies further down PATH that it hides. Under
+them, the versions that should agree and do not: gcc that is really
+Apple's clang, cc and c++ from different compilers, gcc and g++ (or
+clang and clang++) of two versions, clangd, clang-tidy or clang-format
+from another LLVM than clang, pip3 installing for another Python than
+python3, cargo and rustc of two toolchains, and a build folder of the
+project (one with a CMakeCache.txt) whose C and C++ compilers differ or
+whose compiler is gone. Then PATH's own faults (an empty entry, which
+searches the current folder; a relative folder; one not there; one given
+twice) and every program in more than one of its folders, the first the
+one that runs; and the same of `LD_LIBRARY_PATH` on Linux
+(`DYLD_LIBRARY_PATH` and `DYLD_FALLBACK_LIBRARY_PATH` on macOS) against
+the loader's own folders, and `LD_PRELOAD` (`DYLD_INSERT_LIBRARIES`) if
+it is set.
 
 **`blit --clean`** starts blit with no init.lua, no plugins and no
 project scripts (`.blit/init.lua`), as a blit of its own: the way out

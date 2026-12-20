@@ -929,6 +929,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xN", "network log", "Show the network log");
     cmd("xl", "language servers", "Show the language servers");
     cmd("xf", "files not read", "Show the files the language servers could not read");
+    cmd("xT", "toolchains and PATH", "Show the toolchains and PATH");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xL", "file as a log", "Read the file as a log");

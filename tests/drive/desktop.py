@@ -193,6 +193,21 @@ def test_doctor_and_software(t):
     t.check("--doctor: --info's, then the display, input method, drawing, fonts, limits, folders, login env, motion", [w for w in want if w not in heads], [])
     t.check("the desktop asking for less motion (BLIT_REDUCE_MOTION here): animations off", any(l.startswith("motion ") and "animations off" in l for l in r.stdout.splitlines()), True)
     t.check("where state is kept", any(l.strip().startswith("state  " + t.path("state")) for l in r.stdout.splitlines()), True)
+    # The toolchains: a gcc and g++ that disagree first on PATH, another gcc
+    # behind them, and an empty entry (the current folder).
+    for d, name, said in (("tc1", "gcc", "gcc (GCC) 14.2.1"), ("tc1", "g++", "g++ (GCC) 13.1.0"), ("tc2", "gcc", "gcc (GCC) 12.0.0")):
+        t.write(f"{d}/{name}", f"#!/bin/sh\necho '{said}'\n")
+        os.chmod(t.path(f"{d}/{name}"), 0o755)
+    env = dict(t.env, PATH=t.path("tc1") + ":" + t.path("tc2") + "::" + t.env.get("PATH", os.environ.get("PATH", "")))
+    r = subprocess.run([t.binary, "--doctor"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
+    lines = r.stdout.splitlines()
+    heads = [l.split()[0] for l in lines if l and not l.startswith(" ")]
+    t.check("--doctor: then the toolchains, their mismatches and PATH", [w for w in ("toolchains", "mismatches", "PATH") if w not in heads], [])
+    t.check("gcc: the first on PATH, its version", any(l.split()[-3:] == ["gcc", "14.2.1", t.path("tc1/gcc")] for l in lines), True)
+    t.check("and the copy it hides", any(l.strip() == "hides " + t.path("tc2/gcc") for l in lines), True)
+    t.check("gcc and g++ disagree", any(l.strip().endswith(f"gcc 14.2.1 ({t.path('tc1/gcc')}), g++ 13.1.0 ({t.path('tc1/g++')})") for l in lines), True)
+    t.check("PATH's empty entry", any(l.strip().startswith("! an empty entry: the current folder") for l in lines), True)
+    t.check("gcc in two of PATH's folders", any(l.strip().startswith(f"gcc: {t.path('tc1')}, hides {t.path('tc2')}") for l in lines), True)
     if sys.platform == "darwin":
         return
     r = subprocess.run([t.binary, "--software", "--doctor"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
