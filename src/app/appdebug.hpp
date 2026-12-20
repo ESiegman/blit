@@ -1,12 +1,12 @@
 #pragma once
 // Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has
-// the debugger's own state and logic): the debugger made and lent the rest
-// of blit (its Host), the gutter's breakpoints clicked, the line it stopped
-// on and the values drawn in the views, the debug console's tab, F5 asked
-// about first where it must be, the board's peripherals and live watch
-// keys, a paused Python program's values as tables, pictures and views of
-// their own, a bundle of the session to share, the threads by stack. A
-// feature of its own, through AppCore.
+// the debugger's own state and logic): the debugger made and lent the rest of
+// blit (its Host), the gutter's breakpoints clicked, the line it stopped on
+// and the values drawn in the views, the debug console's tab, F5 asked about
+// first where it must be, the board's peripherals and live watch keys, a
+// paused Python program's values as tables, pictures and views of their own, a
+// bundle of the session to share, the threads by stack. A feature of its own,
+// through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <string>
@@ -15,7 +15,25 @@
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "docsaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "notebookaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "pythonaccess.hpp"
+#include "scriptaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "testaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -29,7 +47,10 @@ class Value;
 
 class DebugFeature {
 public:
-    explicit DebugFeature(AppCore& core);
+    DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                 DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
+                 TestAccess& tests, PerfAccess& perf, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                 SessionAccess& session);
     ~DebugFeature();
     DebugFeature(const DebugFeature&) = delete;
     DebugFeature& operator=(const DebugFeature&) = delete;
@@ -107,7 +128,25 @@ public:
 
 private:
     struct Host;
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    BoardAccess& board_;
+    PythonAccess& python_;
+    NotebookAccess& notebooks_;
+    ScriptAccess& scripts_;
+    DocsAccess& pages_;
+    TestAccess& tests_;
+    PerfAccess& perf_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
     std::shared_ptr<Host> ui_;
 };
 

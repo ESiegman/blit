@@ -11,7 +11,8 @@ namespace blit {
 
 class CozFeature {
 public:
-    CozFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    CozFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void profile();
     void ended(const std::string& dir, const std::string& name, int status);
     void open_pick();

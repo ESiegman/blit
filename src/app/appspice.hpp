@@ -10,7 +10,8 @@ namespace blit {
 
 class SpiceFeature {
 public:
-    SpiceFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    SpiceFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void run();  // the netlist in front run by ngspice: the wave tab, a page
 
 private:

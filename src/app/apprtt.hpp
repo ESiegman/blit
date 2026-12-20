@@ -1,14 +1,21 @@
 #pragma once
 // A board's RTT channels, semihosting output and SWO trace as tabs
-// (apprtt.cpp, rtt.hpp): planned for its preset, served with its debug
-// session or by its tool alone ("Open the board's RTT"), OpenOCD's channels
-// found through its Tcl port, probe-rs's as DAP events: a feature of its
-// own, through AppCore.
+// (apprtt.cpp, rtt.hpp): planned for its preset, served with its debug session
+// or by its tool alone ("Open the board's RTT"), OpenOCD's channels found
+// through its Tcl port, probe-rs's as DAP events: a feature of its own,
+// through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <optional>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -18,7 +25,9 @@ struct StreamPlan;
 
 class RttFeature {
 public:
-    explicit RttFeature(AppCore& core) : core_(core) {}
+    RttFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
+               BoardAccess& board, TermAccess& terms)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), terms_(terms) {}
     // The streams a board's session (or its tool alone) serves, from its ELF.
     BoardStreams streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
     // The board's session's streams, as it starts: the plan made again, the
@@ -46,7 +55,14 @@ private:
     void probe_rs(const BuildTask& c, const std::string& elf);
     void show(u64 doc);
     std::optional<BuildTask> config(const std::string& name);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    BoardAccess& board_;
+    TermAccess& terms_;
     std::shared_ptr<RttUi> rttui_;
     u64 swo_doc_ = 0;
 };

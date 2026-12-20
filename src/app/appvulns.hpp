@@ -10,7 +10,8 @@ namespace blit {
 
 class VulnsFeature {
 public:
-    VulnsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    VulnsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void scan();            // known-vulnerable packages
 
 private:

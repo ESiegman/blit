@@ -74,7 +74,7 @@ struct MdDiagramPicture {
 };
 
 struct MdView {
-    std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, AppCore::glyph_line)
+    std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, FrameAccess::glyph_line)
     u64 source = 0;  // the document it shows
     bool notebook = false;  // a notebook's view (the source is the script of its cells)
     std::vector<MdRow> rows;
@@ -573,22 +573,22 @@ void MarkdownFeature::sync() {
         done.swap(worker_->done);
     }
     for (Worker::Done& d : done) {
-        Doc* doc = core_.find_doc(d.view);
+        Doc* doc = docs_.find_doc(d.view);
         if (!doc || !doc->md) continue;
         MdView& v = *doc->md;
         v.rows = std::move(d.rows);
         v.heads = std::move(d.heads);
         v.diagrams = std::move(d.diagrams);
-        for (const auto& [name, pic] : v.diagrams) core_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
+        for (const auto& [name, pic] : v.diagrams) panels_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
         ++v.renders;
         v.fresh = true;
         for (const std::string& path : d.wanted) {
             if (std::ranges::find(v.pics, path) != v.pics.end()) continue;
             v.pics.push_back(path);
             // (one read already, by another preview or a tab: drawn again with it now)
-            if (core_.picture(path)->state != PictureInfo::kReading) v.asked_pictures = ~0ull;
+            if (views_.picture(path)->state != PictureInfo::kReading) v.asked_pictures = ~0ull;
         }
-        core_.redraw();
+        status_.redraw();
     }
     // A diagram's pictures that no preview shows any more (each version of
     // one being typed in is a picture of its own, megabytes on the GPU),
@@ -599,10 +599,10 @@ void MarkdownFeature::sync() {
 // The diagrams' pictures no preview names, let go of.
 void MarkdownFeature::unmade() {
     std::vector<const MdView*> views;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (d.md) views.push_back(d.md.get());
     });
-    core_.pictures_unmade([&](const std::string& name) { return std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
+    views_.pictures_unmade([&](const std::string& name) { return std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
 }
 
 // For the tests: frames until every preview's text has been drawn as it is now (10 s at most).
@@ -610,11 +610,15 @@ void MarkdownFeature::wait() {
     // (A preview drawn asks for its next rows, and for the pictures in
     // them, as it is drawn: until the worker has drawn all it was asked
     // for, the pictures asked for have come, and a frame asks for no more.)
-    core_.settle_until([&] { return !busy() && !core_.pictures_busy() && !core_.redraw_due(); }, 20'000);
-    core_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
+    tasks_.settle_until([&] { return !busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
+    frame_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
 }
 
-MarkdownFeature::MarkdownFeature(AppCore& core) : core_(core) {}
+MarkdownFeature::MarkdownFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
+                                 NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                                 ViewAccess& views)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
+      layout_(layout), input_(input), views_(views) {}
 MarkdownFeature::~MarkdownFeature() = default;
 
 MarkdownFeature::Worker& MarkdownFeature::worker() {
@@ -623,9 +627,9 @@ MarkdownFeature::Worker& MarkdownFeature::worker() {
 }
 
 // A tab that shows a view of `source`'s (a notebook's view only, or any), first found (0: none).
-static u64 view_of(AppCore& core, u64 source, bool notebook) {
+static u64 view_of(LayoutAccess& layout, u64 source, bool notebook) {
     u64 found = 0;
-    core.each_tab([&](Doc& d, bool) {
+    layout.each_tab([&](Doc& d, bool) {
         if (!found && d.md && d.md->source == source && (!notebook || d.md->notebook)) found = d.id;
     });
     return found;
@@ -634,70 +638,70 @@ static u64 view_of(AppCore& core, u64 source, bool notebook) {
 // The front file shown drawn, in a tab in a split to its right (or that
 // tab brought to the front, if there is one); from the preview, back to its file.
 void MarkdownFeature::open() {
-    Doc* const front = core_.front_doc();
+    Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
     if (src.md) {
         Pane* p = nullptr;
         size_t at = 0;
-        if (core_.tab_find(src.md->source, &p, &at)) core_.tab_focus_at(p, at);
+        if (layout_.tab_find(src.md->source, &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
-    if (const u64 shown = view_of(core_, src.id, false)) {
-        core_.tab_to_front(shown);
-        core_.redraw();
+    if (const u64 shown = view_of(layout_, src.id, false)) {
+        layout_.tab_to_front(shown);
+        status_.redraw();
         return;
     }
     const u64 id = src.id;
     const bool notebook = src.nb != nullptr;
     const std::string name = src.ed.path.empty() ? std::string("untitled") : src.ed.path.substr(src.ed.path.find_last_of('/') + 1);
-    Pane* const editing = core_.keys_split();
+    Pane* const editing = input_.keys_split();
     Pane* into = nullptr;
     if (notebook)  // (with another notebook's view: beside it)
-        core_.each_tab_split([&](Pane* p, Doc& d, bool) {
-            if (p != editing && d.md && d.md->notebook && !core_.split_floating(p)) into = p;
+        layout_.each_tab_split([&](Pane* p, Doc& d, bool) {
+            if (p != editing && d.md && d.md->notebook && !layout_.split_floating(p)) into = p;
         });
-    if (!into) into = core_.split_beside(editing);
+    if (!into) into = layout_.split_beside(editing);
     if (!into) into = editing;
-    Doc* d = core_.new_doc_in(into);
+    Doc* d = layout_.new_doc_in(into);
     d->title = (notebook ? "Notebook: " : "Preview: ") + name;
     d->read_only = true;
     d->md = std::make_shared<MdView>();
     d->md->source = id;
     d->md->notebook = notebook;
-    core_.keys_back(editing);
-    core_.redraw();
+    input_.keys_back(editing);
+    status_.redraw();
 }
 
 // The notebook a tab is of: itself, or the one a notebook's view shows (null: neither).
 Doc* MarkdownFeature::nb_of(Doc& d) {
     if (d.nb) return &d;
     if (!d.md || !d.md->notebook) return nullptr;
-    Doc* src = core_.find_doc(d.md->source);
+    Doc* src = docs_.find_doc(d.md->source);
     return src && src->nb ? src : nullptr;
 }
 
 // Escape in a notebook's script (Jupyter's way out of edit mode): the
 // keyboard to its view, if it has one open, in command mode there.
 bool MarkdownFeature::nb_command_mode() {
-    const Doc* const d = core_.front_doc();
+    const Doc* const d = docs_.front_doc();
     if (!d || !d->nb) return false;
     Pane* p = nullptr;
     size_t at = 0;
-    const u64 view = view_of(core_, d->id, true);
-    if (!view || !core_.tab_find(view, &p, &at)) return false;
-    core_.tab_focus_at(p, at);
-    core_.redraw();
+    const u64 view = view_of(layout_, d->id, true);
+    if (!view || !layout_.tab_find(view, &p, &at)) return false;
+    layout_.tab_focus_at(p, at);
+    status_.redraw();
     return true;
 }
 
 // Cmd+Shift+V in a notebook (its script, or its view): the view shown
 // beside the script if it is not, else closed.
 void MarkdownFeature::nb_view_toggle() {
-    const Doc* const d = core_.front_doc();
+    const Doc* const d = docs_.front_doc();
     if (!d) return;
     const u64 source = d->md ? d->md->source : d->id;
-    if (view_of(core_, source, true)) return nb_view_close(source);
+    if (view_of(layout_, source, true)) return nb_view_close(source);
     open();
 }
 
@@ -705,26 +709,26 @@ void MarkdownFeature::nb_view_toggle() {
 // it); the keyboard stays where it was, if that is still there.
 void MarkdownFeature::nb_view_close(u64 source) {
     std::vector<u64> views;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (d.md && d.md->notebook && d.md->source == source) views.push_back(d.id);
     });
-    core_.tabs_close(views);
+    layout_.tabs_close(views);
 }
 
 void MarkdownFeature::layout(FrameDesc& fd) {
-    Font& font = core_.font();
+    Font& font = frame_.font();
     const int cw = font.cell_w(), ch = font.cell_h();
-    const ThemeColors& tc = core_.theme_colors();
+    const ThemeColors& tc = frame_.theme_colors();
     struct Shown {
         Pane* split;
         Doc* doc;
         int x, y, w, h;
     };
     std::vector<Shown> shown;
-    core_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
+    layout_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
         if (d.md) shown.push_back({p, &d, x, y, w, h});
     });
-    Pane* const keys = core_.keys_split();
+    Pane* const keys = input_.keys_split();
     for (const Shown& on : shown) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
         Pane* const pane = on.split;
@@ -737,27 +741,27 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         v.x = x, v.y = y, v.cols = cols, v.shown = rows;
         v.pad_x = (w - static_cast<int>(cols) * cw) / 2;
         v.pad_y = (h - static_cast<int>(all_rows) * ch) / 2;
-        if (v.coloured != &tc || !std::equal(core_.theme_bg(), core_.theme_bg() + 3, v.coloured_bg)) {  // (the theme's colours, looked up when it changes)
-            colours(tc, core_.theme_bg(), v);
+        if (v.coloured != &tc || !std::equal(frame_.theme_bg(), frame_.theme_bg() + 3, v.coloured_bg)) {  // (the theme's colours, looked up when it changes)
+            colours(tc, frame_.theme_bg(), v);
             v.coloured = &tc;
-            std::copy(core_.theme_bg(), core_.theme_bg() + 3, v.coloured_bg);
+            std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, v.coloured_bg);
         }
         // Drawn again when the text or the width changes.
         Pane* src_pane = nullptr;
         size_t src_at = 0;
-        Doc* src = core_.tab_find(v.source, &src_pane, &src_at) ? core_.find_doc(v.source) : nullptr;
+        Doc* src = layout_.tab_find(v.source, &src_pane, &src_at) ? docs_.find_doc(v.source) : nullptr;
         const u32 width = cols > 2 * kMargin + 12 ? cols - 2 * kMargin : cols;
         u64 nb_gen = 0;  // (a notebook's outputs: how many times they have changed)
-        if (v.notebook && src) core_.nb_model(*src, &nb_gen);
+        if (v.notebook && src) notebooks_.nb_model(*src, &nb_gen);
         // How its diagrams look: the colours, the font, the display's density.
         u64 look = 1469598103934665603ull;
         {
             auto mix = [&](const void* p, size_t n) {
                 for (size_t i = 0; i < n; ++i) look = (look ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
             };
-            mix(v.palette, sizeof v.palette), mix(core_.theme_bg(), sizeof(float) * 3), mix(font.path().data(), font.path().size());
+            mix(v.palette, sizeof v.palette), mix(frame_.theme_bg(), sizeof(float) * 3), mix(font.path().data(), font.path().size());
             const float px = font.px();
-            const float dens = core_.density();
+            const float dens = frame_.density();
             mix(&px, sizeof px), mix(&dens, sizeof dens);
             static const u64 fallbacks = [] {  // (the same while blit runs: worked out once, not each frame)
                 u64 k = 1469598103934665603ull;
@@ -768,13 +772,13 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             mix(&fallbacks, sizeof fallbacks);
         }
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
-        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || core_.pictures_gen() != v.asked_pictures || core_.config().markdown_web_pictures != v.asked_web ||
+        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
             worker();
             v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
             Worker::Job j;
             j.view = on.doc->id;
-            j.rev = src->ed.revision(), j.pictures = core_.pictures_gen(), j.width = width, j.tall = rows;
+            j.rev = src->ed.revision(), j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
             // Graphviz's DOT (.dot, .gv): drawn as the flowchart it says (dot.hpp), or why not.
             if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {
@@ -789,20 +793,20 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 j.text = page.empty() ? "*" + why + "*\n" : page;
             }
             j.base = v.base;
-            j.web = core_.config().markdown_web_pictures;
-            j.density = core_.density(), j.cw = cw, j.ch = ch;
+            j.web = workspace_.config().markdown_web_pictures;
+            j.density = frame_.density(), j.cw = cw, j.ch = ch;
             for (const std::string& path : v.pics) {
-                const PictureInfo* p = core_.picture(path);
+                const PictureInfo* p = views_.picture(path);
                 j.known[path] = {p->state == PictureInfo::kReady, p->full_w, p->full_h, p->state == PictureInfo::kFailed};
             }
-            j.colour = core_.config().syntax;
-            j.syntax.parser_dirs = core_.config().parser_dirs;
-            j.syntax.query_dirs = core_.config().query_dirs;
-            j.syntax.parsers = grammar_parsers(grammar_list(core_.config().grammars));
-            j.grammars = core_.config().grammars;
-            if (v.notebook && !core_.nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
+            j.colour = workspace_.config().syntax;
+            j.syntax.parser_dirs = workspace_.config().parser_dirs;
+            j.syntax.query_dirs = workspace_.config().query_dirs;
+            j.syntax.parsers = grammar_parsers(grammar_list(workspace_.config().grammars));
+            j.grammars = workspace_.config().grammars;
+            if (v.notebook && !notebooks_.nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
             for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
-            std::copy(core_.theme_bg(), core_.theme_bg() + 3, j.palette.bg);
+            std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, j.palette.bg);
             j.font_path = font.path(), j.font_index = font.index(), j.font_px = font.px();
             j.fallbacks = font_fallbacks();
             if (v.glyphs_font != j.font_path || v.glyphs == MdView::kNoGlyphs) {  // (looked up when the font changes)
@@ -834,7 +838,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         const bool fresh = v.fresh;
         v.fresh = false;
         // Scrolled to where the file's cursor is, while the file is being worked on (not the preview).
-        if (src && src_pane && core_.split_doc(src_pane) == src && pane != keys && v.notebook) {
+        if (src && src_pane && layout_.split_doc(src_pane) == src && pane != keys && v.notebook) {
             // A notebook's: to the cell the cursor is in, from its top when
             // it fits (and as the cursor moves in it, only when its row is
             // not on show; with rows drawn again, the cell's top kept at
@@ -857,7 +861,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 }
                 v.followed_head = head;
             }
-        } else if (src && src_pane && core_.split_doc(src_pane) == src && pane != keys) {
+        } else if (src && src_pane && layout_.split_doc(src_pane) == src && pane != keys) {
             const u64 line = src->ed.buf.line_of(src->ed.cursor());
             if (line != v.followed || fresh) {
                 const bool moved = line != v.followed;
@@ -915,14 +919,14 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         q.cols = v.box.cols, q.rows = v.box.rows;
         q.cells = v.box.cells.data();
         q.border_px = 0;
-        q.bg = core_.theme_bg();
+        q.bg = frame_.theme_bg();
         q.palette = &v.palette[0][0];
         q.tones = &v.tones[0][0];
-        if (UiPaint* const ui = core_.painter(); ui && ui->ok()) {  // (bars and sparklines of block characters, drawn)
+        if (UiPaint* const ui = frame_.painter(); ui && ui->ok()) {  // (bars and sparklines of block characters, drawn)
             ui->after(fd.popup_count);
             ui->clip(x, y, x + w, y + h);
             for (u32 r = 0; r < v.row_texts.size() && r < v.box.rows; ++r)
-                if (!v.row_texts[r].empty()) core_.glyph_line(v.row_texts[r], x + v.pad_x, y + v.pad_y + static_cast<int>(r) * ch, cw, ch);
+                if (!v.row_texts[r].empty()) frame_.glyph_line(v.row_texts[r], x + v.pad_x, y + v.pad_y + static_cast<int>(r) * ch, cw, ch);
             ui->unclip();
         }
         // The pictures on show, over the rows kept for them (each from its
@@ -935,14 +939,14 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 std::string path;
                 if (const auto made = v.diagrams.find(pic.src); made != v.diagrams.end()) {  // (a diagram's)
                     path = pic.src;
-                    p = core_.picture_made(path, made->second->rgba.data(), made->second->w, made->second->h);
+                    p = panels_.picture_made(path, made->second->rgba.data(), made->second->w, made->second->h);
                 } else {
-                    path = picture_source(v.base, pic.src, core_.config().markdown_web_pictures);
+                    path = picture_source(v.base, pic.src, workspace_.config().markdown_web_pictures);
                     if (path.empty()) continue;
-                    p = core_.picture(path);
+                    p = views_.picture(path);
                 }
                 if (p->state != PictureInfo::kReady) continue;
-                const u32 image = core_.picture_gpu(path, pic.w, pic.h);
+                const u32 image = views_.picture_gpu(path, pic.w, pic.h);
                 PictureDraw& d = fd.pictures[fd.picture_count++];
                 d = PictureDraw{};
                 d.image = image;
@@ -960,11 +964,11 @@ void MarkdownFeature::layout(FrameDesc& fd) {
 
 Doc* MarkdownFeature::hit(int px, int py, Pane** split, u32* row, u32* col, int* bottom) {
     Doc* found = nullptr;
-    core_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
+    layout_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
         if (found || !d.md) return;
         const MdView& v = *d.md;
         if (px < v.x || py < v.y || px >= x + w || py >= y + h || !v.cols) return;
-        const int c = (px - v.x - v.pad_x) / core_.font().cell_w(), r = (py - v.y - v.pad_y) / core_.font().cell_h();
+        const int c = (px - v.x - v.pad_x) / frame_.font().cell_w(), r = (py - v.y - v.pad_y) / frame_.font().cell_h();
         found = &d;
         if (split) *split = p;
         *row = static_cast<u32>(std::max(0, r));
@@ -985,27 +989,27 @@ Doc* MarkdownFeature::hit(int px, int py, Pane** split, u32* row, u32* col, int*
 // the file's own split as a tab in front of it, so the window shows the
 // rendered document, not its source; its tab is put back after.
 u64 MarkdownFeature::present() {
-    Doc* const front = core_.front_doc();
+    Doc* const front = docs_.front_doc();
     if (!front || front->md) return 0;  // (the preview in front already)
     Doc& d = *front;
-    if (d.drawn_over() || core_.front_language() != "markdown") return 0;
+    if (d.drawn_over() || docs_.front_language() != "markdown") return 0;
     const u64 id = d.id;
-    Pane* const here = core_.keys_split();
+    Pane* const here = input_.keys_split();
     u64 shown = 0;
-    core_.each_tab_split([&](Pane* p, Doc& t, bool) {  // (its preview a tab of this split already)
+    layout_.each_tab_split([&](Pane* p, Doc& t, bool) {  // (its preview a tab of this split already)
         if (!shown && p == here && t.md && t.md->source == id && !t.md->notebook) shown = t.id;
     });
     if (shown) {
-        core_.tab_shown_there(shown);
+        layout_.tab_shown_there(shown);
         return id;
     }
     const std::string name = d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
-    Doc* v = core_.new_doc_in(here);
+    Doc* v = layout_.new_doc_in(here);
     v->title = "Preview: " + name;
     v->read_only = true;
     v->md = std::make_shared<MdView>();
     v->md->source = id;
-    core_.redraw();
+    status_.redraw();
     return id;
 }
 
@@ -1014,7 +1018,7 @@ u64 MarkdownFeature::present() {
 // levels; the preview's top put at the next one, or the one before.
 bool MarkdownFeature::slide(Doc& view, int by) {
     MdView& v = *view.md;
-    Doc* src = core_.find_doc(v.source);
+    Doc* src = docs_.find_doc(v.source);
     if (!src || v.rows.empty()) return false;
     const std::string text = src->ed.buf.text(0, src->ed.buf.size());
     std::vector<u32> breaks, heads;
@@ -1056,57 +1060,57 @@ bool MarkdownFeature::slide(Doc& view, int by) {
     if (to == v.top) return true;
     v.top = to;
     v.at_cell = false;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* const front = core_.front_doc();
+    Doc* const front = docs_.front_doc();
     if (!front) return false;
     if (front->md && front->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
         MdView& v = *front->md;
         Pane* p = nullptr;
         size_t at = 0;
-        Doc* src = core_.tab_find(v.source, &p, &at) ? core_.find_doc(v.source) : nullptr;
+        Doc* src = layout_.tab_find(v.source, &p, &at) ? docs_.find_doc(v.source) : nullptr;
         static u64 d_at = 0;  // (when d was last pressed: d d deletes)
         const bool shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL;
         const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
         // (Done on the script, in its split, the keyboard staying here.)
         auto on_script = [&](auto fn) {
-            if (!src || !p || core_.split_doc(p) != src) return false;
-            Pane* const view = core_.keys_split();
-            core_.split_lend(p);
+            if (!src || !p || layout_.split_doc(p) != src) return false;
+            Pane* const view = input_.keys_split();
+            layout_.split_lend(p);
             fn();
-            core_.split_lend(view);
-            core_.key_taken();
-            core_.redraw();
+            layout_.split_lend(view);
+            panels_.key_taken();
+            status_.redraw();
             return true;
         };
-        if (enter && shift && !ctrl) return on_script([&] { core_.nb_run_cell(); });
-        if (enter && ctrl && !shift) return on_script([&] { core_.nb_cell(CellOp::kRunStay); });
+        if (enter && shift && !ctrl) return on_script([&] { notebooks_.nb_run_cell(); });
+        if (enter && ctrl && !shift) return on_script([&] { notebooks_.nb_cell(CellOp::kRunStay); });
         if (enter && !shift && !ctrl) {  // (edit mode: the script, at the cell)
             if (!src || !p) return false;
-            core_.tab_focus_at(p, at);
-            if (core_.config().modal) core_.vim_attach();
+            layout_.tab_focus_at(p, at);
+            if (workspace_.config().modal) docs_.vim_attach();
             return true;
         }
         if (!ctrl) {
             const u64 now = SDL_GetTicks();
             switch (k.key) {
-                case SDLK_A: return !shift && on_script([&] { core_.nb_cell(CellOp::kInsertAbove); });
-                case SDLK_B: return !shift && on_script([&] { core_.nb_cell(CellOp::kInsertBelow); });
-                case SDLK_M: return !shift && on_script([&] { core_.nb_cell(CellOp::kMarkdown); });
-                case SDLK_Y: return !shift && on_script([&] { core_.nb_cell(CellOp::kCode); });
-                case SDLK_J: return !shift && on_script([&] { core_.nb_cell(CellOp::kNext); });
-                case SDLK_K: return !shift && on_script([&] { core_.nb_cell(CellOp::kPrevious); });
+                case SDLK_A: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kInsertAbove); });
+                case SDLK_B: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kInsertBelow); });
+                case SDLK_M: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kMarkdown); });
+                case SDLK_Y: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kCode); });
+                case SDLK_J: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kNext); });
+                case SDLK_K: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kPrevious); });
                 case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
                 case SDLK_D:
                     if (shift) return false;
                     if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
                         d_at = 0;
-                        return on_script([&] { core_.nb_cell(CellOp::kDelete); });
+                        return on_script([&] { notebooks_.nb_cell(CellOp::kDelete); });
                     }
-                    core_.key_taken();
+                    panels_.key_taken();
                     return true;
                 default: break;
             }
@@ -1114,19 +1118,19 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
     }
     if (!front->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     // (Presenting: a slide at a time, as a presentation's keys go.)
-    if (core_.presenting() && !front->md->notebook) {
+    if (frame_.presenting() && !front->md->notebook) {
         switch (k.key) {
             case SDLK_RIGHT:
             case SDLK_PAGEDOWN:
             case SDLK_SPACE:
             case SDLK_N:
-                if (slide(*front, (k.key == SDLK_SPACE && (k.mod & SDL_KMOD_SHIFT)) ? -1 : 1)) return core_.key_taken(), true;
+                if (slide(*front, (k.key == SDLK_SPACE && (k.mod & SDL_KMOD_SHIFT)) ? -1 : 1)) return panels_.key_taken(), true;
                 break;
             case SDLK_LEFT:
             case SDLK_PAGEUP:
             case SDLK_BACKSPACE:
             case SDLK_P:
-                if (slide(*front, -1)) return core_.key_taken(), true;
+                if (slide(*front, -1)) return panels_.key_taken(), true;
                 break;
             default: break;
         }
@@ -1151,21 +1155,21 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_ESCAPE: {  // back to its file
             Pane* p = nullptr;
             size_t at = 0;
-            if (!core_.tab_find(v.source, &p, &at)) return false;
-            core_.tab_focus_at(p, at);
+            if (!layout_.tab_find(v.source, &p, &at)) return false;
+            layout_.tab_focus_at(p, at);
             break;
         }
         default: return false;
     }
-    core_.key_taken();  // (a letter's text is not typed after it)
+    panels_.key_taken();  // (a letter's text is not typed after it)
     v.at_cell = false;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 bool MarkdownFeature::wheel(const SDL_MouseWheelEvent& w) {
     float mx = 0, my = 0;
-    core_.mouse_at(&mx, &my);
+    frame_.mouse_at(&mx, &my);
     u32 row = 0, col = 0;
     Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr, &row, &col, nullptr);
     if (!d) return false;
@@ -1176,7 +1180,7 @@ bool MarkdownFeature::wheel(const SDL_MouseWheelEvent& w) {
     v.wheel -= step;
     v.top = static_cast<u32>(std::clamp(static_cast<i64>(v.top) + step, i64{0}, static_cast<i64>(v.rows.size())));
     v.at_cell = false;  // (scrolled by hand: where it is left)
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -1186,41 +1190,41 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     Pane* pane = nullptr;
     u32 row = 0, col = 0;
     int bottom = 0;
-    Doc* const d = hit(static_cast<int>(b.x * core_.density()), static_cast<int>(b.y * core_.density()), &pane, &row, &col, &bottom);
+    Doc* const d = hit(static_cast<int>(b.x * frame_.density()), static_cast<int>(b.y * frame_.density()), &pane, &row, &col, &bottom);
     if (!d) return false;
     MdView& v = *d->md;
-    core_.redraw();
+    status_.redraw();
     const bool on_link = std::ranges::any_of(v.hits, [&](const MdView::Hit& h) { return h.row == row && col >= h.c0 && col < h.c1; });
     if (v.notebook && b.button == SDL_BUTTON_LEFT && !on_link) {
         // A notebook's cell: the script's cursor to the line it is of (its
         // first, for its outputs and what is between cells), the keyboard
         // to the script, the view staying where it is.
-        const u32 all_rows = static_cast<u32>((bottom - v.y) / core_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
+        const u32 all_rows = static_cast<u32>((bottom - v.y) / frame_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
         Pane* p = nullptr;
         size_t at = 0;
-        Doc* src = core_.tab_find(v.source, &p, &at) ? core_.find_doc(v.source) : nullptr;
+        Doc* src = layout_.tab_find(v.source, &p, &at) ? docs_.find_doc(v.source) : nullptr;
         if (!src || row < top_row || v.top + row - top_row >= v.rows.size()) return true;
         u64 line = v.rows[v.top + row - top_row].line;
         const auto in = std::upper_bound(v.heads.begin(), v.heads.end(), line);
         const u64 head = in == v.heads.begin() ? 0 : *(in - 1);
         for (const CellLines& c : notebook_cell_lines(src->ed.buf.text(0, src->ed.buf.size())))
             if (c.head == head && (line < c.first || line >= c.end)) line = c.first;
-        core_.tab_focus_at(p, at);
+        layout_.tab_focus_at(p, at);
         Editor& ed = src->ed;
         line = std::min<u64>(line, ed.buf.line_count() ? ed.buf.line_count() - 1 : 0);
-        if (core_.config().modal) core_.vim_attach();
+        if (workspace_.config().modal) docs_.vim_attach();
         ed.move_to(ed.buf.line_start(line), false);
-        core_.cursor_shown();
+        docs_.cursor_shown();
         v.followed = line, v.followed_head = head, v.at_cell = false;  // (it stays as it is: the click was on what is on show)
         return true;
     }
-    core_.keys_back(pane);
+    input_.keys_back(pane);
     if (b.button != SDL_BUTTON_LEFT) return true;
     for (const MdView::Hit& h : v.hits) {
         if (h.row != row || col < h.c0 || col >= h.c1) continue;
         const std::string& link = h.link;
         if (link.starts_with("http://") || link.starts_with("https://") || link.starts_with("mailto:")) {
-            core_.open_link(link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (a documentation page in the Docs tab)
+            layout_.open_link(link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (a documentation page in the Docs tab)
         } else if (link.starts_with('#')) {
             // A place in it, its row to the top: the row of that name (a
             // footnote's text), the first row with a mark of a footnote
@@ -1244,16 +1248,16 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             }
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
-            core_.nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
+            notebooks_.nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (link.starts_with("blit-arch:")) {
-            core_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
-        } else if (Doc* src = core_.find_doc(v.source); src && !src->ed.path.empty()) {
+            perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
+        } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
             // (file#L12: at its line 12)
             const size_t hash = link.find("#L");
-            if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) core_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
-            else core_.open_file(path);
+            if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) docs_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
+            else docs_.open_file(path);
         }
         break;
     }
@@ -1262,9 +1266,9 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
 
 // The preview in front of its split (the first there is; `notebook`: a
 // notebook's view only), and its split's bottom (null: none on show).
-static const MdView* front_view(AppCore& core, bool notebook, int* bottom = nullptr) {
+static const MdView* front_view(LayoutAccess& layout, bool notebook, int* bottom = nullptr) {
     const MdView* found = nullptr;
-    core.each_split([&](Pane*, Doc& d, int, int y, int, int h) {
+    layout.each_split([&](Pane*, Doc& d, int, int y, int, int h) {
         if (found || !d.md || (notebook && !d.md->notebook)) return;
         found = d.md.get();
         if (bottom) *bottom = y + h;
@@ -1280,7 +1284,7 @@ static const MdView* front_view(AppCore& core, bool notebook, int* bottom = null
 std::string MarkdownFeature::dump(int how) {
     wait();
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, false, &bottom)) {
+    if (const MdView* const view = front_view(layout_, false, &bottom)) {
         const MdView& v = *view;
         std::string out;
         for (const MdRow& r : v.rows) {
@@ -1316,12 +1320,12 @@ std::string MarkdownFeature::dump(int how) {
 // on show), and the first row it shows, as text.
 bool MarkdownFeature::link_point(std::string_view link, float* x, float* y) {
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, false, &bottom)) {
+    if (const MdView* const view = front_view(layout_, false, &bottom)) {
         const MdView& v = *view;
         for (const MdView::Hit& h : v.hits) {
             if (h.link != link) continue;
-            *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(h.c0) * core_.font().cell_w() + core_.font().cell_w() / 2) / core_.density());
-            *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(h.row) * core_.font().cell_h() + core_.font().cell_h() / 2) / core_.density());
+            *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(h.c0) * frame_.font().cell_w() + frame_.font().cell_w() / 2) / frame_.density());
+            *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(h.row) * frame_.font().cell_h() + frame_.font().cell_h() / 2) / frame_.density());
             return true;
         }
         return false;
@@ -1331,7 +1335,7 @@ bool MarkdownFeature::link_point(std::string_view link, float* x, float* y) {
 
 std::string MarkdownFeature::top_dump() {
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, false, &bottom)) {
+    if (const MdView* const view = front_view(layout_, false, &bottom)) {
         const MdView& v = *view;
         return "top " + std::to_string(v.top) + ": " + (v.top < v.rows.size() ? md_row_text(v.rows[v.top]) : std::string()) + "\n";
     }
@@ -1345,9 +1349,9 @@ bool MarkdownFeature::notebook(const Doc& d) { return d.md && d.md->notebook; }
 u32 MarkdownFeature::nb_view_room(const Doc& src) {
     u64 gen = 0;
     std::shared_ptr<const std::vector<NotebookCell>> cells;
-    if (!core_.nb_model(src, &gen, &cells)) return 0;
+    if (!notebooks_.nb_model(src, &gen, &cells)) return 0;
     u32 room = 0;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (!room && d.md && d.md->notebook && d.md->source == src.id && d.md->asked_width) room = nb_room(d.md->asked_width, *cells);
     });
     return room;
@@ -1357,12 +1361,12 @@ u32 MarkdownFeature::nb_view_room(const Doc& src) {
 // in the window's points (its middle, a few columns in). False: not on show.
 bool MarkdownFeature::nb_view_point(u32 row, float* x, float* y) {
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, true, &bottom)) {
+    if (const MdView* const view = front_view(layout_, true, &bottom)) {
         const MdView& v = *view;
-        const u32 all_rows = static_cast<u32>((bottom - v.y) / core_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
+        const u32 all_rows = static_cast<u32>((bottom - v.y) / frame_.font().cell_h()), top_row = all_rows > v.shown ? all_rows - v.shown : 0;
         if (row < v.top || row >= v.top + v.shown) return false;
-        *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(kMargin + 12) * core_.font().cell_w()) / core_.density());
-        *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(row - v.top + top_row) * core_.font().cell_h() + core_.font().cell_h() / 2) / core_.density());
+        *x = static_cast<float>((v.x + v.pad_x + static_cast<int>(kMargin + 12) * frame_.font().cell_w()) / frame_.density());
+        *y = static_cast<float>((v.y + v.pad_y + static_cast<int>(row - v.top + top_row) * frame_.font().cell_h() + frame_.font().cell_h() / 2) / frame_.density());
         return true;
     }
     return false;
@@ -1374,7 +1378,7 @@ bool MarkdownFeature::nb_view_point(u32 row, float* x, float* y) {
 std::string MarkdownFeature::nb_view_dump() {
     wait();
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, true, &bottom)) {
+    if (const MdView* const view = front_view(layout_, true, &bottom)) {
         const MdView& v = *view;
         std::string out = "top " + std::to_string(v.top) + " @" + std::to_string(v.top < v.rows.size() ? v.rows[v.top].line + 1 : 0) + "\n";
         for (const MdRow& r : v.rows) {
@@ -1400,19 +1404,19 @@ void MarkdownFeature::set_today(i64 day) {
 std::string MarkdownFeature::diagram_dump() {
     wait();
     int bottom = 0;
-    if (const MdView* const view = front_view(core_, false, &bottom)) {
+    if (const MdView* const view = front_view(layout_, false, &bottom)) {
         const MdView& v = *view;
-        const Doc* src = core_.find_doc(v.source);
+        const Doc* src = docs_.find_doc(v.source);
         if (!src) return "no file\n";
         DiagramFont f;
-        f.open(core_.font().path(), core_.font().index(), font_fallbacks());
+        f.open(frame_.font().path(), frame_.font().index(), font_fallbacks());
         DiagramStyle st;
         st.font = &f;
-        const float density = std::max(1.0f, static_cast<float>(core_.density()));
-        st.size = core_.font().px() / density;
-        st.room = static_cast<float>(v.asked_width) * static_cast<float>(core_.font().cell_w()) / density;
+        const float density = std::max(1.0f, static_cast<float>(frame_.density()));
+        st.size = frame_.font().px() / density;
+        st.room = static_cast<float>(v.asked_width) * static_cast<float>(frame_.font().cell_w()) / density;
         for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, st.palette.ink[i]);
-        std::copy(core_.theme_bg(), core_.theme_bg() + 3, st.palette.bg);
+        std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, st.palette.bg);
         st.today = worker_ ? worker_->today() : diagram_today();
         std::string text = src->ed.buf.text(0, src->ed.buf.size());
         if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {  // (as the preview has it: the flowchart it says)
@@ -1434,7 +1438,7 @@ std::string MarkdownFeature::diagram_dump() {
         }
         std::sort(pics.begin(), pics.end());
         for (const std::string& l : pics) out += l;
-        out += "kept " + std::to_string(core_.pictures_unmade([](const std::string&) { return true; })) + "\n";  // (made pictures held, none let go)
+        out += "kept " + std::to_string(views_.pictures_unmade([](const std::string&) { return true; })) + "\n";  // (made pictures held, none let go)
         bool in = false;
         int n = 0;
         for (size_t at = 0; at < text.size();) {

@@ -83,10 +83,10 @@ std::string PdfFeature::tex_root_of(const std::string& full, std::string* progra
 
 // "Build the document (LaTeX or Typst)": the file in front's (saved first).
 void PdfFeature::tex_build() {
-    Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() || (!tex_is_latex(d.ed.path) && !tex_is_typst(d.ed.path))) return core_.notify("Not a LaTeX or Typst file", 1);
-    if (is_remote(d.ed.path)) return core_.notify("LaTeX and Typst are built here: this file is on another machine", 1);
-    if (!core_.front_save()) return;
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || (!tex_is_latex(d.ed.path) && !tex_is_typst(d.ed.path))) return status_.notify("Not a LaTeX or Typst file", 1);
+    if (is_remote(d.ed.path)) return status_.notify("LaTeX and Typst are built here: this file is on another machine", 1);
+    if (!docs_.front_save()) return;
     tex_build_root(full_path(d.ed.path));
 }
 
@@ -100,11 +100,11 @@ void PdfFeature::tex_build_root(const std::string& file) {
     tex_building_[root] = false;
     tex_built_.insert(root);
     const std::string cmd = tex_build_command(leaf(root), program);
-    core_.focus_kept([&] {
-        core_.run_command(folder_of(root), cmd, (tex_is_typst(root) ? "Typst: " : "LaTeX: ") + leaf(root), [this, root](int status) {
+    layout_.focus_kept([&] {
+        tasks_.run_command(folder_of(root), cmd, (tex_is_typst(root) ? "Typst: " : "LaTeX: ") + leaf(root), [this, root](int status) {
             const bool again = tex_building_[root];
             tex_building_.erase(root);
-            if (status != 0) core_.notify((tex_is_typst(root) ? "Typst" : "LaTeX") + std::string(" could not build ") + leaf(root) + ": its problems are in the Problems", 1);
+            if (status != 0) status_.notify((tex_is_typst(root) ? "Typst" : "LaTeX") + std::string(" could not build ") + leaf(root) + ": its problems are in the Problems", 1);
             else tex_show_pdf(root, true);
             if (again) tex_build_root(root);
         });
@@ -115,15 +115,15 @@ void PdfFeature::tex_build_root(const std::string& file) {
 // open already), and for LaTeX, the cursor's place in it.
 void PdfFeature::tex_show_pdf(const std::string& root, bool built) {
     const std::string pdf = tex_pdf_of(root);
-    if (const u64 id = core_.open_id(pdf)) {
+    if (const u64 id = layout_.open_id(pdf)) {
         recheck();
-        core_.tab_shown_there(id);
+        layout_.tab_shown_there(id);
     } else {
-        if (!exists(pdf)) return core_.notify("No PDF: " + pdf, 1);
-        core_.in_other_split([&] { open(pdf); });
+        if (!exists(pdf)) return status_.notify("No PDF: " + pdf, 1);
+        layout_.in_other_split([&] { open(pdf); });
     }
-    if (built) core_.notify("Built " + leaf(pdf));
-    core_.redraw();
+    if (built) status_.notify("Built " + leaf(pdf));
+    status_.redraw();
 }
 
 // A file saved: its document built again, if it was built before and its
@@ -131,22 +131,22 @@ void PdfFeature::tex_show_pdf(const std::string& root, bool built) {
 void PdfFeature::tex_saved(const std::string& path) {
     if (tex_built_.empty() || (!tex_is_latex(path) && !tex_is_typst(path)) || is_remote(path)) return;
     const std::string full = full_path(path), root = tex_root_of(full, nullptr);
-    if (tex_built_.contains(root) && core_.open_id(tex_pdf_of(root))) tex_build_root(full);
+    if (tex_built_.contains(root) && layout_.open_id(tex_pdf_of(root))) tex_build_root(full);
 }
 
 // "Show the place in the PDF (SyncTeX)": the cursor's line in the built PDF.
 void PdfFeature::tex_forward() {
-    Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() || !tex_is_latex(d.ed.path)) return core_.notify(tex_is_typst(d.ed.path) ? "SyncTeX is LaTeX's: a Typst PDF has none" : "Not a LaTeX file", 1);
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || !tex_is_latex(d.ed.path)) return status_.notify(tex_is_typst(d.ed.path) ? "SyncTeX is LaTeX's: a Typst PDF has none" : "Not a LaTeX file", 1);
     const std::string full = full_path(d.ed.path);
     const std::string root = tex_root_of(full, nullptr), pdf = tex_pdf_of(root);
-    if (!exists(pdf)) return core_.notify("No PDF yet: \"Build the document\" makes " + leaf(pdf), 1);
+    if (!exists(pdf)) return status_.notify("No PDF yet: \"Build the document\" makes " + leaf(pdf), 1);
     const u64 line = d.ed.buf.line_of(d.ed.cursor()) + 1, col = d.ed.cursor() - d.ed.buf.line_start(line - 1) + 1;
-    core_.host_run("", {"synctex", "view", "-i", std::to_string(line) + ":" + std::to_string(col) + ":" + full, "-o", pdf}, folder_of(root),
+    tasks_.host_run("", {"synctex", "view", "-i", std::to_string(line) + ":" + std::to_string(col) + ":" + full, "-o", pdf}, folder_of(root),
              [this, root, pdf](int code, const std::string& out, const std::string& err) {
                  SyncView v;
                  if (code != 0 || !synctex_view_read(out, &v)) {
-                     return core_.notify(code == 127 || err.find("not found") != std::string::npos ? "No synctex program on the PATH (TeX Live's)"
+                     return status_.notify(code == 127 || err.find("not found") != std::string::npos ? "No synctex program on the PATH (TeX Live's)"
                                                                                                : "SyncTeX has no place for this line (built with -synctex=1?)",
                                    1);
                  }
@@ -159,18 +159,18 @@ void PdfFeature::tex_forward() {
 void PdfFeature::tex_inverse(const std::string& pdf, int page, double x, double y) {
     char at[96];
     std::snprintf(at, sizeof at, "%d:%.2f:%.2f:", page + 1, x, y);
-    core_.host_run("", {"synctex", "edit", "-o", at + pdf}, folder_of(pdf), [this, pdf](int code, const std::string& out, const std::string&) {
+    tasks_.host_run("", {"synctex", "edit", "-o", at + pdf}, folder_of(pdf), [this, pdf](int code, const std::string& out, const std::string&) {
         SyncEdit e;
-        if (code != 0 || !synctex_edit_read(out, &e)) return core_.notify("SyncTeX has no source for that place in " + leaf(pdf), 1);
+        if (code != 0 || !synctex_edit_read(out, &e)) return status_.notify("SyncTeX has no source for that place in " + leaf(pdf), 1);
         const std::string src = e.input.starts_with('/') ? tidied(e.input) : tidied(folder_of(pdf) + "/" + e.input);
-        if (const u64 id = core_.open_id(src)) {
-            core_.show_doc(id);
+        if (const u64 id = layout_.open_id(src)) {
+            docs_.show_doc(id);
         } else {
-            core_.focus_split_where([](const Doc& front) { return !front.pdf; });  // (beside the PDF, not over it)
-            if (!core_.open_file(src)) return;
+            layout_.focus_split_where([](const Doc& front) { return !front.pdf; });  // (beside the PDF, not over it)
+            if (!docs_.open_file(src)) return;
         }
-        core_.front_go(static_cast<u64>(e.line - 1), 0);
-        core_.redraw();
+        layout_.front_go(static_cast<u64>(e.line - 1), 0);
+        status_.redraw();
     });
 }
 

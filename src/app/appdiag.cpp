@@ -29,7 +29,7 @@ namespace blit {
 
 void DiagFeature::slow_note(const std::string& what, u64 ns) {
     const double ms = static_cast<double>(ns) * 1e-6;
-    if (ms < static_cast<double>(core_.config().slow_ms)) return;
+    if (ms < static_cast<double>(workspace_.config().slow_ms)) return;
     if (slow_ops_.size() >= 200) slow_ops_.erase(slow_ops_.begin());
     const i64 when = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     slow_ops_.push_back({when, ms, what});
@@ -110,7 +110,7 @@ std::string DiagFeature::state_text() {
     u64 text_bytes = 0;
     size_t docs = 0, terms = 0, pictures = 0, tables = 0, waves = 0, pdfs = 0, profiles = 0;
     std::set<const Doc*> seen;
-    core_.each_tab([&](Doc& t, bool) {
+    layout_.each_tab([&](Doc& t, bool) {
         const Doc* const d = &t;
         if (!seen.insert(d).second) return;
         ++docs;
@@ -125,15 +125,15 @@ std::string DiagFeature::state_text() {
     out += "  open tabs: " + std::to_string(docs) + ", their text " + mb(text_bytes) + " (and as much again for undo, at most)\n";
     out += "  terminals: " + std::to_string(terms) + ", pictures: " + std::to_string(pictures) + ", PDFs: " + std::to_string(pdfs) + ", tables: " + std::to_string(tables) +
            ", waves: " + std::to_string(waves) + ", profiles: " + std::to_string(profiles) + "\n";
-    if (u64 lua = 0; core_.lua_memory(&lua)) out += "  Lua (init.lua and plugins): " + mb(lua) + "\n";
-    const std::vector<Lsp::ServerRow> servers = core_.language_servers().server_rows();
+    if (u64 lua = 0; scripts_.lua_memory(&lua)) out += "  Lua (init.lua and plugins): " + mb(lua) + "\n";
+    const std::vector<Lsp::ServerRow> servers = code_.language_servers().server_rows();
     out += "  language servers: " + std::to_string(servers.size()) + " (programs of their own: their memory is theirs)\n";
     out += "\nWorking in the background (Stop a background job\xE2\x80\xA6 stops one):\n";
-    const std::vector<std::pair<std::string, bool>> jobs = core_.jobs_working();
+    const std::vector<std::pair<std::string, bool>> jobs = session_.jobs_working();
     if (jobs.empty()) out += "  nothing\n";
     for (const auto& [what, stoppable] : jobs) out += "  " + what + (stoppable ? "  (can be stopped)" : "") + "\n";
     char limit[32];
-    std::snprintf(limit, sizeof limit, "%g", static_cast<double>(core_.config().slow_ms));
+    std::snprintf(limit, sizeof limit, "%g", static_cast<double>(workspace_.config().slow_ms));
     out += "\nSlow operations on the main thread (over diag.slow_ms, " + std::string(limit) + " ms), newest first:\n";
     if (slow_ops_.empty()) out += "  none\n";
     for (auto it = slow_ops_.rbegin(); it != slow_ops_.rend(); ++it) {
@@ -145,7 +145,7 @@ std::string DiagFeature::state_text() {
     return out;
 }
 
-void DiagFeature::state_show() { core_.text_tab("blit's own state", state_text()); }
+void DiagFeature::state_show() { layout_.text_tab("blit's own state", state_text()); }
 
 // ---------------------------------------------------------------- the network log
 
@@ -159,13 +159,13 @@ std::string DiagFeature::net_log_text() {
     return out;
 }
 
-void DiagFeature::net_log_show() { core_.text_tab("Network log", net_log_text()); }
+void DiagFeature::net_log_show() { layout_.text_tab("Network log", net_log_text()); }
 
 // ---------------------------------------------------------------- the language servers
 
 std::string DiagFeature::servers_text() {
     std::string out = "Language servers\n\n";
-    const Lsp& lsp = core_.language_servers();
+    const Lsp& lsp = code_.language_servers();
     const std::vector<Lsp::ServerRow> rows = lsp.server_rows();
     if (rows.empty()) out += "None running.\n";
     for (const Lsp::ServerRow& r : rows) {
@@ -184,7 +184,7 @@ std::string DiagFeature::servers_text() {
         out += "  " + d.shown + "  " + (!d.crashed ? "would not start" : d.held ? "stopped " + std::to_string(d.at.size()) + " times, held back" : "stopped, starting again") +
                (d.why.empty() ? "" : " (" + d.why + ")") + "\n  project: " + d.root + "\n  log: " + Lsp::log_path(d.name) + "\n";
     }
-    std::vector<std::string> failed = core_.lsp_failed();
+    std::vector<std::string> failed = code_.lsp_failed();
     std::erase_if(failed, [](const std::string& f) { return f.find('@') == std::string::npos; });  // (another machine's, by name: this one's are above)
     if (!failed.empty()) {
         out += "\nWould not start, or stopped working (Restart the language server tries them again):\n";
@@ -194,21 +194,21 @@ std::string DiagFeature::servers_text() {
     return out;
 }
 
-void DiagFeature::servers_show() { core_.text_tab("Language servers", servers_text()); }
+void DiagFeature::servers_show() { layout_.text_tab("Language servers", servers_text()); }
 
 // Each server running (and each that failed): its log, opened.
 void DiagFeature::servers_choose() {
     std::vector<std::string> names;
-    for (const Lsp::ServerRow& r : core_.language_servers().server_rows())
+    for (const Lsp::ServerRow& r : code_.language_servers().server_rows())
         if (std::ranges::find(names, r.name) == names.end()) names.push_back(r.name);
-    for (const std::string& f : core_.lsp_failed())
+    for (const std::string& f : code_.lsp_failed())
         if (const std::string n = f.substr(0, f.find('@')); std::ranges::find(names, n) == names.end()) names.push_back(n);
-    if (names.empty()) return core_.notify("No language server has run yet");
-    core_.choose("A language server's log", names, [this, names](int i) {
+    if (names.empty()) return status_.notify("No language server has run yet");
+    status_.choose("A language server's log", names, [this, names](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         const std::string path = Lsp::log_path(names[static_cast<size_t>(i)]);
-        if (fs_kind(path) != 1) return core_.notify("No log of " + names[static_cast<size_t>(i)] + " yet", 1);
-        core_.open_file(path, true);
+        if (fs_kind(path) != 1) return status_.notify("No log of " + names[static_cast<size_t>(i)] + " yet", 1);
+        docs_.open_file(path, true);
     });
 }
 
@@ -218,7 +218,7 @@ void DiagFeature::servers_choose() {
 std::string DiagFeature::failures_text() {
     std::string out = "Files the language servers could not read\n\n";
     size_t any = 0;
-    const Lsp& lsp = core_.language_servers();
+    const Lsp& lsp = code_.language_servers();
     for (const Lsp::ServerRow& r : lsp.server_rows()) {
         const std::vector<std::pair<std::string, std::string>> bad = lsp.fatal_files(r.shown);
         std::vector<std::string> said;
@@ -248,6 +248,6 @@ std::string DiagFeature::failures_text() {
     return out;
 }
 
-void DiagFeature::failures_show() { core_.text_tab("Files not read", failures_text()); }
+void DiagFeature::failures_show() { layout_.text_tab("Files not read", failures_text()); }
 
 }  // namespace blit

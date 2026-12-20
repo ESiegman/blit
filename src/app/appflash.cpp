@@ -498,8 +498,8 @@ struct FlashFeature::FlashUi {
 };
 
 void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> then, const BuildTask* config) {
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("Open a folder first");
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("Open a folder first");
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (flashui_->busy) {
         if (then) then(false);
@@ -507,10 +507,10 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     }
     // (A folder whose run configurations are still being read, on another
     // machine: the board is looked for once they have been.)
-    if (!core_.built_for(root)) {
+    if (!build_.built_for(root)) {
         std::optional<BuildTask> given;
         if (config) given = *config;
-        return core_.when_built([this, mode, force, then, given] { board(mode, force, then, given ? &*given : nullptr); });
+        return build_.when_built([this, mode, force, then, given] { board(mode, force, then, given ? &*given : nullptr); });
     }
     // (A task of the Build tab's own, a finder's Flash: its firmware, on
     // the run configuration's board if one has one: FirmwareFeature::board. None
@@ -521,29 +521,29 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     if (!then && mode == FlashMode::kFlash) {
         std::optional<BuildTask> given;
         if (config) given = *config;
-        if (core_.debug_board_holding("flash", true, [this, mode, force, given] { board(mode, force, nullptr, given ? &*given : nullptr); })) return;
+        if (debug_.debug_board_holding("flash", true, [this, mode, force, given] { board(mode, force, nullptr, given ? &*given : nullptr); })) return;
     }
-    const BuildTask* found = config ? config : core_.board_config();
+    const BuildTask* found = config ? config : build_.board_config();
     if (!found && (mode == FlashMode::kSram || mode == FlashMode::kFpgaFlash)) {  // (an FPGA's: its cable chosen here, the board then written)
-        core_.notify("No run configuration has a board: choose its cable, then program it again");
-        return core_.probe_choose({});
+        status_.notify("No run configuration has a board: choose its cable, then program it again");
+        return board_.probe_choose({});
     }
     if (!found) {
-        core_.notify("No run configuration has a board: choose its probe, then it is flashed");
-        return core_.probe_choose([this, mode, force] { board(mode, force); });
+        status_.notify("No run configuration has a board: choose its probe, then it is flashed");
+        return board_.probe_choose([this, mode, force] { board(mode, force); });
     }
     flashui_->then = std::move(then);
-    BuildTask c = config ? core_.firmware_board(*config) : *found;
+    BuildTask c = config ? board_.firmware_board(*config) : *found;
     if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;
     std::string tool = flash_tool_for(c.board);
     const Board& b = c.board;
     const bool guessed = tool.empty() && b.probe.empty() && b.probe_kind.empty();  // (prepare looks for ESP-IDF's build, or the Pico SDK's)
-    if (tool.empty() && !guessed) return core_.notify(who + "'s board has no flash tool, and its probe says none", 1);
-    if (!guessed && !flash_tool(tool)) return core_.notify("No flash tool called " + tool, 1);
+    if (tool.empty() && !guessed) return status_.notify(who + "'s board has no flash tool, and its probe says none", 1);
+    if (!guessed && !flash_tool(tool)) return status_.notify("No flash tool called " + tool, 1);
     const bool fpga = !guessed && fpga_tool(tool);
-    if (mode != FlashMode::kFlash && !fpga) return core_.notify(who + "'s board is not an FPGA's" + (tool.empty() ? std::string() : " (it is flashed with " + tool + ")"), 1);
-    core_.build_first(std::string(fpga ? "programming " : "flashing ") + who, [this, root, c, tool, guessed, mode, force] {
+    if (mode != FlashMode::kFlash && !fpga) return status_.notify(who + "'s board is not an FPGA's" + (tool.empty() ? std::string() : " (it is flashed with " + tool + ")"), 1);
+    build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, [this, root, c, tool, guessed, mode, force] {
         FlashUi& u = *flashui_;
         if (u.busy) return;
         if (u.worker.joinable()) u.worker.join();
@@ -574,13 +574,13 @@ void FlashFeature::sync() {
     u.busy = false;
     if (!p->why.empty()) {
         if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(false);
-        return core_.notify(p->why, 1);
+        return status_.notify(p->why, 1);
     }
     if (p->stale) u.flashed.erase(p->device);  // (erased, or written by something else, since)
     if (p->keep && !p->force) {
         const auto it = u.flashed.find(p->device);
         if (it != u.flashed.end() && it->second.key == p->key) {
-            core_.build_note(p->row, p->task.kind == "program" ? "Not programmed: unchanged since the last flash" : "Not flashed: unchanged since the last flash");
+            build_.build_note(p->row, p->task.kind == "program" ? "Not programmed: unchanged since the last flash" : "Not flashed: unchanged since the last flash");
             if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(true);
             return;
         }
@@ -590,15 +590,15 @@ void FlashFeature::sync() {
     // the one prepared, which the Run button may no longer name.)
     auto go = [this](const Prepared& q) {
         FlashUi& fu = *flashui_;
-        core_.serial_release(q.task.board);
-        const u64 doc = core_.build_run_on(q.row, core_.build_root(), q.task);
+        board_.serial_release(q.task.board);
+        const u64 doc = build_.build_run_on(q.row, workspace_.build_root(), q.task);
         if (!doc) {
-            core_.serial_reclaim();
+            board_.serial_reclaim();
             if (std::function<void(bool)> then = std::exchange(fu.then, nullptr)) then(false);
-            return core_.notify("Cannot run " + q.task.name, 1);
+            return status_.notify("Cannot run " + q.task.name, 1);
         }
         fu.run = {doc, q.device, q.key, q.target, q.keep, q.contents};
-        if (!q.note.empty()) core_.build_results(doc, q.note);
+        if (!q.note.empty()) build_.build_results(doc, q.note);
     };
     // An ESP-IDF build whose first boot burns eFuses (secure boot, flash
     // encryption, as its sdkconfig asks, and the chip has not yet): what
@@ -608,10 +608,10 @@ void FlashFeature::sync() {
     if (!p->burns.empty()) {
         if (p->burns_for_good && !p->task.board.irreversible) {
             if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(false);
-            return core_.notify("Not flashed: " + p->burns + ". To flash it, add \"actions\": {\"irreversible\": true} to " + p->who + "'s board in .blit/run.json", 1);
+            return status_.notify("Not flashed: " + p->burns + ". To flash it, add \"actions\": {\"irreversible\": true} to " + p->who + "'s board in .blit/run.json", 1);
         }
         auto prepared = std::make_shared<Prepared>(std::move(*p));
-        core_.choose(prepared->task.name + ": its first boot burns eFuses", {"Don't", prepared->burns + ". Flash it."}, [this, prepared, go](int i) {
+        status_.choose(prepared->task.name + ": its first boot burns eFuses", {"Don't", prepared->burns + ". Flash it."}, [this, prepared, go](int i) {
             if (!flashui_) return;
             if (i == 1) {
                 flashui_->asked.insert(prepared->burns_key);
@@ -619,7 +619,7 @@ void FlashFeature::sync() {
             }
             if (std::function<void(bool)> then = std::exchange(flashui_->then, nullptr)) then(false);
         });
-        if (!prepared->shown.empty()) core_.find_ask_footer("Runs: " + prepared->shown, true);
+        if (!prepared->shown.empty()) status_.find_ask_footer("Runs: " + prepared->shown, true);
         return;
     }
     // An FPGA's configuration flash written stays, and the board boots
@@ -627,13 +627,13 @@ void FlashFeature::sync() {
     // first), the command it runs under the question.
     if (p->into_flash) {
         auto prepared = std::make_shared<Prepared>(std::move(*p));
-        core_.choose("Program the FPGA's flash (" + prepared->task.name + ")", {"Don't", "Write it: the board starts from it from now on, in place of what its flash holds"},
+        status_.choose("Program the FPGA's flash (" + prepared->task.name + ")", {"Don't", "Write it: the board starts from it from now on, in place of what its flash holds"},
                          [this, prepared, go](int i) {
                              if (i == 1) return go(*prepared);
                              if (flashui_)
                                  if (std::function<void(bool)> then = std::exchange(flashui_->then, nullptr)) then(false);
                          });
-        if (!prepared->shown.empty()) core_.find_ask_footer("Runs: " + prepared->shown, true);
+        if (!prepared->shown.empty()) status_.find_ask_footer("Runs: " + prepared->shown, true);
         return;
     }
     go(*p);
@@ -645,7 +645,7 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     // be there any more.)
     if (flashui_ && doc && flashui_->run.doc != doc && (kind == "flash" || kind == "program")) return forget();
     if (!flashui_ || flashui_->run.doc != doc || !doc) return;
-    core_.serial_reclaim();  // (the serial tabs let go of for it: appserial.cpp)
+    board_.serial_reclaim();  // (the serial tabs let go of for it: appserial.cpp)
     FlashUi& u = *flashui_;
     if (u.run.keep) {
         if (well) u.flashed[u.run.device] = {u.run.key, u.run.target, u.run.contents};
@@ -656,14 +656,14 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     // under reset is offered, which gets past firmware that sleeps, turns
     // its debug pins to GPIO, or faults at once.)
     if (!well) {
-        const std::string out = core_.build_last_output();
+        const std::string out = build_.build_last_output();
         if (flash_connect_failed(out))
-            core_.notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
+            status_.notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
 #ifdef __linux__
         // (The probe's device not this user's to open: udev's rules, or a group.)
         else if (out.find("LIBUSB_ERROR_ACCESS") != std::string::npos || out.find("insufficient permissions") != std::string::npos ||
                  (out.find("Permission denied") != std::string::npos && (out.find("/dev/") != std::string::npos || out.find("usb") != std::string::npos)))
-            core_.notify("The probe is not yours to open: \"Check the probe and serial port permissions\" (\\hn) says which udev rules and groups are missing", 1);
+            status_.notify("The probe is not yours to open: \"Check the probe and serial port permissions\" (\\hn) says which udev rules and groups are missing", 1);
 #endif
     }
     if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(well);
@@ -673,7 +673,7 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
 // reset as the probe connects (its tool's word for it), the whole image.
 void FlashFeature::under_reset() {
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
-    if (flashui_->busy || (flashui_->run.doc)) return core_.notify("A flash is under way");
+    if (flashui_->busy || (flashui_->run.doc)) return status_.notify("A flash is under way");
     flashui_->under_reset_next = true;
     board(FlashMode::kFlash, true);
     if (flashui_ && !flashui_->busy) flashui_->under_reset_next = false;  // (nothing started: not kept for a later flash)
@@ -685,9 +685,9 @@ void FlashFeature::forget() {
 
 void FlashFeature::debug_under_reset() {
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
-    if (flashui_->busy || flashui_->run.doc) return core_.notify("A flash is under way");
+    if (flashui_->busy || flashui_->run.doc) return status_.notify("A flash is under way");
     flashui_->under_reset_next = true;  // (its flash first, if F5 flashes it, so too)
-    core_.debug_under_reset();
+    debug_.debug_under_reset();
     if (flashui_ && !flashui_->busy) flashui_->under_reset_next = false;
 }
 
@@ -695,16 +695,16 @@ bool FlashFeature::busy() const { return flashui_ && (flashui_->busy || flashui_
 
 bool FlashFeature::settle() {
     // (Its image found, and the build before it, if any, done and taken.)
-    return core_.settle_until(
+    return tasks_.settle_until(
         [&] {
-            core_.build_settle_waiting();  // (a flash waiting for the folder's run configurations: read now)
-            return (!flashui_ || !flashui_->busy) && !core_.build_first_busy();
+            build_.build_settle_waiting();  // (a flash waiting for the folder's run configurations: read now)
+            return (!flashui_ || !flashui_->busy) && !build_.build_first_busy();
         },
         60'000);
 }
 
 std::string FlashFeature::dump() {
-    const BuildTask* c = core_.board_config();
+    const BuildTask* c = build_.board_config();
     if (!c) return "no board";
     const Board& b = c->board;
     return c->name + ": tool " + flash_tool_for(b) + " | board " + b.flash_board + " | cable " + b.flash_cable + " | interface " + b.flash_interface + " | target " +

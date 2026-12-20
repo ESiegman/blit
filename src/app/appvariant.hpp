@@ -13,7 +13,8 @@ namespace blit {
 
 class VariantFeature {
 public:
-    VariantFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    VariantFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void bench_keep();
     void bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started);
     void bench_compare_pick();

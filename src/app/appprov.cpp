@@ -20,23 +20,12 @@
 #include "git.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "provlog.hpp"
 #include "remote.hpp"
 
 namespace blit {
 
 namespace {
-
-struct ProvFile {
-    std::string path, hash;
-    u64 size = 0;
-};
-struct ProvRun {
-    std::string name, cmd, dir, commit, variants;
-    bool dirty = false;
-    int status = 0;
-    i64 started = 0, ended = 0;
-    std::vector<ProvFile> inputs, written;
-};
 
 // A file's content as 16 hex digits (FNV-1a, 64 bits): "" if it cannot be read.
 std::string hash_of(const std::string& path, u64* size) {
@@ -77,38 +66,6 @@ std::vector<std::string> changed_since(const std::string& root, i64 since, i64 u
         if (st.st_mtime >= since && st.st_mtime <= until) out.push_back(it->path().string());
     }
     std::ranges::sort(out);
-    return out;
-}
-
-std::string line_of(const ProvRun& r) {
-    json::Writer w;
-    w.begin_object().member("name", r.name).member("cmd", r.cmd).member("dir", r.dir).member("commit", r.commit).member("dirty", r.dirty).member("variants", r.variants);
-    w.member("status", r.status).member("started", r.started).member("ended", r.ended);
-    for (const auto* list : {&r.inputs, &r.written}) {
-        w.key(list == &r.inputs ? "inputs" : "written").begin_array();
-        for (const ProvFile& f : *list) w.begin_array().value(f.path).value(f.hash).value(f.size).end_array();
-        w.end_array();
-    }
-    w.end_object();
-    return w.out;
-}
-
-std::vector<ProvRun> runs_of(const std::string& text) {
-    std::vector<ProvRun> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        json::Doc d;
-        if (d.parse(text.substr(at, nl - at))) {
-            const json::Value v = d.root();
-            ProvRun r;
-            r.name = v["name"].str(), r.cmd = v["cmd"].str(), r.dir = v["dir"].str(), r.commit = v["commit"].str(), r.variants = v["variants"].str();
-            r.dirty = v["dirty"].boolean(), r.status = static_cast<int>(v["status"].integer()), r.started = v["started"].integer(), r.ended = v["ended"].integer();
-            for (const json::Value f : v["inputs"]) r.inputs.push_back({std::string(f.at(0).str()), std::string(f.at(1).str()), static_cast<u64>(f.at(2).integer())});
-            for (const json::Value f : v["written"]) r.written.push_back({std::string(f.at(0).str()), std::string(f.at(1).str()), static_cast<u64>(f.at(2).integer())});
-            out.push_back(std::move(r));
-        }
-        at = nl + 1;
-    }
     return out;
 }
 
@@ -215,7 +172,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
         // (The last thousand runs kept.)
         size_t n = static_cast<size_t>(std::ranges::count(all, '\n'));
         while (n >= 1000) all.erase(0, all.find('\n') + 1), --n;
-        (void)fs_write(state + "/runs.jsonl", all + line_of(r) + "\n", &err);  // (the provenance log: the run itself is done)
+        (void)fs_write(state + "/runs.jsonl", all + prov_line(r) + "\n", &err);  // (the provenance log: the run itself is done)
         return nullptr;
     });
 }
@@ -232,7 +189,7 @@ void VariantFeature::prov_where() {
     std::string text;
     fs_read(project_state(root, "runs") + "/runs.jsonl", &text, 64u << 20);
     std::vector<const ProvRun*> wrote;
-    const std::vector<ProvRun> runs = runs_of(text);
+    const std::vector<ProvRun> runs = prov_runs_read(text);
     for (const ProvRun& r : runs)
         if (std::ranges::any_of(r.written, [&](const ProvFile& f) { return f.path == path; })) wrote.push_back(&r);
     const std::string leaf = path.substr(path.rfind('/') + 1);

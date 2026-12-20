@@ -10,7 +10,8 @@ namespace blit {
 
 class TodosFeature {
 public:
-    TodosFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    TodosFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();
 
 private:

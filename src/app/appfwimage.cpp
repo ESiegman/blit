@@ -116,7 +116,7 @@ bool FwImageFeature::path(const std::string& path) {
 // A tab for the image, read on a worker.
 bool FwImageFeature::open(const std::string& path) {
     if (!fwui_) fwui_ = std::make_shared<FwUi>();
-    Doc* d = core_.new_doc();
+    Doc* d = docs_.new_doc();
     d->title = base_of(path);
     d->read_only = true;
     d->no_numbers = true;
@@ -124,8 +124,8 @@ bool FwImageFeature::open(const std::string& path) {
     const u64 id = d->id;
     fwui_->views[id].name = base_of(path);
     fwui_->views[id].path = path;
-    core_.show_doc(d->id);
-    core_.view_fill(d->id, "Reading " + base_of(path) + "\xE2\x80\xA6", {0}, {4}, 0, 0);
+    docs_.show_doc(d->id);
+    panels_.view_fill(d->id, "Reading " + base_of(path) + "\xE2\x80\xA6", {0}, {4}, 0, 0);
     std::shared_ptr<FwUi> keep = fwui_;
     ++keep->busy;
     keep->threads.emplace_back([keep, id, path](std::stop_token stop) {
@@ -142,7 +142,7 @@ bool FwImageFeature::open(const std::string& path) {
 // The image tab's lines: its kind, size and entry; what its header says;
 // its ranges; an ELF's segments, sections and symbols.
 void FwImageFeature::fill(u64 id, i64 at) {
-    Doc* d = core_.find_doc(id);
+    Doc* d = docs_.find_doc(id);
     if (!d || !fwui_ || !fwui_->views.contains(id)) return;
     FwUi::View& v = fwui_->views[id];
     std::string text;
@@ -174,7 +174,7 @@ void FwImageFeature::fill(u64 id, i64 at) {
             const std::string what = f.kind == 0 ? "differ" : f.kind == 1 ? "only in " + v.name : "only in " + v.other_name;
             line("  " + span(f.addr, f.len) + "  " + size_text(f.len) + "  " + what, 0, std::move(l));
         }
-        core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
+        panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
         return;
     }
     const FwImage& img = *v.img;
@@ -227,7 +227,7 @@ void FwImageFeature::fill(u64 id, i64 at) {
             line("  " + std::string(s.name) + "  " + hex32(s.value) + "  " + size_text(s.size) + "  " + (s.type == 2 ? "function" : "object"), 0, std::move(l));
         }
     }
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 void FwImageFeature::done() {
@@ -243,10 +243,10 @@ void FwImageFeature::done() {
         u64 id = r.doc;
         if (r.compare) {  // (a comparison: its own tab)
             if (!r.why.empty()) {
-                core_.notify(r.why, 1);
+                status_.notify(r.why, 1);
                 continue;
             }
-            Doc* d = core_.new_doc();
+            Doc* d = docs_.new_doc();
             d->title = r.name + " \xE2\x87\x84 " + r.other_name;
             d->read_only = true;
             d->no_numbers = true;
@@ -256,23 +256,23 @@ void FwImageFeature::done() {
             v.name = r.name, v.other_name = r.other_name, v.path = r.path;
             v.diffs = fw_compare(*r.img, *r.other);
             v.img = std::move(r.img), v.other = std::move(r.other);
-            core_.show_doc(d->id);
+            docs_.show_doc(d->id);
             fill(id, 0);
             continue;
         }
-        Doc* d = core_.find_doc(id);
+        Doc* d = docs_.find_doc(id);
         if (!d) {
             ui.views.erase(id);
             continue;
         }
         if (!r.why.empty()) {
-            core_.view_fill(d->id, r.why, {0}, {4}, 0, 0);
+            panels_.view_fill(d->id, r.why, {0}, {4}, 0, 0);
             continue;
         }
         ui.views[id].img = std::move(r.img);
         fill(id, 0);
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 bool FwImageFeature::busy() const { return fwui_ && fwui_->busy > 0; }
@@ -282,27 +282,27 @@ bool FwImageFeature::busy() const { return fwui_ && fwui_->busy > 0; }
 // source (by the ELF's debug information); x shows a symbol's bytes, d
 // disassembles a function; s sorts the symbols by size or by address.
 bool FwImageFeature::key(const SDL_KeyboardEvent& k) {
-    if (!fwui_ || !core_.front_doc() || !fwui_->views.contains(core_.front_doc()->id)) return false;
+    if (!fwui_ || !docs_.front_doc() || !fwui_->views.contains(docs_.front_doc()->id)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (!core_.view_keys()) return false;
-    const u64 id = core_.front_doc()->id;
+    if (!panels_.view_keys()) return false;
+    const u64 id = docs_.front_doc()->id;
     FwUi::View& v = fwui_->views[id];
     if (!v.img) return false;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     if (k.key == SDLK_S && !shift && !v.compare) {
-        core_.key_taken();
+        panels_.key_taken();
         v.by_addr = !v.by_addr;
         fill(id, static_cast<i64>(line));
         return true;
     }
     const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
     if (!enter && !((k.key == SDLK_X || k.key == SDLK_D) && !shift && !v.compare)) return false;
-    core_.key_taken();
+    panels_.key_taken();
     if (line >= v.lines.size()) return true;
     const FwUi::Line l = v.lines[line];
     if (k.key == SDLK_D) {  // (a function's instructions, by the toolchain's objdump)
-        if (!l.function || v.path.empty() || is_remote(v.path)) return core_.notify(l.function ? "Its file is on another machine: not disassembled here" : "d disassembles a function: on a function's line", 1), true;
+        if (!l.function || v.path.empty() || is_remote(v.path)) return status_.notify(l.function ? "Its file is on another machine: not disassembled here" : "d disassembles a function: on a function's line", 1), true;
         disassemble(v.path, v.img->elf ? v.img->elf->machine() : 0, l.name, l.addr, l.len);
         return true;
     }
@@ -319,16 +319,16 @@ bool FwImageFeature::key(const SDL_KeyboardEvent& k) {
             if (fs_kind(path) != 1 && !v.path.empty()) {
                 const std::string base = path.substr(path.rfind('/') + 1), dir = v.path.substr(0, v.path.rfind('/'));
                 if (fs_kind(dir + "/" + base) == 1) path = dir + "/" + base;
-                else if (const std::vector<std::string> found = core_.build_root().empty() || is_remote(core_.build_root()) ? std::vector<std::string>() : files_under(core_.build_root(), {"/" + base}, 5, 1); !found.empty()) path = found.front();
+                else if (const std::vector<std::string> found = workspace_.build_root().empty() || is_remote(workspace_.build_root()) ? std::vector<std::string>() : files_under(workspace_.build_root(), {"/" + base}, 5, 1); !found.empty()) path = found.front();
             }
             if (fs_kind(path) == 1 || is_remote(path)) {
-                core_.open_place(path, at, 0);
+                docs_.open_place(path, at, 0);
                 return true;
             }
-            core_.notify(l.name + " is at " + path + ":" + std::to_string(at) + ", not found here: its bytes (x)", 1);
+            status_.notify(l.name + " is at " + path + ":" + std::to_string(at) + ", not found here: its bytes (x)", 1);
             return true;
         }
-        core_.notify((v.src->has_debug() ? "The debug information does not place " + l.name : "No debug information in " + v.name + " (built without -g?)") + ": x shows its bytes, d its instructions", 1);
+        status_.notify((v.src->has_debug() ? "The debug information does not place " + l.name : "No debug information in " + v.name + " (built without -g?)") + ": x shows its bytes, d its instructions", 1);
         return true;
     }
     if (!l.open) return true;
@@ -347,12 +347,12 @@ bool FwImageFeature::key(const SDL_KeyboardEvent& k) {
     }
     if (l.len > kMost) text += "(the first " + size_text(kMost) + " of " + size_text(l.len) + ")\n";
     const std::string title = v.name + ": " + l.name;
-    Doc* d = core_.new_doc();
+    Doc* d = docs_.new_doc();
     d->title = title;
     d->read_only = true;
     d->no_numbers = true;
-    core_.show_doc(d->id);
-    core_.view_fill(d->id, std::move(text), {}, {}, 0, 0);
+    docs_.show_doc(d->id);
+    panels_.view_fill(d->id, std::move(text), {}, {}, 0, 0);
     return true;
 }
 
@@ -368,20 +368,20 @@ void FwImageFeature::disassemble(const std::string& elf, u16 machine, const std:
                             std::format("--start-address=0x{:x} --stop-address=0x{:x} ", addr, addr + std::max<u64>(len, 2)) + sh_word(elf) +
                             "; done; echo 'no objdump' >&2; exit 127";
     const std::string dir = elf.substr(0, elf.rfind('/')), title = elf.substr(elf.rfind('/') + 1) + ": " + name + " (instructions)";
-    core_.job([=, this](std::stop_token) -> std::function<void()> {
+    tasks_.job([=, this](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(dir, cmd, &out, 60'000);
         // (objdump's own header, down to the function's label, left out.)
         if (const size_t at = out.find(">:\n"); at != std::string::npos) out = out.substr(out.rfind('\n', at) + 1);
         if (!ok || out.find(">:") == std::string::npos)
-            return [this, name, machine] { core_.notify("Could not disassemble " + name + (machine == 40 ? ": arm-none-eabi-objdump or llvm-objdump installed?" : ": an objdump for its machine installed?"), 1); };
+            return [this, name, machine] { status_.notify("Could not disassemble " + name + (machine == 40 ? ": arm-none-eabi-objdump or llvm-objdump installed?" : ": an objdump for its machine installed?"), 1); };
         return [this, title, out = std::move(out)] mutable {
-            Doc* d = core_.new_doc();
+            Doc* d = docs_.new_doc();
             d->title = title;
             d->read_only = true;
             d->no_numbers = true;
-            core_.show_doc(d->id);
-            core_.view_fill(d->id, std::move(out), {}, {}, 0, 0);
+            docs_.show_doc(d->id);
+            panels_.view_fill(d->id, std::move(out), {}, {}, 0, 0);
         };
     });
 }
@@ -389,9 +389,9 @@ void FwImageFeature::disassemble(const std::string& elf, u16 machine, const std:
 // The image "Compare with another image..." and the read-back start from:
 // the image tab in front, else the board's firmware.
 std::string FwImageFeature::board_image() {
-    const BuildTask* c = core_.board_config();
+    const BuildTask* c = build_.board_config();
     if (!c) return {};
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string p = !c->board.elf.empty() ? c->board.elf : c->program;
     if (!p.empty() && p[0] != '/' && !is_remote(p)) p = root + "/" + p;
     return p;
@@ -399,12 +399,12 @@ std::string FwImageFeature::board_image() {
 
 void FwImageFeature::compare_ask() {
     std::string a;
-    if (fwui_ && core_.front_doc() && fwui_->views.contains(core_.front_doc()->id)) a = fwui_->views[core_.front_doc()->id].path;
+    if (fwui_ && docs_.front_doc() && fwui_->views.contains(docs_.front_doc()->id)) a = fwui_->views[docs_.front_doc()->id].path;
     if (a.empty()) a = board_image();
-    if (a.empty()) return core_.notify("Open an image first, or give a run configuration a board", 1);
-    core_.ask_file("Compare " + base_of(a) + " with", {}, [this, a](const std::string& typed) {
+    if (a.empty()) return status_.notify("Open an image first, or give a run configuration a board", 1);
+    status_.ask_file("Compare " + base_of(a) + " with", {}, [this, a](const std::string& typed) {
         if (typed.empty()) return;
-        const std::string b = typed[0] == '/' ? typed : core_.build_root() + "/" + typed;
+        const std::string b = typed[0] == '/' ? typed : workspace_.build_root() + "/" + typed;
         if (!fwui_) fwui_ = std::make_shared<FwUi>();
         std::shared_ptr<FwUi> keep = fwui_;
         ++keep->busy;
@@ -425,13 +425,13 @@ void FwImageFeature::compare_ask() {
 // running on); the two compared in a tab.
 void FwImageFeature::readback() {
     const std::string path = board_image();
-    if (path.empty()) return core_.notify("No run configuration has a board", 1);
-    if (is_remote(path)) return core_.notify("Reading back another machine's board is not had yet", 1);
+    if (path.empty()) return status_.notify("No run configuration has a board", 1);
+    if (is_remote(path)) return status_.notify("Reading back another machine's board is not had yet", 1);
     if (!fwui_) fwui_ = std::make_shared<FwUi>();
     std::shared_ptr<FwUi> keep = fwui_;
     std::string why;
     std::shared_ptr<FwImage> img;
-    if (!read_image(path, &img, &why, {})) return core_.notify(why, 1);
+    if (!read_image(path, &img, &why, {})) return status_.notify(why, 1);
     std::shared_ptr<const FwImage> want = img;
     auto compare = [keep, want, path, name = base_of(path)](std::shared_ptr<FwImage> got, std::string failed) {
         FwUi::Done r;
@@ -443,8 +443,8 @@ void FwImageFeature::readback() {
         }
         post_wake(Wake::kImage);
     };
-    if (core_.board_stopped()) {
-        core_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
+    if (debug_.board_stopped()) {
+        status_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
         ++keep->busy;
         auto got = std::make_shared<FwImage>();
         got->format = "read back";
@@ -452,7 +452,7 @@ void FwImageFeature::readback() {
         *next = [this, want, got, compare, self = std::weak_ptr<std::function<void(size_t)>>(next)](size_t i) {
             if (i >= want->ranges.size()) return compare(got, {});
             const FwRange& r = want->ranges[i];
-            core_.read_memory(r.addr, r.bytes.size(), [got, i, r_addr = r.addr, r_len = r.bytes.size(), compare, more = self.lock()](std::string bytes, u64 read) {
+            debug_.read_memory(r.addr, r.bytes.size(), [got, i, r_addr = r.addr, r_len = r.bytes.size(), compare, more = self.lock()](std::string bytes, u64 read) {
                 if (!bytes.empty()) got->ranges.push_back({r_addr, std::move(bytes), {}});
                 if (read < r_len && got->ranges.empty()) return compare(nullptr, "The board's memory at " + hex32(r_addr + read) + " could not be read");
                 if (more) (*more)(i + 1);
@@ -462,12 +462,12 @@ void FwImageFeature::readback() {
         return;
     }
     // (No session stopped: OpenOCD, as its flash tool would reach the board.)
-    const BuildTask* c = core_.board_config();
+    const BuildTask* c = build_.board_config();
     Board b = c->board;
-    probe_locate(&b, core_.build_root());
+    probe_locate(&b, workspace_.build_root());
     const std::string iface = openocd_interface(b), tgt = openocd_target(b);
     if (iface.empty() || tgt.empty())
-        return core_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
+        return status_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
@@ -481,7 +481,7 @@ void FwImageFeature::readback() {
         spec.argv.insert(spec.argv.end(), {"-c", "dump_image " + files.back() + " " + hex32(r.addr) + " " + std::to_string(r.bytes.size())});
     }
     spec.argv.insert(spec.argv.end(), {"-c", "shutdown"});
-    core_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
+    status_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
     ++keep->busy;
     if (!keep->jobs) keep->jobs = std::make_unique<Jobs>();
     spec.sink = [want, files, compare](JobEvent&& e) {
@@ -505,8 +505,8 @@ void FwImageFeature::readback() {
 }
 
 std::string FwImageFeature::dump() {
-    if (!core_.front_doc()) return "no tab";
-    std::string out = core_.front_doc()->ed.buf.text(0, core_.front_doc()->ed.buf.size());
+    if (!docs_.front_doc()) return "no tab";
+    std::string out = docs_.front_doc()->ed.buf.text(0, docs_.front_doc()->ed.buf.size());
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

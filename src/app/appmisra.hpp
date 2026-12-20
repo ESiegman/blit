@@ -10,7 +10,8 @@ namespace blit {
 
 class MisraFeature {
 public:
-    MisraFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    MisraFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void check();  // cppcheck's misra addon over the project, the findings by rule after
 
 private:

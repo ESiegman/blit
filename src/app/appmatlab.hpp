@@ -1,8 +1,8 @@
 #pragma once
 // The MATLAB kept running, for runs and at its prompt for blit's own MATLAB
-// features (matlab.hpp, matlabsession.hpp): the command window, the
-// workspace, the path, figures, a script's %% sections, live scripts, its
-// debugger's stops: a feature of its own, through AppCore.
+// features (matlab.hpp, matlabsession.hpp): the command window, the workspace,
+// the path, figures, a script's %% sections, live scripts, its debugger's
+// stops: a feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -10,7 +10,15 @@
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "matlabaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -20,7 +28,10 @@ struct MatlabSaid;
 class MatlabFeature {
 public:
     struct MatlabUi;
-    explicit MatlabFeature(AppCore& core) : core_(core) {}
+    MatlabFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, MatlabAccess& matlab,
+                  LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), matlab_(matlab), layout_(layout), input_(input),
+          views_(views) {}
     long pid() const;  // (the MATLAB kept running's process, 0 none)
     void mlx_load(Doc& d);
     MatlabUi& ui();
@@ -78,7 +89,15 @@ private:
     bool console_doc(const Doc& d) const;
     void workspace_shown(const std::string& json);
     void value(const std::string& name, const std::string& slice = {});
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    MatlabAccess& matlab_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ViewAccess& views_;
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
 };
 

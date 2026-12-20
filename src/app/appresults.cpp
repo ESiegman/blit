@@ -18,7 +18,7 @@
 #include "appcommands.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "applsp.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"

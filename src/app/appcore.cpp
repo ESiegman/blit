@@ -17,7 +17,7 @@
 #include "appdebug.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
@@ -1630,6 +1630,7 @@ struct App::Lent final : AppCore {
     Lsp& lsp_client() override { return *app.lsp_; }
     ScriptUi* script_ui() override { return app.script_.get(); }
     bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
+    bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) override { return app.debug_view_run(fn, type, v, out); }
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
     bool script_ensure() override { return app.script_ensure(); }
     void script_run_dir(const std::string& dir) override { app.script_run_dir(dir); }
@@ -1979,68 +1980,68 @@ struct App::Lent final : AppCore {
 
 struct App::Features {
     Lent core;
-    ShareFeature sharing{core};  // (first, so it goes last: as it did when it was App's, after every feature)
-    UlpFeature ulp{core};
+    ShareFeature sharing{core, core, core, core, core, core, core, core, core};  // (first, so it goes last: as it did when it was App's, after every feature)
+    UlpFeature ulp{core, core, core, core};
     SpiceFeature spice{core, core, core, core};
     WokwiFeature wokwi{core, core, core, core};
-    ProfileFeature profiling{core};
-    AsmFeature assembly{core};
+    ProfileFeature profiling{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    AsmFeature assembly{core, core, core, core, core, core, core, core, core, core, core, core};
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
-    CxxToolsFeature cxx_tools{core};
-    CppDepthFeature cpp_depth{core};
-    TestsFeature testing{core};
-    ClangFeature clang_tools{core};
-    CmakeFeature cmake{core};
-    ProjFeature proj_boxes{core};
-    SpellFeature spelling{core};
+    CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
+    CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
+    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
+    CmakeFeature cmake{core, core, core, core, core, core, core, core};
+    ProjFeature proj_boxes{core, core, core, core, core, core};
+    SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
-    HexDiffFeature hexdiffs{core};
+    HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
-    FpgaResultsFeature fpga_runs{core};
+    FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
     SizeFeature size_view{core, core, core, core, core};
-    ContainersFeature container_tabs{core};
-    SlurmFeature slurm{core};
-    GitLabFeature gitlab{core};
-    GpuDumpFeature gpu_dumps{core};
+    ContainersFeature container_tabs{core, core, core, core, core, core, core};
+    SlurmFeature slurm{core, core, core, core, core, core};
+    GitLabFeature gitlab{core, core, core, core, core, core, core, core};
+    GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core};
-    IlaFeature ila{core};
-    CiFeature ci{core};
-    FolderCompareFeature folder_cmp{core};
-    BoardActionsFeature board_tools{core};
-    ReportFeature fpga_reports{core};
-    QemuFeature qemu{core};
-    MexFeature mex{core};
-    McaFeature mca{core};
-    SimFeature sim_runs{core};
+    IlaFeature ila{core, core, core, core, core};
+    CiFeature ci{core, core, core, core, core, core, core};
+    FolderCompareFeature folder_cmp{core, core, core, core, core, core};
+    BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
+    ReportFeature fpga_reports{core, core, core, core, core};
+    QemuFeature qemu{core, core, core, core, core, core};
+    MexFeature mex{core, core, core, core, core, core};
+    McaFeature mca{core, core, core, core};
+    SimFeature sim_runs{core, core, core, core, core, core, core};
     LogFeature system_log{core, core, core, core};
     DocsetsFeature docset_pages{core, core, core};
-    VhdlBenchFeature vhdl_benches{core};
-    IssuesFeature issues{core};
+    VhdlBenchFeature vhdl_benches{core, core, core, core, core};
+    IssuesFeature issues{core, core, core, core, core, core};
     ProbesFeature probe_picker{core, core, core, core};
     ArchiveFeature archives{core, core, core, core};
     FwLibsFeature fw_libs{core, core, core, core, core};
-    BitFieldsFeature bit_fields{core};
+    BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
-    PacksFeature packs{core};
+    PacksFeature packs{core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
-    FuzzFeature fuzz{core};
+    FuzzFeature fuzz{core, core, core, core, core};
     EncodingFeature encodings{core, core};
-    FpgaMsgFeature fpga_msgs{core};
-    SysviewFeature sysview_rec{core};
-    FwImageFeature fwimage{core};
+    FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
+    SysviewFeature sysview_rec{core, core, core, core};
+    FwImageFeature fwimage{core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     EditorConfigFeature editorconfig{core, core};
-    PyImportsFeature py_imports{core};
+    PyImportsFeature py_imports{core, core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core};
-    RtosFeature rtos{core};
-    PioFeature pio{core};
+    RtosFeature rtos{core, core, core, core};
+    PioFeature pio{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core};
     ScpiFeature scpi{core, core, core};
     CanFeature can_bus{core, core, core, core};
@@ -2050,20 +2051,20 @@ struct App::Features {
     FoldersFeature session_folders{core, core};
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core};
-    ContainerFeature dev_container{core};
-    MatlabToolsFeature matlab_tools{core};
-    SyntaxDiffFeature syntax_diff{core};
-    LibFuzzFeature libfuzz{core};
+    ContainerFeature dev_container{core, core, core, core};
+    MatlabToolsFeature matlab_tools{core, core, core, core, core};
+    SyntaxDiffFeature syntax_diff{core, core, core, core, core};
+    LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
     OmniprobeFeature omniprobe{core, core, core, core};
-    CallOrderFeature call_order{core};
-    PyConsoleFeature py_vars{core};
-    SlxFeature slx{core};
+    CallOrderFeature call_order{core, core, core, core, core};
+    PyConsoleFeature py_vars{core, core, core, core, core, core, core};
+    SlxFeature slx{core, core, core, core, core};
     CythonFeature cython{core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
     ArrayCmpFeature array_cmp{core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
-    HlsFeature hls{core};
+    HlsFeature hls{core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
     CxxModulesFeature cxx_modules{core, core, core, core};
@@ -2074,49 +2075,49 @@ struct App::Features {
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};
-    FpgaGenFeature fpga_gen{core};
-    PinsFeature pins{core};
-    TclFeature tcl{core};
-    SvFeature sv{core};
-    HdlFeature hdl{core};
-    PythonFeature python{core};
-    PyToolsFeature py_tools{core};
-    ArchFeature arch{core};
-    PlotsFeature plots{core};
-    MatlabFeature matlab{core};
-    NotebookFeature notebooks{core};
-    PrFeature prs{core};
-    GitFeature git{core};
-    GitMoreFeature git_more{core};
-    WorksetFeature workset{core};
-    UpdateFeature updates{core};
+    FpgaGenFeature fpga_gen{core, core, core, core, core};
+    PinsFeature pins{core, core, core, core, core, core, core, core};
+    TclFeature tcl{core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
+    HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    PythonFeature python{core, core, core, core, core, core};
+    PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
+    ArchFeature arch{core, core, core, core, core, core, core, core, core, core};
+    PlotsFeature plots{core, core, core, core, core, core, core, core, core};
+    MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
+    NotebookFeature notebooks{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    PrFeature prs{core, core, core, core, core, core, core, core, core, core, core};
+    GitFeature git{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    GitMoreFeature git_more{core, core, core, core};
+    WorksetFeature workset{core, core, core, core, core};
+    UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core};
-    MachineFeature machine{core};
-    PdfFeature pdfs{core};
-    TableFeature tables{core};
-    InstanceFeature instances{core};
-    RemoteFeature remote{core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
-    DiredFeature dired{core};
-    HistoryFeature local_history{core};
-    DocsFeature docs_tab{core};
-    DiagFeature self_diag{core};
-    SerialFeature serial_mon{core};
-    FirmwareFeature firmware{core};
-    FlashFeature flashing{core};
-    RttFeature rtt{core};
-    EmbFeature embedded{core};
-    ImagesFeature pictures{core};
-    MarkdownFeature md_preview{core};
-    LeaderFeature command_menu{core};
-    DesktopFeature desktop{core};
-    LspFeature language{core};
-    PluginsFeature plugin_ui{core};
-    StudioFeature frame{core};
-    DebugFeature debugging{core};
-    TermsFeature terminals{core};
-    FindFeature finder{core};
-    SnippetsFeature snippet_runs{core};
-    VimFeature modal_keys{core};
+    MachineFeature machine{core, core, core, core, core, core, core, core};
+    PdfFeature pdfs{core, core, core, core, core, core, core, core};
+    TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    InstanceFeature instances{core, core, core, core, core, core};
+    RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
+    DiredFeature dired{core, core, core, core, core, core, core, core, core, core};
+    HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
+    DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
+    DiagFeature self_diag{core, core, core, core, core, core, core};
+    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core};
+    FirmwareFeature firmware{core, core, core, core, core, core};
+    FlashFeature flashing{core, core, core, core, core, core};
+    RttFeature rtt{core, core, core, core, core, core, core, core};
+    EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
+    ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
+    MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
+    LeaderFeature command_menu{core, core, core, core, core, core, core, core};
+    DesktopFeature desktop{core, core, core, core, core, core, core};
+    LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
+    StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
+    FindFeature finder{core, core, core, core, core, core, core, core, core, core};
+    SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
+    VimFeature modal_keys{core, core, core, core, core, core, core, core};
     explicit Features(App& a) : core(a) {}
 };
 

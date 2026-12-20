@@ -19,7 +19,7 @@
 namespace blit {
 
 void InstanceFeature::start() {
-    if (!core_.windowed() && !std::getenv("BLIT_INSTANCE_SOCKET")) return;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
+    if (!workspace_.windowed() && !std::getenv("BLIT_INSTANCE_SOCKET")) return;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
     server_ = std::make_unique<InstanceServer>();
     const bool listening = server_->start([this](InstanceAsk ask) {
         {
@@ -87,49 +87,49 @@ void InstanceFeature::take() {
         std::lock_guard lock(mu_);
         asks.swap(in_);
     }
-    const Doc* front = core_.front_doc();
+    const Doc* front = docs_.front_doc();
     const u64 term = front && front->term ? front->id : 0;  // (EDITOR run in it, most likely)
     for (InstanceAsk& ask : asks) {
         if (ask.remote) {  // a script's: answered with its JSON, the window left where it is
-            InstanceServer::answer(ask.fd, (core_.script_answer(ask) + "\n").c_str());
+            InstanceServer::answer(ask.fd, (session_.script_answer(ask) + "\n").c_str());
             continue;
         }
         if (ask.focus_doc) {  // a notification clicked: its tab
             Pane* where = nullptr;
             size_t at = 0;
-            if (core_.tab_find(ask.focus_doc, &where, &at)) core_.tab_focus_at(where, at);
+            if (layout_.tab_find(ask.focus_doc, &where, &at)) layout_.tab_focus_at(where, at);
         }
         ask.term = term;
         if (!ask.compare.empty()) {  // (git's difftool or mergetool: the tab it makes, waited on)
             std::vector<std::string> paths;
             for (const OpenAsk& f : ask.files) paths.push_back(f.path);
-            ask.wait_doc = core_.compare_open(ask.compare, paths);
+            ask.wait_doc = views_.compare_open(ask.compare, paths);
             if (ask.wait && ask.wait_doc) waits_.push_back(std::move(ask));
             else instance_answer(ask);
             continue;
         }
         bool any = false;
-        for (const OpenAsk& f : ask.files) any = core_.open_place(f.path, f.line, f.col) || any;
-        if (ask.has_text) core_.text_new(ask.text), any = true;
+        for (const OpenAsk& f : ask.files) any = docs_.open_place(f.path, f.line, f.col) || any;
+        if (ask.has_text) layout_.text_new(ask.text), any = true;
         if (ask.wait && any) waits_.push_back(std::move(ask));
         else instance_answer(ask);  // (one that did not wait has had its answer)
     }
     if (!asks.empty() && std::ranges::all_of(asks, [](const InstanceAsk& a) { return a.remote; })) return;
-    core_.window_raise();
-    core_.redraw();
+    session_.window_raise();
+    status_.redraw();
 }
 
 // An asker waits until none of its files is open in a tab any more.
 void InstanceFeature::check_waits() {
     std::erase_if(waits_, [&](InstanceAsk& ask) {
-        if (ask.wait_doc && core_.find_doc(ask.wait_doc)) return false;
+        if (ask.wait_doc && docs_.find_doc(ask.wait_doc)) return false;
         for (const OpenAsk& f : ask.wait_doc ? std::vector<OpenAsk>{} : ask.files)
-            if (core_.is_open(is_remote(f.path) ? f.path : full_path(f.path))) return false;
+            if (docs_.is_open(is_remote(f.path) ? f.path : full_path(f.path))) return false;
         // (The terminal whose program asked: the keyboard back to it, its
         // program going on, as an editor in that terminal would have left it.)
         Pane* where = nullptr;
         size_t at = 0;
-        if (ask.term && core_.tab_find(ask.term, &where, &at)) core_.tab_focus_at(where, at);
+        if (ask.term && layout_.tab_find(ask.term, &where, &at)) layout_.tab_focus_at(where, at);
         instance_answer(ask);
         return true;
     });
@@ -141,7 +141,7 @@ void InstanceFeature::install_command() {
     const std::string self = program_path();
     const char* home = std::getenv("HOME");
     if (self.empty() || !home || !*home) {
-        core_.notify("blit cannot tell where it is: no command made", 2);
+        status_.notify("blit cannot tell where it is: no command made", 2);
         return;
     }
     std::string dir = "/usr/local/bin";
@@ -156,19 +156,19 @@ void InstanceFeature::install_command() {
     if (shown.starts_with(home)) shown = "~" + shown.substr(std::strlen(home));
     if (struct stat st; ::lstat(dest.c_str(), &st) == 0) {
         if (!S_ISLNK(st.st_mode)) {
-            core_.notify("There is a file at " + shown + " already: it was left as it is", 1);
+            status_.notify("There is a file at " + shown + " already: it was left as it is", 1);
             return;
         }
         char was[4096];
         const ssize_t n = ::readlink(dest.c_str(), was, sizeof was - 1);
         if (n > 0 && std::string_view(was, static_cast<size_t>(n)) == self) {
-            core_.notify("The blit command is there already: " + shown);
+            status_.notify("The blit command is there already: " + shown);
             return;
         }
         ::unlink(dest.c_str());
     }
     if (::symlink(self.c_str(), dest.c_str()) != 0) {
-        core_.notify("No blit command: " + shown + ": " + std::strerror(errno), 2);
+        status_.notify("No blit command: " + shown + ": " + std::strerror(errno), 2);
         return;
     }
     bool on_path = false;
@@ -180,8 +180,8 @@ void InstanceFeature::install_command() {
             rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
         }
     }
-    if (on_path) core_.notify("blit in a terminal now opens files here (" + shown + ")");
-    else core_.notify("Made " + shown + "; its folder is not on the PATH blit was started with: add it in your shell's settings", 1);
+    if (on_path) status_.notify("blit in a terminal now opens files here (" + shown + ")");
+    else status_.notify("Made " + shown + "; its folder is not on the PATH blit was started with: add it in your shell's settings", 1);
 }
 
 }  // namespace blit

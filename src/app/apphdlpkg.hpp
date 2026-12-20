@@ -12,7 +12,8 @@ namespace blit {
 
 class HdlPkgFeature {
 public:
-    HdlPkgFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    HdlPkgFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void cores_show();       // FuseSoC's cores, Bender's packages
     void core_sim();         // a simulation configuration from a core's target
     void deps_fetch();       // bender update, fusesoc library update

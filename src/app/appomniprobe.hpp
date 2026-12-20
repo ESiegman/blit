@@ -11,7 +11,8 @@ namespace blit {
 
 class OmniprobeFeature {
 public:
-    OmniprobeFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    OmniprobeFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void check();
     void ended(const std::string& dir, const std::string& name, int status);
     void open_pick();

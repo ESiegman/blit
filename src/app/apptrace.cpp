@@ -75,61 +75,61 @@ void trace_tones(const Theme& t, float out[8][4]) {
 // "Show the trace's GPU memory": the trace in front's (else the last
 // opened's) memory allocations, its peaks and what was never freed.
 void ProfileFeature::trace_memory() {
-    const TraceTab* t = core_.front_doc() && core_.front_doc()->trace ? core_.front_doc()->trace.get() : nullptr;
+    const TraceTab* t = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc()->trace.get() : nullptr;
     if (!t)
-        core_.each_tab([&](Doc& d, bool) {
+        layout_.each_tab([&](Doc& d, bool) {
             if (d.trace && !d.trace->v.about.memory.empty()) t = d.trace.get();
         });
-    if (!t) return core_.notify("No trace open: open rocprofv3's CSV output (run with --memory-allocation-trace --output-format csv)", 1);
-    if (t->v.about.memory.empty()) return core_.notify("This trace has no memory allocations: record it with rocprofv3 --memory-allocation-trace --output-format csv", 1);
-    core_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
+    if (!t) return status_.notify("No trace open: open rocprofv3's CSV output (run with --memory-allocation-trace --output-format csv)", 1);
+    if (t->v.about.memory.empty()) return status_.notify("This trace has no memory allocations: record it with rocprofv3 --memory-allocation-trace --output-format csv", 1);
+    panels_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
 }
 
 void ProfileFeature::trace_pick() {
-    const std::string start = core_.build_root();
-    core_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    const std::string start = workspace_.build_root();
+    status_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }
 
 void ProfileFeature::trace_open(const std::string& path) {
     if (!traceui_) traceui_ = std::make_shared<TraceUi>();
-    Doc* d = core_.new_doc();
+    Doc* d = docs_.new_doc();
     d->title = "Trace: " + leaf(path);
     d->read_only = true;
     d->trace = std::make_shared<TraceTab>();
     d->trace->v.path = path;
-    core_.show_doc(d->id);
+    docs_.show_doc(d->id);
     const u64 id = d->id;
-    core_.redraw();
+    status_.redraw();
     traceui_->readers.emplace_back([this, id, path](std::stop_token stop) {
         auto ix = std::make_shared<TraceIndex>();
         TraceAbout about;
         std::string why;
         const bool ok = read_trace_file(path, stop, ix.get(), &about, &why);
         if (stop.stop_requested()) return;
-        core_.main_queue().post([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
-            Doc* tab = core_.find_doc(id);
+        tasks_.main_queue().post([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
+            Doc* tab = docs_.find_doc(id);
             if (!tab || !tab->trace) return;
             TraceTab& t = *tab->trace;
             t.loading = false;
             if (!ok) {
                 t.why = why;
-                core_.notify("Cannot read " + leaf(t.v.path) + ": " + why, 1);
+                status_.notify("Cannot read " + leaf(t.v.path) + ": " + why, 1);
             } else {
                 t.v.ix = std::move(ix);
                 t.v.about = std::move(about);
                 t.v.init();
             }
             ++t.gen;
-            core_.redraw();
+            status_.redraw();
         });
     });
 }
 
 bool ProfileFeature::trace_loading() const {
     bool any = false;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (d.trace && d.trace->loading) any = true;
     });
     return any;
@@ -137,14 +137,14 @@ bool ProfileFeature::trace_loading() const {
 
 void ProfileFeature::trace_layout(FrameDesc& fd) {
     if (!traceui_) return;
-    const TabLooks lk = core_.tab_looks();
+    const TabLooks lk = panels_.tab_looks();
     Font& font = *lk.font;
     const int cw = font.cell_w(), ch = font.cell_h();
     trace_tones(*lk.theme, traceui_->tones);
-    for (const auto& [pane, doc] : core_.front_splits()) {
+    for (const auto& [pane, doc] : layout_.front_splits()) {
         if (!doc->trace || fd.popup_count >= std::size(fd.popups)) continue;
         TraceTab& t = *doc->trace;
-        const SplitBox sb = core_.split_box(pane);
+        const SplitBox sb = layout_.split_box(pane);
         const int x = sb.x0, y = sb.text_y, w = sb.x1 - sb.x0, h = sb.y1 - sb.text_y;
         if (w < cw * 20 || h < ch * 8) continue;
         const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
@@ -180,7 +180,7 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
         q.border_px = 0;
         q.bg = lk.theme->bg;
         q.tones = &traceui_->tones[0][0];
-        if (UiPaint* ui = core_.painter(); ui && ui->ok() && t.v.ix && t.v.lane_rows) trace_paint(t, fd.popup_count, x + t.pad_x, y + t.pad_y);
+        if (UiPaint* ui = frame_.painter(); ui && ui->ok() && t.v.ix && t.v.lane_rows) trace_paint(t, fd.popup_count, x + t.pad_x, y + t.pad_y);
     }
 }
 
@@ -189,8 +189,8 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
 // to tell spans apart as bars as tall as they are busy; a counter as an area
 // with a line along its top; an instant a dot; the cursor a line down them all.
 void ProfileFeature::trace_paint(const TraceTab& t, u32 after, int left, int top) {
-    UiPaint& ui = *core_.painter();
-    const TabLooks lk = core_.tab_looks();
+    UiPaint& ui = *frame_.painter();
+    const TabLooks lk = panels_.tab_looks();
     const Theme& theme = *lk.theme;
     const float scale = lk.scale;
     const TraceView& v = t.v;
@@ -285,7 +285,7 @@ void ProfileFeature::trace_paint(const TraceTab& t, u32 after, int left, int top
 void ProfileFeature::trace_go_source(TraceTab& t) {
     const TraceView& v = t.v;
     const i64 f = v.focus();
-    if (f < 0) return core_.notify("No span at the cursor");
+    if (f < 0) return status_.notify("No span at the cursor");
     const TraceIndex& ix = *v.ix;
     std::vector<u32> tries{static_cast<u32>(f)};
     for (const u32 o : ix.flow(static_cast<u32>(f))) tries.push_back(o);  // (a dispatch: the call that made it)
@@ -296,10 +296,10 @@ void ProfileFeature::trace_go_source(TraceTab& t) {
         std::string file = place.substr(0, colon);
         const u32 line = colon == std::string::npos ? 1 : static_cast<u32>(std::max(1L, std::strtol(place.c_str() + colon + 1, nullptr, 10)));
         if (std::string host, there; split_remote(v.path, &host, &there) && file.starts_with('/')) file = remote_prefix(host) + file;
-        core_.go_to(file, line, 1);
+        docs_.go_to(file, line, 1);
         return;
     }
-    core_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
+    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
 }
 
 // A range of the trace as a profile (Enter on a range): each span's own
@@ -351,15 +351,15 @@ void ProfileFeature::trace_range_profile(TraceTab& t) {
                 p->add(frames, own, tr + 1, track.name, static_cast<double>(s.t0) * 1e-9);
             }
     }
-    if (!p->samples) return core_.notify("Nothing ran in that range");
+    if (!p->samples) return status_.notify("Nothing ran in that range");
     t.v.range0 = -1;
     ++t.gen;
     prof_take_profile(std::move(p));
 }
 
 bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
-    if (!core_.front_doc() || !core_.front_doc()->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    TraceTab& t = *core_.front_doc()->trace;
+    if (!docs_.front_doc() || !docs_.front_doc()->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    TraceTab& t = *docs_.front_doc()->trace;
     if (!t.v.ix) return k.key != SDLK_ESCAPE && k.key != SDLK_TAB;  // (nothing to move in yet: its keys are not typed)
     TraceView& v = t.v;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
@@ -409,14 +409,14 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             else trace_go_source(t);
             break;
         case SDLK_SLASH: {
-            const u64 id = core_.front_doc()->id;
-            core_.ask("Find spans by name", v.find, [this, id](const std::string& s) {
-                Doc* d = core_.find_doc(id);
+            const u64 id = docs_.front_doc()->id;
+            status_.ask("Find spans by name", v.find, [this, id](const std::string& s) {
+                Doc* d = docs_.find_doc(id);
                 if (!d || !d->trace || !d->trace->v.ix) return;
                 d->trace->v.set_find(s);
-                if (!s.empty() && d->trace->v.hits.empty()) core_.notify("No span named like \"" + s + "\"");
+                if (!s.empty() && d->trace->v.hits.empty()) status_.notify("No span named like \"" + s + "\"");
                 ++d->trace->gen;
-                core_.redraw();
+                status_.redraw();
             });
             return true;
         }
@@ -430,17 +430,17 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
         default: return !(k.key >= SDLK_A && k.key <= SDLK_Z) ? false : true;  // (letters are its keys, not text)
     }
     ++t.gen;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 bool ProfileFeature::trace_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col) {
-    for (const auto& [p, d] : core_.front_splits()) {
+    for (const auto& [p, d] : layout_.front_splits()) {
         if (!d->trace) continue;
         const TraceTab& t = *d->trace;
-        const SplitBox sb = core_.split_box(p);
+        const SplitBox sb = layout_.split_box(p);
         if (px < t.x || py < t.y || px >= sb.x1 || py >= sb.y1 || !t.cols) continue;
-        Font& font = core_.font();
+        Font& font = frame_.font();
         const int c = (px - t.x - t.pad_x) / font.cell_w(), r = (py - t.y - t.pad_y) / font.cell_h();
         if (c < 0 || r < 0 || static_cast<u32>(c) >= t.cols || static_cast<u32>(r) >= t.rows) return false;
         *pane = p;
@@ -456,16 +456,16 @@ bool ProfileFeature::trace_mouse_down(const SDL_MouseButtonEvent& b) {
     Pane* pane = nullptr;
     Doc* doc = nullptr;
     u32 row = 0, col = 0;
-    const float density = core_.density();
+    const float density = frame_.density();
     if (!trace_hit(static_cast<int>(b.x * density), static_cast<int>(b.y * density), &pane, &doc, &row, &col)) return false;
-    core_.keys_back(pane);
+    input_.keys_back(pane);
     TraceTab& t = *doc->trace;
     if (b.button == SDL_BUTTON_LEFT && t.v.ix) {
         t.v.at_cell(row, col);
         if (b.clicks >= 2) trace_go_source(t);
         ++t.gen;
     }
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -474,7 +474,7 @@ bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {
     Doc* doc = nullptr;
     u32 row = 0, col = 0;
     float mx = 0, my = 0;
-    core_.mouse_at(&mx, &my);  // (in pixels)
+    frame_.mouse_at(&mx, &my);  // (in pixels)
     if (!trace_hit(static_cast<int>(mx), static_cast<int>(my), &pane, &doc, &row, &col)) return false;
     TraceTab& t = *doc->trace;
     if (!t.v.ix) return true;
@@ -488,17 +488,17 @@ bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {
         t.v.move_line(-static_cast<int>(std::lround(w.y * 3)));
     }
     ++t.gen;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 std::string ProfileFeature::trace_dump(const std::string& what) {
-    if (!core_.front_doc() || !core_.front_doc()->trace) return "no trace tab in front";
-    TraceTab& t = *core_.front_doc()->trace;
+    if (!docs_.front_doc() || !docs_.front_doc()->trace) return "no trace tab in front";
+    TraceTab& t = *docs_.front_doc()->trace;
     if (t.loading) return "loading";
     if (!t.v.ix) return "failed: " + t.why;
     if (what == "status") return t.v.status();
-    std::string out = core_.front_doc()->title;
+    std::string out = docs_.front_doc()->title;
     for (u32 r = 0; r < t.grid.rows; ++r) {
         std::string line = t.grid.text(r);
         // The tones, as the tests see them: a span's cells' run marked [ ], the cursor's span { }.

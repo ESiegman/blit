@@ -12,7 +12,8 @@ namespace blit {
 
 class BleFeature {
 public:
-    BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void scan();
     void done();
     bool busy() const;

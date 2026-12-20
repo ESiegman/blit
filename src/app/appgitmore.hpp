@@ -1,15 +1,19 @@
 #pragma once
-// More of git: the reflog, undoing the last thing git did, fixup commits
-// and autosquash, patches out and in, a branch deleted, stashes, a rebase
-// onto another branch, and the branch's CI on the status bar: a feature of
-// its own, through AppCore.
-#include "appcore.hpp"
+// More of git: the reflog, undoing the last thing git did, fixup commits and
+// autosquash, patches out and in, a branch deleted, stashes, a rebase onto
+// another branch, and the branch's CI on the status bar: a feature of its own,
+// through the parts of AppCore it takes.
+#include "bufferaccess.hpp"
+#include "forgeaccess.hpp"
+#include "gitaccess.hpp"
+#include "status.hpp"
 
 namespace blit {
 
 class GitMoreFeature {
 public:
-    explicit GitMoreFeature(AppCore& core) : core_(core) {}
+    GitMoreFeature(BufferAccess& docs, Status& status, GitAccess& repo, ForgeAccess& forge)
+        : docs_(docs), status_(status), repo_(repo), forge_(forge) {}
     void reflog();
     void undo();
     void fixup_pick();
@@ -28,7 +32,10 @@ private:
     void reflog_entry(const std::string& full, const std::string& said);
     void reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label);
     void fixup(const std::string& commit, bool squash);
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    GitAccess& repo_;
+    ForgeAccess& forge_;
 };
 
 }  // namespace blit

@@ -10,7 +10,8 @@ namespace blit {
 
 class ArchiveFeature {
 public:
-    ArchiveFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    ArchiveFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void open_file(const std::string& path);
     void extract_to(const std::string& path);
     void extract_run(const std::string& file, const std::string& inner, std::string dir);  // (the folder chosen)

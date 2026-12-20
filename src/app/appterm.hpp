@@ -1,15 +1,14 @@
 #pragma once
-// The terminals (appterms.cpp; termtabs.hpp has what they show and are
-// asked): their tabs' engine made and lent the rest of blit (its Host); a
-// new shell's environment; the serial, stream and link tabs among them;
-// bytes sent, programs stopped, their process and device; their lines,
-// screens and marks read (the tests' too); the shell's prompts and a
-// command's output; a paste of several lines asked about; typing
-// broadcast; a link Cmd+clicked; a report read as problems; the lines as
-// a tab of text; keys and text to the one in front, and its predictive
-// echo's next frame. A feature of its own, through AppCore. (The
-// terminals' split along the bottom, where a terminal's tab goes, and the
-// mouse on them are App's: appterm.cpp.)
+// The terminals (appterms.cpp; termtabs.hpp has what they show and are asked):
+// their tabs' engine made and lent the rest of blit (its Host); a new shell's
+// environment; the serial, stream and link tabs among them; bytes sent,
+// programs stopped, their process and device; their lines, screens and marks
+// read (the tests' too); the shell's prompts and a command's output; a paste
+// of several lines asked about; typing broadcast; a link Cmd+clicked; a report
+// read as problems; the lines as a tab of text; keys and text to the one in
+// front, and its predictive echo's next frame. A feature of its own, through
+// the parts of AppCore it takes. (The terminals' split along the bottom, where
+// a terminal's tab goes, and the mouse on them are App's: appterm.cpp.)
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -19,17 +18,32 @@
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "frameaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class TermTabs;
 struct TermView;
 class StreamTab;
+class SerialTab;  // (serialtab.hpp)
 
 class TermsFeature {
 public:
-    explicit TermsFeature(AppCore& core);
+    TermsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                 DebugAccess& debug, HdlAccess& hdl_tools, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                 SessionAccess& session);
     ~TermsFeature();
     TermsFeature(const TermsFeature&) = delete;
     TermsFeature& operator=(const TermsFeature&) = delete;
@@ -119,7 +133,19 @@ public:
 private:
     struct Host;
     std::vector<TermView*> on_show();
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    HdlAccess& hdl_tools_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
     std::shared_ptr<Host> host_;
     bool drop_text_ = false;
     u64 guess_due_ns_ = 0;

@@ -25,7 +25,6 @@
 #include <thread>
 
 #include "apphexdiff.hpp"
-#include "appcompare.hpp"
 #include "doc.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
@@ -190,9 +189,9 @@ struct HexDiffFeature::HexUi {
 // "Compare the bytes with another file…" (bytes) and "Compare with another
 // file…" (as suits the file in front): it with one chosen.
 void HexDiffFeature::pick(bool bytes) {
-    const Doc* d = core_.front_doc();
+    const Doc* d = docs_.front_doc();
     const std::string a = d && !d->ed.path.empty() ? (is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path)) : std::string();
-    if (a.empty()) return core_.notify("Not a file", 1);
+    if (a.empty()) return status_.notify("Not a file", 1);
     u8 kind = kDiffBytes;
     if (!bytes) {
         std::string head;
@@ -202,7 +201,7 @@ void HexDiffFeature::pick(bool bytes) {
     // (from the file's own folder)
     const size_t slash = a.find_last_of('/');
     const std::string from = is_remote(a) || slash == std::string::npos ? std::string() : a.substr(0, slash + 1);
-    core_.ask_file(std::string(bytes ? "Compare the bytes of " : "Compare ") + leaf_of(a) + " with", from, [this, a, kind](const std::string& chosen) {
+    status_.ask_file(std::string(bytes ? "Compare the bytes of " : "Compare ") + leaf_of(a) + " with", from, [this, a, kind](const std::string& chosen) {
         if (chosen.empty()) return;
         const std::string b = is_remote(chosen) ? chosen : full_path(chosen);
         HexSide sa, sb;
@@ -232,9 +231,9 @@ u64 HexDiffFeature::files(const std::string& a, const std::string& b, std::strin
 
 // A tab for a hex diff of that title (the one open, made again).
 Doc& HexDiffFeature::tab_for(const std::string& title) {
-    if (Doc* d = core_.tab_titled(title, [](const Doc& o) { return o.hexdiff != nullptr; })) return *d;
+    if (Doc* d = layout_.tab_titled(title, [](const Doc& o) { return o.hexdiff != nullptr; })) return *d;
     u64 id = 0;
-    Doc* d = core_.view_open(&id, title.c_str());
+    Doc* d = panels_.view_open(&id, title.c_str());
     return *d;
 }
 
@@ -244,7 +243,7 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
     if (!hex_ui_) hex_ui_ = std::make_shared<HexUi>();
     std::shared_ptr<HexUi> ui = hex_ui_;
     d.hexdiff = std::make_shared<HexDiffTab>();
-    core_.view_fill(d.id, a.name + " \xE2\x87\x84 " + b.name + "  \xC2\xB7 comparing\xE2\x80\xA6", {0}, {4}, 0, 0);
+    panels_.view_fill(d.id, a.name + " \xE2\x87\x84 " + b.name + "  \xC2\xB7 comparing\xE2\x80\xA6", {0}, {4}, 0, 0);
     ++ui->working;
     const u64 doc = d.id;
     std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
@@ -315,39 +314,39 @@ void HexDiffFeature::done() {
     }
     for (HexUi::Done& x : done) {
         ui.working = ui.working ? ui.working - 1 : 0;
-        Doc* d = core_.find_doc(x.doc);
+        Doc* d = docs_.find_doc(x.doc);
         if (!d || !d->hexdiff) continue;
         HexDiffTab& t = *d->hexdiff;
         t.ready = true;
         t.why = x.why;
         if (!x.why.empty()) {
             t.summary = x.why;
-            core_.view_fill(d->id, x.why, {0}, {3}, 0, 0);
+            panels_.view_fill(d->id, x.why, {0}, {3}, 0, 0);
             continue;
         }
         t.summary = x.t.summary;
         t.hunk_lines = x.t.hunk_lines;
         // (the cursor on the first change)
-        core_.view_fill(d->id, std::move(x.t.text), std::move(x.t.off), std::move(x.t.style), t.hunk_lines.empty() ? 0 : static_cast<i64>(t.hunk_lines[0]), 0);
+        panels_.view_fill(d->id, std::move(x.t.text), std::move(x.t.off), std::move(x.t.style), t.hunk_lines.empty() ? 0 : static_cast<i64>(t.hunk_lines[0]), 0);
     }
     std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
 }
 
 bool HexDiffFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->hexdiff || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     HexDiffTab& t = *d->hexdiff;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     if (!shift && (k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET)) {
         t.bracket = k.key == SDLK_RIGHTBRACKET ? ']' : '[';
-        core_.key_taken();
+        panels_.key_taken();
         return true;
     }
     const char bracket = t.bracket;
     t.bracket = 0;
     if (!bracket || shift || k.key != SDLK_C) return false;
-    core_.key_taken();
-    if (t.hunk_lines.empty()) return core_.notify(t.ready ? "No changes" : "Still comparing"), true;
+    panels_.key_taken();
+    if (t.hunk_lines.empty()) return status_.notify(t.ready ? "No changes" : "Still comparing"), true;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     u64 to = ~0ull;
     if (bracket == ']') {
@@ -363,10 +362,10 @@ bool HexDiffFeature::key(const SDL_KeyboardEvent& k) {
                 break;
             }
     }
-    if (to == ~0ull) return core_.notify(bracket == ']' ? "The last change" : "The first change"), true;
+    if (to == ~0ull) return status_.notify(bracket == ']' ? "The last change" : "The first change"), true;
     d->ed.move_to(d->ed.buf.line_start(to), false);
-    core_.cursor_shown();
-    core_.redraw();
+    docs_.cursor_shown();
+    status_.redraw();
     return true;
 }
 
@@ -391,22 +390,22 @@ bool HexDiffFeature::git_view(const std::vector<std::string>& args, const std::s
     }
     Doc& d = tab_for(title);
     d.hexdiff = std::make_shared<HexDiffTab>();
-    core_.view_fill(d.id, title + "  \xC2\xB7 reading\xE2\x80\xA6", {0}, {4}, 0, 0);
+    panels_.view_fill(d.id, title + "  \xC2\xB7 reading\xE2\x80\xA6", {0}, {4}, 0, 0);
     Wait& w = waits_[d.id];
     w = {};
     w.kind = kind_of;
     w.a.name = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
     w.a.have = true;
-    core_.git_show(d.id, {"show", old_rev + ":" + rel});
+    repo_.git_show(d.id, {"show", old_rev + ":" + rel});
     ++w.waiting;
     if (kind == gitui::kViewStaged) {
         w.b.name = "staged", w.b.have = true;
-        core_.git_show(d.id, {"show", ":" + rel});
+        repo_.git_show(d.id, {"show", ":" + rel});
         ++w.waiting;
     } else {
         w.b.name = "now", w.b.path = file;
     }
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -422,7 +421,7 @@ void HexDiffFeature::git_text(u64 doc, bool ok, std::string text) {
     if (ok) s.bytes = std::move(text);
     else s.name += " (none)";
     if (--w.waiting == 0) {
-        Doc* d = core_.find_doc(doc);
+        Doc* d = docs_.find_doc(doc);
         if (d && d->hexdiff) run(*d, std::move(w.a), std::move(w.b), w.kind);
         waits_.erase(it);
     }
@@ -430,7 +429,7 @@ void HexDiffFeature::git_text(u64 doc, bool ok, std::string text) {
 
 // (The tests: the hex diff in front: what it found, the changes' count, the cursor's line.)
 std::string HexDiffFeature::dump() {
-    const Doc* d = core_.front_doc();
+    const Doc* d = docs_.front_doc();
     if (!d || !d->hexdiff) return "no hex diff";
     const HexDiffTab& t = *d->hexdiff;
     if (!t.ready) return "comparing";

@@ -17,7 +17,8 @@ namespace blit {
 
 class IocFeature {
 public:
-    IocFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    IocFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();
     bool open(const std::string& path);
     void done();

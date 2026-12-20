@@ -1,11 +1,24 @@
 #pragma once
 // "Record a profile", the Profile tab, profiles opened and compared, and
-// traces (appprofile.cpp, apptrace.cpp): a feature of its own, through
-// AppCore.
+// traces (appprofile.cpp, apptrace.cpp): a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
 #include "frame.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "pythonaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -13,7 +26,11 @@ struct ProfileFunc;  // (profile.hpp)
 
 class ProfileFeature {
 public:
-    explicit ProfileFeature(AppCore& core) : core_(core) {}
+    ProfileFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                   DebugAccess& debug, PythonAccess& python, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                   SessionAccess& session, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), python_(python),
+          perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) {}
     void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string prof_target() const;
@@ -89,7 +106,20 @@ private:
     void trace_go_source(struct TraceTab& t);
     void trace_range_profile(struct TraceTab& t);
     bool trace_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    PythonAccess& python_;
+    PerfAccess& perf_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
+    ViewAccess& views_;
     std::shared_ptr<struct TraceUi> traceui_;
     std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
 };

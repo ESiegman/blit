@@ -1,9 +1,10 @@
 #pragma once
-// The box that finds things (appfind.cpp): what it is for, what is typed,
-// its rows, its fields and toggles, what it last found, and its cells.
-// App's (App::find_), lent to the features through AppCore::find_state:
-// finding in the file in front and Search in files' files and replacing
-// (FindFeature, appfind.hpp) work on it, the box itself is App's.
+// The box that finds things (appfind.cpp draws it): what it is for, what
+// is typed, its rows, its fields and toggles, what it last found, and its
+// cells. App's (App::find_), lent to the features through
+// InputAccess::find_state: finding in the file in front and Search in
+// files' files and replacing (FindFeature, appfind.hpp) work on it, the box
+// itself is App's.
 #include <functional>
 #include <memory>
 #include <set>

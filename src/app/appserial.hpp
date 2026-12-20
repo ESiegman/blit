@@ -3,10 +3,19 @@
 // the board's port, the commands on the serial or RTT tab in front, the
 // numbers in its lines plotted, the ports let go of while a board is
 // flashed, and the picker docked along the bottom: a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <memory>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "frameaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -20,7 +29,10 @@ enum class SerialReturn : u8;
 
 class SerialFeature {
 public:
-    explicit SerialFeature(AppCore& core) : core_(core) {}
+    SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
+          frame_(frame), layout_(layout) {}
     bool busy() const;  // the ports being listed
     void pick();        // "Open a serial port…"
     void sync();        // (the ports listed)
@@ -70,7 +82,16 @@ private:
     bool dock_in(int px, int py);
     void dock_act(int kind, int arg, int clicks);
     void show(u64 doc);  // (an open one's tab shown)
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    BoardAccess& board_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
 };
 

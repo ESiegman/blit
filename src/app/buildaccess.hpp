@@ -9,6 +9,8 @@
 // main thread.
 #include <functional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -18,6 +20,14 @@ namespace blit {
 struct BuildTask;
 struct BuildProblem;
 struct RunEnvironment;
+
+// A target the project runs on (the Targets tool window's card, the
+// toolbar's chooser): 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA,
+// 4 a GPU, 5 another machine.
+struct TargetChoice {
+    u8 kind;
+    std::string name, detail;
+};
 
 class BuildAccess {
 public:
@@ -58,6 +68,118 @@ public:
     virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
     virtual const RunEnvironment* run_environment() = 0;
     virtual i64 run_config_pid() = 0;
+
+    // A set of problems taken out of the Problems list.
+    virtual void forget_problems(u64 set) = 0;
+
+    // A tab's own problems (`doc`: its number, their set's) in the Problems
+    // list under `title`, in place of its last ones.
+    virtual void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) = 0;
+
+    // Whether a run of any of the build's tasks is still going.
+    virtual bool build_live() = 0;
+
+    // `go` once the build has made `what` (built first if it is not current).
+    virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+
+    // Every program the build makes that is there.
+    virtual std::vector<std::string> build_programs() = 0;
+
+    // The run configuration of that name chosen (false: none).
+    virtual bool run_config_choose(const std::string& name) = 0;
+
+    // The Build tab drawn again (what it lists has changed).
+    virtual void build_tab_changed() = 0;
+
+    // The Run button's task's name; a build's results said beside its
+    // terminal tab's title (`doc`: the tab).
+    virtual std::string build_chosen() = 0;
+    virtual void build_results(u64 doc, const std::string& words) = 0;
+
+    // The build's problem picked in the Problems tab while it has the keyboard
+    // (-1: none).
+    virtual i64 problem_picked() = 0;
+
+    // The tab the build's problem `i` was read from (its number; 0: none).
+    virtual u64 build_problem_doc(size_t i) = 0;
+
+    // For the tests (apptest.hpp): the command a run's tab ran; a build task
+    // run by its key (false: it is not there); whether the folder has HDL
+    // sources (a Targets card's); the build's first run under way, waited for.
+    virtual std::string task_command(u64 doc) = 0;
+    virtual bool run_task_key(const std::string& key) = 0;
+    virtual bool lab_hdl() = 0;
+    virtual bool build_first_busy() = 0;
+    virtual bool build_wait() = 0;
+
+    // A file's problems read as the build's (a compiler's output, a crash
+    // report).
+    virtual void build_read(const std::string& path) = 0;
+
+    // The build's problem at the cursor, or picked in the Problems tab (-1:
+    // none).
+    virtual i64 build_problem_here() = 0;
+
+    // What a run on another machine wrote beside a file there, looked for.
+    virtual bool ran_there(const std::string& path) = 0;
+
+    // A build task or run configuration of the Build tab's run by its name
+    // (false: none so named).
+    virtual bool build_run_named(const std::string& name) = 0;
+
+    // Problems found in a run's terminal tab's output, as the build's.
+    virtual void run_problems(u64 doc, std::vector<BuildProblem> found) = 0;
+
+    // A task run as a run of a Build tab's row (`row`: its task_key) in the
+    // build's output terminal, its tab's number (0: it could not be run); a
+    // word said on a row in place of a run; the last run's output, its lines
+    // each after a "|" ("no output": none); the folder's run configurations
+    // read now, if something waits for them (the tests).
+    virtual u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) = 0;
+    virtual void build_note(const std::string& row, const std::string& words) = 0;
+    virtual std::string build_last_output() = 0;
+    virtual void build_settle_waiting() = 0;
+
+    // A command with the Build tab's ${...} filled in.
+    virtual std::string with_build_vars(const std::string& cmd) = 0;
+
+    // A build's problems of one id forgotten.
+    virtual void build_forget(u64 id) = 0;
+
+    // The Targets tool window's targets, the one chosen, what a card offers,
+    // whether a command is offered for the project, whether its tools are here
+    // for a kind of target, a card's command run, the Inspector, the mouse
+    // over them; the build's and the language servers' problems counted as the
+    // status bar counts them (errors, warnings); what the last run did; the
+    // build: a task chosen, run, stopped.
+    virtual bool lab_scanned() = 0;
+    virtual std::vector<TargetChoice> lab_choices() = 0;
+    virtual size_t lab_selected() = 0;
+    virtual void lab_select(size_t i) = 0;
+    virtual std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) = 0;
+    virtual bool lab_allows(std::string_view command) = 0;
+    virtual bool lab_ready(int kind) = 0;
+    virtual bool lab_run(const std::string& command) = 0;
+    virtual void lab_rescan() = 0;
+    virtual bool lab_built_ok() = 0;
+    virtual std::string lab_failed_note() = 0;
+    virtual bool lab_inspector_on() = 0;
+    virtual void lab_toggle_inspector() = 0;
+    virtual bool lab_hover(int px, int py) = 0;
+    virtual bool lab_mouse_down(int px, int py) = 0;
+    virtual std::pair<u32, u32> problem_counts() = 0;
+    virtual std::string build_activity() = 0;
+    virtual void build_choose(const std::string& key) = 0;
+    virtual void build_run(int index) = 0;
+    virtual void build_stop() = 0;
+
+    // The build waited for, a folder's build ready, then.
+    virtual void build_first_settle() = 0;
+    virtual bool build_ready_for(const std::string& root) = 0;
+    virtual void build_when_ready(std::function<void()> go) = 0;
+
+    // Problems given under a name in the Problems tab.
+    virtual void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
 };
 
 }  // namespace blit

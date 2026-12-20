@@ -10,7 +10,8 @@ namespace blit {
 
 class SecretsFeature {
 public:
-    SecretsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    SecretsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void scan();    // the changes looked at for keys and tokens: gitleaks, and blit's rules
 
 private:

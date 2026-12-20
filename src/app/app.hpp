@@ -310,6 +310,8 @@ struct VimKey;
 struct VimRequest;
 class Renderer;      // the GPU that draws a frame (render.hpp)
 class Debugger;      // the debugger's engine (debugger.hpp)
+struct DebugValue;   // a value it read whole (debugtext.hpp)
+struct ScriptDebugView;  // (scriptitems.hpp)
 struct DebugVar;
 struct DebugProbeNote;
 class Builds;        // the Build tab's engine (builds.hpp)
@@ -453,7 +455,7 @@ struct AppWindow {
 // three lines around each; style 1 what is now and was not, 2 what was and
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
-struct ResultReplace;  // a search's replace, for a results tab (appfindbox.hpp)
+struct ResultReplace;  // a search's replace, for a results tab (findbox.hpp)
 
 class App {
 public:
@@ -1615,6 +1617,7 @@ private:
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
     std::string remote_eval(const std::string& eval);  // (applua.cpp)
+    bool debug_view_run(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out);  // (applua.cpp, ScriptAccess's)
     // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)

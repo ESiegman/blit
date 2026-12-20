@@ -14,7 +14,7 @@
 
 #include <SDL3/SDL_keycode.h>
 
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "config.hpp"
 #include "doc.hpp"
 #include "finder.hpp"
@@ -46,14 +46,17 @@ constexpr int kScopeAll = FindBox::kScopeAll, kScopeChanged = FindBox::kScopeCha
 
 }  // namespace
 
-FindFeature::FindFeature(AppCore& core) : core_(core) {}
+FindFeature::FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms,
+                         FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), terms_(terms), frame_(frame), layout_(layout), input_(input),
+      session_(session) {}
 
-FindBox& FindFeature::box() { return core_.find_state(); }
+FindBox& FindFeature::box() { return input_.find_state(); }
 
-Doc& FindFeature::front() { return *core_.front_doc(); }
+Doc& FindFeature::front() { return *docs_.front_doc(); }
 
 // A word on the bottom line: Vim's, with its modes on; else a message box.
-void FindFeature::say(const std::string& text) { core_.find_say(text); }
+void FindFeature::say(const std::string& text) { input_.find_say(text); }
 
 // The files Search in files looks in: the globs typed, the scope, and
 // vendored code (App::vendor_globs, and files that say they were
@@ -64,7 +67,7 @@ FindScope FindFeature::scope_of() {
     FindScope::parse(f.globs, &sc.include, &sc.exclude);
     f.scope_note.clear();
     if (f.vendor_out) {
-        for (const std::string& g : core_.config().vendor_globs) sc.exclude.push_back(g);
+        for (const std::string& g : workspace_.config().vendor_globs) sc.exclude.push_back(g);
         sc.skip_generated = true;
     }
     const std::string base = f.root + "/";
@@ -76,13 +79,13 @@ FindScope FindFeature::scope_of() {
     if (f.scope == kScopeFolder && !f.scope_folder.empty()) sc.folder = f.scope_folder;
     if (f.scope == kScopeChanged) {
         std::vector<std::string> rels;
-        if (const GitStatus* st = core_.git_status_known()) {
+        if (const GitStatus* st = repo_.git_status_known()) {
             for (const GitEntry& e : st->entries) {
                 const std::string full = st->root + "/" + e.path;
                 if (full.starts_with(base)) rels.push_back(full.substr(base.size()));
             }
         } else {
-            f.scope_note = core_.config().git ? "not a git repository, or git has not answered yet" : "git is off";
+            f.scope_note = workspace_.config().git ? "not a git repository, or git has not answered yet" : "git is off";
         }
         keep_only(std::move(rels));
     } else if (f.scope == kScopeOpen) {
@@ -91,7 +94,7 @@ FindScope FindFeature::scope_of() {
         std::vector<std::string> rels;
         std::vector<std::pair<std::string, std::string>> texts;
         std::string key;
-        core_.each_tab_split([&](Pane*, Doc& d, bool) {
+        layout_.each_tab_split([&](Pane*, Doc& d, bool) {
             if (d.ed.path.empty() || !d.title.empty() || d.loading) return;
             const std::string full = full_path(d.ed.path);
             if (!full.starts_with(base)) return;
@@ -123,7 +126,7 @@ void FindFeature::file_query() {
     if (front().id == f.file_doc && !f.pattern.empty() && !f.pattern.bad()) file_go(f.file_from, !front().term, true);
     file_count();
     f.touch();
-    core_.redraw();
+    status_.redraw();
 }
 
 // The next match after `from` (or at it, with at_from), or the one before
@@ -153,9 +156,9 @@ void FindFeature::file_select(const RegexMatch& m) {
         f.cur_rev = f.term_rev;
         f.cur_ok = true;
         const auto row = std::upper_bound(f.term.rows.begin(), f.term.rows.end(), m.start) - f.term.rows.begin();
-        core_.term_view_line(front(), f.term.first + static_cast<u64>(std::max<i64>(row - 1, 0)));
+        terms_.term_view_line(front(), f.term.first + static_cast<u64>(std::max<i64>(row - 1, 0)));
         f.touch();
-        core_.redraw();
+        status_.redraw();
         return;
     }
     Editor& ed = front().ed;
@@ -164,11 +167,11 @@ void FindFeature::file_select(const RegexMatch& m) {
     f.cur_ok = true;
     ed.move_to(m.start, false);
     if (m.end > m.start) ed.move_to(m.end, true);
-    if (core_.config().modal) core_.vim_mouse();
-    core_.split_stale(core_.keys_split());
-    core_.cursor_shown();
+    if (workspace_.config().modal) input_.vim_mouse();
+    layout_.split_stale(input_.keys_split());
+    docs_.cursor_shown();
     f.touch();
-    core_.redraw();
+    status_.redraw();
 }
 
 // Where every match in the file starts, for "3 of 12": counted again only
@@ -213,7 +216,7 @@ void FindFeature::term_take(u64* from) {
     const u64 first = f.term.first;
     const u32 cols = f.term.cols;
     const bool alt = f.term.alt;
-    if (!core_.term_lines(front(), &f.term)) {
+    if (!panels_.term_lines(front(), &f.term)) {
         f.term.rows = std::move(rows);
         return;
     }
@@ -245,7 +248,7 @@ void FindFeature::term_take(u64* from) {
 void FindFeature::term_let_go() {
     FindBox& f = box();
     if (f.term.gen == ~0ull) return;
-    if (const Doc* d = core_.find_doc(f.file_doc)) core_.term_view_line(*d, ~0ull);
+    if (const Doc* d = docs_.find_doc(f.file_doc)) terms_.term_view_line(*d, ~0ull);
     f.term = {};
     f.term_text.load_view(nullptr, 0);
     f.ends.clear();
@@ -268,9 +271,9 @@ void FindFeature::file_replace(bool all) {
     if (all) {
         const u64 n = Vim::replace_all(ed, f.pattern, f.with, f.regex, 0, ed.buf.size() + 1);
         f.cur_ok = false;
-        if (core_.config().modal) core_.vim_mouse();
-        core_.split_stale(core_.keys_split());
-        core_.cursor_shown();
+        if (workspace_.config().modal) input_.vim_mouse();
+        layout_.split_stale(input_.keys_split());
+        docs_.cursor_shown();
         file_count();
         f.touch();
         say(n == 0 ? std::string("Nothing to replace") : "Replaced " + std::to_string(n) + (n == 1 ? " match" : " matches"));
@@ -292,20 +295,20 @@ void FindFeature::file_replace(bool all) {
     f.cur_ok = false;
     if (!file_go(next, true, true)) {
         ed.move_to(at + out.size(), false);
-        if (core_.config().modal) core_.vim_mouse();
-        core_.cursor_shown();
+        if (workspace_.config().modal) input_.vim_mouse();
+        docs_.cursor_shown();
     }
-    core_.split_stale(core_.keys_split());
+    layout_.split_stale(input_.keys_split());
     file_count();
     f.touch();
-    core_.redraw();
+    status_.redraw();
 }
 
 // Cmd+Enter with "Replace with" there: how many there are to replace, asked
 // about first, in the box.
 void FindFeature::files_ask() {
     FindBox& f = box();
-    if (f.pattern.empty() || f.pattern.bad() || !core_.find_current(400) || !f.shown) return;
+    if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return;
     const FindResults& r = *f.shown;
     if (r.searching) return say("Still searching: replace when it has finished");
     if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace");
@@ -316,7 +319,7 @@ void FindFeature::files_ask() {
     f.ask_hits = hits;
     f.ask_files = r.files_hit;
     f.touch();
-    core_.redraw();
+    status_.redraw();
 }
 
 // Every hit replaced. A file open in a tab is changed there (one undo step)
@@ -346,7 +349,7 @@ void FindFeature::files_replace() {
         const std::string full = index_path(*r->index, rel);
         Pane* where = nullptr;
         u64 n = 0;
-        if (Doc* open = core_.tab_of_file(full_path(full), &where)) {
+        if (Doc* open = layout_.tab_of_file(full_path(full), &where)) {
             Doc& d = *open;
             if (d.read_only || d.loading) {
                 failed.push_back(rel + (d.read_only ? " (read only)" : " (still loading)"));
@@ -355,7 +358,7 @@ void FindFeature::files_replace() {
             const bool had_changes = d.ed.modified();
             const u64 before = d.ed.save_point();
             n = Vim::replace_all(d.ed, p, with, rules, 0, d.ed.buf.size() + 1);
-            core_.split_stale(where);
+            layout_.split_stale(where);
             if (n) {
                 (had_changes ? dirty : clean).push_back(d.id);
                 undo.open.push_back({d.id, before, d.ed.save_point(), !had_changes});
@@ -379,7 +382,7 @@ void FindFeature::files_replace() {
     {
         std::vector<FilesUndo::File> want = undo.files;
         std::vector<std::string> unwritten;
-        core_.files_write(undo.files, false, &unwritten);
+        session_.files_write(undo.files, false, &unwritten);
         for (size_t k = 0, w = 0; k < want.size(); ++k) {  // (the hits of those written counted)
             if (w < undo.files.size() && undo.files[w].path == want[k].path) {
                 hits += counts[k];
@@ -389,14 +392,14 @@ void FindFeature::files_replace() {
         }
         for (std::string& u : unwritten) failed.push_back(std::move(u));
     }
-    core_.find_close(true);
-    const std::string unsaved = core_.save_changed(clean, dirty);
+    input_.find_close(true);
+    const std::string unsaved = session_.save_changed(clean, dirty);
     for (FilesUndo::Open& o : undo.open)
-        if (o.saved && core_.find_doc(o.doc) && core_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
-    if (!undo.files.empty() || !undo.open.empty()) core_.files_undo_keep(std::move(undo));
-    if (core_.config().modal) core_.vim_attach();
+        if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
+    if (!undo.files.empty() || !undo.open.empty()) session_.files_undo_keep(std::move(undo));
+    if (workspace_.config().modal) docs_.vim_attach();
     say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + core_.files_said(failed)) + unsaved);
+               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + session_.files_said(failed)) + unsaved);
 }
 
 // Search in files' hits for a results tab (appresults.cpp): those on show
@@ -404,8 +407,8 @@ void FindFeature::files_replace() {
 // with" was there.
 bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace) {
     FindBox& f = box();
-    const bool open = core_.find_open() && f.mode == kFindText && f.shown && f.shown->text;
-    if (open) core_.find_current(2000);
+    const bool open = status_.find_open() && f.mode == kFindText && f.shown && f.shown->text;
+    if (open) input_.find_current(2000);
     const std::shared_ptr<const FindResults> r = open ? f.shown : f.last;
     if (!r || !r->index || r->hits.empty()) return false;
     const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
@@ -424,7 +427,7 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
         x.text = h.text;
         out->push_back(std::move(x));
     }
-    if (open) core_.find_close(false);
+    if (open) input_.find_close(false);
     return true;
 }
 
@@ -432,27 +435,27 @@ void FindFeature::file_open(bool replace, const std::string& typed) {
     FindBox& f = box();
     Doc& d = front();
     if (d.term) {  // a terminal's stored lines, as they are now (nothing replaced there: it is the program's)
-        if (core_.find_open() && f.mode == kFindFile && f.file_doc == d.id) return;
-        core_.find_box_typed(kFindFile, typed);
+        if (status_.find_open() && f.mode == kFindFile && f.file_doc == d.id) return;
+        input_.find_box_typed(kFindFile, typed);
         term_take(nullptr);
         f.file_from = f.term.below < f.term.rows.size() ? f.term.rows[f.term.below] : f.term.text.size();
         f.cur_ok = false;
-        if (!f.typed.empty()) core_.find_query();
+        if (!f.typed.empty()) input_.find_query();
         return;
     }
-    if (core_.config().modal) {  // (out of Insert mode and the command line: the match is shown as Visual mode would select it)
-        core_.vim_attach();
-        if (const int m = core_.vim_mode(); m == Vim::kInsert || m == Vim::kReplace || m == Vim::kCommand) core_.vim_keys("<Esc>");
+    if (workspace_.config().modal) {  // (out of Insert mode and the command line: the match is shown as Visual mode would select it)
+        docs_.vim_attach();
+        if (const int m = input_.vim_mode(); m == Vim::kInsert || m == Vim::kReplace || m == Vim::kCommand) input_.vim_keys("<Esc>");
     }
-    if (core_.find_open() && f.mode == kFindFile && f.file_doc == d.id) {  // open already: "Replace with" comes, with the keyboard
+    if (status_.find_open() && f.mode == kFindFile && f.file_doc == d.id) {  // open already: "Replace with" comes, with the keyboard
         if (replace && !f.replacing) f.with_all = !f.with.empty();
         f.replacing = f.replacing || replace;
         f.in_with = f.replacing;
         f.touch();
-        core_.redraw();
+        status_.redraw();
         return;
     }
-    core_.find_box_typed(kFindFile, f.regex ? regex_escape(typed, 0) : typed);
+    input_.find_box_typed(kFindFile, f.regex ? regex_escape(typed, 0) : typed);
     if (replace) {
         f.replacing = true;
         f.with_all = !f.with.empty();
@@ -462,19 +465,19 @@ void FindFeature::file_open(bool replace, const std::string& typed) {
 
 void FindFeature::replace_in_files() {
     FindBox& f = box();
-    if (core_.find_open() && f.mode == kFindText) {  // open already: the field comes, or goes
+    if (status_.find_open() && f.mode == kFindText) {  // open already: the field comes, or goes
         f.replacing = !f.replacing;
         f.in_with = f.replacing;
         f.with_all = f.replacing && !f.with.empty();
         f.asking = false;
-        core_.find_query();
+        input_.find_query();
         return;
     }
-    core_.find_box(kFindText);
+    input_.find_box(kFindText);
     f.replacing = true;
     f.in_with = !f.typed.empty();  // (the keyboard where something is to be typed first)
     f.with_all = !f.with.empty();
-    core_.find_query();
+    input_.find_query();
 }
 
 void FindFeature::file_step(int by) {
@@ -482,23 +485,23 @@ void FindFeature::file_step(int by) {
     Doc& d = front();
     Editor& ed = d.ed;
     if (f.last_file.empty() || f.last_file.bad()) {
-        core_.notify("Nothing to find yet: " + key_symbols(core_.chord_text(SDLK_F, kPrimaryMod), core_.font()) + " finds in the file");
+        status_.notify("Nothing to find yet: " + key_symbols(input_.chord_text(SDLK_F, kPrimaryMod), frame_.font()) + " finds in the file");
         return;
     }
     RegexMatch m;
     if (Vim::find(ed.buf, f.last_file, ed.sel_min(), by > 0, true, nullptr, ~0ull, &m) == ~0ull) {
-        core_.notify("No match for '" + f.last_file.text + "'");
+        status_.notify("No match for '" + f.last_file.text + "'");
         return;
     }
     ed.move_to(m.start, false);
     ed.move_to(m.end, true);
-    core_.cursor_shown();
-    core_.redraw();
+    docs_.cursor_shown();
+    status_.redraw();
 }
 
 const VimPattern* FindFeature::highlight() {
     const FindBox& f = box();
-    if (!core_.find_open() || f.mode != kFindFile || f.file_doc != front().id || f.pattern.empty() || f.pattern.bad()) return nullptr;
+    if (!status_.find_open() || f.mode != kFindFile || f.file_doc != front().id || f.pattern.empty() || f.pattern.bad()) return nullptr;
     return &f.pattern;
 }
 
@@ -506,9 +509,9 @@ void FindFeature::toggle(int which) {
     FindBox& f = box();
     bool& on = which == kToggleRegex ? f.regex : which == kToggleCase ? f.exact : which == kToggleWord ? f.word : which == kToggleKeepCase ? f.keep_case : f.vendor_out;
     on = !on;
-    if (core_.find_open() && (f.mode == kFindFile || f.mode == kFindText)) {
+    if (status_.find_open() && (f.mode == kFindFile || f.mode == kFindText)) {
         f.asking = false;
-        core_.find_query();
+        input_.find_query();
         return;
     }
     switch (which) {
@@ -527,8 +530,8 @@ void FindFeature::scope(int scope, const std::string& folder) {
     FindBox& f = box();
     f.scope = scope;
     if (scope == kScopeFolder) {
-        const std::string* root = core_.open_folder();
-        const std::string top = root ? *root : core_.default_workdir();
+        const std::string* root = workspace_.open_folder();
+        const std::string top = root ? *root : workspace_.default_workdir();
         std::string rel = folder;
         if (rel.starts_with(top + "/")) rel = rel.substr(top.size() + 1);
         else if (rel == top) rel.clear();
@@ -536,8 +539,8 @@ void FindFeature::scope(int scope, const std::string& folder) {
         f.scope_folder = rel.empty() ? std::string() : rel + "/";
         if (rel.empty()) f.scope = kScopeAll;
     }
-    if (core_.find_open() && f.mode == kFindText) core_.find_query();
-    else core_.find_box(kFindText);
+    if (status_.find_open() && f.mode == kFindText) input_.find_query();
+    else input_.find_box(kFindText);
 }
 
 // Option+S in Search in files: on to the next scope (a folder only if one
@@ -548,15 +551,15 @@ void FindFeature::scope_next() {
     if (next == kScopeFolder && f.scope_folder.empty()) next = kScopeAll;
     if (next > kScopeFolder) next = kScopeAll;
     f.scope = next;
-    if (core_.find_open() && f.mode == kFindText) core_.find_query();
-    else core_.find_box(kFindText);
+    if (status_.find_open() && f.mode == kFindText) input_.find_query();
+    else input_.find_box(kFindText);
 }
 
 // Option+G: the In files field, shown with the keyboard (again: back to
 // what is typed; with nothing in it, it goes).
 void FindFeature::globs() {
     FindBox& f = box();
-    if (!core_.find_open() || f.mode != kFindText) core_.find_box(kFindText);
+    if (!status_.find_open() || f.mode != kFindText) input_.find_box(kFindText);
     if (f.in_globs) {
         f.in_globs = false;
         f.globs_on = !f.globs.empty();
@@ -567,19 +570,19 @@ void FindFeature::globs() {
         f.globs_all = !f.globs.empty();
     }
     f.touch();
-    core_.redraw();
+    status_.redraw();
 }
 
 const std::vector<u64>* FindFeature::file_matches(u64 doc) {
     FindBox& f = box();
-    if (!core_.find_open() || f.mode != kFindFile || f.file_doc != doc || f.pattern.empty() || f.pattern.bad()) return nullptr;
+    if (!status_.find_open() || f.mode != kFindFile || f.file_doc != doc || f.pattern.empty() || f.pattern.bad()) return nullptr;
     file_count();
     return f.counted ? &f.starts : nullptr;
 }
 
 u64 FindFeature::term_key(u64 doc) {
     FindBox& f = box();
-    if (!core_.find_open() || f.mode != kFindFile || f.file_doc != doc || front().id != doc || f.pattern.empty() || f.pattern.bad()) return 0;
+    if (!status_.find_open() || f.mode != kFindFile || f.file_doc != doc || front().id != doc || f.pattern.empty() || f.pattern.bad()) return 0;
     file_count();
     if (!f.counted || f.starts.empty()) return 0;
     return (f.starts_key ^ (f.cur_ok ? f.cur.start * 2 + 1 : 0)) | 1;
@@ -623,7 +626,7 @@ void FindFeature::step(int by) {
     FindBox& f = box();
     const std::shared_ptr<const FindResults> r = f.last;
     if (!r || !r->index || r->hits.empty()) {
-        say("No search in files yet: " + core_.command_keys_now("Search in files"));
+        say("No search in files yet: " + input_.command_keys_now("Search in files"));
         return;
     }
     const i64 n = static_cast<i64>(r->hits.size());
@@ -631,9 +634,9 @@ void FindFeature::step(int by) {
     f.last_at = at;
     const FindHit& hit = r->hits[static_cast<size_t>(at)];
     const std::string path = index_path(*r->index, r->index->path(hit.file));
-    core_.remember_place();  // (Ctrl-O comes back from it)
-    if (!core_.open_file(path)) return;
-    core_.front_go(hit.line, hit.col);
+    input_.remember_place();  // (Ctrl-O comes back from it)
+    if (!docs_.open_file(path)) return;
+    layout_.front_go(hit.line, hit.col);
     say("Hit " + std::to_string(at + 1) + " of " + std::to_string(n) + (r->capped ? "+" : ""));
 }
 

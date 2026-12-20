@@ -45,7 +45,7 @@ struct Leaf {
     std::string label;
     std::string command;                // a command's name, as the command search lists it
     std::string vim;                    // or Vim keys, in Vim's notation
-    std::function<void(AppCore&, LeaderFeature&)> run;  // or this
+    std::function<void(ScriptAccess&, LeaderFeature&)> run;  // or this
     bool group() const { return command.empty() && vim.empty() && !run; }
 };
 
@@ -99,11 +99,11 @@ std::vector<Leaf> leader_tree() {
     auto group = [&](std::string keys, std::string label) { t.push_back({std::move(keys), std::move(label), {}, {}, nullptr}); };
     auto cmd = [&](std::string keys, std::string label, std::string command) { t.push_back({std::move(keys), std::move(label), std::move(command), {}, nullptr}); };
     auto vim = [&](std::string keys, std::string label, std::string v) { t.push_back({std::move(keys), std::move(label), {}, std::move(v), nullptr}); };
-    auto fn = [&](std::string keys, std::string label, std::function<void(AppCore&, LeaderFeature&)> run) { t.push_back({std::move(keys), std::move(label), {}, {}, std::move(run)}); };
+    auto fn = [&](std::string keys, std::string label, std::function<void(ScriptAccess&, LeaderFeature&)> run) { t.push_back({std::move(keys), std::move(label), {}, {}, std::move(run)}); };
 
     // The top: what is done most, a key each.
     cmd(" ", "find file", "Go to file");
-    fn(",", "tabs", [](AppCore&, LeaderFeature& f) { f.buffers(); });
+    fn(",", "tabs", [](ScriptAccess&, LeaderFeature& f) { f.buffers(); });
     cmd("/", "grep project", "Search in files");
     cmd(":", "all commands", "Command search");
     cmd("?", "keys \xE2\x86\x92 command", "Command search: find by keys");
@@ -197,7 +197,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ER", "unfold every block", "Unfold every block");
 
     group("b", "tab");
-    fn("bb", "pick tab", [](AppCore&, LeaderFeature& f) { f.buffers(); });
+    fn("bb", "pick tab", [](ScriptAccess&, LeaderFeature& f) { f.buffers(); });
     cmd("bd", "close tab", "Close the tab");
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
@@ -1080,7 +1080,7 @@ const std::vector<Leaf>& tree() {
     return g_tree;
 }
 
-void tree_sync(AppCore& a) {
+void tree_sync(ScriptAccess& a) {
     const u64 gen = a.script_menu_gen();
     if (gen == g_tree_gen && !g_tree.empty()) return;
     g_tree_gen = gen;
@@ -1089,7 +1089,7 @@ void tree_sync(AppCore& a) {
         if (m.keys.empty()) continue;
         std::erase_if(g_tree, [&](const Leaf& l) { return l.keys == m.keys; });  // (a plugin's key is over blit's own)
         Leaf l{m.keys, m.label, m.command, m.vim, nullptr};
-        if (m.fn) l.run = [keys = m.keys](AppCore& c, LeaderFeature&) { c.script_menu_run(keys); };
+        if (m.fn) l.run = [keys = m.keys](ScriptAccess& scripts, LeaderFeature&) { scripts.script_menu_run(keys); };
         else if (!m.group && m.command.empty() && m.vim.empty()) continue;
         // (Its groups, where blit has none: named for what is under them.)
         for (size_t n = 1; n < m.keys.size(); ++n) {
@@ -1169,7 +1169,9 @@ std::string leader_char(const std::string& set) {
 }
 }  // namespace
 
-LeaderFeature::LeaderFeature(AppCore& core) : core_(core) {}
+LeaderFeature::LeaderFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ScriptAccess& scripts, FrameAccess& frame,
+                             LayoutAccess& layout, InputAccess& input)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), scripts_(scripts), frame_(frame), layout_(layout), input_(input) {}
 LeaderFeature::~LeaderFeature() = default;
 
 LeaderFeature::Ui& LeaderFeature::menu() {
@@ -1183,12 +1185,12 @@ bool LeaderFeature::open() const { return menu_ && menu_->open; }
 // target has (an FPGA's only with an FPGA project...) and one for where the
 // keyboard is (the wave tab's with one in front); Vim's keys with modes on;
 // a group, while anything under it is.
-static bool leaf_offered(AppCore& a, const Leaf& l, bool modal) {
+static bool leaf_offered(InputAccess& a, const Leaf& l, bool modal) {
     if (!l.command.empty()) return a.command_offered(l.command);
     if (!l.vim.empty()) return modal;
     return true;
 }
-static bool offered(AppCore& a, const Leaf& l, bool modal) {
+static bool offered(InputAccess& a, const Leaf& l, bool modal) {
     if (!l.group()) return leaf_offered(a, l, modal);
     for (const Leaf& x : tree())
         if (x.keys.size() > l.keys.size() && x.keys.starts_with(l.keys) && !x.group() && leaf_offered(a, x, modal)) return true;
@@ -1196,7 +1198,7 @@ static bool offered(AppCore& a, const Leaf& l, bool modal) {
 }
 // The same for every leaf of the tree at once (by its place in it): each
 // asked once, a group offered when anything under it is.
-static std::vector<char> offered_all(AppCore& a, bool modal) {
+static std::vector<char> offered_all(InputAccess& a, bool modal) {
     const std::vector<Leaf>& t = tree();
     std::vector<char> ok(t.size(), 0);
     std::unordered_map<std::string_view, size_t> groups;
@@ -1215,29 +1217,29 @@ static std::vector<char> offered_all(AppCore& a, bool modal) {
 // waiting on a key (a find box, a menu, a field), and the keyboard on the
 // text in Normal mode with nothing typed toward a command.
 bool LeaderFeature::ready() {
-    if (!core_.config().modal || !core_.keys_free()) return false;
-    const Doc* d = core_.front_doc();
+    if (!workspace_.config().modal || !input_.keys_free()) return false;
+    const Doc* d = docs_.front_doc();
     if (!d || d->drawn_over()) return false;
-    return core_.vim_leader_ready();
+    return input_.vim_leader_ready();
 }
 
 void LeaderFeature::begin() {
-    tree_sync(core_);
+    tree_sync(scripts_);
     menu().open = true;
     menu_->path.clear();
-    core_.redraw();
+    status_.redraw();
 }
 
 void LeaderFeature::end() {
     if (menu_) menu_->open = false;
-    core_.redraw();
+    status_.redraw();
 }
 
 // The command menu's chord, the toolbar's button and the menu bar's item:
 // it opens in any mode (and from anywhere), or shuts.
 void LeaderFeature::toggle() {
     if (open()) return end();
-    core_.context_close();
+    frame_.context_close();
     begin();
 }
 
@@ -1260,29 +1262,29 @@ void LeaderFeature::buffers() {
     };
     std::vector<Spot> spots;
     std::vector<std::string> items;
-    Pane* const keys = core_.keys_split();
+    Pane* const keys = input_.keys_split();
     for (int pass = 0; pass < 2; ++pass) {
         Pane* last = nullptr;
         size_t at = 0;
-        core_.each_tab_split([&](Pane* p, Doc& d, bool) {
+        layout_.each_tab_split([&](Pane* p, Doc& d, bool) {
             at = p == last ? at + 1 : 0;
             last = p;
-            if (core_.split_floating(p) || (pass == 0) != (p == keys)) return;
+            if (layout_.split_floating(p) || (pass == 0) != (p == keys)) return;
             std::string name = d.ed.path.empty() ? (d.title.empty() ? std::string("[No Name]") : d.title) : d.ed.path.substr(d.ed.path.rfind('/') + 1);
             if (d.ed.modified()) name += " [+]";
             spots.push_back({p, at});
             items.push_back(std::to_string(items.size() + 1) + "  " + name);
         });
     }
-    core_.choose("Buffers", items, [this, spots](int i) {
+    status_.choose("Buffers", items, [this, spots](int i) {
         if (i < 0 || static_cast<size_t>(i) >= spots.size()) return;
         const Spot& s = spots[static_cast<size_t>(i)];
         bool there = false;
-        core_.each_tab_split([&](Pane* p, Doc&, bool) { there = there || p == s.pane; });
+        layout_.each_tab_split([&](Pane* p, Doc&, bool) { there = there || p == s.pane; });
         if (!there) return;
-        core_.tab_focus_at(s.pane, s.tab);
-        core_.panel_focus(false);
-        core_.redraw();
+        layout_.tab_focus_at(s.pane, s.tab);
+        panels_.panel_focus(false);
+        status_.redraw();
     });
 }
 
@@ -1292,28 +1294,28 @@ void LeaderFeature::take(const std::string& key) {
     Ui& u = menu();
     const std::string keys = u.path + key;
     const Leaf* l = find_leaf(keys);
-    if (l && !offered(core_, *l, core_.config().modal)) l = nullptr;
+    if (l && !offered(input_, *l, workspace_.config().modal)) l = nullptr;
     if (!l) {
         end();
         std::string s;
         for (char c : keys) s += (s.empty() ? "" : " ") + key_name(std::string(1, c));
-        core_.notify("Nothing under " + key_name(leader_char(core_.config().leader)) + " " + s);
+        status_.notify("Nothing under " + key_name(leader_char(workspace_.config().leader)) + " " + s);
         return;
     }
     if (l->group()) {
         u.path = keys;
-        core_.redraw();
+        status_.redraw();
         return;
     }
     end();
     if (l->run) {
-        l->run(core_, *this);
+        l->run(scripts_, *this);
     } else if (!l->command.empty()) {
-        if (!core_.command_by_title(l->command)) core_.notify("No command \"" + l->command + "\"", 1);
-    } else if (!l->vim.empty() && core_.config().modal && !core_.start_shown()) {
-        core_.vim_keys(l->vim);
+        if (!input_.command_by_title(l->command)) status_.notify("No command \"" + l->command + "\"", 1);
+    } else if (!l->vim.empty() && workspace_.config().modal && !layout_.start_shown()) {
+        input_.vim_keys(l->vim);
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 // For the keys' conflict report: each key of the plugins' (blit.menu.add)
@@ -1321,14 +1323,14 @@ void LeaderFeature::take(const std::string& key) {
 std::string LeaderFeature::conflicts() {
     std::string out;
     const std::vector<Leaf> own = leader_tree();
-    const std::string key = leader_char(core_.config().leader);
+    const std::string key = leader_char(workspace_.config().leader);
     const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
-    for (const ScriptMenuKey& m : core_.script_menu_keys())
+    for (const ScriptMenuKey& m : scripts_.script_menu_keys())
         for (const Leaf& l : own)
             if (l.keys == m.keys) out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"\n";
     // (A mapping that starts with the menu's key never runs: the menu opens first.)
-    if (!key.empty() && core_.config().key_leader != key)
-        for (const auto& [lhs, owner] : core_.maps_led_by(key))
+    if (!key.empty() && workspace_.config().key_leader != key)
+        for (const auto& [lhs, owner] : input_.maps_led_by(key))
                 out += "  " + lhs + " (" + (owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
                        " first, so this mapping never runs (editor.leader sets the menu's key)\n";
     return out;
@@ -1340,9 +1342,9 @@ bool LeaderFeature::text(const char* text) {
         take(std::string(t));
         return true;
     }
-    const std::string key = leader_char(core_.config().leader);
+    const std::string key = leader_char(workspace_.config().leader);
     // (A key the mappings' <leader> stands for is theirs.)
-    if (!key.empty() && t == key && core_.config().key_leader != key && ready()) {
+    if (!key.empty() && t == key && workspace_.config().key_leader != key && ready()) {
         begin();
         return true;
     }
@@ -1360,21 +1362,21 @@ bool LeaderFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_BACKSPACE && !mods) {  // up a level, or out
         if (u.path.empty()) end();
         else u.path.pop_back();
-        core_.redraw();
+        status_.redraw();
         return true;
     }
     if (k.key == SDLK_RETURN && !mods) return true;
     if (!mods && (k.key == SDLK_PAGEDOWN || k.key == SDLK_PAGEUP || k.key == SDLK_TAB)) {  // (another page of a long group)
         const bool back = k.key == SDLK_PAGEUP || (k.key == SDLK_TAB && (k.mod & SDL_KMOD_SHIFT));
         if (u.pages > 1) u.page = (u.page + (back ? u.pages - 1 : 1)) % u.pages;
-        core_.redraw();
+        status_.redraw();
         return true;
     }
     // Keys with text come as text; chords close it, and go where they would
     // have (but the menu's own chord only closes it).
     if (mods) {
         end();
-        return std::ranges::contains(core_.commands_with_key(k), std::string("Open the command menu"));
+        return std::ranges::contains(input_.commands_with_key(k), std::string("Open the command menu"));
     }
     return true;
 }
@@ -1392,15 +1394,15 @@ std::string LeaderFeature::dump(bool want_box) {
     std::string out;
     if (!open()) return "closed";
     if (want_box) {  // (where the card was drawn, beside what: in points)
-        auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / core_.density()))); };
+        auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / frame_.density()))); };
         const int* b = menu_->box;
-        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(core_.chrome_left_px()) + "-" + p(core_.window_px_w() - core_.right_px()) + " | window " + p(core_.window_px_w()) + " | height " + p(b[1]) +
+        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(frame_.chrome_left_px()) + "-" + p(frame_.window_px_w() - frame_.right_px()) + " | window " + p(frame_.window_px_w()) + " | height " + p(b[1]) +
                "-" + p(b[1] + b[3]) + " of " + p(menu_->win_h) + " | page " + std::to_string(menu_->page + 1) + " of " + std::to_string(menu_->pages);
     }
-    tree_sync(core_);
-    const std::string lc = leader_char(core_.config().leader);
+    tree_sync(scripts_);
+    const std::string lc = leader_char(workspace_.config().leader);
     out = key_name(lc.empty() ? std::string("\\") : lc) + menu_->path + ":";
-    const std::vector<char> ok = offered_all(core_, core_.config().modal);
+    const std::vector<char> ok = offered_all(input_, workspace_.config().modal);
     for (size_t i = 0; i < tree().size(); ++i) {
         const Leaf& l = tree()[i];
         if (ok[i] && l.keys.size() == menu_->path.size() + 1 && l.keys.starts_with(menu_->path))
@@ -1412,9 +1414,9 @@ std::string LeaderFeature::dump(bool want_box) {
 // Every command the menu names that the command search does not have: none.
 std::string LeaderFeature::check() {
     std::string out;
-    tree_sync(core_);
+    tree_sync(scripts_);
     for (const Leaf& l : tree())
-        if (!l.command.empty() && !core_.command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
+        if (!l.command.empty() && !input_.command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
     // Every key in it once (a second entry with the same keys could never be
     // reached: the first one found is the one run), and every key's shorter
     // keys a group (a command there would run before the rest is typed).
@@ -1435,11 +1437,11 @@ std::string LeaderFeature::check() {
     std::unordered_set<std::string_view> have;
     for (const Leaf& l : tree())
         if (!l.command.empty()) have.insert(l.command);
-    for (size_t i = 0; i < core_.command_count(); ++i) {
-        const std::string& t = core_.command_title(i);
+    for (size_t i = 0; i < input_.command_count(); ++i) {
+        const std::string& t = input_.command_title(i);
         if (t != "Open the command menu" && !have.contains(t)) out += "not in the menu: " + t + "\n";
     }
-    out += core_.command_needs_check();  // (and every name an area says something of, or a name a command had, is a command)
+    out += input_.command_needs_check();  // (and every name an area says something of, or a name a command had, is a command)
     return out;
 }
 
@@ -1465,12 +1467,12 @@ int LeaderFeature::wait_ms() const {
 // them in columns, a group's name in the accent with a chevron, and its
 // own keys at the foot.
 void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
-    if (!core_.painter() || fd.popup_count >= std::size(fd.popups)) return;
+    if (!frame_.painter() || fd.popup_count >= std::size(fd.popups)) return;
     Ui& u = menu();
-    tree_sync(core_);
+    tree_sync(scripts_);
     // Vim's prefix, noticed as the frames go: its menu after a moment.
     std::string prefix;
-    if (core_.config().modal && !u.open && core_.keys_free()) prefix = vim_prefix(core_.vim_showcmd());
+    if (workspace_.config().modal && !u.open && input_.keys_free()) prefix = vim_prefix(input_.vim_showcmd());
     if (prefix != u.prefix) {
         u.prefix = prefix;
         u.prefix_ns = now_ns();
@@ -1479,17 +1481,17 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     const bool hints = !u.prefix.empty() && now_ns() >= u.prefix_ns + kPrefixDelayNs;
     if (!u.open && !hints) return;
     u.prefix_shown = hints;
-    UiPaint* painter = core_.painter();
+    UiPaint* painter = frame_.painter();
     if (!painter || !painter->ok()) return;
     UiPaint& ui = *painter;
-    const UiChrome c = core_.chrome();
+    const UiChrome c = frame_.chrome();
 
     std::vector<Row> rows;
     std::vector<std::string> trail;
     std::string title;
-    const std::string lead = key_name(leader_char(core_.config().leader).empty() ? std::string("\\") : leader_char(core_.config().leader));
+    const std::string lead = key_name(leader_char(workspace_.config().leader).empty() ? std::string("\\") : leader_char(workspace_.config().leader));
     if (u.open) {
-        const std::vector<char> ok = offered_all(core_, core_.config().modal);
+        const std::vector<char> ok = offered_all(input_, workspace_.config().modal);
         for (size_t i = 0; i < tree().size(); ++i) {
             const Leaf& lf = tree()[i];
             if (ok[i] && lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path))
@@ -1517,27 +1519,27 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     std::ranges::stable_sort(rows, row_before);
 
     const float key_pt = 11.5f, label_pt = 12.5f;
-    const int cap_h = core_.pt(20), row_h = core_.pt(25), pad = core_.pt(18);
-    int key_w = 0, label_w = core_.pt(60);
+    const int cap_h = frame_.pt(20), row_h = frame_.pt(25), pad = frame_.pt(18);
+    int key_w = 0, label_w = frame_.pt(60);
     for (const Row& r : rows) {
         key_w = std::max(key_w, ui.text_w(r.key, key_pt, true));
-        label_w = std::max(label_w, ui.text_w(r.label, label_pt) + (r.group ? core_.pt(16) : 0));
+        label_w = std::max(label_w, ui.text_w(r.label, label_pt) + (r.group ? frame_.pt(16) : 0));
     }
-    label_w = std::min(label_w, core_.pt(190));
-    const int cap_w = std::max(core_.pt(22), key_w + core_.pt(12));
-    const int col_w = cap_w + core_.pt(10) + label_w + core_.pt(22);
+    label_w = std::min(label_w, frame_.pt(190));
+    const int cap_w = std::max(frame_.pt(22), key_w + frame_.pt(12));
+    const int col_w = cap_w + frame_.pt(10) + label_w + frame_.pt(22);
     // (As many columns as the room beside the side panel and the right
     // strip takes, not the window's: the card is centred in that room and
     // never runs past either side of it, nor past the window.)
-    const int left = core_.chrome_left_px(), right = w - core_.right_px();
-    const int room = std::max(right - left, core_.pt(200));
-    const int most = std::min(room - core_.pt(80), core_.pt(1180)) - 2 * pad;
+    const int left = frame_.chrome_left_px(), right = w - frame_.right_px();
+    const int room = std::max(right - left, frame_.pt(200));
+    const int most = std::min(room - frame_.pt(80), frame_.pt(1180)) - 2 * pad;
     const int ncol = std::clamp(most / std::max(1, col_w), 1, 6);
-    const int head_h = core_.pt(30), foot_h = core_.pt(26);
+    const int head_h = frame_.pt(30), foot_h = frame_.pt(26);
     // (Rows as many as the window has room for under the toolbar; more
     // than that go to further pages.)
-    const int chrome_h = pad + head_h + core_.pt(12) + core_.pt(10) + foot_h + core_.pt(12);
-    const int fit = std::max(3, (h - core_.status_px() - core_.vim_px() - core_.toolbar_px() - core_.pt(28) - chrome_h) / std::max(1, row_h));
+    const int chrome_h = pad + head_h + frame_.pt(12) + frame_.pt(10) + foot_h + frame_.pt(12);
+    const int fit = std::max(3, (h - frame_.status_px() - frame_.vim_px() - frame_.toolbar_px() - frame_.pt(28) - chrome_h) / std::max(1, row_h));
     const size_t per_page = static_cast<size_t>(ncol) * static_cast<size_t>(fit);
     const std::string page_of = (u.open ? u.path : u.prefix) + "/" + std::to_string(rows.size());
     if (u.paged != page_of) u.paged = page_of, u.page = 0;
@@ -1550,10 +1552,10 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         if (rows.size() > per_page) rows.resize(per_page);
     }
     const int nrow = std::max(1, static_cast<int>((rows.size() + static_cast<size_t>(ncol) - 1) / static_cast<size_t>(ncol)));
-    const int card_w = std::min(std::max(core_.pt(420), ncol * col_w - core_.pt(22) + 2 * pad), std::max(room - core_.pt(16), core_.pt(200)));
+    const int card_w = std::min(std::max(frame_.pt(420), ncol * col_w - frame_.pt(22) + 2 * pad), std::max(room - frame_.pt(16), frame_.pt(200)));
     const int card_h = chrome_h + (u.pages > 1 ? fit : nrow) * row_h;
     u.win_h = h;
-    const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(core_.toolbar_px(), h - core_.status_px() - core_.vim_px() - card_h - core_.pt(14));
+    const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(frame_.toolbar_px(), h - frame_.status_px() - frame_.vim_px() - card_h - frame_.pt(14));
     u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
     u.rows.clear();
     u.caps.clear();
@@ -1565,16 +1567,16 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     p.cols = p.rows = 1;
     p.cells = &kNone;
     p.pad_x = p.w;
-    p.border_px = static_cast<float>(std::max(1, core_.pt(1)));
-    p.radius = static_cast<float>(core_.pt(3));
-    p.shadow = static_cast<float>(core_.pt(6));
-    p.shadow_dy = static_cast<float>(core_.pt(2));
+    p.border_px = static_cast<float>(std::max(1, frame_.pt(1)));
+    p.radius = static_cast<float>(frame_.pt(3));
+    p.shadow = static_cast<float>(frame_.pt(6));
+    p.shadow_dy = static_cast<float>(frame_.pt(2));
     ui.over_popups();
     ui.clip(x0, y0, x0 + card_w, y0 + card_h);
     auto cap = [&](int x, int y, const std::string& k, bool lit) {
-        const int cw2 = std::max(core_.pt(22), ui.text_w(k, key_pt, true) + core_.pt(12));
+        const int cw2 = std::max(frame_.pt(22), ui.text_w(k, key_pt, true) + frame_.pt(12));
         // (A key: the accent on its faint wash; the one just pressed filled with it.)
-        ui.rect(x, y + (row_h - cap_h) / 2, cw2, cap_h, lit ? c.accent : c.wash, static_cast<float>(core_.pt(3)));
+        ui.rect(x, y + (row_h - cap_h) / 2, cw2, cap_h, lit ? c.accent : c.wash, static_cast<float>(frame_.pt(3)));
         ui.text_mid(x + cw2 / 2, y + (row_h - cap_h) / 2, cap_h, k, key_pt, lit ? c.on_accent : c.accent, true);
         return cw2;
     };
@@ -1582,43 +1584,43 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     {
         int x = x0 + pad;
         const int y = y0 + pad;
-        ui.icon(UiIcon::kKeyboard, x, y + (head_h - core_.pt(18)) / 2, core_.pt(18), c.accent);
-        x += core_.pt(28);
+        ui.icon(UiIcon::kKeyboard, x, y + (head_h - frame_.pt(18)) / 2, frame_.pt(18), c.accent);
+        x += frame_.pt(28);
         for (size_t i = 0; i < trail.size(); ++i) {
             const int cw2 = cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size());
             if (u.open) u.caps.push_back({x, y + (head_h - row_h) / 2, cw2, row_h, u.path.substr(0, i)});
-            x += cw2 + core_.pt(5);
+            x += cw2 + frame_.pt(5);
         }
-        ui.text(x + core_.pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
+        ui.text(x + frame_.pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
         const std::string n = std::to_string(total) + (total == 1 ? " key" : " keys") +
                               (u.pages > 1 ? " \xC2\xB7 page " + std::to_string(u.page + 1) + " of " + std::to_string(u.pages) : std::string());
         ui.text_end(x0 + card_w - pad, y, head_h, n, 11.5f, c.muted);
-        ui.rect(x0 + pad, y + head_h + core_.pt(5), card_w - 2 * pad, std::max(1, core_.pt(1)), c.line);
+        ui.rect(x0 + pad, y + head_h + frame_.pt(5), card_w - 2 * pad, std::max(1, frame_.pt(1)), c.line);
     }
     // The keys, in columns down then across.
-    const int top = y0 + pad + head_h + core_.pt(12);
+    const int top = y0 + pad + head_h + frame_.pt(12);
     for (size_t i = 0; i < rows.size(); ++i) {
         const Row& r = rows[i];
         const int col = static_cast<int>(i) / nrow, rr = static_cast<int>(i) % nrow;
         const int x = x0 + pad + col * col_w, y = top + rr * row_h;
         if (u.open) {
-            u.rows.push_back({x - core_.pt(6), y, col_w - core_.pt(10), row_h, r.raw});
-            if (r.raw == u.hover) ui.rect(x - core_.pt(6), y, col_w - core_.pt(10), row_h, c.active, static_cast<float>(core_.pt(4)));
+            u.rows.push_back({x - frame_.pt(6), y, col_w - frame_.pt(10), row_h, r.raw});
+            if (r.raw == u.hover) ui.rect(x - frame_.pt(6), y, col_w - frame_.pt(10), row_h, c.active, static_cast<float>(frame_.pt(4)));
         }
-        const int kw = std::max(core_.pt(22), ui.text_w(r.key, key_pt, true) + core_.pt(12));
+        const int kw = std::max(frame_.pt(22), ui.text_w(r.key, key_pt, true) + frame_.pt(12));
         cap(x + cap_w - kw, y, r.key, false);
-        const int lx = x + cap_w + core_.pt(10);
+        const int lx = x + cap_w + frame_.pt(10);
         if (r.group) {
-            const int tw = ui.text(lx, y, row_h, r.label, label_pt, c.purple, true, label_w - core_.pt(16));
-            ui.icon(UiIcon::kChevronRight, lx + tw + core_.pt(3), y + (row_h - core_.pt(11)) / 2, core_.pt(11), c.purple);
+            const int tw = ui.text(lx, y, row_h, r.label, label_pt, c.purple, true, label_w - frame_.pt(16));
+            ui.icon(UiIcon::kChevronRight, lx + tw + frame_.pt(3), y + (row_h - frame_.pt(11)) / 2, frame_.pt(11), c.purple);
         } else {
             ui.text(lx, y, row_h, r.label, label_pt, c.text, false, label_w);
         }
     }
     // The foot: what this is, and its own keys.
     {
-        const int y = y0 + card_h - core_.pt(12) - foot_h;
-        ui.rect(x0 + pad, y - core_.pt(5), card_w - 2 * pad, std::max(1, core_.pt(1)), c.line);
+        const int y = y0 + card_h - frame_.pt(12) - foot_h;
+        ui.rect(x0 + pad, y - frame_.pt(5), card_w - 2 * pad, std::max(1, frame_.pt(1)), c.line);
         const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
         ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
@@ -1630,11 +1632,11 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
             const int ww = ui.text_w(what, 11.5f);
             x -= ww;
             ui.text(x, y, foot_h, what, 11.5f, c.muted);
-            const int kw = std::max(core_.pt(20), ui.text_w(k, 10.5f, true) + core_.pt(10));
-            x -= core_.pt(5) + kw;
-            ui.rect(x, y + (foot_h - core_.pt(18)) / 2, kw, core_.pt(18), c.active, static_cast<float>(core_.pt(4)));
-            ui.text_mid(x + kw / 2, y + (foot_h - core_.pt(18)) / 2, core_.pt(18), k, 10.5f, c.text, true);
-            x -= core_.pt(16);
+            const int kw = std::max(frame_.pt(20), ui.text_w(k, 10.5f, true) + frame_.pt(10));
+            x -= frame_.pt(5) + kw;
+            ui.rect(x, y + (foot_h - frame_.pt(18)) / 2, kw, frame_.pt(18), c.active, static_cast<float>(frame_.pt(4)));
+            ui.text_mid(x + kw / 2, y + (foot_h - frame_.pt(18)) / 2, frame_.pt(18), k, 10.5f, c.text, true);
+            x -= frame_.pt(16);
         }
     }
     ui.unclip();
@@ -1646,7 +1648,7 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
 bool LeaderFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     if (!open()) return false;
     Ui& u = menu();
-    const int wx = static_cast<int>(b.x * core_.density()), wy = static_cast<int>(b.y * core_.density());
+    const int wx = static_cast<int>(b.x * frame_.density()), wy = static_cast<int>(b.y * frame_.density());
     auto in = [&](const Ui::Spot& s) { return wx >= s.x && wx < s.x + s.w && wy >= s.y && wy < s.y + s.h; };
     if (wx < u.box[0] || wx >= u.box[0] + u.box[2] || wy < u.box[1] || wy >= u.box[1] + u.box[3]) {
         end();
@@ -1657,7 +1659,7 @@ bool LeaderFeature::mouse_down(const SDL_MouseButtonEvent& b) {
         if (in(s)) {
             u.path = s.keys;
             u.hover.clear();
-            core_.redraw();
+            status_.redraw();
             return true;
         }
     for (const Ui::Spot& s : u.rows)
@@ -1673,13 +1675,13 @@ bool LeaderFeature::mouse_down(const SDL_MouseButtonEvent& b) {
 bool LeaderFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     if (!open()) return false;
     Ui& u = menu();
-    const int wx = static_cast<int>(m.x * core_.density()), wy = static_cast<int>(m.y * core_.density());
+    const int wx = static_cast<int>(m.x * frame_.density()), wy = static_cast<int>(m.y * frame_.density());
     std::string hover;
     for (const Ui::Spot& s : u.rows)
         if (wx >= s.x && wx < s.x + s.w && wy >= s.y && wy < s.y + s.h) hover = s.keys;
     if (hover != u.hover) {
         u.hover = hover;
-        core_.redraw();
+        status_.redraw();
     }
     return wx >= u.box[0] && wx < u.box[0] + u.box[2] && wy >= u.box[1] && wy < u.box[1] + u.box[3];
 }
@@ -1695,8 +1697,8 @@ bool LeaderFeature::click(const std::string& key) {
         if (s.keys == key) {
             SDL_MouseButtonEvent b{};
             b.button = SDL_BUTTON_LEFT;
-            b.x = static_cast<float>(s.x + s.w / 2) / core_.density();
-            b.y = static_cast<float>(s.y + s.h / 2) / core_.density();
+            b.x = static_cast<float>(s.x + s.w / 2) / frame_.density();
+            b.y = static_cast<float>(s.y + s.h / 2) / frame_.density();
             mouse_down(b);
             return true;
         }

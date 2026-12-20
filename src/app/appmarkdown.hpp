@@ -1,17 +1,27 @@
 #pragma once
 // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
-// beside a Markdown file that shows it drawn, Mermaid diagrams and all,
-// drawn on a thread of its own so that typing never waits for it; a
-// notebook's view (nbview.cpp), which is one of these beside the script of
-// its cells; presenting a Markdown file slide by slide. Its pictures are
-// the pictures' (appimage.hpp). A feature of its own, through AppCore.
+// beside a Markdown file that shows it drawn, Mermaid diagrams and all, drawn
+// on a thread of its own so that typing never waits for it; a notebook's view
+// (nbview.cpp), which is one of these beside the script of its cells;
+// presenting a Markdown file slide by slide. Its pictures are the pictures'
+// (appimage.hpp). A feature of its own, through the parts of AppCore it takes.
 #include <memory>
 #include <string>
 #include <string_view>
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "notebookaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -19,7 +29,8 @@ struct FrameDesc;
 
 class MarkdownFeature {
 public:
-    explicit MarkdownFeature(AppCore& core);
+    MarkdownFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
+                    PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
     ~MarkdownFeature();
     MarkdownFeature(const MarkdownFeature&) = delete;
     MarkdownFeature& operator=(const MarkdownFeature&) = delete;
@@ -82,7 +93,27 @@ private:
     // its cells there, and its split's bottom.
     Doc* hit(int px, int py, Pane** split, u32* row, u32* col, int* bottom);
 
-    AppCore& core_;
+    BufferAccess& docs_;
+
+    PanelHost& panels_;
+
+    TaskRunner& tasks_;
+
+    Status& status_;
+
+    Workspace& workspace_;
+
+    NotebookAccess& notebooks_;
+
+    PerfAccess& perf_;
+
+    FrameAccess& frame_;
+
+    LayoutAccess& layout_;
+
+    InputAccess& input_;
+
+    ViewAccess& views_;
     std::shared_ptr<Worker> worker_;
 };
 

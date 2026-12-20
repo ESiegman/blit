@@ -26,16 +26,16 @@ std::shared_ptr<LinkTab> sysview_tab(std::vector<std::pair<Doc*, std::shared_ptr
 // so far, written to blit's cache as a .SVDat (to keep, or open again in
 // SystemView) and opened; with no such channel, a recording to open.
 void SysviewFeature::show() {
-    const std::shared_ptr<LinkTab> tab = sysview_tab(core_.term_links());
+    const std::shared_ptr<LinkTab> tab = sysview_tab(terms_.term_links());
     if (!tab) {
-        const std::string start = core_.build_root();
-        return core_.ask_file("Open a SystemView recording (.SVDat)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
-            if (!path.empty()) core_.open_trace(full_path(path));
+        const std::string start = workspace_.build_root();
+        return status_.ask_file("Open a SystemView recording (.SVDat)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+            if (!path.empty()) panels_.open_trace(full_path(path));
         });
     }
     const std::string bytes = tab->sysview_bytes();
     if (bytes.empty())
-        return core_.notify("The SysView channel has sent nothing yet: SystemView must be started on the target (blit asks it to, as SystemView's own host does; "
+        return status_.notify("The SysView channel has sent nothing yet: SystemView must be started on the target (blit asks it to, as SystemView's own host does; "
                       "with probe-rs, call SEGGER_SYSVIEW_Start() in the program)", 1);
     const std::string dir = cache_dir() + "/sysview";
     std::string err;
@@ -47,18 +47,18 @@ void SysviewFeature::show() {
     for (char& c : board)
         if (c == '/' || c == ' ') c = '-';
     const std::string path = dir + "/" + board + "-" + when + ".SVDat";
-    if (!fs_write(path, bytes, &err)) return core_.notify("Cannot write the recording: " + err, 1);
-    core_.open_trace(path);
-    core_.notify(tab->sysview_summary() + ": kept as " + path);
+    if (!fs_write(path, bytes, &err)) return status_.notify("Cannot write the recording: " + err, 1);
+    panels_.open_trace(path);
+    status_.notify(tab->sysview_summary() + ": kept as " + path);
 }
 
 // "Restart the SystemView recording": the target told to stop and start
 // again, what was kept dropped (a timeline from now).
 void SysviewFeature::restart() {
-    const std::shared_ptr<LinkTab> tab = sysview_tab(core_.term_links());
-    if (!tab) return core_.notify("No SysView RTT channel is open (Open the board's RTT, with SystemView in the program)", 1);
+    const std::shared_ptr<LinkTab> tab = sysview_tab(terms_.term_links());
+    if (!tab) return status_.notify("No SysView RTT channel is open (Open the board's RTT, with SystemView in the program)", 1);
     tab->sysview_restart();
-    core_.notify("SystemView started again on the target");
+    status_.notify("SystemView started again on the target");
 }
 
 }  // namespace blit

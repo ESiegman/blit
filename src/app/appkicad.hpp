@@ -17,7 +17,8 @@ struct KicadDesign;
 
 class KicadFeature {
 public:
-    KicadFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    KicadFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();   // the KiCad schematic drawn (kicad-cli), its parts and nets
     void check();  // its MCU's pins against the CubeMX project's
     bool busy() const { return busy_ > 0; }  // (kicad-cli running)

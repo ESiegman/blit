@@ -18,12 +18,12 @@
 namespace blit {
 
 void PyImportsFeature::show() {
-    const std::string* rootp = core_.open_folder();
-    if (!rootp || is_remote(*rootp)) return core_.notify("The Python import graph: a project folder on this machine", 1);
+    const std::string* rootp = workspace_.open_folder();
+    if (!rootp || is_remote(*rootp)) return status_.notify("The Python import graph: a project folder on this machine", 1);
     const std::string root = *rootp;
     std::vector<ArchFile> files = arch_files(root);
     std::erase_if(files, [](const ArchFile& f) { return !f.path.ends_with(".py"); });
-    if (files.empty()) return core_.notify("No Python file in the project", 1);
+    if (files.empty()) return status_.notify("No Python file in the project", 1);
     std::vector<PyImport> imports;
     for (const ArchDep& d : arch_deps(files)) {
         PyImport i;
@@ -52,42 +52,42 @@ void PyImportsFeature::show() {
         b.code = "import-linter";
         problems.push_back(std::move(b));
     }
-    core_.problems(&problems_, "Import contracts", std::move(problems));
-    core_.arch_report("python-imports", py_graph_markdown(g, contracts, depth, root));
+    panels_.problems(&problems_, "Import contracts", std::move(problems));
+    perf_.arch_report("python-imports", py_graph_markdown(g, contracts, depth, root));
     std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
     if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
-    core_.notify(say);
+    status_.notify(say);
 }
 
 void PyImportsFeature::regex_test() {
-    if (!core_.front_id()) return core_.notify("A regular expression: a file in front to try it on", 1);
-    core_.ask("Regular expression (Python's re)", regex_last_, [this](const std::string& pattern) {
-        if (pattern.empty() || !core_.front_id()) return;
+    if (!docs_.front_id()) return status_.notify("A regular expression: a file in front to try it on", 1);
+    status_.ask("Regular expression (Python's re)", regex_last_, [this](const std::string& pattern) {
+        if (pattern.empty() || !docs_.front_id()) return;
         regex_last_ = pattern;
         bool sel = false;
         u64 from_line = 0;
-        auto text = std::make_shared<std::string>(core_.front_chosen(8u << 20, &from_line, &sel));
+        auto text = std::make_shared<std::string>(docs_.front_chosen(8u << 20, &from_line, &sel));
         const u32 first = static_cast<u32>(from_line) + 1;
-        const std::string front = core_.front_path();
+        const std::string front = docs_.front_path();
         const std::string path = is_remote(front) ? std::string() : front;
         const std::string dir = cache_dir() + "/regex";
         std::string err;
         if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/pattern", pattern, &err) || !fs_write(dir + "/text", *text, &err) || !fs_write(dir + "/run.py", regex_script(), &err))
-            return core_.notify("Could not write " + dir + ": " + err, 1);
-        const std::string here = core_.open_folder() && !is_remote(*core_.open_folder()) ? *core_.open_folder() : dir;
+            return status_.notify("Could not write " + dir + ": " + err, 1);
+        const std::string here = workspace_.open_folder() && !is_remote(*workspace_.open_folder()) ? *workspace_.open_folder() : dir;
         std::string py = "python3";
-        if (const std::string known = core_.python_for(here); !known.empty()) py = known;
-        core_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel](int code, const std::string& out, const std::string& errs) {
+        if (const std::string known = python_.python_for(here); !known.empty()) py = known;
+        tasks_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel](int code, const std::string& out, const std::string& errs) {
             if (code != 0) {
-                if (code == 127) return core_.notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
+                if (code == 127) return status_.notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
                 std::string why = errs;
                 while (!why.empty() && why.back() == '\n') why.pop_back();
-                return core_.notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);
+                return status_.notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);
             }
             const PyReRun r = regex_parse(out);
-            core_.open_page("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first));
-            if (!r.error.empty()) return core_.notify("The regular expression does not compile: " + r.error, 1);
-            core_.notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : ""));
+            panels_.open_page("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first));
+            if (!r.error.empty()) return status_.notify("The regular expression does not compile: " + r.error, 1);
+            status_.notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : ""));
         });
     });
 }

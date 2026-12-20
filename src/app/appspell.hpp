@@ -1,11 +1,16 @@
 #pragma once
-// Spelling (appspell.cpp, spell.hpp): the words of the text in front
-// checked as it is drawn, the wrong ones underlined, Option+Enter on one: a
-// feature of its own, through AppCore.
+// Spelling (appspell.cpp, spell.hpp): the words of the text in front checked
+// as it is drawn, the wrong ones underlined, Option+Enter on one: a feature of
+// its own, through the parts of AppCore it takes.
 #include <memory>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -13,7 +18,8 @@ struct FrameDesc;
 
 class SpellFeature {
 public:
-    explicit SpellFeature(AppCore& core) : core_(core) {}
+    SpellFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame) {}
     void marks(FrameDesc& fd);
     void take();
     int wait_ms() const;
@@ -22,7 +28,12 @@ public:
     std::string dump();
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    FrameAccess& frame_;
     std::shared_ptr<struct SpellWork> work_;
     std::shared_ptr<struct SpellUi> spell_;
 };

@@ -23,7 +23,10 @@ target_sources(blit PRIVATE
   chart.cpp
   classdiagram.cpp
   cmakeproj.cpp
+  compiledb.cpp
   compute.cpp
+  containers.cpp
+  coredumps.cpp
   corereg.cpp
   coz.cpp
   crash.cpp
@@ -31,6 +34,7 @@ target_sources(blit PRIVATE
   dap.cpp
   datafile.cpp
   debugger.cpp
+  debugtext.cpp
   diagram.cpp
   dired.cpp
   doclib.cpp
@@ -43,9 +47,12 @@ target_sources(blit PRIVATE
   filelist.cpp
   flash.cpp
   flowchart.cpp
+  foldercmp.cpp
   folds.cpp
+  forgeread.cpp
   formal.cpp
   forward.cpp
+  forwardspec.cpp
   fpgapareto.cpp
   fpgaresults.cpp
   fsimage.cpp
@@ -61,6 +68,7 @@ target_sources(blit PRIVATE
   hdlblocks.cpp
   hdlexpr.cpp
   hdlindex.cpp
+  hdllint.cpp
   hdlnet.cpp
   hdlpkg.cpp
   hdlyosys.cpp
@@ -87,6 +95,7 @@ target_sources(blit PRIVATE
   lintwaive.cpp
   livewatch.cpp
   loginpath.cpp
+  logread.cpp
   look.cpp
   loopback.cpp
   luaapi.cpp
@@ -123,12 +132,16 @@ target_sources(blit PRIVATE
   picturestore.cpp
   pie.cpp
   pins.cpp
+  plotfiles.cpp
   probes.cpp
+  profnames.cpp
   profread.cpp
   project.cpp
   projenv.cpp
+  provlog.cpp
   pump.cpp
   pyasync.cpp
+  pydeps.cpp
   pyimportgraph.cpp
   pyimports.cpp
   rapl.cpp
@@ -156,6 +169,7 @@ target_sources(blit PRIVATE
   slx.cpp
   snippet.cpp
   spell.cpp
+  sphinxinv.cpp
   spice.cpp
   sql.cpp
   streamtab.cpp
@@ -194,9 +208,11 @@ target_sources(blit PRIVATE
   uipaint.cpp
   ulp.cpp
   usbdesc.cpp
+  valgrind.cpp
   variants.cpp
   vhdlindex.cpp
   vivadomsgs.cpp
+  vivadoproj.cpp
   vscode.cpp
   vulnscan.cpp
   wake.cpp

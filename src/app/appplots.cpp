@@ -662,10 +662,10 @@ void PlotsFeature::matlab_helpers() {
     const std::string dir = cache_dir() + "/matlab";
     std::string err, had;
     if (!fs_mkdirs(dir, &err)) return;
-    if ((!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) && !fs_write(dir + "/blit_figures.m", kBlitFigures, &err)) core_.notify("Cannot write " + dir + "/blit_figures.m: " + err, 1);
-    if ((!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) && !fs_write(dir + "/blit_profile.m", kBlitProfile, &err)) core_.notify("Cannot write " + dir + "/blit_profile.m: " + err, 1);  // (Record's: profile.cpp)
+    if ((!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) && !fs_write(dir + "/blit_figures.m", kBlitFigures, &err)) status_.notify("Cannot write " + dir + "/blit_figures.m: " + err, 1);
+    if ((!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) && !fs_write(dir + "/blit_profile.m", kBlitProfile, &err)) status_.notify("Cannot write " + dir + "/blit_profile.m: " + err, 1);  // (Record's: profile.cpp)
     if ((!fs_read(dir + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(dir + "/blit_session.m", matlab_session_helper(), &err))
-        core_.notify("Cannot write " + dir + "/blit_session.m: " + err, 1);  // (the MATLAB kept at its prompt, and the debug adapter's)
+        status_.notify("Cannot write " + dir + "/blit_session.m: " + err, 1);  // (the MATLAB kept at its prompt, and the debug adapter's)
     const char* path = SDL_getenv("MATLABPATH");
     const std::string want = dir + (path && *path ? ":" + std::string(path) : std::string());
     ::setenv("MATLABPATH", want.c_str(), 1);
@@ -725,12 +725,7 @@ struct PlotsFeature::Plots {
     DirWatch watch;
     // A live figure's axes (NAME.axes): its box in the picture's pixels (from
     // the top left), its limits, and whether each way is logarithmic.
-    struct Axes {
-        int index = 0;
-        double box[4] = {};  // left, top, right, bottom
-        double lim[4] = {};  // x0, x1, y0, y1
-        bool log_x = false, log_y = false, pans = true;
-    };
+    using Axes = PlotAxes;  // (plotfiles.hpp)
     struct Fig {
         std::string path, title;
         i64 stamp = 0;              // (its file's time: drawn again at a new size when it changes)
@@ -849,14 +844,14 @@ struct PlotsFeature::Plots {
 // pictures go to): written to blit's cache, and put in blit's own
 // environment, which they inherit. (python.plots = false: none of it.)
 void PlotsFeature::start() {
-    if (!core_.config().python_plots || plots_) return;
+    if (!workspace_.config().python_plots || plots_) return;
     auto p = std::make_shared<Plots>();
     const std::string py = cache_dir() + "/python";
     std::string err;
     if (!fs_mkdirs(py, &err)) return;
     for (const auto& [name, text] : {std::pair{"/blit_mpl.py", kBlitMpl}, std::pair{"/sitecustomize.py", kSiteCustomize}}) {
         std::string had;
-        if ((!fs_read(py + name, &had) || had != text) && !fs_write(py + name, text, &err)) core_.notify("Cannot write " + py + name + ": " + err, 1);
+        if ((!fs_read(py + name, &had) || had != text) && !fs_write(py + name, text, &err)) status_.notify("Cannot write " + py + name + ": " + err, 1);
     }
     p->dir = cache_dir() + "/plots/" + std::to_string(::getpid());
     if (!fs_mkdirs(p->dir, &err)) return;
@@ -880,29 +875,10 @@ void PlotsFeature::start() {
 
 namespace {
 
-// A live figure's axes, as blit_mpl wrote them (NAME.axes): a line each,
-// "I LEFT TOP RIGHT BOTTOM X0 X1 Y0 Y1 XSCALE YSCALE".
-template <class Axes>
-std::vector<Axes> read_axes(const std::string& file) {
-    std::vector<Axes> out;
+// A live figure's axes (NAME.axes), read.
+std::vector<PlotAxes> read_axes(const std::string& file) {
     std::string text;
-    if (!fs_read(file, &text)) return out;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        const std::string line = text.substr(at, nl - at);
-        at = nl + 1;
-        Axes a;
-        char xs[16] = {}, ys[16] = {};
-        if (std::sscanf(line.c_str(), "%d %lf %lf %lf %lf %lf %lf %lf %lf %15s %15s", &a.index, &a.box[0], &a.box[1], &a.box[2], &a.box[3], &a.lim[0], &a.lim[1], &a.lim[2],
-                        &a.lim[3], xs, ys) != 11)
-            continue;
-        const std::string x = xs, y = ys;
-        a.log_x = x == "log", a.log_y = y == "log";
-        a.pans = (x == "linear" || a.log_x) && (y == "linear" || a.log_y);
-        out.push_back(a);
-    }
-    return out;
+    return fs_read(file, &text) ? plot_axes_read(text) : std::vector<PlotAxes>{};
 }
 
 bool alive(long pid) { return pid > 0 && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM); }
@@ -956,11 +932,11 @@ void PlotsFeature::take() {
             redrawn |= f.stamp != 0 && st != 0;
             if (f.stamp != 0 && st != 0 && !f.name.empty()) {  // (drawn again: at a new size, or a live one's new limits)
                 ++f.version;
-                if (!f.axes.empty()) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+                if (!f.axes.empty()) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
             }
             f.stamp = st;
         }
-    if (redrawn) core_.pictures_recheck(), core_.redraw();
+    if (redrawn) views_.pictures_recheck(), status_.redraw();
     std::vector<std::string> fresh;
     for (const FsEntry& e : fs_list(p.dir))
         if (!e.dir && e.name.ends_with(".png")) {
@@ -982,7 +958,7 @@ void PlotsFeature::take() {
         }
         const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
         if (b != std::string::npos && !far) f.pid = std::atol(f.name.c_str() + a + 1);
-        if (f.pid) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+        if (f.pid) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
         f.live = !f.axes.empty() && alive(f.pid);
         p.figs.push_back(std::move(f));
     }
@@ -994,28 +970,28 @@ void PlotsFeature::take() {
 void PlotsFeature::show(bool make) {
     if (!plots_ || plots_->figs.empty()) return;
     Plots& p = *plots_;
-    Doc* d = p.tab ? core_.find_doc(p.tab) : nullptr;
+    Doc* d = p.tab ? docs_.find_doc(p.tab) : nullptr;
     if (!d) {
         if (!make) return;
-        d = core_.new_doc_beside();
+        d = layout_.new_doc_beside();
         d->read_only = true;
         p.tab = d->id;
     } else {
-        core_.tab_shown_there(p.tab);
+        layout_.tab_shown_there(p.tab);
     }
     const Plots::Fig& f = p.figs[p.at];
-    if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = core_.picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
+    if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = panels_.picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
     if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + ((f.live || p.drag.on) && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()) +
                                                 (p.tip.empty() ? std::string() : "  \xC2\xB7 " + p.tip));
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
-    core_.redraw();
+    status_.redraw();
 }
 
 // The Plots tab's keys: [ and ] the figure before and after, x the one shown
 // dropped, y its file's path copied; a live figure's: q lets it go (its
 // script, waiting for it, ends), h goes back to its first limits.
 bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
-    if (!plots_ || !core_.front_doc() || !core_.tab_in_front(plots_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
+    if (!plots_ || !docs_.front_doc() || !panels_.tab_in_front(plots_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Plots& p = *plots_;
     if (p.figs.empty()) return false;
     switch (k.key) {
@@ -1026,16 +1002,16 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
             Plots::Fig& f = p.figs[p.at];
             if (!f.live) return false;
             plots_ask(p.dir, f.name, k.key == SDLK_Q ? "close" : "home");
-            core_.matlab_figure_asked(f.pid);
+            matlab_.matlab_figure_asked(f.pid);
             if (k.key == SDLK_Q) {
                 f.live = false;
                 p.where.clear();
-                core_.notify("The figure is let go");
+                status_.notify("The figure is let go");
             }
             break;
         }
         case SDLK_X: {
-            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close"), core_.matlab_figure_asked(p.figs[p.at].pid);
+            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close"), matlab_.matlab_figure_asked(p.figs[p.at].pid);
             std::remove(p.figs[p.at].path.c_str());
             {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
                 const std::string name = p.figs[p.at].path.substr(p.figs[p.at].path.rfind('/') + 1);
@@ -1052,24 +1028,24 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
             }
             p.figs.erase(p.figs.begin() + static_cast<std::ptrdiff_t>(p.at));
             if (p.figs.empty()) {
-                core_.close_tab(p.tab);
+                docs_.close_tab(p.tab);
                 p.tab = 0;
-                core_.key_taken();
-                core_.redraw();
+                panels_.key_taken();
+                status_.redraw();
                 return true;
             }
             p.at = std::min(p.at, p.figs.size() - 1);
             break;
         }
         case SDLK_Y:
-            core_.clip_put(p.figs[p.at].path);
-            core_.notify("Copied " + p.figs[p.at].path);
-            core_.key_taken();
+            input_.clip_put(p.figs[p.at].path);
+            status_.notify("Copied " + p.figs[p.at].path);
+            panels_.key_taken();
             return true;
         default: return false;
     }
     show(false);
-    core_.key_taken();
+    panels_.key_taken();
     return true;
 }
 
@@ -1086,10 +1062,10 @@ void PlotsFeature::size() {
         post_wake(Wake::kPlots);  // (and what is there already taken)
     }
     int w = 0, h = 0;
-    core_.tab_room(p.tab, &w, &h);
+    layout_.tab_room(p.tab, &w, &h);
     if (w < 64 || h < 64) return;
     char said[64];
-    std::snprintf(said, sizeof said, "%d %d %g\n", w - 8, h - 8, std::max(1.0f, core_.density()));
+    std::snprintf(said, sizeof said, "%d %d %g\n", w - 8, h - 8, std::max(1.0f, frame_.density()));
     for (auto& [host, f] : p.far)
         if (f.watch && f.size_said != said) {  // (there too: written by the thread, only the last of several)
             f.size_said = said;
@@ -1126,7 +1102,7 @@ bool PlotsFeature::dump(std::string* out) {
 std::string PlotsFeature::axes_dump() {
     if (!plots_ || plots_->figs.empty()) return "no figure";
     Plots& p = *plots_;
-    Doc* d = p.tab ? core_.find_doc(p.tab) : nullptr;
+    Doc* d = p.tab ? docs_.find_doc(p.tab) : nullptr;
     if (!d || !d->image) return "no tab";
     std::string out;
     for (const Plots::Axes& a : p.figs[p.at].axes) {
@@ -1134,8 +1110,8 @@ std::string PlotsFeature::axes_dump() {
         ImageTabs::window_at(*d->image, a.box[0], a.box[1], &x0, &y0);
         ImageTabs::window_at(*d->image, a.box[2], a.box[3], &x1, &y1);
         char b[200];
-        std::snprintf(b, sizeof b, "%saxes %d at %d,%d,%d,%d x %.4g..%.4g y %.4g..%.4g", out.empty() ? "" : " ; ", a.index, static_cast<int>(x0 / core_.density()), static_cast<int>(y0 / core_.density()),
-                      static_cast<int>(x1 / core_.density()), static_cast<int>(y1 / core_.density()), a.lim[0], a.lim[1], a.lim[2], a.lim[3]);
+        std::snprintf(b, sizeof b, "%saxes %d at %d,%d,%d,%d x %.4g..%.4g y %.4g..%.4g", out.empty() ? "" : " ; ", a.index, static_cast<int>(x0 / frame_.density()), static_cast<int>(y0 / frame_.density()),
+                      static_cast<int>(x1 / frame_.density()), static_cast<int>(y1 / frame_.density()), a.lim[0], a.lim[1], a.lim[2], a.lim[3]);
         out += b;
     }
     return (out.empty() ? std::string("no axes") : out) + (p.where.empty() ? "" : " ; at " + p.where);
@@ -1171,36 +1147,10 @@ std::string lim_line(int index, const double* lim) {
 
 namespace {
 
-// A figure's series (NAME.data): "AXES<tab>NAME<tab>X,...<tab>Y,..." a line.
+// A figure's series (NAME.data), read.
 std::vector<PlotSeries> read_series(const std::string& file) {
-    std::vector<PlotSeries> out;
     std::string text;
-    if (!fs_read(file, &text, 256u << 20)) return out;
-    auto numbers = [](std::string_view v) {
-        std::vector<double> got;
-        for (size_t at = 0; at < v.size();) {
-            size_t comma = v.find(',', at);
-            if (comma == std::string_view::npos) comma = v.size();
-            if (comma > at) got.push_back(std::strtod(std::string(v.substr(at, comma - at)).c_str(), nullptr));
-            at = comma + 1;
-        }
-        return got;
-    };
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        const std::string_view line(text.data() + at, nl - at);
-        at = nl + 1;
-        const size_t t1 = line.find('\t'), t2 = t1 == std::string_view::npos ? t1 : line.find('\t', t1 + 1), t3 = t2 == std::string_view::npos ? t2 : line.find('\t', t2 + 1);
-        if (t3 == std::string_view::npos) continue;
-        PlotSeries s;
-        s.axes = std::atoi(std::string(line.substr(0, t1)).c_str());
-        s.name = std::string(line.substr(t1 + 1, t2 - t1 - 1));
-        s.x = numbers(line.substr(t2 + 1, t3 - t2 - 1));
-        s.y = numbers(line.substr(t3 + 1));
-        if (s.x.size() == s.y.size() && !s.x.empty()) out.push_back(std::move(s));
-    }
-    return out;
+    return fs_read(file, &text, 256u << 20) ? plot_series_read(text) : std::vector<PlotSeries>{};
 }
 
 // A point of the data where it is drawn in the picture.
@@ -1245,7 +1195,7 @@ bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, flo
     if (f.live && !alive(f.pid)) f.live = false;  // (its process has ended: a picture from now, its data still)
     if (b.clicks == 2 && f.live) {
         plots_ask(p.dir, f.name, "home");
-        core_.matlab_figure_asked(f.pid);
+        matlab_.matlab_figure_asked(f.pid);
         p.drag.on = false;
         return true;
     }
@@ -1263,7 +1213,7 @@ bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, flo
 bool PlotsFeature::mouse_motion(float px, float py, bool held) {
     if (!plots_ || plots_->figs.empty()) return false;
     Plots& p = *plots_;
-    Doc* d = p.tab ? core_.find_doc(p.tab) : nullptr;
+    Doc* d = p.tab ? docs_.find_doc(p.tab) : nullptr;
     if (!d || !d->image) return false;
     Plots::Fig& f = p.figs[p.at];
     double ix = 0, iy = 0;
@@ -1287,7 +1237,7 @@ bool PlotsFeature::mouse_motion(float px, float py, bool held) {
                          unscaled(scaled(l[3], a.log_y) + dy, a.log_y)};
         std::copy(std::begin(lim), std::end(lim), a.lim);
         plots_ask(p.dir, f.name, lim_line(a.index, lim));
-        core_.matlab_figure_asked(f.pid);
+        matlab_.matlab_figure_asked(f.pid);
         return true;
     }
     if (!f.live) return false;
@@ -1349,7 +1299,7 @@ bool PlotsFeature::mouse_up() {
             }
         }
         p.tip = best ? best->name + ": x=" + number(best->x[at]) + ", y=" + number(best->y[at]) + " (point " + std::to_string(at + 1) + ")" : std::string();
-        if (best) core_.notify(p.tip);
+        if (best) status_.notify(p.tip);
         show(false);
         return true;
     }
@@ -1361,19 +1311,19 @@ bool PlotsFeature::mouse_up() {
     const size_t n = brushed(&xs, &ys);
     p.where.clear();
     show(false);
-    if (!n) return core_.notify("No points in the rectangle"), true;
+    if (!n) return status_.notify("No points in the rectangle"), true;
     const std::string said = std::to_string(n) + (n == 1 ? " point" : " points") + " brushed";
-    if (f.pid > 0 && core_.matlab_pid_here() == f.pid) {
+    if (f.pid > 0 && matlab_.matlab_pid_here() == f.pid) {
         std::string m = "brushed = [";
         for (size_t k = 0; k < n; ++k) m += (k ? "; " : "") + number_full(xs[k]) + " " + number_full(ys[k]);
-        core_.matlab_command(m + "];", false, {});
-        core_.notify(said + ": in MATLAB's workspace as brushed (x and y a row each)");
+        matlab_.matlab_command(m + "];", false, {});
+        status_.notify(said + ": in MATLAB's workspace as brushed (x and y a row each)");
     } else {
         std::string text;
         for (size_t k = 0; k < n; ++k) text += number_full(xs[k]) + "\t" + number_full(ys[k]) + "\n";
-        core_.clip_put(text);
-        core_.key_taken();
-        core_.notify(said + ": copied, x and y a line each");
+        input_.clip_put(text);
+        panels_.key_taken();
+        status_.notify(said + ": copied, x and y a line each");
     }
     return true;
 }
@@ -1397,7 +1347,7 @@ bool PlotsFeature::wheel(const Doc* doc, float y, float mx, float my) {
                      unscaled(sy - (sy - scaled(a.lim[2], a.log_y)) * by, a.log_y), unscaled(sy + (scaled(a.lim[3], a.log_y) - sy) * by, a.log_y)};
     std::copy(std::begin(lim), std::end(lim), a.lim);  // (the next turn of the wheel from here, before the drawing comes)
     plots_ask(p.dir, f.name, lim_line(a.index, lim));
-    core_.matlab_figure_asked(f.pid);
+    matlab_.matlab_figure_asked(f.pid);
     return true;
 }
 

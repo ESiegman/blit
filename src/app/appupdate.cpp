@@ -260,7 +260,7 @@ std::string UpdateFeature::build_line() {
 // curl answers on a job of its own.
 void UpdateFeature::check(bool asked) {
     if (!asked) {
-        if (!core_.config().update_check) return;
+        if (!workspace_.config().update_check) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
 #endif
@@ -278,35 +278,35 @@ void UpdateFeature::check(bool asked) {
         if (fs_read_whole(stamp_path(), &last, &why, 64, {}) && std::time(nullptr) - std::atoll(last.c_str()) < kDaySeconds) return;
     }
     if (busy_) {
-        if (asked) core_.notify("Already looking for an update");
+        if (asked) status_.notify("Already looking for an update");
         return;
     }
     busy_ = true;
     SDL_CreateDirectory(grammar_dir().c_str());
-    core_.script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
+    scripts_.script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
                [this, asked](int code, const std::string& out, const std::string& err) {
                    busy_ = false;
                    if (code != 0) {
-                       if (asked) core_.notify("Could not ask for the latest release: " + said(err, out), 2);
+                       if (asked) status_.notify("Could not ask for the latest release: " + said(err, out), 2);
                        return;  // (no stamp: asked again within the hour, the network back by then)
                    }
                    json::Doc doc;
-                   if (!doc.parse(out)) return asked ? core_.notify("The answer about the latest release was not JSON", 2) : void();
+                   if (!doc.parse(out)) return asked ? status_.notify("The answer about the latest release was not JSON", 2) : void();
                    const std::string now = std::to_string(static_cast<long long>(std::time(nullptr)));
                    SDL_SaveFile(stamp_path().c_str(), now.data(), now.size());
                    const std::string tag(doc.root()["tag_name"].str());
                    const std::string version = tag.starts_with('v') ? tag.substr(1) : tag;
                    if (version.empty() || !newer(version, running())) {
-                       if (asked) core_.notify("blit " + running() + " is the latest");
+                       if (asked) status_.notify("blit " + running() + " is the latest");
                        return;
                    }
                    if (version == g_installed) {
-                       if (asked) core_.notify("blit " + version + " is installed: it starts next time");
+                       if (asked) status_.notify("blit " + version + " is installed: it starts next time");
                        return;
                    }
                    const Target t = target();
                    const std::string& where = t.path;
-                   if (where.empty()) return core_.notify("blit " + version + " is out (this one is " + running() + ")");
+                   if (where.empty()) return status_.notify("blit " + version + " is out (this one is " + running() + ")");
                    const std::string want = asset_for(where, version);
                    std::string url, sum, sig, sig_other;
                    // (The signature of the built-in key's kind, .minisig2 or .minisig; the other name if that is all there is.)
@@ -321,25 +321,25 @@ void UpdateFeature::check(bool asked) {
                        else if (name == want + ".minisig" || name == want + ".minisig2") sig_other = std::string(a["browser_download_url"].str());
                    }
                    if (sig.empty()) sig = sig_other;
-                   if (url.empty() || sum.empty()) return core_.notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
+                   if (url.empty() || sum.empty()) return status_.notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
                    // (A blit with the release key takes only a signed release: one
                    // without a signature is not even fetched.)
-                   if (!release_key().empty() && sig.empty()) return core_.notify("blit " + version + " is out, but " + want + " is not signed: not installed", 2);
-                   if (t.meant && core_.config().update_auto) return fetch(version, where, url, sum, sig);
+                   if (!release_key().empty() && sig.empty()) return status_.notify("blit " + version + " is out, but " + want + " is not signed: not installed", 2);
+                   if (t.meant && workspace_.config().update_auto) return fetch(version, where, url, sum, sig);
                    const std::string question = "blit " + version + " is out (this one is " + running() + ")";
                    if (asked) {
-                       if (core_.confirm(question + ". Install it? It starts next time.", "Install")) fetch(version, where, url, sum, sig);
+                       if (status_.confirm(question + ". Install it? It starts next time.", "Install")) fetch(version, where, url, sum, sig);
                        return;
                    }
                    // (At the start, nothing in the way: a toast whose button installs it.)
-                   core_.notify_act(question, 0, "Install", [this, version, where, url, sum, sig] {
+                   status_.notify_act(question, 0, "Install", [this, version, where, url, sum, sig] {
                        if (!busy_) fetch(version, where, url, sum, sig);
                    });
                });
 }
 
 void UpdateFeature::tick() {
-    if (core_.config().update_check) check(false);
+    if (workspace_.config().update_check) check(false);
 }
 
 // The release's file, its sum and its signature fetched (into blit's data
@@ -353,27 +353,27 @@ void UpdateFeature::fetch(const std::string& version, const std::string& where, 
     SDL_RemovePath((file + ".minisig2").c_str());
     const std::string sig_file = file + (sig.ends_with(".minisig2") ? ".minisig2" : ".minisig");
     busy_ = true;
-    core_.notify("Fetching blit " + version + "\xE2\x80\xA6");
+    status_.notify("Fetching blit " + version + "\xE2\x80\xA6");
     std::vector<std::string> argv = {"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
     if (!sig.empty()) argv.insert(argv.end(), {"-o", sig_file, sig});
-    core_.script_run(std::move(argv), dir,
+    scripts_.script_run(std::move(argv), dir,
                [this, version, where, file](int code, const std::string& out, const std::string& err) {
                    if (code != 0) {
                        busy_ = false;
-                       return core_.notify("Could not fetch blit " + version + ": " + said(err, out), 2);
+                       return status_.notify("Could not fetch blit " + version + ": " + said(err, out), 2);
                    }
 #if defined(__APPLE__)
                    std::vector<std::string> sum_argv = {"shasum", "-a", "256", file};
 #else
                    std::vector<std::string> sum_argv = {"sha256sum", file};
 #endif
-                   core_.script_run(std::move(sum_argv), folder_of(file), [this, version, where, file](int summed, const std::string& said, const std::string&) {
+                   scripts_.script_run(std::move(sum_argv), folder_of(file), [this, version, where, file](int summed, const std::string& said, const std::string&) {
                        std::string want, why;
                        (void)fs_read_whole(file + ".sha256", &want, &why, 4096, {});  // (not there: left empty, which is said below)
                        if (summed != 0 || sum_of(said).empty() || sum_of(said) != sum_of(want)) {
                            busy_ = false;
                            SDL_RemovePath(file.c_str());
-                           return core_.notify("blit " + version + " came with the wrong SHA-256: not installed", 2);
+                           return status_.notify("blit " + version + " came with the wrong SHA-256: not installed", 2);
                        }
                        verified(version, where, file);
                    });
@@ -388,11 +388,11 @@ void UpdateFeature::fetch(const std::string& version, const std::string& where, 
 void UpdateFeature::verified(const std::string& version, const std::string& where, const std::string& file) {
     if (release_key().empty()) return install(version, where, file);
     const std::string name = file.substr(file.find_last_of('/') + 1);
-    core_.script_run({program_path(), "--verify-release", file, name}, folder_of(file), [this, version, where, file](int code, const std::string& out, const std::string& err) {
+    scripts_.script_run({program_path(), "--verify-release", file, name}, folder_of(file), [this, version, where, file](int code, const std::string& out, const std::string& err) {
         if (code != 0) {
             busy_ = false;
             SDL_RemovePath(file.c_str());
-            return core_.notify("blit " + version + "'s signature is not good (" + said(err, out) + "): not installed", 2);
+            return status_.notify("blit " + version + "'s signature is not good (" + said(err, out) + "): not installed", 2);
         }
         install(version, where, file);
     });
@@ -407,7 +407,7 @@ void UpdateFeature::install(const std::string& version, const std::string& where
     const std::string folder = folder_of(where);
     if (::access(folder.c_str(), W_OK) != 0) {
         busy_ = false;
-        return core_.notify("blit " + version + " is fetched, but " + folder + " cannot be written to: it is in " + file, 2);
+        return status_.notify("blit " + version + " is fetched, but " + folder + " cannot be written to: it is in " + file, 2);
     }
     const char* app_swap =
         "fresh=\"$(dirname \"$1\")/.blit-update\"; old=\"$(dirname \"$1\")/.blit-old.app\"; "
@@ -437,14 +437,14 @@ void UpdateFeature::install(const std::string& version, const std::string& where
         "fresh=\"$(dirname \"$1\")/.blit-update.AppImage\"; "
         "cp \"$2\" \"$fresh\" && chmod 755 \"$fresh\" && mv -f \"$fresh\" \"$1\" || { rm -f \"$fresh\"; exit 1; }";
     const char* swap = where.ends_with(".app") ? app_swap : is_dir(where) ? dir_swap : file_swap;
-    core_.script_run({"/bin/sh", "-c", swap, "sh", where, file}, folder,
+    scripts_.script_run({"/bin/sh", "-c", swap, "sh", where, file}, folder,
                [this, version, file](int code, const std::string& out, const std::string& err) {
                    busy_ = false;
-                   if (code != 0) return core_.notify("blit " + version + " could not be put in place: " + said(err, out), 2);
+                   if (code != 0) return status_.notify("blit " + version + " could not be put in place: " + said(err, out), 2);
                    g_installed = version;
                    SDL_RemovePath(file.c_str());
                    SDL_RemovePath((file + ".sha256").c_str());
-                   core_.notify("blit " + version + " is installed: it starts next time");
+                   status_.notify("blit " + version + " is installed: it starts next time");
                });
 }
 
@@ -482,15 +482,15 @@ void UpdateFeature::manual_open(const std::string& page) {
     const std::string name = page.empty() ? std::string("manual") : page;
     const std::string dir = manual_dir();
     if (dir.empty()) {
-        core_.open_url("https://github.com/ESiegman/blit/blob/main/docs/" + name + ".md");
-        return core_.notify("blit's manual is not beside this blit: its page is opening in the browser");
+        panels_.open_url("https://github.com/ESiegman/blit/blob/main/docs/" + name + ".md");
+        return status_.notify("blit's manual is not beside this blit: its page is opening in the browser");
     }
     const std::string path = dir + "/" + name + ".md";
-    if (fs_kind(path) != 1) return core_.notify("The manual has no page called \"" + name + "\"", 1);
-    if (!core_.open_file(path.c_str(), true)) return;
-    core_.front_doc()->read_only = true;  // (blit's own pages: read, not changed)
-    core_.md_view_beside(false);
-    core_.redraw();
+    if (fs_kind(path) != 1) return status_.notify("The manual has no page called \"" + name + "\"", 1);
+    if (!docs_.open_file(path.c_str(), true)) return;
+    docs_.front_doc()->read_only = true;  // (blit's own pages: read, not changed)
+    pages_.md_view_beside(false);
+    status_.redraw();
 }
 
 // :help, :help TOPIC: the manual's page of that name ("git", "editing"),
@@ -517,16 +517,16 @@ void UpdateFeature::manual_help(const std::string& topic) {
                 std::string l = text.substr(at, nl - at);
                 for (char& c : l) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 if (l.find(want) != std::string::npos) {
-                    if (!core_.go_to(dir + "/" + f, line, 0)) return;
-                    core_.front_doc()->read_only = true;
-                    core_.md_view_beside(false);
+                    if (!docs_.go_to(dir + "/" + f, line, 0)) return;
+                    docs_.front_doc()->read_only = true;
+                    pages_.md_view_beside(false);
                     return;
                 }
             }
             at = nl + 1;
         }
     }
-    core_.notify("Nothing in the manual on \"" + topic + "\": its first page instead (Search the documentation\xE2\x80\xA6 looks in other projects' documentation)");
+    status_.notify("Nothing in the manual on \"" + topic + "\": its first page instead (Search the documentation\xE2\x80\xA6 looks in other projects' documentation)");
     manual_open({});
 }
 
@@ -536,9 +536,9 @@ void UpdateFeature::about_show() {
     const std::string dir = manual_dir();
     const std::string text = build_line() + "\nThe manual: " + (dir.empty() ? std::string("https://github.com/ESiegman/blit/tree/main/docs") : dir) +
                              "\nOpen the manual and Show the keys open it from here; blit --doctor prints this and more for a bug report.";
-    core_.notify_act(text, 0, "Copy", [this, text] {
-        core_.clip_put(text);
-        core_.notify("Copied what this blit is");
+    status_.notify_act(text, 0, "Copy", [this, text] {
+        input_.clip_put(text);
+        status_.notify("Copied what this blit is");
     });
 }
 

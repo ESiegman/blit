@@ -17,7 +17,8 @@ struct MutationReport;
 
 class MutationFeature {
 public:
-    MutationFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    MutationFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     void run();          // mutmut or mull, the survivors as problems
     void report_open();  // a mutation-testing-elements report's
     bool busy() const { return busy_ > 0; }  // (the results being collected)

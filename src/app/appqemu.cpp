@@ -24,15 +24,15 @@ std::string recordings() { return cache_dir() + "/qemu-rr"; }
 }  // namespace
 
 void QemuFeature::record() {
-    if (!core_.build_root().empty() && !core_.built_for(core_.build_root())) return core_.when_built([this] { record(); });  // (the folder's run configurations read first)
-    const BuildTask* c = core_.run_config();
-    if (!c || !c->board.set || board_preset(c->board) != "qemu") return core_.notify("Recording under QEMU: a run configuration whose board debugs with the qemu preset (\"debug\": { \"preset\": \"qemu\" })");
-    const std::string root = core_.build_root();
-    if (root.empty() || is_remote(root)) return core_.notify("Recording under QEMU works in a folder on this machine");
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { record(); });  // (the folder's run configurations read first)
+    const BuildTask* c = build_.run_config();
+    if (!c || !c->board.set || board_preset(c->board) != "qemu") return status_.notify("Recording under QEMU: a run configuration whose board debugs with the qemu preset (\"debug\": { \"preset\": \"qemu\" })");
+    const std::string root = workspace_.build_root();
+    if (root.empty() || is_remote(root)) return status_.notify("Recording under QEMU works in a folder on this machine");
     const Board& b = c->board;
     std::string why;
     const std::string machine = qemu_machine(b, &why);
-    if (machine.empty()) return core_.notify(why, 1);
+    if (machine.empty()) return status_.notify(why, 1);
     const std::string elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     char stamp[32];
     const std::time_t now = std::time(nullptr);
@@ -52,20 +52,20 @@ void QemuFeature::record() {
                             " -nographic -monitor none -serial stdio -kernel " + d + "/firmware.elf -icount " + sh_word("shift=auto,rr=record,rrfile=" + dir + "/rec.bin,rrsnapshot=init") +
                             " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
     // (An ELF linked for another chip's memory: said, as QEMU would only hang on it.)
-    if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return core_.notify(w, 1);
-    core_.build_first("the firmware", [this, root, cmd, dir] {
-        core_.run_command(root, cmd, "Record under QEMU", [this, dir](int) {
+    if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return status_.notify(w, 1);
+    build_.build_first("the firmware", [this, root, cmd, dir] {
+        tasks_.run_command(root, cmd, "Record under QEMU", [this, dir](int) {
             std::error_code ec;
             if (std::filesystem::file_size(dir + "/rec.bin", ec) == 0 || ec)
-                return core_.notify("Nothing was recorded (qemu-img and QEMU installed? its terminal says)", 1);
-            core_.notify("Recorded under QEMU: \"Replay a QEMU recording\xE2\x80\xA6\" steps back through it");
+                return status_.notify("Nothing was recorded (qemu-img and QEMU installed? its terminal says)", 1);
+            status_.notify("Recorded under QEMU: \"Replay a QEMU recording\xE2\x80\xA6\" steps back through it");
         });
     });
 }
 
 // "Replay a QEMU recording…": the newest first, chosen when there are more.
 void QemuFeature::replay_pick() {
-    if (!core_.build_root().empty() && !core_.built_for(core_.build_root())) return core_.when_built([this] { replay_pick(); });
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { replay_pick(); });
     std::vector<std::pair<std::string, i64>> found;
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(recordings(), ec)) {
@@ -73,13 +73,13 @@ void QemuFeature::replay_pick() {
         if (!std::filesystem::exists(e.path() / "rec.bin", e2) || std::filesystem::file_size(e.path() / "rec.bin", e2) == 0) continue;
         found.emplace_back(e.path().string(), static_cast<i64>(std::filesystem::last_write_time(e.path() / "rec.bin", e2).time_since_epoch().count()));
     }
-    if (found.empty()) return core_.notify("No QEMU recording yet: \"Record the firmware under QEMU\" makes one");
+    if (found.empty()) return status_.notify("No QEMU recording yet: \"Record the firmware under QEMU\" makes one");
     std::ranges::sort(found, [](const auto& a, const auto& b) { return a.second > b.second; });
-    if (found.size() == 1) return core_.debug_qemu_replay(found[0].first);
+    if (found.size() == 1) return debug_.debug_qemu_replay(found[0].first);
     std::vector<std::string> items;
     for (const auto& [p, t] : found) items.push_back(p.substr(p.rfind('/') + 1));
-    core_.choose("QEMU recording", std::move(items), [this, found](int k) {
-        if (k >= 0 && static_cast<size_t>(k) < found.size()) core_.debug_qemu_replay(found[static_cast<size_t>(k)].first);
+    status_.choose("QEMU recording", std::move(items), [this, found](int k) {
+        if (k >= 0 && static_cast<size_t>(k) < found.size()) debug_.debug_qemu_replay(found[static_cast<size_t>(k)].first);
     });
 }
 
@@ -129,21 +129,21 @@ namespace {
 }  // namespace
 
 void QemuFeature::debug_pick() {
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("Open the firmware's folder first", 1);
-    if (!core_.built_for(root)) return core_.when_built([this] { debug_pick(); });
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("Open the firmware's folder first", 1);
+    if (!build_.built_for(root)) return build_.when_built([this] { debug_pick(); });
     // (One there already: debugged.)
-    if (const BuildTask* c = core_.run_config(); c && c->board.set && board_preset(c->board) == "qemu") {
-        core_.command_by_title("Start or continue debugging");
+    if (const BuildTask* c = build_.run_config(); c && c->board.set && board_preset(c->board) == "qemu") {
+        input_.command_by_title("Start or continue debugging");
         return;
     }
     std::vector<std::string> elfs;
-    for (const std::string& p : core_.build_programs())
+    for (const std::string& p : build_.build_programs())
         if (p.ends_with(".elf") || p.ends_with(".axf") || p.find('.') == std::string::npos || p.rfind('/') > p.rfind('.')) elfs.push_back(p);
     auto with_elf = [this, root](const std::string& elf) {
         if (elf.empty()) return;
         std::vector<std::string> machines(std::begin(kQemuMachines), std::end(kQemuMachines));
-        core_.choose("QEMU's machine for " + elf.substr(elf.rfind('/') + 1), machines, [this, root, elf, machines](int i) {
+        status_.choose("QEMU's machine for " + elf.substr(elf.rfind('/') + 1), machines, [this, root, elf, machines](int i) {
             if (i < 0 || static_cast<size_t>(i) >= machines.size()) return;
             const std::string machine = machines[static_cast<size_t>(i)].substr(0, machines[static_cast<size_t>(i)].find(' '));
             const std::string rel = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
@@ -158,20 +158,20 @@ void QemuFeature::debug_pick() {
             const std::string config = "{ \"name\": " + q(name) + ", \"program\": " + q(rel) + ",\n    \"board\": { \"elf\": " + q(rel) + ", \"debug\": { \"preset\": \"qemu\", \"machine\": " + q(machine) + " } } }";
             const std::string path = root + "/" + kRunConfigs;
             std::string why;
-            if (!run_json_add(path, config, &why)) return core_.notify("Cannot add the configuration to " + std::string(kRunConfigs) + ": " + why, 1);
-            core_.notify("Added " + name + " to " + std::string(kRunConfigs) + ": F5 debugs it under QEMU from now on");
-            core_.build_changed();
-            core_.when_built([this, name] {
-                core_.run_config_choose(name);
-                core_.command_by_title("Start or continue debugging");
+            if (!run_json_add(path, config, &why)) return status_.notify("Cannot add the configuration to " + std::string(kRunConfigs) + ": " + why, 1);
+            status_.notify("Added " + name + " to " + std::string(kRunConfigs) + ": F5 debugs it under QEMU from now on");
+            build_.build_changed();
+            build_.when_built([this, name] {
+                build_.run_config_choose(name);
+                input_.command_by_title("Start or continue debugging");
             });
         });
     };
-    if (elfs.empty()) return core_.ask("The firmware's ELF (build it first)", root + "/", [with_elf](const std::string& typed) { with_elf(typed); });
+    if (elfs.empty()) return status_.ask("The firmware's ELF (build it first)", root + "/", [with_elf](const std::string& typed) { with_elf(typed); });
     if (elfs.size() == 1) return with_elf(elfs[0]);
     std::vector<std::string> items;
     for (const std::string& e : elfs) items.push_back(e.starts_with(root + "/") ? e.substr(root.size() + 1) : e);
-    core_.choose("The firmware to run under QEMU", items, [elfs, with_elf](int i) {
+    status_.choose("The firmware to run under QEMU", items, [elfs, with_elf](int i) {
         if (i >= 0 && static_cast<size_t>(i) < elfs.size()) with_elf(elfs[static_cast<size_t>(i)]);
     });
 }

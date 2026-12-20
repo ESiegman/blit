@@ -1,18 +1,27 @@
 #pragma once
 // "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's
-// report" (appgpu.cpp): a feature of its own, through AppCore.
+// report" (appgpu.cpp): a feature of its own, through the parts of AppCore it
+// takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class GpuDumpFeature {
 public:
-    explicit GpuDumpFeature(AppCore& core) : core_(core) {}
+    GpuDumpFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                   DebugAccess& debug)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug) {}
     std::string word();  // (the status bar's "GPU 80% 1/20 GB", with gpu.status)
     bool asking() const;  // (the driver's files being read for the word: the tests' gpuwait)
     void dump_pick();  // "Open a GPU dump…"
@@ -26,7 +35,13 @@ public:
 private:
     bool live();
     void tick();
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
     std::shared_ptr<struct GpuUi> stat_;
 };
 

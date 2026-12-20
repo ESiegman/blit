@@ -10,7 +10,8 @@ namespace blit {
 
 class CythonFeature {
 public:
-    CythonFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    CythonFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void annotate();  // cython -a on the file in front: its lines that call into Python
 
 private:

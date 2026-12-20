@@ -36,11 +36,11 @@ std::string folder_title(const std::string& dir) {
 
 // The folder of the file in front (or, a tab with none, the one worked in).
 void DiredFeature::here() {
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     if (d.dired) return open(parent_of(d.dired->dir));  // (in a folder's tab: the one above it)
     if (!d.ed.path.empty() && d.title.empty()) return open(parent_of(full_path(d.ed.path)));
-    const std::string* root = core_.open_folder();
-    open(root ? *root : core_.default_workdir());
+    const std::string* root = workspace_.open_folder();
+    open(root ? *root : workspace_.default_workdir());
 }
 
 void DiredFeature::open(const std::string& path) {
@@ -50,13 +50,13 @@ void DiredFeature::open(const std::string& path) {
     // A tab on it already: brought to the front.
     Pane* in = nullptr;
     size_t at = 0;
-    if (core_.tab_where([&](const Doc& t) { return t.dired && t.dired->dir == dir; }, &in, &at)) return core_.tab_focus_at(in, at);
-    Doc* d = core_.new_doc();
+    if (layout_.tab_where([&](const Doc& t) { return t.dired && t.dired->dir == dir; }, &in, &at)) return layout_.tab_focus_at(in, at);
+    Doc* d = docs_.new_doc();
     d->title = folder_title(dir);
     d->dired = std::make_shared<DirEdit>();
     d->dired->dir = dir;
-    core_.show_doc(d->id);
-    core_.panel_focus(false);
+    docs_.show_doc(d->id);
+    panels_.panel_focus(false);
     read(*d);
 }
 
@@ -66,13 +66,13 @@ void DiredFeature::read(Doc& d) {
     e->busy = true;
     ++busy_;
     const u64 id = d.id;
-    core_.copy_thread([this, e, id](std::stop_token stop) {
+    session_.copy_thread([this, e, id](std::stop_token stop) {
         std::string text = dired_text(fs_list(e->dir));
         if (stop.stop_requested()) return;  // (blit is going: nobody to show it to)
-        core_.main_queue().post([this, e, id, text = std::move(text)] {
+        tasks_.main_queue().post([this, e, id, text = std::move(text)] {
             --busy_;
             e->busy = false;
-            Doc* t = core_.find_doc(id);
+            Doc* t = docs_.find_doc(id);
             if (!t) return;
             Editor& ed = t->ed;
             const u64 line = ed.buf.line_of(std::min(ed.cursor(), ed.buf.size()));
@@ -81,8 +81,8 @@ void DiredFeature::read(Doc& d) {
             ed.mark_saved();
             const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0;
             ed.move_to(ed.buf.line_start(std::min(line, last)), false);
-            if (t == core_.front_doc()) core_.vim_attach();
-            core_.redraw();
+            if (t == docs_.front_doc()) docs_.vim_attach();
+            status_.redraw();
         });
     });
 }
@@ -153,20 +153,20 @@ static std::shared_ptr<LspWorkspaceEdit> py_renamed_imports(const std::string& r
 // Saving a folder's tab: what its text asks, said, asked about, and done.
 bool DiredFeature::apply(Doc& d) {
     DirEdit& e = *d.dired;
-    if (e.busy) return core_.notify("The folder is still being read"), false;
+    if (e.busy) return status_.notify("The folder is still being read"), false;
     std::vector<DirOp> ops;
     std::string why;
-    if (!dired_plan(e.marks.where(), d.ed.buf.text(0, d.ed.buf.size()), &ops, &why)) return core_.notify(why, 2), false;
+    if (!dired_plan(e.marks.where(), d.ed.buf.text(0, d.ed.buf.size()), &ops, &why)) return status_.notify(why, 2), false;
     if (ops.empty()) {
         d.ed.mark_saved();
-        core_.redraw();
+        status_.redraw();
         return true;
     }
     std::string what;
     constexpr size_t kNamed = 12;
     for (size_t i = 0; i < ops.size() && i < kNamed; ++i) what += dired_said(ops[i]) + "\n";
     if (ops.size() > kNamed) what += "and " + std::to_string(ops.size() - kNamed) + " more\n";
-    if (!core_.confirm(what + "\nin " + e.dir + "?", ops.size() == 1 ? "Do it" : "Do them")) return false;
+    if (!status_.confirm(what + "\nin " + e.dir + "?", ops.size() == 1 ? "Do it" : "Do them")) return false;
     std::shared_ptr<DirEdit> held = d.dired;
     held->busy = true;
     ++busy_;
@@ -175,10 +175,10 @@ bool DiredFeature::apply(Doc& d) {
     // follow, once asked. The project's root: its Python's, else the folder worked in.)
     std::string py_root;
     if (!is_remote(e.dir)) {
-        if (const std::optional<PyFound> py = core_.python_known(e.dir); py && !py->root.empty()) py_root = py->root;
+        if (const std::optional<PyFound> py = python_.python_known(e.dir); py && !py->root.empty()) py_root = py->root;
         else py_root = python_project_root(e.dir);
     }
-    core_.copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {
+    session_.copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {
         size_t done = 0;
         std::string failed;
         for (const DirOp& op : ops) {
@@ -203,17 +203,17 @@ bool DiredFeature::apply(Doc& d) {
                     moved.emplace_back(full(ops[i].from), full(ops[i].to));
                 }
             if (!moved.empty()) {
-                core_.main_queue().post([this, moved] { core_.files_renamed(moved); });
+                tasks_.main_queue().post([this, moved] { session_.files_renamed(moved); });
             }
         }
         std::shared_ptr<LspWorkspaceEdit> imports;
         if (failed.empty() && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
-        core_.main_queue().post([this, held, id, done, total = ops.size(), failed, imports] {
+        tasks_.main_queue().post([this, held, id, done, total = ops.size(), failed, imports] {
             --busy_;
             held->busy = false;
-            if (!failed.empty()) core_.notify(failed + (done ? " (" + std::to_string(done) + " of " + std::to_string(total) + " done before it)" : ""), 2);
-            else core_.notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
-            if (Doc* t = core_.find_doc(id)) read(*t);  // (as it is now: what was done, and the rest of the edit gone)
+            if (!failed.empty()) status_.notify(failed + (done ? " (" + std::to_string(done) + " of " + std::to_string(total) + " done before it)" : ""), 2);
+            else status_.notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
+            if (Doc* t = docs_.find_doc(id)) read(*t);  // (as it is now: what was done, and the rest of the edit gone)
             if (imports && !imports->empty()) py_offer_imports(imports);
         });
     });
@@ -229,26 +229,26 @@ void DiredFeature::py_offer_imports(std::shared_ptr<LspWorkspaceEdit> edit) {
     for (const LspFileEdit& f : edit->files) edits += f.edits.size();
     std::vector<std::string> items;
     items.push_back("Update the imports: " + std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(edit->files.size()) + (edit->files.size() == 1 ? " file" : " files"));
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     for (const LspFileEdit& f : edit->files) items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
-    core_.choose("The module was renamed", std::move(items), [this, edit](int) {
+    status_.choose("The module was renamed", std::move(items), [this, edit](int) {
         std::vector<u64> clean, dirty;
         std::vector<std::pair<u64, u64>> revs;
         for (const LspFileEdit& f : edit->files)
-            if (const Doc* d = core_.edit_doc(f.path)) {
+            if (const Doc* d = session_.edit_doc(f.path)) {
                 (d->ed.modified() ? dirty : clean).push_back(d->id);
                 revs.emplace_back(d->id, d->ed.revision());
             }
         std::string said;
-        core_.lsp_apply(*edit, &said);
+        code_.lsp_apply(*edit, &said);
         auto unchanged = [&](u64 id) {
-            const Doc* d = core_.find_doc(id);
+            const Doc* d = docs_.find_doc(id);
             return !d || std::ranges::count(revs, std::pair<u64, u64>{id, d->ed.revision()}) > 0;
         };
         std::erase_if(clean, unchanged);
         std::erase_if(dirty, unchanged);
-        said += core_.save_changed(clean, dirty);
-        core_.notify("Imports updated: " + said);
+        said += session_.save_changed(clean, dirty);
+        status_.notify("Imports updated: " + said);
     });
 }
 
@@ -260,24 +260,24 @@ bool DiredFeature::key(const SDL_KeyboardEvent& k) {
     const bool primary = (k.mod & kPrimaryMod) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT));
     bool plain = !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT));
     if (plain) {
-        if (!core_.config().modal) return false;  // (Enter types a line break)
-        core_.vim_attach();
-        if (!core_.vim_normal_bare()) return false;
+        if (!workspace_.config().modal) return false;  // (Enter types a line break)
+        docs_.vim_attach();
+        if (!input_.vim_normal_bare()) return false;
     }
     if (!plain && !primary) return false;
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     DirEdit& e = *d.dired;
     const u64 line = d.ed.buf.line_of(std::min(d.ed.cursor(), d.ed.buf.size()));
     std::string name = d.ed.buf.text(d.ed.buf.line_start(line), d.ed.line_end(line) - d.ed.buf.line_start(line));
     while (!name.empty() && (name.back() == ' ' || name.back() == '\t' || name.back() == '\r')) name.pop_back();
     while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(0, 1);
-    core_.key_taken();
+    panels_.key_taken();
     if (name.empty()) return true;
     const bool folder = name.ends_with('/');
     const std::string path = e.dir + "/" + (folder ? name.substr(0, name.size() - 1) : name);
-    if (fs_kind(path) == 0) return core_.notify("\"" + name + "\" is not there (yet: save to make it)"), true;
+    if (fs_kind(path) == 0) return status_.notify("\"" + name + "\" is not there (yet: save to make it)"), true;
     if (!folder) {
-        core_.open_file(path);
+        docs_.open_file(path);
         return true;
     }
     if (d.ed.modified()) return open(path), true;

@@ -3,13 +3,22 @@
 // box's in-file search (its matches chosen, counted and lit, a terminal's
 // lines searched in place of a file's text) and replacing there; Search in
 // files' files (globs, scope, vendored code) and replacing in them; the
-// toggles; F4's hits and Cmd+G's; a results tab's hits. A feature of its
-// own, through AppCore. (The box itself, its keys, rows and drawing, is
-// App's: appfind.cpp; its state is FindBox, appfindbox.hpp.)
+// toggles; F4's hits and Cmd+G's; a results tab's hits. A feature of its own,
+// through the parts of AppCore it takes. (The box itself, its keys, rows and
+// drawing, is App's: appfind.cpp; its state is FindBox, findbox.hpp.)
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "gitaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -24,7 +33,8 @@ struct VimPattern;
 
 class FindFeature {
 public:
-    explicit FindFeature(AppCore& core);
+    FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms, FrameAccess& frame,
+                LayoutAccess& layout, InputAccess& input, SessionAccess& session);
     FindFeature(const FindFeature&) = delete;
     FindFeature& operator=(const FindFeature&) = delete;
 
@@ -80,7 +90,16 @@ private:
     void say(const std::string& text);
     void file_select(const RegexMatch& m);
     const Buffer& text_of();  // what is searched: the file's text, or the terminal's lines
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    GitAccess& repo_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
 };
 
 }  // namespace blit

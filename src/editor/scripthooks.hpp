@@ -4,6 +4,7 @@
 // ScriptUi that holds them. No Lua here: the scripting itself
 // (src/app/applua.cpp and src/editor/luaapi.cpp, and the few app files that read Lua
 // values) includes src/app/applua.hpp, which adds <lua.hpp> and the helpers.
+#include <SDL3/SDL_events.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -14,13 +15,17 @@
 #include <unordered_map>
 #include <vector>
 
-#include "app.hpp"
 #include "build.hpp"
+#include "buildmatch.hpp"
+#include "engine.hpp"
 #include "finder.hpp"
+#include "frame.hpp"
 #include "job.hpp"
 #include "keymap.hpp"
 #include "project.hpp"
 #include "remote.hpp"
+#include "scriptitems.hpp"
+#include "tests.hpp"
 #include "textbox.hpp"
 
 struct lua_State;

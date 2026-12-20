@@ -384,7 +384,7 @@ void MatlabFeature::take() {
             }
         }
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 // The next thing asked, written to its input: when it is ready and at its
@@ -401,7 +401,7 @@ void MatlabFeature::pump() {
         if (!m.interactive) {  // (blit's own from now on: runs have MATLABs of their own, and it starts in the project's folder)
             m.interactive = true;
             (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's)
-            const std::string root = core_.build_root();
+            const std::string root = workspace_.build_root();
             std::string host, there = root;
             if (!root.empty() && (!split_remote(root, &host, &there) || host == m.host)) {
                 const std::string id = "p" + std::to_string(++m.next);
@@ -441,9 +441,9 @@ void MatlabFeature::tick() {
     MatlabUi& m = ui();
     const u64 now = now_ns();
     // (The project's MATLAB, as its settings pin it: another, MATLAB started again with it.)
-    if (core_.config().matlab_release != m.pinned) {
-        m.pinned = core_.config().matlab_release;
-        if (!matlab_pin(m.pinned)) core_.notify("MATLAB " + m.pinned + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
+    if (workspace_.config().matlab_release != m.pinned) {
+        m.pinned = workspace_.config().matlab_release;
+        if (!matlab_pin(m.pinned)) status_.notify("MATLAB " + m.pinned + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
         m.failed = 0;
         if (m.job) stop();
     }
@@ -487,12 +487,12 @@ void MatlabFeature::tick() {
     // (Ctrl+C not heeded: MATLAB ended, and another started.)
     if (m.job && m.interrupted_ns && now - m.interrupted_ns >= kInterruptNs) {
         m.interrupted_ns = 0;
-        core_.notify("MATLAB did not stop at Ctrl+C: it was ended (another is starting)", 1);
+        status_.notify("MATLAB did not stop at Ctrl+C: it was ended (another is starting)", 1);
         stop();
     }
     // The machine it is for: the project's (another's, over SSH: the MATLAB
     // there, through blit's agent). The project gone to another: it goes.
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string host, root_there;
     split_remote(root, &host, &root_there);
     auto on_host = [&](const std::string& path) {
@@ -504,19 +504,19 @@ void MatlabFeature::tick() {
     u64 key = 1469598103934665603ull;
     auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
     mix(std::hash<std::string>{}(host));
-    for (const Doc* d : core_.open_docs()) {
+    for (const Doc* d : docs_.open_docs()) {
         mix(d->id);
         mix(std::hash<std::string>{}(d->ed.path));
         mix(std::hash<std::string>{}(d->lang));
     }
-    const bool project = core_.build_has_matlab();
+    const bool project = matlab_.build_has_matlab();
     mix(project);
     if (key != m.key) {
         m.key = key;
         m.failed = 0;
         bool file = false;
-        for (const Doc* d : core_.open_docs())
-            file = file || (!d->ed.path.empty() && (!is_remote(d->ed.path) || on_host(d->ed.path)) && !d->term && core_.doc_language(*d) == "matlab");
+        for (const Doc* d : docs_.open_docs())
+            file = file || (!d->ed.path.empty() && (!is_remote(d->ed.path) || on_host(d->ed.path)) && !d->term && docs_.doc_language(*d) == "matlab");
         m.want = file || project;
     }
     static const bool off = [] {  // (the tests: none, but where one asks)
@@ -525,11 +525,11 @@ void MatlabFeature::tick() {
     }();
     // (blit's own features keep it, whatever is open: their workspace is in it.)
     const bool need = m.interactive || !m.waiting.empty() || !m.running.empty();
-    const bool want = need || (m.want && core_.config().matlab_session && !off);
+    const bool want = need || (m.want && workspace_.config().matlab_session && !off);
     if (!want) {
         if (m.job && !m.unwanted_ns) m.unwanted_ns = now;
         // (Not in the middle of a run: once it has ended.)
-        if (m.job && (!core_.config().matlab_session || off || now - m.unwanted_ns >= stop_after_ns()) && (!m.host.empty() || fs_kind(m.dir + "/busy") != 2)) stop();
+        if (m.job && (!workspace_.config().matlab_session || off || now - m.unwanted_ns >= stop_after_ns()) && (!m.host.empty() || fs_kind(m.dir + "/busy") != 2)) stop();
         return;
     }
     m.unwanted_ns = 0;
@@ -545,7 +545,7 @@ void MatlabFeature::tick() {
                 m.ready = true;
                 m.pid = m.shared->far_pid;
                 m.ready_ns = now;
-                core_.redraw();
+                status_.redraw();
             }
         }
         if (m.ready && m.ready_ns == now) {
@@ -560,7 +560,7 @@ void MatlabFeature::tick() {
         pump();
         if (m.vars_due && m.ready && m.waiting.empty() && m.running.empty() && !m.vars_asked) {
             m.vars_due = false;
-            if (m.vars_doc && core_.tab_open(m.vars_doc)) workspace();
+            if (m.vars_doc && panels_.tab_open(m.vars_doc)) workspace();
             else m.vars_doc = 0;
         }
         return;
@@ -573,7 +573,7 @@ void MatlabFeature::tick() {
             if (m.ready) {
                 m.pid = std::atol(pid.c_str());
                 m.ready_ns = now;
-                core_.redraw();
+                status_.redraw();
                 // (The command window's first line no longer says it is starting.)
                 for (MatlabUi::Said& l : m.lines)
                     if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
@@ -589,7 +589,7 @@ void MatlabFeature::tick() {
         // (The workspace's tab, open: listed again once what ran has ended.)
         if (m.vars_due && m.ready && m.waiting.empty() && m.running.empty() && !m.vars_asked) {
             m.vars_due = false;
-            if (m.vars_doc && core_.tab_open(m.vars_doc)) workspace();
+            if (m.vars_doc && panels_.tab_open(m.vars_doc)) workspace();
             else m.vars_doc = 0;
         }
         return;
@@ -610,9 +610,9 @@ void MatlabFeature::tick() {
     if (!fs_mkdirs(m.dir, &err)) return;
     for (const FsEntry& e : fs_list(m.dir)) std::remove((m.dir + "/" + e.name).c_str());  // (what one before left)
     if ((!fs_read(helpers + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(helpers + "/blit_session.m", matlab_session_helper(), &err))
-        core_.notify("Cannot write MATLAB's helpers: " + err, 1);
+        status_.notify("Cannot write MATLAB's helpers: " + err, 1);
     if ((!fs_read(helpers + "/blit_matlab_run.sh", &had) || had != kRunScript) && !fs_write(helpers + "/blit_matlab_run.sh", kRunScript, &err))
-        core_.notify("Cannot write MATLAB's helpers: " + err, 1);
+        status_.notify("Cannot write MATLAB's helpers: " + err, 1);
     const std::string fifo = m.dir + "/in";
     if (::mkfifo(fifo.c_str(), 0600) != 0 && errno != EEXIST) return;
     m.in = ::open(fifo.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
@@ -679,7 +679,7 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
     }
     if (m.far_program == "?") {
         m.far_looking = true;
-        core_.remote_errand([this, host, root, find = far_find_command(core_.config().matlab_release)](std::stop_token) -> std::function<void()> {
+        tasks_.remote_errand([this, host, root, find = far_find_command(workspace_.config().matlab_release)](std::stop_token) -> std::function<void()> {
             std::string out;
             fs_run(root, find, &out, 30000);
             out = out.substr(0, out.find('\n'));
@@ -688,7 +688,7 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
                 MatlabUi& u = ui();
                 u.far_looking = false;
                 if (u.far_host == host) u.far_program = out;
-                core_.redraw();
+                status_.redraw();
                 tick();
             };
         });
@@ -784,12 +784,12 @@ void MatlabFeature::raw(const std::string& line, std::function<void(const Matlab
 // debugger, the debugging quit. MATLAB stays, its workspace with it.
 void MatlabFeature::interrupt() {
     MatlabUi& m = ui();
-    if (!m.job || !m.ready) return core_.notify("MATLAB is not running", 1);
+    if (!m.job || !m.ready) return status_.notify("MATLAB is not running", 1);
     if (m.debugging && m.running.size() <= 1) {
         raw("dbquit", {});
-        return core_.notify("Debugging quit (dbquit)");
+        return status_.notify("Debugging quit (dbquit)");
     }
-    if (m.at != MatlabUi::kRunning && m.waiting.empty()) return core_.notify("MATLAB is not running anything");
+    if (m.at != MatlabUi::kRunning && m.waiting.empty()) return status_.notify("MATLAB is not running anything");
     // (What waits its turn goes: it was asked before the interrupt.)
     std::deque<MatlabUi::Ask> gone = std::move(m.waiting);
     m.waiting.clear();
@@ -799,7 +799,7 @@ void MatlabFeature::interrupt() {
     if (m.pid > 0 && !m.host.empty()) {  // (another machine's MATLAB: told there)
         std::string ignored;
         const std::string dir = m.dir, pid = std::to_string(m.pid);
-        core_.remote_errand([dir, pid](std::stop_token) -> std::function<void()> {
+        tasks_.remote_errand([dir, pid](std::stop_token) -> std::function<void()> {
             std::string out;
             fs_run(dir, "kill -INT " + pid, &out, 10000);
             return [] {};
@@ -820,7 +820,7 @@ long MatlabFeature::pid() const { return matlabui_ && matlabui_->job && matlabui
 // A command, a section's run or a question's that has not answered yet: the
 // tests' settle waits for them (and for MATLAB at its prompt).
 void MatlabFeature::answered(u64 limit_ms) {
-    core_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && (matlabui_->running.empty() || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
+    tasks_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && (matlabui_->running.empty() || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
 }
 
 // A run's command, `matlab -batch STATEMENT` (the PATH's MATLAB, or the one
@@ -831,7 +831,7 @@ void MatlabFeature::answered(u64 limit_ms) {
 // variables for it (they would not reach the MATLAB kept running), or it
 // is not a run of MATLAB's.
 std::string MatlabFeature::warm(const std::string& cmd, const std::string& dir) const {
-    if (!matlabui_ || !matlabui_->job || !matlabui_->host.empty() || is_remote(dir) || !core_.config().matlab_session) return cmd;
+    if (!matlabui_ || !matlabui_->job || !matlabui_->host.empty() || is_remote(dir) || !workspace_.config().matlab_session) return cmd;
     const std::string program = matlab_program();
     std::vector<std::string> words{"matlab"};
     if (!program.empty()) words.push_back(sh_word(program));
@@ -854,7 +854,7 @@ std::string MatlabFeature::dump() const {
 }
 
 void MatlabFeature::settle(u64 limit_ms) {
-    core_.settle_until([this] { return !matlabui_ || !matlabui_->job || matlabui_->ready; }, limit_ms);
+    tasks_.settle_until([this] { return !matlabui_ || !matlabui_->job || matlabui_->ready; }, limit_ms);
 }
 
 }  // namespace blit

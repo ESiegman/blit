@@ -1,6 +1,6 @@
 #pragma once
-// "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp,
-// appisa.cpp, appgpukit.cpp): a feature of its own, through AppCore.
+// "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp,
+// appgpukit.cpp): a feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <array>
@@ -8,8 +8,19 @@
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "docsaccess.hpp"
 #include "frame.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -17,7 +28,10 @@ struct TritonKernel;  // (triton.hpp)
 
 class AsmFeature {
 public:
-    explicit AsmFeature(AppCore& core) : core_(core) {}
+    AsmFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, LspAccess& code,
+               DocsAccess& pages, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), code_(code), pages_(pages), perf_(perf),
+          frame_(frame), layout_(layout), input_(input) {}
     void compilers_compare();
     void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
     void compilers_remove();  // the column in front (or one chosen) taken out
@@ -86,7 +100,18 @@ private:
     void sweep_done();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     void triton_open(const TritonKernel& k);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    LspAccess& code_;
+    DocsAccess& pages_;
+    PerfAccess& perf_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::shared_ptr<struct IsaUi> isa_;
     std::shared_ptr<struct GpuKitUi> gpukit_;
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)

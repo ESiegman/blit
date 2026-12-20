@@ -23,6 +23,7 @@
 #include "appgitlab.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "forgeread.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "json.hpp"
@@ -75,24 +76,6 @@ std::string ago(std::string_view iso) {
     return std::to_string(s / 86400) + " d ago";
 }
 
-// The project's path on its GitLab (group/sub/project) from origin's URL,
-// whatever form it takes ("": none).
-std::string project_path(std::string_view url) {
-    if (const size_t scheme = url.find("://"); scheme != std::string_view::npos) {
-        url.remove_prefix(scheme + 3);
-        const size_t slash = url.find('/');
-        if (slash == std::string_view::npos) return {};
-        url.remove_prefix(slash + 1);
-    } else if (const size_t colon = url.find(':'); colon != std::string_view::npos) {  // (git@host:group/project.git)
-        url.remove_prefix(colon + 1);
-    } else {
-        return {};
-    }
-    while (url.ends_with('/')) url.remove_suffix(1);
-    if (url.ends_with(".git")) url.remove_suffix(4);
-    return std::string(url);
-}
-
 // A runner's path (/builds/GROUP/PROJECT/x.c) taken as the repository's here.
 std::string mapped(std::string_view line, const std::string& project, const std::string& root) {
     std::string out(line);
@@ -102,100 +85,65 @@ std::string mapped(std::string_view line, const std::string& project, const std:
     return out;
 }
 
-// A job's log as it is shown: GitLab's section markers
-// ("section_start:1700000000:build_script\r\e[0K") and colours out.
-std::string tidy_log(std::string_view raw) {
-    std::string out;
-    out.reserve(raw.size());
-    for (size_t i = 0; i < raw.size(); ++i) {
-        if (raw.compare(i, 14, "section_start:") == 0 || raw.compare(i, 12, "section_end:") == 0) {
-            const size_t cr = raw.find('\r', i);
-            i = cr == std::string_view::npos ? raw.size() : cr;
-            continue;
-        }
-        const char c = raw[i];
-        if (c == '\x1b') {
-            if (i + 1 < raw.size() && raw[i + 1] == '[') {
-                i += 2;
-                while (i < raw.size() && !(raw[i] >= '@' && raw[i] <= '~')) ++i;
-            }
-            continue;
-        }
-        if (c == '\r') continue;
-        out += c;
-    }
-    return out;
-}
-
 }  // namespace
 
 // (Origin on a host named gitlab, or one git.forge or git.forges says is GitLab's.)
-bool GitLabFeature::origin() const { return core_.git_forge() == "gitlab"; }
+bool GitLabFeature::origin() const { return forge_.git_forge() == "gitlab"; }
 
 // glab run in the repository (where it is: another machine's on that machine).
 void GitLabFeature::glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
-    const std::string root = core_.git_root();
-    if (root.empty()) return core_.notify("Not in a git repository");
+    const std::string root = workspace_.git_root();
+    if (root.empty()) return status_.notify("Not in a git repository");
     std::string host, there = root;
     split_remote(root, &host, &there);
     args.insert(args.begin(), glab_program());
-    core_.host_run(host, std::move(args), there, std::move(done));
+    tasks_.host_run(host, std::move(args), there, std::move(done));
 }
 
 // "Show the merge requests (GitLab)": the open ones, then what to do with the one chosen.
 void GitLabFeature::mrs() {
     glab_run({"mr", "list", "-F", "json", "--per-page", "50"}, [this](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
-        json::Doc doc;
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         std::vector<std::string> rows;
-        struct Mr {
-            i64 iid;
-            std::string title, source, url;
-        };
-        std::vector<Mr> mrs;
-        if (doc.parse(out))
-            for (const json::Value m : doc.root()) {
-                mrs.push_back({m["iid"].integer(), std::string(m["title"].str()), std::string(m["source_branch"].str()), std::string(m["web_url"].str())});
-                const bool draft = m["draft"].boolean() || m["work_in_progress"].boolean();
-                rows.push_back("!" + std::to_string(mrs.back().iid) + "  " + mrs.back().title + "  \xC2\xB7 " + std::string(m["author"]["username"].str()) + ", " +
-                               mrs.back().source + " \xE2\x86\x92 " + std::string(m["target_branch"].str()) + (draft ? "  \xC2\xB7 draft" : ""));
-            }
-        if (mrs.empty()) return core_.notify("No open merge requests");
-        core_.choose("Merge requests", std::move(rows), [this, mrs](int k) {
+        const std::vector<GitLabMr> mrs = gitlab_mrs_read(out);
+        for (const GitLabMr& m : mrs)
+            rows.push_back("!" + std::to_string(m.iid) + "  " + m.title + "  \xC2\xB7 " + m.author + ", " + m.source + " \xE2\x86\x92 " + m.target + (m.draft ? "  \xC2\xB7 draft" : ""));
+        if (mrs.empty()) return status_.notify("No open merge requests");
+        status_.choose("Merge requests", std::move(rows), [this, mrs](int k) {
             if (k < 0 || static_cast<size_t>(k) >= mrs.size()) return;
-            const Mr m = mrs[static_cast<size_t>(k)];
+            const GitLabMr m = mrs[static_cast<size_t>(k)];
             const std::string n = std::to_string(m.iid);
-            core_.choose("!" + n + "  " + m.title,
+            status_.choose("!" + n + "  " + m.title,
                              {"Check it out", "Show its changes", "Show its comments", "Approve it\xE2\x80\xA6", "Comment on it\xE2\x80\xA6", "Show its pipelines", "Open it in the browser"},
                              [this, m, n](int what) {
                                  switch (what) {
                                      case 0:
                                          glab_run({"mr", "checkout", n}, [this, n](int c, const std::string& o, const std::string& e) {
-                                             if (c != 0) return core_.notify(glab_failed(c, o, e), 1);
-                                             core_.git_refresh();
-                                             core_.notify("Checked out !" + n);
+                                             if (c != 0) return status_.notify(glab_failed(c, o, e), 1);
+                                             repo_.git_refresh();
+                                             status_.notify("Checked out !" + n);
                                          });
                                          break;
                                      case 1: mr_diff(m.iid, m.title); break;
                                      case 2: mr_comments(m.iid); break;
                                      case 3:
-                                         if (!core_.confirm("Approve !" + n + " on GitLab?", "Approve")) return;
+                                         if (!status_.confirm("Approve !" + n + " on GitLab?", "Approve")) return;
                                          glab_run({"mr", "approve", n}, [this, n](int c, const std::string& o, const std::string& e) {
-                                             if (c != 0) return core_.notify(glab_failed(c, o, e), 1);
-                                             core_.notify("Approved !" + n);
+                                             if (c != 0) return status_.notify(glab_failed(c, o, e), 1);
+                                             status_.notify("Approved !" + n);
                                          });
                                          break;
                                      case 4:
-                                         core_.ask("Comment on !" + n, {}, [this, n](const std::string& text) {
-                                             if (text.empty() || !core_.confirm("Post the comment on !" + n + " to GitLab?", "Post")) return;
+                                         status_.ask("Comment on !" + n, {}, [this, n](const std::string& text) {
+                                             if (text.empty() || !status_.confirm("Post the comment on !" + n + " to GitLab?", "Post")) return;
                                              glab_run({"mr", "note", n, "-m", text}, [this, n](int c, const std::string& o, const std::string& e) {
-                                                 if (c != 0) return core_.notify(glab_failed(c, o, e), 1);
-                                                 core_.notify("Commented on !" + n);
+                                                 if (c != 0) return status_.notify(glab_failed(c, o, e), 1);
+                                                 status_.notify("Commented on !" + n);
                                              });
                                          });
                                          break;
                                      case 5: pipelines(m.iid); break;
-                                     case 6: core_.open_url(m.url); break;
+                                     case 6: panels_.open_url(m.url); break;
                                      default: break;
                                  }
                              });
@@ -206,8 +154,8 @@ void GitLabFeature::mrs() {
 // A merge request's changes, in a tab: glab mr diff's, coloured.
 void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
     glab_run({"mr", "diff", std::to_string(iid), "--color", "never"}, [this, iid, title](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
-        std::string text = tidy_log(out);
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
+        std::string text = gitlab_log_tidy(out);
         std::vector<u32> off;
         std::vector<u8> style;
         for (size_t at = 0; at < text.size();) {
@@ -224,8 +172,8 @@ void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
             at = nl + 1;
         }
         u64 id = 0;
-        Doc* d = core_.view_open(&id, ("!" + std::to_string(iid) + " " + title + " (changes)").c_str());
-        core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+        Doc* d = panels_.view_open(&id, ("!" + std::to_string(iid) + " " + title + " (changes)").c_str());
+        panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
         d->style_bits[1] = kInkAdded << kCellInkShift;
         d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     });
@@ -235,10 +183,10 @@ void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
 // else the old side's), every one on a page, as threads.
 void GitLabFeature::mr_comments(i64 iid) {
     glab_run({"api", "projects/:id/merge_requests/" + std::to_string(iid) + "/discussions?per_page=100"}, [this, iid](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         json::Doc doc;
-        if (!doc.parse(out)) return core_.notify("glab's answer could not be read", 1);
-        const std::string root = core_.git_root();
+        if (!doc.parse(out)) return status_.notify("glab's answer could not be read", 1);
+        const std::string root = workspace_.git_root();
         std::vector<ResultHit> hits;
         std::string md = "# !" + std::to_string(iid) + ": comments\n";
         size_t count = 0;
@@ -263,11 +211,11 @@ void GitLabFeature::mr_comments(i64 iid) {
                 first = false;
             }
         }
-        if (!count) return core_.notify("No comments on !" + std::to_string(iid));
-        core_.open_page("!" + std::to_string(iid) + " comments", md);
+        if (!count) return status_.notify("No comments on !" + std::to_string(iid));
+        panels_.open_page("!" + std::to_string(iid) + " comments", md);
         if (!hits.empty()) {
             const std::string title = "!" + std::to_string(iid) + ": " + std::to_string(hits.size()) + (hits.size() == 1 ? " comment on a line" : " comments on lines");
-            core_.quickfix(title, std::move(hits));
+            panels_.quickfix(title, std::move(hits));
         }
     });
 }
@@ -276,19 +224,17 @@ void GitLabFeature::mr_comments(i64 iid) {
 void GitLabFeature::pipelines(i64 mr) {
     const std::string what = mr ? "projects/:id/merge_requests/" + std::to_string(mr) + "/pipelines" : "projects/:id/pipelines?per_page=30";
     glab_run({"api", what}, [this](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
-        json::Doc doc;
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         std::vector<std::string> rows;
         std::vector<std::pair<i64, std::string>> ids;
-        if (doc.parse(out))
-            for (const json::Value p : doc.root()) {
-                const std::string title = "pipeline #" + std::to_string(p["id"].integer());
-                ids.push_back({p["id"].integer(), title});
-                const std::string when = ago(p["created_at"].str());
-                rows.push_back(mark(p["status"].str()) + " " + title + "  \xC2\xB7 " + std::string(p["ref"].str()) + ", " + std::string(p["source"].str()) + (when.empty() ? "" : ", " + when));
-            }
-        if (ids.empty()) return core_.notify("No pipelines");
-        core_.choose("Pipelines", std::move(rows), [this, ids](int k) {
+        for (const GitLabPipelineRow& p : gitlab_pipelines_read(out)) {
+            const std::string title = "pipeline #" + std::to_string(p.id);
+            ids.push_back({p.id, title});
+            const std::string when = ago(p.created);
+            rows.push_back(mark(p.status) + " " + title + "  \xC2\xB7 " + p.ref + ", " + p.source + (when.empty() ? "" : ", " + when));
+        }
+        if (ids.empty()) return status_.notify("No pipelines");
+        status_.choose("Pipelines", std::move(rows), [this, ids](int k) {
             if (k >= 0 && static_cast<size_t>(k) < ids.size()) pipeline(ids[static_cast<size_t>(k)].first, ids[static_cast<size_t>(k)].second);
         });
     });
@@ -297,17 +243,15 @@ void GitLabFeature::pipelines(i64 mr) {
 // A pipeline's tab: its jobs by stage, each marked, the cursor on the first that failed.
 void GitLabFeature::pipeline(i64 id, const std::string& title) {
     glab_run({"api", "projects/:id/pipelines/" + std::to_string(id) + "/jobs?per_page=100"}, [this, id, title](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
-        json::Doc doc;
-        if (!doc.parse(out)) return core_.notify("glab's answer could not be read", 1);
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
+        std::vector<GitLabJob> jobs;
+        if (!gitlab_jobs_read(out, &jobs)) return status_.notify("glab's answer could not be read", 1);
         auto p = std::make_shared<GitlabPipeline>();
         p->id = id, p->title = title;
         // (the stages in the order their first job came, the jobs in each as GitLab lists them, oldest first)
         std::vector<std::string> stages;
-        std::vector<json::Value> jobs;
-        for (const json::Value j : doc.root()) jobs.insert(jobs.begin(), j);
-        for (const json::Value& j : jobs)
-            if (std::ranges::find(stages, std::string(j["stage"].str())) == stages.end()) stages.emplace_back(j["stage"].str());
+        for (const GitLabJob& j : jobs)
+            if (std::ranges::find(stages, j.stage) == stages.end()) stages.push_back(j.stage);
         std::string text;
         std::vector<u32> off;
         std::vector<u8> style;
@@ -323,30 +267,28 @@ void GitLabFeature::pipeline(i64 id, const std::string& title) {
         for (const std::string& s : stages) {
             put("", 0, 0, {});
             put(s, 3, 0, {});
-            for (const json::Value& j : jobs) {
-                if (j["stage"].str() != s) continue;
-                const std::string name(j["name"].str()), status(j["status"].str());
-                const double secs = j["duration"].number();
-                const bool failed = status == "failed" && !j["allow_failure"].boolean();
+            for (const GitLabJob& j : jobs) {
+                if (j.stage != s) continue;
+                const bool failed = j.status == "failed" && !j.allow_failure;
                 if (failed && failed_at < 0) failed_at = static_cast<i64>(p->job_of_line.size());
                 if (first_job < 0) first_job = static_cast<i64>(p->job_of_line.size());
-                put("  " + mark(status) + " " + name + (secs > 0 ? "  " + std::to_string(static_cast<i64>(secs)) + " s" : std::string()) +
-                        (status == "failed" && j["allow_failure"].boolean() ? "  (allowed to fail)" : ""),
-                    failed ? 3 : 0, j["id"].integer(), name);
+                put("  " + mark(j.status) + " " + j.name + (j.seconds > 0 ? "  " + std::to_string(static_cast<i64>(j.seconds)) + " s" : std::string()) +
+                        (j.status == "failed" && j.allow_failure ? "  (allowed to fail)" : ""),
+                    failed ? 3 : 0, j.id, j.name);
             }
         }
         u64& tab = tabs_[id];
-        Doc* d = core_.view_open(&tab, ("GitLab: " + title).c_str());
+        Doc* d = panels_.view_open(&tab, ("GitLab: " + title).c_str());
         pipes_[d->id] = p;
-        core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), failed_at >= 0 ? failed_at : first_job >= 0 ? first_job : 0, 0);
+        panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), failed_at >= 0 ? failed_at : first_job >= 0 ? first_job : 0, 0);
     });
 }
 
 bool GitLabFeature::key(const SDL_KeyboardEvent& k) {
-    const auto it = pipes_.find(core_.front_doc()->id);
+    const auto it = pipes_.find(docs_.front_doc()->id);
     if (it == pipes_.end() || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     const std::shared_ptr<GitlabPipeline> p = it->second;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     switch (k.key) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
@@ -354,13 +296,13 @@ bool GitLabFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_R:
         case SDLK_X: {
-            core_.key_taken();
+            panels_.key_taken();
             const bool cancel = k.key == SDLK_X;
-            if (!core_.confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel it" : "Run again")) return true;
+            if (!status_.confirm(cancel ? "Cancel " + p->title + "?" : "Run the failed jobs of " + p->title + " again?", cancel ? "Cancel it" : "Run again")) return true;
             glab_run({"api", "-X", "POST", "projects/:id/pipelines/" + std::to_string(p->id) + (cancel ? "/cancel" : "/retry")},
                      [this, p, cancel](int c, const std::string& o, const std::string& e) {
-                         if (c != 0) return core_.notify(glab_failed(c, o, e), 1);
-                         core_.notify(cancel ? p->title + " cancelled" : "The failed jobs of " + p->title + " run again");
+                         if (c != 0) return status_.notify(glab_failed(c, o, e), 1);
+                         status_.notify(cancel ? p->title + " cancelled" : "The failed jobs of " + p->title + " run again");
                      });
             return true;
         }
@@ -371,30 +313,30 @@ bool GitLabFeature::key(const SDL_KeyboardEvent& k) {
 // A job's log, in a tab of its own, read as a build's output is: its
 // problems in the Problems tab, in the files here.
 void GitLabFeature::log(i64 job, const std::string& title) {
-    core_.notify("Reading the log of " + title + "\xE2\x80\xA6");
+    status_.notify("Reading the log of " + title + "\xE2\x80\xA6");
     glab_run({"api", "projects/:id/jobs/" + std::to_string(job) + "/trace"}, [this, title](int code, const std::string& out, const std::string& err) {
-        core_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
-        if (code != 0) return core_.notify(glab_failed(code, out, err), 1);
-        const std::string root = core_.git_root(), project = project_path(core_.git_origin());
-        std::string text = mapped(tidy_log(out), project, root);
+        status_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
+        if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
+        const std::string root = workspace_.git_root(), project = gitlab_project_path(repo_.git_origin());
+        std::string text = mapped(gitlab_log_tidy(out), project, root);
         BuildScan scan(root, [](const std::string& p) { return fs_kind(p) == 1; });
         scan.feed(text);
         scan.finish();
         u64& id = logs_[title];
-        Doc* d = core_.view_open(&id, ("GitLab log: " + title).c_str());
+        Doc* d = panels_.view_open(&id, ("GitLab log: " + title).c_str());
         std::vector<BuildProblem> found = std::move(scan.found());
         const i64 first = found.empty() ? -1 : static_cast<i64>(found.front().out_line) - 1;
-        core_.view_fill(d->id, std::move(text), {0}, {0}, first, 0);
+        panels_.view_fill(d->id, std::move(text), {0}, {0}, first, 0);
         const size_t n = found.size();
-        core_.forget_problems(d->id);
-        core_.build_crashes(d->id, "GitLab: " + title, std::move(found));
-        core_.notify(n ? std::to_string(n) + (n == 1 ? " problem" : " problems") + " in the log of " + title : "The log of " + title + ": no problems found in it");
+        build_.forget_problems(d->id);
+        build_.build_crashes(d->id, "GitLab: " + title, std::move(found));
+        status_.notify(n ? std::to_string(n) + (n == 1 ? " problem" : " problems") + " in the log of " + title : "The log of " + title + ": no problems found in it");
     });
 }
 
 // (The tests.) The pipeline tab in front: each job's line.
 std::string GitLabFeature::dump() {
-    const auto it = pipes_.find(core_.front_doc()->id);
+    const auto it = pipes_.find(docs_.front_doc()->id);
     if (it == pipes_.end()) return "no pipeline";
     std::string out;
     for (size_t i = 0; i < it->second->job_of_line.size(); ++i)

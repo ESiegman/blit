@@ -1,17 +1,26 @@
 #pragma once
-// Updates (blit's releases: checked for, fetched, verified and installed),
-// the About box and the manual: a feature of its own, through AppCore.
+// Updates (blit's releases: checked for, fetched, verified and installed), the
+// About box and the manual: a feature of its own, through the parts of AppCore
+// it takes.
 #include <SDL3/SDL_timer.h>
 
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "docsaccess.hpp"
+#include "inputaccess.hpp"
+#include "panelhost.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class UpdateFeature {
 public:
-    explicit UpdateFeature(AppCore& core) : core_(core) {}
+    UpdateFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ScriptAccess& scripts, DocsAccess& pages,
+                  InputAccess& input)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), scripts_(scripts), pages_(pages), input_(input) {}
     ~UpdateFeature();
     UpdateFeature(const UpdateFeature&) = delete;
     UpdateFeature& operator=(const UpdateFeature&) = delete;
@@ -29,7 +38,13 @@ private:
     void fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
     void verified(const std::string& version, const std::string& where, const std::string& file);
     void install(const std::string& version, const std::string& where, const std::string& file);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    ScriptAccess& scripts_;
+    DocsAccess& pages_;
+    InputAccess& input_;
     bool busy_ = false;
     SDL_TimerID timer_ = 0;
 };

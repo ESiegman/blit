@@ -13,7 +13,8 @@ namespace blit {
 
 class LogFeature {
 public:
-    LogFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status) : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    LogFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void open();
     void file_open();  // "Read the file as a log"
     void done();

@@ -1,12 +1,21 @@
 #pragma once
-// Local history (apphistory.cpp, over history.hpp): a file's text kept at
-// each save and while it is typed in, listed, tried out as a diff against
-// the text now and put back: a feature of its own, through AppCore.
+// Local history (apphistory.cpp, over history.hpp): a file's text kept at each
+// save and while it is typed in, listed, tried out as a diff against the text
+// now and put back: a feature of its own, through the parts of AppCore it
+// takes.
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -16,7 +25,10 @@ struct HistoryView;
 
 class HistoryFeature {
 public:
-    explicit HistoryFeature(AppCore& core) : core_(core) {}
+    HistoryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python,
+                   FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), python_(python), frame_(frame), layout_(layout),
+          input_(input) {}
     std::string folder(const Doc& d) const;  // where a file's versions are kept
     u64 written() const;                     // versions written to the local history so far, this session
     void before_save(Doc& d);                // (the first save this session: the text on disk kept first)
@@ -36,7 +48,23 @@ private:
     void close_tab();
     void put_back(int i);
 
-    AppCore& core_;
+    BufferAccess& docs_;
+
+    PanelHost& panels_;
+
+    TaskRunner& tasks_;
+
+    Status& status_;
+
+    Workspace& workspace_;
+
+    PythonAccess& python_;
+
+    FrameAccess& frame_;
+
+    LayoutAccess& layout_;
+
+    InputAccess& input_;
     std::shared_ptr<HistoryWork> work_;
     std::shared_ptr<HistoryView> view_;
 };

@@ -99,9 +99,9 @@ void shift(u64& p, const ShareOp& o) {
 }
 
 // A User event of blit's own for init.lua's handlers, its data a name.
-void user_event(AppCore& core, const std::string& pattern, const std::string& name) {
-    const Doc* d = core.front_doc();
-    core.script_event(pattern, d ? d->ed.path : std::string(), {ScriptField{"name", name, 0, 's'}});
+void user_event(BufferAccess& docs, ScriptAccess& scripts, const std::string& pattern, const std::string& name) {
+    const Doc* d = docs.front_doc();
+    scripts.script_event(pattern, d ? d->ed.path : std::string(), {ScriptField{"name", name, 0, 's'}});
 }
 
 std::string my_name(const std::string& set) {
@@ -259,8 +259,8 @@ std::string msg_bye(const std::string& why) {
 
 // "Share this session…": how it is reached, chosen.
 void ShareFeature::pick() {
-    if (share_ && share_->role == Ui::kHost) return core_.notify("This session is shared already: " + share_->join + " (\"Copy the join string\" copies it again)");
-    if (share_ && share_->role == Ui::kGuest) return core_.notify("This is a guest in a shared session: leave it first", 1);
+    if (share_ && share_->role == Ui::kHost) return status_.notify("This session is shared already: " + share_->join + " (\"Copy the join string\" copies it again)");
+    if (share_ && share_->role == Ui::kGuest) return status_.notify("This is a guest in a shared session: leave it first", 1);
     std::vector<std::string> items = {
         "On this machine: 127.0.0.1, a port the system gives",
         "On this machine: 127.0.0.1, a port of your choosing\xE2\x80\xA6",
@@ -268,14 +268,14 @@ void ShareFeature::pick() {
         "Over ssh: a port on another machine's loopback\xE2\x80\xA6",
         "On the local network: every address of this machine\xE2\x80\xA6",
     };
-    core_.choose("Share this session", std::move(items), [this](int i) {
+    status_.choose("Share this session", std::move(items), [this](int i) {
         ShareHow how;
         if (i == 0) {
             start(how);
         } else if (i == 1) {
-            core_.ask("Port to listen on (127.0.0.1)", {}, [this](const std::string& typed) {
+            status_.ask("Port to listen on (127.0.0.1)", {}, [this](const std::string& typed) {
                 const int p = std::atoi(typed.c_str());
-                if (p <= 0 || p > 65535) return core_.notify("Not a port: " + typed, 1);
+                if (p <= 0 || p > 65535) return status_.notify("Not a port: " + typed, 1);
                 ShareHow h;
                 h.port = static_cast<u16>(p);
                 start(h);
@@ -284,7 +284,7 @@ void ShareFeature::pick() {
             how.unix_socket = true;
             start(how);
         } else if (i == 3) {
-            core_.ask("Share over ssh to (a host ssh knows)", {}, [this](const std::string& typed) {
+            status_.ask("Share over ssh to (a host ssh knows)", {}, [this](const std::string& typed) {
                 std::string host = typed;
                 while (!host.empty() && host.back() == ' ') host.pop_back();
                 while (!host.empty() && host.front() == ' ') host.erase(0, 1);
@@ -294,7 +294,7 @@ void ShareFeature::pick() {
                 start(h);
             });
         } else if (i == 4) {
-            if (!core_.confirm("Listen on every address of this machine?\n\nAnyone who can reach it on the network can try to join. The token keeps them out, and five wrong ones stop the listening; what goes over the connection is encrypted with keys made from the token.", "Listen"))
+            if (!status_.confirm("Listen on every address of this machine?\n\nAnyone who can reach it on the network can try to join. The token keeps them out, and five wrong ones stop the listening; what goes over the connection is encrypted with keys made from the token.", "Listen"))
                 return;
             how.lan = true;
             start(how);
@@ -305,13 +305,13 @@ void ShareFeature::pick() {
 bool ShareFeature::start(const ShareHow& how) {
     if (!share_) share_ = std::make_shared<Ui>();
     Ui& u = *share_;
-    if (u.role == Ui::kHost) return core_.notify("This session is shared already: " + u.join), false;
-    if (u.role == Ui::kGuest) return core_.notify("This is a guest in a shared session: leave it first", 1), false;
+    if (u.role == Ui::kHost) return status_.notify("This session is shared already: " + u.join), false;
+    if (u.role == Ui::kGuest) return status_.notify("This is a guest in a shared session: leave it first", 1), false;
     // (What a session that ended left behind goes with it.)
     const std::shared_ptr<Ui> old = share_;
     share_ = std::make_shared<Ui>();
     Ui& s = *share_;
-    s.me = my_name(core_.config().share_name);
+    s.me = my_name(workspace_.config().share_name);
     s.token = share_token();
     ShareListener::Options o;
     o.token = s.token;
@@ -322,7 +322,7 @@ bool ShareFeature::start(const ShareHow& how) {
     s.listener = ShareListener::open(o, [] { wake(); }, &why);
     if (!s.listener) {
         share_ = old;
-        core_.notify("Cannot share: " + why, 1);
+        status_.notify("Cannot share: " + why, 1);
         return false;
     }
     s.role = Ui::kHost;
@@ -343,88 +343,88 @@ bool ShareFeature::start(const ShareHow& how) {
     }
     s.join = a.text();
     if (!how.ssh.empty()) {  // the join string is one for that machine, once its port listens
-        if (how.unix_socket) return core_.notify("Sharing over ssh needs a port here, not a socket", 1), stop(), false;
+        if (how.unix_socket) return status_.notify("Sharing over ssh needs a port here, not a socket", 1), stop(), false;
         s.join.clear();
         s.reverse = Reverse::open(how.ssh, 0, "127.0.0.1:" + std::to_string(s.listener->port()));
         s.reverse->told = [] { wake(); };
         s.where = "on " + how.ssh + "'s loopback (through ssh)";
-        core_.notify("Sharing: waiting for " + how.ssh + " to listen\xE2\x80\xA6");
+        status_.notify("Sharing: waiting for " + how.ssh + " to listen\xE2\x80\xA6");
     } else {
-        core_.clip_set(s.join);
-        core_.notify("Sharing " + s.where + ". Join string (copied): " + s.join);
+        input_.clip_set(s.join);
+        status_.notify("Sharing " + s.where + ". Join string (copied): " + s.join);
     }
     tick();  // (the files open now are shared)
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 void ShareFeature::copy_join() {
-    if (!share_ || share_->role != Ui::kHost) return core_.notify("Nothing is shared");
-    if (share_->join.empty()) return core_.notify("The join string is not known yet: waiting for the other machine to listen");
-    core_.clip_set(share_->join);
-    core_.notify("Copied the join string: " + share_->join);
+    if (!share_ || share_->role != Ui::kHost) return status_.notify("Nothing is shared");
+    if (share_->join.empty()) return status_.notify("The join string is not known yet: waiting for the other machine to listen");
+    input_.clip_set(share_->join);
+    status_.notify("Copied the join string: " + share_->join);
 }
 
 std::string ShareFeature::join_string() const { return share_ && share_->role == Ui::kHost ? share_->join : std::string(); }
 
 void ShareFeature::join_pick() {
-    if (share_ && share_->role != Ui::kNone) return core_.notify(share_->role == Ui::kHost ? "This session is shared: stop sharing first" : "This is a guest in a shared session already", 1);
+    if (share_ && share_->role != Ui::kNone) return status_.notify(share_->role == Ui::kHost ? "This session is shared: stop sharing first" : "This is a guest in a shared session already", 1);
     std::string typed;
-    const std::string clip = core_.clip_get();
+    const std::string clip = input_.clip_get();
     ShareAddr a;
     std::string why;
     std::string_view c = clip;
     if (c.starts_with("ssh://")) c = c.substr(c.find('/', 6) == std::string_view::npos ? c.size() : c.find('/', 6) + 1);
     if (!clip.empty() && clip.size() < 300 && share_parse(c, &a, &why)) typed = clip;  // (the string just copied, offered)
-    core_.ask("Join string (HOST:PORT#TOKEN, unix:/path#TOKEN, ssh://HOST/PORT#TOKEN)", typed, [this](const std::string& j) {
+    status_.ask("Join string (HOST:PORT#TOKEN, unix:/path#TOKEN, ssh://HOST/PORT#TOKEN)", typed, [this](const std::string& j) {
         if (!j.empty()) join(j);
     });
 }
 
 bool ShareFeature::join(const std::string& join) {
-    if (share_ && share_->role != Ui::kNone) return core_.notify("Already in a shared session", 1), false;
+    if (share_ && share_->role != Ui::kNone) return status_.notify("Already in a shared session", 1), false;
     std::string rest = join;
     while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\n')) rest.pop_back();
     while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
     std::string ssh;
     if (rest.starts_with("ssh://")) {  // ssh://HOST/PORT#TOKEN: the port on that machine's loopback, reached through ssh
         const size_t slash = rest.find('/', 6);
-        if (slash == std::string::npos) return core_.notify("Not a join string: " + join, 1), false;
+        if (slash == std::string::npos) return status_.notify("Not a join string: " + join, 1), false;
         ssh = rest.substr(6, slash - 6);
         rest = rest.substr(slash + 1);
         if (!rest.empty() && rest.find(':') == std::string::npos) rest = "127.0.0.1:" + rest;
     }
     ShareAddr a;
     std::string why;
-    if (!share_parse(rest, &a, &why)) return core_.notify("Not a join string: " + why, 1), false;
+    if (!share_parse(rest, &a, &why)) return status_.notify("Not a join string: " + why, 1), false;
     std::shared_ptr<Forward> fwd;
     if (!ssh.empty()) {
-        if (!a.path.empty()) return core_.notify("A Unix socket cannot be reached through ssh here", 1), false;
+        if (!a.path.empty()) return status_.notify("A Unix socket cannot be reached through ssh here", 1), false;
         fwd = Forward::open(ssh, a.host + ":" + std::to_string(a.port), 0, &why);
-        if (!fwd) return core_.notify("Cannot reach " + ssh + ": " + why, 1), false;
+        if (!fwd) return status_.notify("Cannot reach " + ssh + ": " + why, 1), false;
         a.host = "127.0.0.1";
         a.port = fwd->port();
     }
     const int fd = share_dial(a, &why);
-    if (fd < 0) return core_.notify("Cannot join " + (ssh.empty() ? a.text().substr(0, a.text().rfind('#')) : ssh) + ": " + why, 1), false;
+    if (fd < 0) return status_.notify("Cannot join " + (ssh.empty() ? a.text().substr(0, a.text().rfind('#')) : ssh) + ": " + why, 1), false;
     share_ = std::make_shared<Ui>();
     Ui& s = *share_;
     s.role = Ui::kGuest;
-    s.me = my_name(core_.config().share_name);
+    s.me = my_name(workspace_.config().share_name);
     s.forward = std::move(fwd);
     s.link = std::make_unique<ShareLink>(fd, a.token, [] { wake(); });
     json::Writer w;
     w.begin_object().member("t", "hello").member("name", s.me).end_object();
     s.link->send(w.out);
-    core_.notify("Joining\xE2\x80\xA6");
-    core_.redraw();
+    status_.notify("Joining\xE2\x80\xA6");
+    status_.redraw();
     return true;
 }
 
 // Sharing stopped (the host: every guest told, the listener gone) or the
 // session left (a guest: the copies stay, read only).
 void ShareFeature::stop() {
-    if (!share_ || share_->role == Ui::kNone) return core_.notify("Nothing is shared, and no session joined");
+    if (!share_ || share_->role == Ui::kNone) return status_.notify("Nothing is shared, and no session joined");
     Ui& s = *share_;
     if (s.role == Ui::kHost) {
         for (Ui::Peer& p : s.peers)
@@ -433,11 +433,11 @@ void ShareFeature::stop() {
                 p.link->close();
             }
         for (Ui::Shared& sh : s.shared)
-            if (Doc* d = core_.find_doc(sh.doc)) d->ed.unlisten(sh.listen.get());
+            if (Doc* d = docs_.find_doc(sh.doc)) d->ed.unlisten(sh.listen.get());
         const size_t n = s.peers.size();
         share_ = std::make_shared<Ui>();  // (the listener closed, the links ended)
-        user_event(core_, "ShareEnded", "stopped");
-        core_.notify(n ? "Stopped sharing; " + std::to_string(n) + (n == 1 ? " guest was" : " guests were") + " told" : "Stopped sharing: nothing listens now");
+        user_event(docs_, scripts_, "ShareEnded", "stopped");
+        status_.notify(n ? "Stopped sharing; " + std::to_string(n) + (n == 1 ? " guest was" : " guests were") + " told" : "Stopped sharing: nothing listens now");
     } else {
         if (s.link) {
             s.link->send(msg_bye("left"));
@@ -445,17 +445,17 @@ void ShareFeature::stop() {
         }
         s.ended = "left";
         for (Ui::Copy& c : s.copies)
-            if (Doc* d = core_.find_doc(c.doc)) {
+            if (Doc* d = docs_.find_doc(c.doc)) {
                 d->ed.unlisten(c.listen.get());
                 d->read_only = true;
                 d->title += " (left)";
             }
         const std::string host = s.host_name;
         share_ = std::make_shared<Ui>();
-        user_event(core_, "ShareEnded", "left");
-        core_.notify("Left the session" + (host.empty() ? std::string() : " shared by " + host) + ": its files are read only here");
+        user_event(docs_, scripts_, "ShareEnded", "left");
+        status_.notify("Left the session" + (host.empty() ? std::string() : " shared by " + host) + ": its files are read only here");
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 // ---------------------------------------------------------------- the host's files
@@ -481,8 +481,8 @@ void ShareFeature::tick() {
             if (p.link) p.link->send(m);
     };
     if (s.role == Ui::kHost) {
-        const std::string root = core_.build_root();
-        core_.each_tab([&](Doc& tab, bool) {
+        const std::string root = workspace_.build_root();
+        layout_.each_tab([&](Doc& tab, bool) {
             Doc* const d = &tab;
             if (!session_file(*d)) return;
             if (Ui::Shared* sh = s.shared_of(d->id)) {
@@ -506,7 +506,7 @@ void ShareFeature::tick() {
             s.shared.push_back(std::move(sh));
         });
         std::erase_if(s.shared, [&](Ui::Shared& sh) {
-            Doc* d = core_.find_doc(sh.doc);
+            Doc* d = docs_.find_doc(sh.doc);
             if (d && session_file(*d)) return false;
             if (d) d->ed.unlisten(sh.listen.get());
             broadcast(msg_simple("close", sh.doc));
@@ -514,13 +514,13 @@ void ShareFeature::tick() {
         });
         // The terminal shown: its text, when it has changed.
         if (s.term_doc) {
-            Doc* t = core_.find_doc(s.term_doc);
+            Doc* t = docs_.find_doc(s.term_doc);
             if (!t || !t->term) {
                 broadcast(msg_simple("close", s.term_doc));
                 s.term_doc = 0;
             } else {
                 TermLines tl;
-                if (core_.term_lines(*t, &tl) && tl.gen != s.term_gen) {
+                if (panels_.term_lines(*t, &tl) && tl.gen != s.term_gen) {
                     s.term_gen = tl.gen;
                     std::string text = std::move(tl.text);
                     constexpr size_t kMost = 256 * 1024;  // (the last of it: what a guest needs to see)
@@ -534,16 +534,16 @@ void ShareFeature::tick() {
         }
     } else {
         for (Ui::Copy& c : s.copies)
-            if (Doc* d = core_.find_doc(c.doc); d && !c.term && d->ed.modified()) d->ed.mark_clean();  // (its saving is the host's)
+            if (Doc* d = docs_.find_doc(c.doc); d && !c.term && d->ed.modified()) d->ed.mark_clean();  // (its saving is the host's)
     }
     // Where this one is: the file in front, if it is one of the session's.
-    if (const Doc* front = core_.front_doc(); front && core_.text_ready()) {
+    if (const Doc* front = docs_.front_doc(); front && session_.text_ready()) {
         const Doc& d = *front;
         u64 sid = 0;
         if (s.role == Ui::kHost && s.shared_of(d.id)) sid = d.id;
         if (s.role == Ui::kGuest)
             if (const Ui::Copy* c = s.copy_of_doc(d.id); c && !c->term) sid = c->sid;
-        const u64 top = core_.front_top_line();
+        const u64 top = layout_.front_top_line();
         const u64 cur = sid ? d.ed.cursor() : 0, anc = sid ? d.ed.anchor() : 0, tp = sid ? top : 0;
         if (sid != s.sent_doc || cur != s.sent_cursor || anc != s.sent_anchor || tp != s.sent_top) {
             s.sent_doc = sid, s.sent_cursor = cur, s.sent_anchor = anc, s.sent_top = tp;
@@ -556,7 +556,7 @@ void ShareFeature::tick() {
 // Following someone: to the file they are in, at their scroll, each time
 // they have moved (between frames, never while one is laid out).
 void ShareFeature::follow_step() {
-    if (!share_ || share_->follow == ~0ull || !core_.text_ready()) return;
+    if (!share_ || share_->follow == ~0ull || !session_.text_ready()) return;
     Ui& s = *share_;
     Ui::Peer* p = s.peer(s.follow);
     if (!p) {
@@ -567,8 +567,8 @@ void ShareFeature::follow_step() {
     p->moved = false;
     const Ui::Copy* c = s.role == Ui::kGuest ? s.copy_of_sid(p->doc) : nullptr;
     const u64 local = s.role == Ui::kHost ? p->doc : c ? c->doc : 0;
-    if (!local || !core_.tab_at_line(local, p->top)) return;
-    core_.redraw();
+    if (!local || !layout_.tab_at_line(local, p->top)) return;
+    status_.redraw();
 }
 
 // An edit to a shared file (or a guest's copy of one): sent, unless it was
@@ -576,7 +576,7 @@ void ShareFeature::follow_step() {
 void ShareFeature::edited(u64 doc, const TextEdit& e) {
     if (!share_) return;
     Ui& s = *share_;
-    Doc* d = core_.find_doc(doc);
+    Doc* d = docs_.find_doc(doc);
     if (!d) return;
     const ShareOps ops = share_ops(e.start, e.old_end - e.start, d->ed.buf.text(e.start, e.new_end - e.start));
     if (s.role == Ui::kHost) {
@@ -621,7 +621,7 @@ void ShareFeature::sync() {
         for (Ui::Peer& p : s.peers)
             if (p.doc == sid)
                 for (const ShareOp& o : ops) shift(p.cursor, o), shift(p.anchor, o);
-        core_.redraw();
+        status_.redraw();
     };
     if (s.role == Ui::kHost) {
         if (s.listener) {
@@ -640,20 +640,20 @@ void ShareFeature::sync() {
                     if (o.link) o.link->send(msg_peer(p.id, p.name));
                 }
                 for (const Ui::Shared& sh : s.shared)
-                    if (const Doc* d = core_.find_doc(sh.doc)) p.link->send(msg_doc(sh.doc, sh.name, sh.ot.version, d->ed.buf.text(0, d->ed.buf.size())));
+                    if (const Doc* d = docs_.find_doc(sh.doc)) p.link->send(msg_doc(sh.doc, sh.name, sh.ot.version, d->ed.buf.text(0, d->ed.buf.size())));
                 if (s.sent_doc != ~0ull) p.link->send(msg_at(0, s.sent_doc, s.sent_cursor, s.sent_anchor, s.sent_top));
                 s.term_gen = ~0ull;  // (the terminal shown sent again, to the new one too)
-                core_.notify(p.name + " joined");
-                user_event(core_, "ShareJoined", p.name);
+                status_.notify(p.name + " joined");
+                user_event(docs_, scripts_, "ShareJoined", p.name);
                 s.peers.push_back(std::move(p));
             }
             if (s.listener->refused()) {
                 s.listener.reset();
-                core_.notify("No longer listening: " + std::to_string(kShareMaxBad) + " connections gave a wrong token. Those joined stay; share again for a new token.", 1);
+                status_.notify("No longer listening: " + std::to_string(kShareMaxBad) + " connections gave a wrong token. Those joined stay; share again for a new token.", 1);
             }
         }
         if (s.reverse) {
-            for (const std::string& e : s.reverse->take_errors()) core_.notify(e, 1);
+            for (const std::string& e : s.reverse->take_errors()) status_.notify(e, 1);
             if (s.reverse->state() == "listening" && !s.reverse_said && s.reverse->bound()) {
                 s.reverse_said = true;
                 ShareAddr a;
@@ -661,11 +661,11 @@ void ShareFeature::sync() {
                 a.port = s.reverse->bound();
                 a.token = s.token;
                 s.join = a.text();
-                core_.clip_set(s.join);
-                core_.notify("Sharing " + s.where + ". Join string there (copied): " + s.join);
+                input_.clip_set(s.join);
+                status_.notify("Sharing " + s.where + ". Join string there (copied): " + s.join);
             } else if (s.reverse->state() == "failed") {
                 s.reverse.reset();
-                core_.notify("Sharing over ssh failed: stopped sharing", 1);
+                status_.notify("Sharing over ssh failed: stopped sharing", 1);
                 stop();
                 return;
             }
@@ -679,7 +679,7 @@ void ShareFeature::sync() {
                 const std::string_view t = m["t"].str();
                 const u64 sid = static_cast<u64>(m["id"].integer());
                 Ui::Shared* sh = s.shared_of(sid);
-                Doc* d = sh ? core_.find_doc(sid) : nullptr;
+                Doc* d = sh ? docs_.find_doc(sid) : nullptr;
                 if (t == "op") {
                     if (!sh || !d) continue;
                     ShareOps ops = get_ops(m["ops"]);
@@ -707,12 +707,12 @@ void ShareFeature::sync() {
                     const std::string at = msg_at(p.id, p.doc, p.cursor, p.anchor, p.top);
                     for (Ui::Peer& o : s.peers)
                         if (&o != &p && o.link) o.link->send(at);
-                    core_.redraw();
+                    status_.redraw();
                 } else if (t == "save") {
                     if (!sh || !d) continue;
-                    core_.save_docs({sid});
-                    if (Doc* after = core_.find_doc(sid); after && !after->ed.modified()) {
-                        core_.notify(p.name + " saved " + sh->name);
+                    session_.save_docs({sid});
+                    if (Doc* after = docs_.find_doc(sid); after && !after->ed.modified()) {
+                        status_.notify(p.name + " saved " + sh->name);
                         p.link->send(msg_simple("saved", sid));
                     }
                 } else if (t == "bye") {
@@ -724,12 +724,12 @@ void ShareFeature::sync() {
         std::erase_if(s.peers, [&](Ui::Peer& p) {
             if (!p.link || !p.link->gone()) return false;
             const std::string why = p.link->why();
-            core_.notify(p.name + (why == "closed" || why == "closed by the other end" ? " left" : " left (" + why + ")"));
-            user_event(core_, "ShareLeft", p.name);
+            status_.notify(p.name + (why == "closed" || why == "closed by the other end" ? " left" : " left (" + why + ")"));
+            user_event(docs_, scripts_, "ShareLeft", p.name);
             for (Ui::Peer& o : s.peers)
                 if (&o != &p && o.link && !o.link->gone()) o.link->send(msg_simple("gone", p.id));
             if (s.follow == p.id) s.follow = ~0ull;
-            core_.redraw();
+            status_.redraw();
             return true;
         });
     } else if (s.role == Ui::kGuest && s.link) {
@@ -740,7 +740,7 @@ void ShareFeature::sync() {
             const std::string_view t = m["t"].str();
             const u64 sid = static_cast<u64>(m["id"].integer());
             Ui::Copy* c = s.copy_of_sid(sid);
-            Doc* d = c ? core_.find_doc(c->doc) : nullptr;
+            Doc* d = c ? docs_.find_doc(c->doc) : nullptr;
             if (t == "welcome") {
                 s.welcomed = true;
                 s.my_id = static_cast<u64>(m["you"].integer());
@@ -751,8 +751,8 @@ void ShareFeature::sync() {
                 h.name = s.host_name;
                 s.peers.push_back(std::move(h));
                 s.sent_doc = ~0ull;  // (where this one is: said again, now that it can be)
-                core_.notify("Joined the session shared by " + s.host_name);
-                user_event(core_, "ShareJoined", s.me);
+                status_.notify("Joined the session shared by " + s.host_name);
+                user_event(docs_, scripts_, "ShareJoined", s.me);
             } else if (t == "doc") {
                 const std::string text = from_base64(m["text"].str());
                 const u64 v = static_cast<u64>(m["v"].integer());
@@ -766,7 +766,7 @@ void ShareFeature::sync() {
                     s.applying = true;
                     // (Its colours made again, the cursor kept on its line; a
                     // terminal's text: kept at its end if it was there.)
-                    if (term || !core_.reread_only(d->id, text)) {
+                    if (term || !session_.reread_only(d->id, text)) {
                         const Editor::Caret was = d->ed.caret();
                         const bool at_end = d->ed.cursor() == d->ed.buf.size();
                         d->ed.open_bytes({}, text);
@@ -777,11 +777,11 @@ void ShareFeature::sync() {
                     d->ed.mark_saved();
                     c->ot.reset(v);
                     c->rev = d->ed.revision();
-                    core_.redraw();
+                    status_.redraw();
                     continue;
                 }
                 const bool first = s.copies.empty();
-                Doc* nd = core_.new_doc_end();
+                Doc* nd = layout_.new_doc_end();
                 nd->title = name + " \xC2\xB7 " + s.host_name;
                 nd->ed.open_bytes({}, text);
                 nd->ed.mark_saved();
@@ -790,7 +790,7 @@ void ShareFeature::sync() {
                     nd->no_numbers = true;
                     nd->ed.doc_end(false);
                 } else {
-                    nd->lang = Syntax::language_for(name, text.substr(0, std::min<size_t>(text.size(), text.find('\n'))), core_.config().grammars);
+                    nd->lang = Syntax::language_for(name, text.substr(0, std::min<size_t>(text.size(), text.find('\n'))), workspace_.config().grammars);
                 }
                 Ui::Copy cp;
                 cp.sid = sid;
@@ -806,8 +806,8 @@ void ShareFeature::sync() {
                 }
                 cp.rev = nd->ed.revision();
                 s.copies.push_back(std::move(cp));
-                if (first || term) core_.show_doc(nd->id);
-                core_.redraw();
+                if (first || term) docs_.show_doc(nd->id);
+                status_.redraw();
             } else if (t == "op") {
                 if (!c || !d) continue;
                 const u64 v = static_cast<u64>(m["v"].integer());
@@ -835,20 +835,20 @@ void ShareFeature::sync() {
                     d->title += " (closed)";
                 }
                 std::erase_if(s.copies, [&](const Ui::Copy& x) { return x.sid == sid; });
-                core_.redraw();
+                status_.redraw();
             } else if (t == "peer") {
                 Ui::Peer p;
                 p.id = sid;
                 p.name = std::string(m["name"].str());
                 if (!s.peer(p.id)) {
-                    if (s.welcomed) core_.notify(p.name + " joined"), user_event(core_, "ShareJoined", p.name);
+                    if (s.welcomed) status_.notify(p.name + " joined"), user_event(docs_, scripts_, "ShareJoined", p.name);
                     s.peers.push_back(std::move(p));
                 }
             } else if (t == "gone") {
-                if (Ui::Peer* p = s.peer(sid)) core_.notify(p->name + " left"), user_event(core_, "ShareLeft", p->name);
+                if (Ui::Peer* p = s.peer(sid)) status_.notify(p->name + " left"), user_event(docs_, scripts_, "ShareLeft", p->name);
                 if (s.follow == sid) s.follow = ~0ull;
                 std::erase_if(s.peers, [&](const Ui::Peer& p) { return p.id == sid; });
-                core_.redraw();
+                status_.redraw();
             } else if (t == "at") {
                 Ui::Peer* p = s.peer(static_cast<u64>(m["from"].integer()));
                 if (!p) continue;
@@ -857,9 +857,9 @@ void ShareFeature::sync() {
                 p->anchor = static_cast<u64>(m["anchor"].integer());
                 p->top = static_cast<u64>(m["top"].integer());
                 p->moved = true;
-                core_.redraw();
+                status_.redraw();
             } else if (t == "saved") {
-                if (c) core_.notify(s.host_name + " saved " + c->name);
+                if (c) status_.notify(s.host_name + " saved " + c->name);
             } else if (t == "bye") {
                 s.ended = std::string(m["why"].str());
             }
@@ -868,7 +868,7 @@ void ShareFeature::sync() {
             std::string why = s.ended.empty() ? s.link->why() : s.ended;
             if (!s.welcomed && why.empty()) why = "refused";
             for (Ui::Copy& c : s.copies)
-                if (Doc* d = core_.find_doc(c.doc)) {
+                if (Doc* d = docs_.find_doc(c.doc)) {
                     if (c.listen) d->ed.unlisten(c.listen.get());
                     d->read_only = true;
                     d->title += " (disconnected)";
@@ -877,10 +877,10 @@ void ShareFeature::sync() {
             const bool was = s.welcomed;
             share_ = std::make_shared<Ui>();
             share_->ended = why;
-            if (was) core_.notify("The session shared by " + host + " ended (" + why + "): its files are read only here, as they were", 1);
-            else core_.notify("Could not join: " + why, 1);
-            user_event(core_, "ShareEnded", why);
-            core_.redraw();
+            if (was) status_.notify("The session shared by " + host + " ended (" + why + "): its files are read only here, as they were", 1);
+            else status_.notify("Could not join: " + why, 1);
+            user_event(docs_, scripts_, "ShareEnded", why);
+            status_.redraw();
             return;
         }
     }
@@ -891,7 +891,7 @@ void ShareFeature::sync() {
 // ---------------------------------------------------------------- following, the terminal, saving
 
 void ShareFeature::follow_pick() {
-    if (!share_ || share_->role == Ui::kNone) return core_.notify("Not in a shared session");
+    if (!share_ || share_->role == Ui::kNone) return status_.notify("Not in a shared session");
     std::vector<std::string> items;
     std::vector<std::string> names;
     for (const Ui::Peer& p : share_->peers) {
@@ -902,42 +902,42 @@ void ShareFeature::follow_pick() {
         items.push_back("Stop following");
         names.push_back({});
     }
-    if (items.empty()) return core_.notify("No one else is in the session yet");
-    core_.choose("Follow", std::move(items), [this, names](int i) {
+    if (items.empty()) return status_.notify("No one else is in the session yet");
+    status_.choose("Follow", std::move(items), [this, names](int i) {
         if (i >= 0 && static_cast<size_t>(i) < names.size()) follow(names[static_cast<size_t>(i)]);
     });
 }
 
 void ShareFeature::follow(const std::string& name) {
-    if (!share_ || share_->role == Ui::kNone) return core_.notify("Not in a shared session");
+    if (!share_ || share_->role == Ui::kNone) return status_.notify("Not in a shared session");
     if (name.empty()) {
         share_->follow = ~0ull;
-        return core_.notify("No longer following");
+        return status_.notify("No longer following");
     }
     Ui::Peer* p = share_->peer_named(name);
-    if (!p) return core_.notify("No one named " + name + " is in the session", 1);
+    if (!p) return status_.notify("No one named " + name + " is in the session", 1);
     share_->follow = p->id;
     p->moved = true;
-    core_.notify("Following " + p->name + " (typing, or \"Follow someone in the session\xE2\x80\xA6\" again, stops it)");
+    status_.notify("Following " + p->name + " (typing, or \"Follow someone in the session\xE2\x80\xA6\" again, stops it)");
     follow_step();
 }
 
 void ShareFeature::term() {
-    if (!share_ || share_->role != Ui::kHost) return core_.notify("Share this session first: the terminal is shown to its guests");
+    if (!share_ || share_->role != Ui::kHost) return status_.notify("Share this session first: the terminal is shown to its guests");
     Ui& s = *share_;
-    if (s.term_doc && (!core_.front_doc()->term || core_.front_doc()->id == s.term_doc)) {
+    if (s.term_doc && (!docs_.front_doc()->term || docs_.front_doc()->id == s.term_doc)) {
         for (Ui::Peer& p : s.peers)
             if (p.link) p.link->send(msg_simple("close", s.term_doc));
         s.term_doc = 0;
-        return core_.notify("The terminal is no longer shown to the guests");
+        return status_.notify("The terminal is no longer shown to the guests");
     }
-    if (!core_.front_doc()->term) return core_.notify("Show the terminal to share in front first", 1);
+    if (!docs_.front_doc()->term) return status_.notify("Show the terminal to share in front first", 1);
     if (s.term_doc)
         for (Ui::Peer& p : s.peers)
             if (p.link) p.link->send(msg_simple("close", s.term_doc));
-    s.term_doc = core_.front_doc()->id;
+    s.term_doc = docs_.front_doc()->id;
     s.term_gen = ~0ull;
-    core_.notify("The terminal is shown to the guests, read only: what it prints, not what is typed");
+    status_.notify("The terminal is shown to the guests, read only: what it prints, not what is typed");
     tick();
 }
 
@@ -953,7 +953,7 @@ bool ShareFeature::save(Doc& d) {
     Ui::Copy* c = share_->copy_of_doc(d.id);
     if (!c || c->term || !share_->link) return true;
     share_->link->send(msg_simple("save", c->sid));
-    core_.notify("Asked " + share_->host_name + " to save " + c->name);
+    status_.notify("Asked " + share_->host_name + " to save " + c->name);
     return true;
 }
 
@@ -966,11 +966,11 @@ void ShareFeature::marks(FrameDesc& fd) {
     if (!share_ || share_->role == Ui::kNone) return;
     tick();
     Ui& s = *share_;
-    if (s.peers.empty() || !core_.text_ready()) return;
-    Font& font = core_.font();
+    if (s.peers.empty() || !session_.text_ready()) return;
+    Font& font = frame_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        const Doc* d = core_.find_doc(g.doc);
+        const Doc* d = docs_.find_doc(g.doc);
         if (!d) continue;
         u64 sid = 0;
         if (s.role == Ui::kHost && s.shared_of(d->id)) sid = d->id;
@@ -1085,9 +1085,9 @@ std::string ShareFeature::file_text(const std::string& name) {
     const Doc* d = nullptr;
     if (share_->role == Ui::kHost) {
         for (const Ui::Shared& sh : share_->shared)
-            if (sh.name == name) d = core_.find_doc(sh.doc);
+            if (sh.name == name) d = docs_.find_doc(sh.doc);
     } else {
-        core_.each_tab([&](Doc& x, bool) {
+        layout_.each_tab([&](Doc& x, bool) {
             if (x.title.starts_with(name + " \xC2\xB7 ")) d = &x;
         });
     }

@@ -11,7 +11,8 @@ namespace blit {
 
 class Ppk2Feature {
 public:
-    Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void record();
     void stop();
     void done();

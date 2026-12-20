@@ -472,4 +472,20 @@ PackageLayout package_layout(const McuPins& m) {
     return L;
 }
 
+std::map<std::string, std::string, std::less<>> ioc_rcc_read(std::string_view text) {
+    std::map<std::string, std::string, std::less<>> out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view l = text.substr(at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        if (l.starts_with("RCC.")) {
+            const size_t eq = l.find('=');
+            if (eq != std::string_view::npos) out[std::string(l.substr(4, eq - 4))] = std::string(l.substr(eq + 1));
+        }
+        at = nl + 1;
+    }
+    return out;
+}
+
 }  // namespace blit

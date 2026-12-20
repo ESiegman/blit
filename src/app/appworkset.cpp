@@ -40,7 +40,7 @@ struct WorksetFeature::WorkSetUi {
     }
     // (Written on the session's writer, beside itself and then in its
     // place: a tab switched to does not wait for the disk.)
-    void save(AppCore& core) const { core.state_write(file, workset_text(sets)); }
+    void save(SessionAccess& session) const { session.state_write(file, workset_text(sets)); }
 };
 
 namespace {
@@ -52,15 +52,15 @@ std::string under(const std::string& root, const std::string& full) {
 }  // namespace
 
 void WorksetFeature::note() {
-    if (!core_.config().working_set || !core_.config().git) return;
-    const GitSummary g = core_.git_summary();
+    if (!workspace_.config().working_set || !workspace_.config().git) return;
+    const GitSummary g = repo_.git_summary();
     if (!g.repo || g.branch.empty() || g.root.empty() || is_remote(g.root)) return;
     if (!workset_) workset_ = std::make_shared<WorkSetUi>();
     WorkSetUi& w = *workset_;
     w.load(g.root);
     if (w.branch.empty()) w.branch = g.branch;
     if (w.branch != g.branch) return;  // (the switch is workset_status's, when git's status says so)
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     if (d.ed.path.empty() || !d.title.empty() || d.read_only) return;
     const std::string rel = under(g.root, full_path(d.ed.path));
     if (rel.empty() || rel.starts_with(".blit/") || rel.starts_with(".git/")) return;
@@ -74,7 +74,7 @@ void WorksetFeature::note() {
     }
     w.last_path = rel;
     w.last_line = line;
-    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save(core_);
+    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save(session_);
 }
 
 // Git's status read again: a branch other than the one the visits went to
@@ -82,12 +82,12 @@ void WorksetFeature::note() {
 // it is now); the new one's files opened (or offered), the latest last (in
 // front, at its place), and the tree narrowed to them again if it was.
 void WorksetFeature::status() {
-    if (!core_.config().working_set || !core_.config().git || !workset_) return;
-    const GitSummary g = core_.git_summary();
+    if (!workspace_.config().working_set || !workspace_.config().git || !workset_) return;
+    const GitSummary g = repo_.git_summary();
     WorkSetUi& w = *workset_;
     if (!g.repo || g.branch.empty() || g.root != w.root || w.branch.empty() || g.branch == w.branch) return;
     const std::string was = w.branch;
-    w.save(core_);
+    w.save(session_);
     w.branch = g.branch;
     w.last_path.clear();
     w.last_line = 0;
@@ -95,29 +95,29 @@ void WorksetFeature::status() {
     if (it == w.sets.end() || it->second.empty()) {
         // (What is in front was visited on the old branch: not on this one
         // until it is moved from.)
-        const Doc& d = *core_.front_doc();
+        const Doc& d = *docs_.front_doc();
         if (!d.ed.path.empty()) {
             w.last_path = under(g.root, full_path(d.ed.path));
             w.last_line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor())) + 1;
         }
-        if (w.narrowed) core_.panel_narrow({}, true);
-        core_.git_switched_here();  // (taken: it was this one)
-        return core_.notify("On " + g.branch + " (from " + was + "): nothing visited on it yet");
+        if (w.narrowed) repo_.panel_narrow({}, true);
+        repo_.git_switched_here();  // (taken: it was this one)
+        return status_.notify("On " + g.branch + " (from " + was + "): nothing visited on it yet");
     }
-    if (!core_.git_switched_here()) {  // (not changed from blit: offered)
+    if (!repo_.git_switched_here()) {  // (not changed from blit: offered)
         // (Until it is taken, what is in front is not a visit on the new
         // branch: what was being read is the old one's.)
-        const Doc& d = *core_.front_doc();
+        const Doc& d = *docs_.front_doc();
         if (!d.ed.path.empty()) {
             w.last_path = under(g.root, full_path(d.ed.path));
             w.last_line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor())) + 1;
         }
         const size_t n = it->second.size();
         const std::string branch = g.branch;
-        core_.notify_act("On " + g.branch + " (from " + was + "): its working set, " + std::to_string(n) + (n == 1 ? " file" : " files") + ", can come back", 0, "Bring Back",
+        status_.notify_act("On " + g.branch + " (from " + was + "): its working set, " + std::to_string(n) + (n == 1 ? " file" : " files") + ", can come back", 0, "Bring Back",
                    [this, branch, was] {
-                       const GitSummary now = core_.git_summary();
-                       if (!workset_ || now.branch != branch || workset_->branch != branch) return core_.notify("No longer on " + branch);
+                       const GitSummary now = repo_.git_summary();
+                       if (!workset_ || now.branch != branch || workset_->branch != branch) return status_.notify("No longer on " + branch);
                        bring(was);
                    });
         return;
@@ -126,7 +126,7 @@ void WorksetFeature::status() {
 }
 
 void WorksetFeature::bring(const std::string& was) {
-    const GitSummary g = core_.git_summary();
+    const GitSummary g = repo_.git_summary();
     if (!workset_ || !g.repo || g.root != workset_->root) return;
     WorkSetUi& w = *workset_;
     const auto it = w.sets.find(w.branch);
@@ -139,24 +139,24 @@ void WorksetFeature::bring(const std::string& was) {
         if (!SDL_GetPathInfo(full.c_str(), nullptr)) continue;  // (not on this branch)
         fulls.push_back(full);
         bool open = false;
-        for (const Doc* d : core_.open_docs()) open |= !d->ed.path.empty() && full_path(d->ed.path) == full;
+        for (const Doc* d : docs_.open_docs()) open |= !d->ed.path.empty() && full_path(d->ed.path) == full;
         ++there;
-        if (!open && opened < 12 && core_.open_file(full.c_str(), true)) ++opened;
+        if (!open && opened < 12 && docs_.open_file(full.c_str(), true)) ++opened;
     }
     const WorkFile& latest = files.front();
     const std::string full = g.root + "/" + latest.path;
-    if (SDL_GetPathInfo(full.c_str(), nullptr)) core_.go_to(full, latest.lines.empty() ? 1 : latest.lines.front(), 0);
+    if (SDL_GetPathInfo(full.c_str(), nullptr)) docs_.go_to(full, latest.lines.empty() ? 1 : latest.lines.front(), 0);
     w.last_path = latest.path;
     w.last_line = latest.lines.empty() ? 1 : latest.lines.front();
-    if (w.narrowed) core_.panel_narrow(fulls, true);
-    core_.notify("On " + g.branch + " (from " + was + "): its working set back, " + std::to_string(there) + (there == 1 ? " file" : " files") +
+    if (w.narrowed) repo_.panel_narrow(fulls, true);
+    status_.notify("On " + g.branch + " (from " + was + "): its working set back, " + std::to_string(there) + (there == 1 ? " file" : " files") +
            (opened ? " (" + std::to_string(opened) + " opened)" : std::string()));
-    core_.redraw();
+    status_.redraw();
 }
 
 std::vector<std::string> WorksetFeature::files() {
     std::vector<std::string> out;
-    if (!workset_ || !core_.config().working_set) return out;
+    if (!workset_ || !workspace_.config().working_set) return out;
     const WorkSetUi& w = *workset_;
     const auto it = w.sets.find(w.branch);
     if (it == w.sets.end()) return out;
@@ -165,7 +165,7 @@ std::vector<std::string> WorksetFeature::files() {
 }
 
 void WorksetFeature::go() {
-    if (!workset_ || files().empty()) return core_.notify("Nothing visited on this branch yet (its working set is the files and places opened while it is checked out)");
+    if (!workset_ || files().empty()) return status_.notify("Nothing visited on this branch yet (its working set is the files and places opened while it is checked out)");
     const WorkSetUi& w = *workset_;
     std::vector<std::string> items;
     std::vector<std::pair<std::string, u32>> where;
@@ -179,38 +179,38 @@ void WorksetFeature::go() {
             where.emplace_back(w.root + "/" + f.path, l);
         }
     }
-    core_.choose("Go to a place visited on " + w.branch, std::move(items), [this, where](int i) {
+    status_.choose("Go to a place visited on " + w.branch, std::move(items), [this, where](int i) {
         if (i < 0 || static_cast<size_t>(i) >= where.size()) return;
-        core_.go_to(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second, 0);
+        docs_.go_to(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second, 0);
     });
 }
 
 void WorksetFeature::narrow() {
     if (!workset_) workset_ = std::make_shared<WorkSetUi>();
     WorkSetUi& w = *workset_;
-    if (w.narrowed || core_.panel_narrowed()) {
+    if (w.narrowed || repo_.panel_narrowed()) {
         w.narrowed = false;
-        core_.panel_narrow({}, false);
-        return core_.notify("The tree shows every file again");
+        repo_.panel_narrow({}, false);
+        return status_.notify("The tree shows every file again");
     }
     const std::vector<std::string> files = this->files();
-    if (files.empty()) return core_.notify("Nothing visited on this branch yet: the tree is as it was");
+    if (files.empty()) return status_.notify("Nothing visited on this branch yet: the tree is as it was");
     w.narrowed = true;
-    core_.panel_narrow(files, true);
-    core_.notify("The tree narrowed to " + w.branch + "'s working set: " + std::to_string(files.size()) + (files.size() == 1 ? " file" : " files"));
+    repo_.panel_narrow(files, true);
+    status_.notify("The tree narrowed to " + w.branch + "'s working set: " + std::to_string(files.size()) + (files.size() == 1 ? " file" : " files"));
 }
 
 void WorksetFeature::forget() {
-    if (!workset_ || files().empty()) return core_.notify("Nothing visited on this branch yet");
+    if (!workset_ || files().empty()) return status_.notify("Nothing visited on this branch yet");
     WorkSetUi& w = *workset_;
     w.sets.erase(w.branch);
     w.last_path.clear();
-    w.save(core_);
+    w.save(session_);
     if (w.narrowed) {
         w.narrowed = false;
-        core_.panel_narrow({}, false);
+        repo_.panel_narrow({}, false);
     }
-    core_.notify("Forgot " + w.branch + "'s working set");
+    status_.notify("Forgot " + w.branch + "'s working set");
 }
 
 std::string WorksetFeature::dump() {

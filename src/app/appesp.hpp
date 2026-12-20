@@ -17,7 +17,8 @@ struct EspPart;
 
 class EspFeature {
 public:
-    EspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    EspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     void parts_show();
     void nvs_pick();
     void nvs_read_board();

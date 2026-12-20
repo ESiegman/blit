@@ -1,0 +1,120 @@
+#pragma once
+// What the forges answer, read (apppr.cpp, appci.cpp, appissues.cpp and
+// appgitlab.cpp show it): gh's JSON of pull requests and their line
+// comments, of the runs of the actions, their jobs and artefacts, of
+// issues; glab's of merge requests; a runner's paths and a job's log made
+// the repository's here.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+// An open pull request as gh lists it.
+struct PrInfo {
+    i64 number = 0;
+    std::string title, author, branch, base, decision;
+    bool draft = false;
+};
+
+// A comment on a line of a pull request, as GitHub's API gives it.
+struct PrComment {
+    i64 id = 0, reply_to = 0;
+    std::string path, author, body;
+    i64 line = 0;  // in the pull request's version of the file (0: the line has changed since: not placed)
+    bool taken_out = false;  // on a line the pull request takes out (its side is LEFT, its line the base's): listed, not placed
+};
+
+// `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision`.
+std::vector<PrInfo> pr_list_read(std::string_view json);
+
+// `gh api repos/{owner}/{repo}/pulls/N/comments`.
+std::vector<PrComment> pr_comments_read(std::string_view json);
+
+// A run of a workflow's, as `gh run list --json
+// databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt`
+// lists it.
+struct CiRun {
+    i64 id = 0, number = 0;
+    std::string status, conclusion, workflow, title, branch, event, created;
+};
+std::vector<CiRun> ci_runs_read(std::string_view json);
+
+// A run as `gh run view --json
+// jobs,displayTitle,status,conclusion,headBranch,headSha,event` says it:
+// its jobs and their steps.
+struct CiStep {
+    std::string name, status, conclusion;
+};
+struct CiJob {
+    i64 id = 0;
+    std::string name, status, conclusion;
+    std::vector<CiStep> steps;
+};
+struct CiRunView {
+    std::string title, status, conclusion, branch, sha, event;
+    std::vector<CiJob> jobs;
+};
+// False where the answer is not JSON.
+bool ci_run_read(std::string_view json, CiRunView* out);
+
+// A run's artefacts, as repos/{owner}/{repo}/actions/runs/N/artifacts has them.
+struct CiArtefact {
+    std::string name;
+    u64 size = 0;
+    bool expired = false;
+};
+std::vector<CiArtefact> ci_artefacts_read(std::string_view json);
+
+// A log's line as the runner wrote it, with its paths as the repository's
+// here: the checkout's folder on a runner (/home/runner/work/R/R/,
+// /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/) is `root`.
+std::string ci_path_map(std::string_view line, const std::string& root);
+
+// An open issue as `gh issue list --json
+// number,title,author,labels,comments,updatedAt` lists it: its labels'
+// names joined ("bug, ui").
+struct IssueRow {
+    i64 number = 0;
+    std::string title, author, labels;
+    size_t comments = 0;
+};
+std::vector<IssueRow> issues_read(std::string_view json);
+
+// An open merge request as `glab mr list -F json` lists it.
+struct GitLabMr {
+    i64 iid = 0;
+    std::string title, author, source, target, url;
+    bool draft = false;
+};
+std::vector<GitLabMr> gitlab_mrs_read(std::string_view json);
+
+// A pipeline as projects/:id/pipelines lists it (glab api).
+struct GitLabPipelineRow {
+    i64 id = 0;
+    std::string status, ref, source, created;
+};
+std::vector<GitLabPipelineRow> gitlab_pipelines_read(std::string_view json);
+
+// A pipeline's job, as projects/:id/pipelines/N/jobs lists them; read
+// oldest first (GitLab lists the newest first). False where the answer is
+// not JSON.
+struct GitLabJob {
+    i64 id = 0;
+    std::string name, stage, status;
+    double seconds = 0;
+    bool allow_failure = false;
+};
+bool gitlab_jobs_read(std::string_view json, std::vector<GitLabJob>* out);
+
+// The project's path on its GitLab (group/sub/project) from origin's URL,
+// whatever form it takes ("": none).
+std::string gitlab_project_path(std::string_view url);
+
+// A job's log as it is shown: GitLab's section markers
+// ("section_start:1700000000:build_script\r\e[0K") and colours out.
+std::string gitlab_log_tidy(std::string_view raw);
+
+}  // namespace blit

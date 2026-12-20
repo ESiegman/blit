@@ -144,4 +144,45 @@ std::vector<std::string> cmake_listed_presets(std::string_view printed) {
     return out;
 }
 
+namespace {
+
+template <class Fn>
+void each_line(std::string_view text, Fn fn) {
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        fn(text.substr(0, nl));
+        if (nl == std::string_view::npos) break;
+        text.remove_prefix(nl + 1);
+    }
+}
+
+}  // namespace
+
+std::vector<std::string> cmake_targets(std::string_view out, bool* said) {
+    const size_t ff = out.find("\n\f\n");
+    const std::string_view help = out.substr(0, ff), made = ff == std::string_view::npos ? std::string_view{} : out.substr(ff + 3);
+    *said = !help.empty();
+    std::vector<std::string> targets{"all"};
+    each_line(help, [&](std::string_view line) {
+        std::string name;
+        if (line.starts_with("... ")) name = std::string(line.substr(4, line.find(' ', 4) - 4));  // (make's "... name")
+        else if (const size_t c = line.find(": phony"); c != std::string_view::npos) name = std::string(line.substr(0, c));  // (Ninja's "name: phony")
+        else return;
+        // (CMake's own targets, and a file's object, preprocessed and assembly ones, are no target of the project's.)
+        static constexpr std::string_view kOwn[] = {"all", "clean", "depend", "edit_cache", "rebuild_cache", "install", "list_install_components", "help", "test", "package", "package_source", "ZERO_CHECK", "ALL_BUILD", "RUN_TESTS"};
+        const bool file = name.ends_with(".o") || name.ends_with(".obj") || name.ends_with(".i") || name.ends_with(".s");
+        if (!name.empty() && name.find('/') == std::string::npos && !file && std::ranges::find(kOwn, name) == std::end(kOwn) && std::ranges::find(targets, name) == targets.end())
+            targets.push_back(name);
+    });
+    // (Ninja's help lists phony names alone: an executable of the top
+    // folder is a file it makes, which Ninja's own list of targets has.)
+    each_line(made, [&](std::string_view line) {
+        const size_t c = line.find(": ");
+        if (c == std::string_view::npos || line.substr(c).find("_EXECUTABLE_LINKER__") == std::string_view::npos) return;
+        const std::string name(line.substr(0, c));
+        if (name.find('/') == std::string::npos && std::ranges::find(targets, name) == targets.end()) targets.push_back(name);
+    });
+    return targets;
+}
+
 }  // namespace blit

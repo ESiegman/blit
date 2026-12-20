@@ -11,7 +11,8 @@ namespace blit {
 
 class PgoFeature {
 public:
-    PgoFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    PgoFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     void run();              // PGO and BOLT for the run configuration's program  // (none: all of them; coverage: and what lines they ran)
 
 private:

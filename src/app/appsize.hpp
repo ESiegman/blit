@@ -17,7 +17,8 @@ namespace blit {
 
 class SizeFeature {
 public:
-    SizeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    SizeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void open(const std::string& before = {});
     void compare_pick();
     void done();

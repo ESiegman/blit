@@ -47,10 +47,12 @@ std::string base_of(const std::string& path) { return std::string(path_base(path
 
 }  // namespace
 
-SnippetsFeature::SnippetsFeature(AppCore& core) : core_(core) {}
+SnippetsFeature::SnippetsFeature(BufferAccess& docs, Status& status, Workspace& workspace, LspAccess& code, ScriptAccess& scripts, FrameAccess& frame,
+                                 LayoutAccess& layout, InputAccess& input)
+    : docs_(docs), status_(status), workspace_(workspace), code_(code), scripts_(scripts), frame_(frame), layout_(layout), input_(input) {}
 SnippetsFeature::~SnippetsFeature() = default;
 
-Doc& SnippetsFeature::front() { return *core_.front_doc(); }
+Doc& SnippetsFeature::front() { return *docs_.front_doc(); }
 
 bool SnippetsFeature::live() {
     if (!run_) return false;
@@ -64,9 +66,9 @@ bool SnippetsFeature::live() {
 
 void SnippetsFeature::end() {
     if (!run_) return;
-    if (Doc* d = core_.find_doc(run_->doc)) d->ed.spans.clear();
+    if (Doc* d = docs_.find_doc(run_->doc)) d->ed.spans.clear();
     run_.reset();
-    core_.redraw();
+    status_.redraw();
 }
 
 // The snippet in front done: the one it was put in goes on, at the stop it
@@ -74,13 +76,13 @@ void SnippetsFeature::end() {
 // that is the end.
 void SnippetsFeature::pop() {
     if (!run_ || !run_->outer) return end();
-    Doc* d = core_.find_doc(run_->doc);
+    Doc* d = docs_.find_doc(run_->doc);
     if (!d || d->ed.spans.size() < run_->base) return end();
     d->ed.spans.resize(run_->base);
     run_ = run_->outer;
     for (Editor::Span& s : d->ed.spans) s.sticky = false;
     for (const size_t i : run_->stops[run_->at]) d->ed.spans[i].sticky = true;  // (what is typed at its edges still its)
-    core_.redraw();
+    status_.redraw();
 }
 
 // A snippet in place of [from, to): its variables filled in (`selected`:
@@ -123,7 +125,7 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
         else if (name == "TM_DIRECTORY") *value = full.substr(0, full.find_last_of('/'));
         else if (name == "TM_FILEPATH") *value = full;
         else if (name == "CLIPBOARD") {
-            *value = core_.clip_get();
+            *value = input_.clip_get();
         } else if (name == "CURRENT_YEAR") *value = std::to_string(t.tm_year + 1900);
         else if (name == "CURRENT_YEAR_SHORT") *value = two(t.tm_year % 100);
         else if (name == "CURRENT_MONTH") *value = two(t.tm_mon + 1);
@@ -131,17 +133,17 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
         else if (name == "CURRENT_HOUR") *value = two(t.tm_hour);
         else if (name == "CURRENT_MINUTE") *value = two(t.tm_min);
         else if (name == "CURRENT_SECOND") *value = two(t.tm_sec);
-        else if (name == "LINE_COMMENT") *value = core_.config().modal ? core_.vim_engine().comment_left : std::string();
+        else if (name == "LINE_COMMENT") *value = workspace_.config().modal ? input_.vim_engine().comment_left : std::string();
         else return false;
         return true;
     };
     Snippet s = parse_snippet(body, vars);
-    indent_snippet(s, lead, core_.indent_unit());
+    indent_snippet(s, lead, input_.indent_unit());
     ed.clear_carets();
     ed.replace(from, to, s.text);
     if (s.stops.size() == 1 && s.stops[0].spans.size() == 1) {  // (nothing to fill in: the cursor where it ends)
         ed.move_to(from + s.stops[0].spans[0].start, false);
-        core_.cursor_shown();
+        docs_.cursor_shown();
         return;
     }
     run_ = std::make_shared<Run>();
@@ -174,11 +176,11 @@ void SnippetsFeature::go(size_t k) {
     r.at = k;
     for (size_t i = r.base; i < ed.spans.size(); ++i) ed.spans[i].sticky = false;  // (an outer snippet's stop keeps growing with what is typed in this one)
     for (const size_t i : r.stops[k]) ed.spans[i].sticky = true;
-    if (core_.config().modal) {
-        core_.vim_attach();
-        if (core_.vim_engine().visual()) core_.vim_engine().keys(ed, "<Esc>");
-        if (core_.vim_engine().mode() != Vim::kInsert) core_.vim_engine().keys(ed, "i");
-        core_.vim_after(Vim::kHandled);
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (input_.vim_engine().visual()) input_.vim_engine().keys(ed, "<Esc>");
+        if (input_.vim_engine().mode() != Vim::kInsert) input_.vim_engine().keys(ed, "i");
+        input_.vim_after(Vim::kHandled);
     }
     ed.clear_carets();
     const Editor::Span first = ed.spans[r.stops[k][0]];
@@ -190,14 +192,14 @@ void SnippetsFeature::go(size_t k) {
     const bool last = k + 1 == r.stops.size();
     std::vector<std::string> choices = r.choices[k];
     if (last) pop();
-    core_.cursor_shown();
-    core_.redraw();
+    docs_.cursor_shown();
+    status_.redraw();
     if (!last && choices.size() > 1)
-        core_.choose("Choice", choices, [this, choices](int i) {
+        status_.choose("Choice", choices, [this, choices](int i) {
             if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
             Editor& e = front().ed;
             e.each_caret([&] { e.insert(choices[static_cast<size_t>(i)]); });
-            core_.redraw();
+            status_.redraw();
         });
 }
 
@@ -206,7 +208,7 @@ void SnippetsFeature::go(size_t k) {
 bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_TAB || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Doc& d = front();
-    if (d.read_only || d.drawn_over() || core_.find_open() || core_.panel_has_keyboard()) return false;
+    if (d.read_only || d.drawn_over() || status_.find_open() || layout_.panel_has_keyboard()) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = d.ed;
     if (live()) {
@@ -219,16 +221,16 @@ bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
         }
         end();  // (the cursor has left it)
     }
-    if (shift || ed.has_selection() || ed.multi() || !core_.script_ui()) return false;
-    if (core_.config().modal) {
-        core_.vim_attach();
-        if (core_.vim_engine().mode() != Vim::kInsert) return false;
+    if (shift || ed.has_selection() || ed.multi() || !scripts_.script_ui()) return false;
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (input_.vim_engine().mode() != Vim::kInsert) return false;
     }
-    const std::string lang = core_.front_language();
+    const std::string lang = docs_.front_language();
     const u64 cur = ed.cursor();
     const std::string before = ed.buf.text(cur > 64 ? cur - 64 : 0, std::min<u64>(cur, 64));
     const ScriptUi::OwnSnippet* best = nullptr;
-    for (const ScriptUi::OwnSnippet& s : core_.script_ui()->snippets) {
+    for (const ScriptUi::OwnSnippet& s : scripts_.script_ui()->snippets) {
         if (s.trigger.empty() || !before.ends_with(s.trigger) || (best && best->trigger.size() >= s.trigger.size())) continue;
         if (!s.langs.empty() && std::ranges::find(s.langs, lang) == s.langs.end()) continue;
         const size_t at = before.size() - s.trigger.size();
@@ -237,15 +239,15 @@ bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
         best = &s;
     }
     if (!best) return false;
-    core_.lsp_pop(LspFeature::kPopAll);
+    code_.lsp_pop(LspFeature::kPopAll);
     expand(best->body, cur - best->trigger.size(), cur, {});
     return true;
 }
 
 // One's own snippets for a language, as completions (where no server completes).
 void SnippetsFeature::items(const std::string& lang, std::vector<CompletionItem>* out) {
-    if (!core_.script_ui()) return;
-    for (const ScriptUi::OwnSnippet& sn : core_.script_ui()->snippets) {
+    if (!scripts_.script_ui()) return;
+    for (const ScriptUi::OwnSnippet& sn : scripts_.script_ui()->snippets) {
         if (sn.trigger.empty() || (!sn.langs.empty() && std::ranges::find(sn.langs, lang) == sn.langs.end())) continue;
         CompletionItem it;
         it.label = it.filter = sn.trigger;
@@ -260,26 +262,26 @@ void SnippetsFeature::items(const std::string& lang, std::vector<CompletionItem>
 // One's own snippets for the file in front, to choose from; the one chosen
 // goes in place of what is selected (its TM_SELECTED_TEXT).
 void SnippetsFeature::pick() {
-    if (!core_.script_ui() || front().read_only) return;
-    const std::string lang = core_.front_language();
+    if (!scripts_.script_ui() || front().read_only) return;
+    const std::string lang = docs_.front_language();
     std::vector<const ScriptUi::OwnSnippet*> mine;
-    for (const ScriptUi::OwnSnippet& s : core_.script_ui()->snippets)
+    for (const ScriptUi::OwnSnippet& s : scripts_.script_ui()->snippets)
         if (s.langs.empty() || std::ranges::find(s.langs, lang) != s.langs.end()) mine.push_back(&s);
-    if (mine.empty()) return core_.notify("No snippets for this file (blit.snippet makes them)");
+    if (mine.empty()) return status_.notify("No snippets for this file (blit.snippet makes them)");
     std::vector<std::string> items;
     std::vector<std::pair<std::string, std::string>> bodies;  // (copies: the list may change before one is chosen)
     for (const ScriptUi::OwnSnippet* s : mine) {
         items.push_back(s->trigger + (s->desc.empty() ? std::string() : "  " + s->desc));
         bodies.emplace_back(s->trigger, s->body);
     }
-    core_.choose("Snippet", std::move(items), [this, bodies](int i) {
+    status_.choose("Snippet", std::move(items), [this, bodies](int i) {
         if (i < 0 || static_cast<size_t>(i) >= bodies.size()) return;
         Editor& ed = front().ed;
-        if (core_.config().modal) {
-            core_.vim_attach();
+        if (workspace_.config().modal) {
+            docs_.vim_attach();
             u64 lo = 0, hi = 0;
-            if (core_.vim_selected(&lo, &hi)) {  // (Visual mode's selection is what it goes over)
-                core_.vim_engine().keys(ed, "<Esc>");
+            if (input_.vim_selected(&lo, &hi)) {  // (Visual mode's selection is what it goes over)
+                input_.vim_engine().keys(ed, "<Esc>");
                 ed.move_to(lo, false);
                 ed.move_to(hi, true);
             }
@@ -291,9 +293,9 @@ void SnippetsFeature::pick() {
 // The stops still to come (and those passed), each place marked as a
 // search match is.
 void SnippetsFeature::marks(FrameDesc& fd) {
-    if (core_.focus_view() >= fd.view_count || !live()) return;
+    if (frame_.focus_view() >= fd.view_count || !live()) return;
     const Editor& ed = front().ed;
-    GridSpec& g = fd.views[core_.focus_view()].grid;
+    GridSpec& g = fd.views[frame_.focus_view()].grid;
     decos_.assign(g.decos.begin(), g.decos.end());
     const Buffer& b = ed.buf;
     for (size_t k = 0; k + 1 < run_->stops.size(); ++k) {
@@ -310,7 +312,7 @@ void SnippetsFeature::marks(FrameDesc& fd) {
         }
     }
     g.decos = decos_;
-    fd.views[core_.focus_view()].match_radius = core_.look().sel;
+    fd.views[frame_.focus_view()].match_radius = frame_.look().sel;
 }
 
 // The snippet under way, for the tests: each stop's places as line:column

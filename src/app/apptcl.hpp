@@ -1,7 +1,7 @@
 #pragma once
-// "Open the Tcl console…", "Open the routed checkpoint in the Tcl console"
-// and "Send the lines to the Tcl console" (apptcl.cpp): a feature of its
-// own, through AppCore.
+// "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and
+// "Send the lines to the Tcl console" (apptcl.cpp): a feature of its own,
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -10,13 +10,21 @@
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class TclFeature {
 public:
-    explicit TclFeature(AppCore& core) : core_(core) {}
+    TclFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LayoutAccess& layout,
+               InputAccess& input)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), layout_(layout), input_(input) {}
     void open();
     void open_checkpoint();
     void fill(bool to_input);
@@ -46,7 +54,13 @@ private:
     void complete();
     bool is_tab(const Doc& d) const;
     void warm_take();
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    HdlAccess& hdl_tools_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::shared_ptr<TclUi> tclui_;
 };
 

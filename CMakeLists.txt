@@ -388,6 +388,70 @@ if(BLIT_DEV)
   add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)
   add_test(NAME lintwaive COMMAND blit_lintwaive_test)
+  # An HDL's lint read: slang's, GHDL's, svlint's, Verilator's, verible's lines (tests/hdllint_test.cpp).
+  add_executable(blit_hdllint_test tests/hdllint_test.cpp src/editor/hdllint.cpp)
+  target_link_libraries(blit_hdllint_test PRIVATE blit_core)
+  add_test(NAME hdllint COMMAND blit_hdllint_test)
+  # The cores systemd keeps, from coredumpctl's JSON (tests/coredumps_test.cpp).
+  add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
+  target_link_libraries(blit_coredumps_test PRIVATE blit_core)
+  add_test(NAME coredumps COMMAND blit_coredumps_test)
+  # A profile's function names, short, tidied and bare (tests/profnames_test.cpp).
+  add_executable(blit_profnames_test tests/profnames_test.cpp src/editor/profnames.cpp)
+  target_link_libraries(blit_profnames_test PRIVATE blit_core)
+  add_test(NAME profnames COMMAND blit_profnames_test)
+  # A live figure's axes and series files read (tests/plotfiles_test.cpp).
+  add_executable(blit_plotfiles_test tests/plotfiles_test.cpp src/editor/plotfiles.cpp)
+  target_link_libraries(blit_plotfiles_test PRIVATE blit_core)
+  add_test(NAME plotfiles COMMAND blit_plotfiles_test)
+  # A build folder's targets, from make's and Ninja's help (tests/cmaketargets_test.cpp).
+  add_executable(blit_cmaketargets_test tests/cmaketargets_test.cpp src/editor/cmakeproj.cpp)
+  target_link_libraries(blit_cmaketargets_test PRIVATE blit_core)
+  add_test(NAME cmaketargets COMMAND blit_cmaketargets_test)
+  # A compile database made as clangd takes it (tests/compiledb_test.cpp).
+  add_executable(blit_compiledb_test tests/compiledb_test.cpp src/editor/compiledb.cpp)
+  target_link_libraries(blit_compiledb_test PRIVATE blit_core)
+  add_test(NAME compiledb COMMAND blit_compiledb_test)
+  # A Sphinx inventory read (tests/sphinxinv_test.cpp).
+  add_executable(blit_sphinxinv_test tests/sphinxinv_test.cpp src/editor/sphinxinv.cpp)
+  target_link_libraries(blit_sphinxinv_test PRIVATE blit_core)
+  add_test(NAME sphinxinv COMMAND blit_sphinxinv_test)
+  # Two folders compared: diff -rq read (tests/foldercmp_test.cpp).
+  add_executable(blit_foldercmp_test tests/foldercmp_test.cpp src/editor/foldercmp.cpp)
+  target_link_libraries(blit_foldercmp_test PRIVATE blit_core)
+  add_test(NAME foldercmp COMMAND blit_foldercmp_test)
+  # What docker and podman say of their containers, read (tests/containers_test.cpp).
+  add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
+  target_link_libraries(blit_containers_test PRIVATE blit_core)
+  add_test(NAME containers COMMAND blit_containers_test)
+  # A log read: a line's level and time, log stream's and journalctl's JSON (tests/logread_test.cpp).
+  add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
+  target_link_libraries(blit_logread_test PRIVATE blit_core)
+  add_test(NAME logread COMMAND blit_logread_test)
+  # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
+  add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
+  target_link_libraries(blit_forgeread_test PRIVATE blit_core)
+  add_test(NAME forgeread COMMAND blit_forgeread_test)
+  # A forward's ports read: ss's and lsof's, a terminal's, -L and -R as typed (tests/forwardspec_test.cpp).
+  add_executable(blit_forwardspec_test tests/forwardspec_test.cpp src/editor/forwardspec.cpp)
+  target_link_libraries(blit_forwardspec_test PRIVATE blit_core)
+  add_test(NAME forwardspec COMMAND blit_forwardspec_test)
+  # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
+  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
+  add_test(NAME vivadoproj COMMAND blit_vivadoproj_test)
+  # What a debugger says, read: values, names, signals, threads, DAP's answers (tests/debugtext_test.cpp).
+  add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp)
+  target_link_libraries(blit_debugtext_test PRIVATE blit_core)
+  add_test(NAME debugtext COMMAND blit_debugtext_test)
+  # Valgrind's XML read as problems (tests/valgrind_test.cpp).
+  add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
+  target_link_libraries(blit_valgrind_test PRIVATE blit_core)
+  add_test(NAME valgrind COMMAND blit_valgrind_test)
+  # A Python project's lock files' pins, its distributions' names (tests/pydeps_test.cpp).
+  add_executable(blit_pydeps_test tests/pydeps_test.cpp src/editor/pydeps.cpp)
+  target_link_libraries(blit_pydeps_test PRIVATE blit_core)
+  add_test(NAME pydeps COMMAND blit_pydeps_test)
   # Keys and tokens in a diff, and gitleaks' report (tests/secretscan_test.cpp).
   add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp)
   target_link_libraries(blit_secretscan_test PRIVATE blit_lsp blit_core)

@@ -24,6 +24,7 @@
 #include "appcmake.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
+#include "compiledb.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
@@ -101,7 +102,7 @@ std::string cmake_run_build(const std::string& root) {
 
 std::vector<std::string> CmakeFeature::programs() {
     std::vector<std::string> out;
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     if (!root.empty() && !is_remote(root)) {
         // (The active configuration's folder, else the usual ones.)
         std::vector<std::string> builds{cmake_active_build(root)};
@@ -117,7 +118,7 @@ std::vector<std::string> CmakeFeature::programs() {
             break;
         }
     }
-    if (const std::string made = core_.build_program(); !made.empty() && std::ranges::find(out, made) == out.end()) out.insert(out.begin(), made);
+    if (const std::string made = build_.build_program(); !made.empty() && std::ranges::find(out, made) == out.end()) out.insert(out.begin(), made);
     return out;
 }
 
@@ -234,132 +235,6 @@ void clangd_fallback_flags(LspServer* s, const std::vector<std::string>& flags) 
     s->init_options.insert(brace + 1, "\"fallbackFlags\":" + w.out + (empty ? "" : ","));
 }
 
-}  // namespace
-
-namespace {
-
-// A compile database's commands without the flags GCC has and clangd does
-// not ("Unknown argument" errors on every file): "" when it has none.
-std::string db_without_gcc_flags(const std::string& text) {
-    static const char* const kGccOnly[] = {"-fcallgraph-info", "-fno-tree-switch-conversion", "-fstrict-volatile-bitfields", "-mlongcalls",
-                                           "-fanalyzer", "-fconserve-stack", "-fno-allow-store-data-races", "-fcond-mismatch", "-fno-tree-loop-distribute-patterns",
-                                           "-mtext-section-literals", "-fno-shrink-wrap", "-fipa-pta"};
-    if (std::ranges::none_of(kGccOnly, [&](const char* f) { return text.find(f) != std::string::npos; })) return {};
-    std::string out;
-    out.reserve(text.size());
-    size_t i = 0;
-    while (i < text.size()) {
-        bool cut = false;
-        // (A flag starts after a space or a quote: in "command" a word, in "arguments" a string of its own.)
-        if ((text[i] == '-') && i > 0 && (text[i - 1] == ' ' || text[i - 1] == '"'))
-            for (const char* f : kGccOnly) {
-                const size_t n = std::strlen(f);
-                if (text.compare(i, n, f) != 0) continue;
-                size_t e = i + n;
-                if (e < text.size() && text[e] != ' ' && text[e] != '"' && text[e] != '=') continue;  // (another flag that starts so)
-                while (e < text.size() && text[e] != ' ' && text[e] != '"') ++e;
-                if (text[i - 1] == '"' && e < text.size() && text[e] == '"') {  // an argument of its own: it, its comma and what is after it go
-                    size_t after = e + 1;
-                    while (after < text.size() && (text[after] == ' ' || text[after] == '\n')) ++after;
-                    if (after < text.size() && text[after] == ',') {
-                        ++after;
-                        while (after < text.size() && (text[after] == ' ' || text[after] == '\n')) ++after;
-                        if (after < text.size() && text[after] == '"') {
-                            out.pop_back();  // (its opening quote)
-                            i = after;
-                            cut = true;
-                            break;
-                        }
-                    }
-                    if (after < text.size() && text[after] == ']') {  // the last of its list: the comma before it goes
-                        out.pop_back();
-                        while (!out.empty() && (out.back() == ' ' || out.back() == '\n')) out.pop_back();
-                        if (!out.empty() && out.back() == ',') out.pop_back();
-                        i = e + 1;
-                        cut = true;
-                    }
-                    break;
-                }
-                if (!out.empty() && out.back() == ' ') out.pop_back();  // a word: it and the space before it
-                i = e;
-                cut = true;
-                break;
-            }
-        if (!cut) out += text[i++];
-    }
-    return out == text ? std::string() : out;
-}
-
-// A macOS SDK's C headers named as an include folder of the command's
-// own ("-isystem .../MacOSX.sdk/usr/include", as a find_package gives
-// them): GCC drops it, the compiler's own folder, but clang keeps it ahead
-// of the C++ library's headers, whose <cstdlib> then finds the wrong
-// <stdlib.h> ("unknown type name 'ldiv_t'", "<cctype> tried including
-// <ctype.h> but didn't find libc++'s <ctype.h> header"). Whether `dir` is one.
-bool sdk_c_headers(std::string_view dir) {
-    while (dir.size() > 1 && dir.back() == '/') dir.remove_suffix(1);
-    return dir.ends_with(".sdk/usr/include");
-}
-
-// A compile database's commands without the SDK's C headers as one of
-// their include folders: "" when none has them.
-std::string db_without_sdk_includes(const std::string& text) {
-    if (text.find(".sdk/usr/include") == std::string::npos) return {};
-    json::Doc doc;
-    if (!doc.parse(text) || !doc.root().is_array()) return {};
-    bool changed = false;
-    // (The words left: "-isystem DIR", "-isystemDIR", "-I DIR", "-IDIR" for the SDK's go.)
-    auto keep = [&](const std::vector<std::string>& words) {
-        std::vector<std::string> out;
-        for (size_t i = 0; i < words.size(); ++i) {
-            const std::string& w = words[i];
-            size_t gone = 0;  // (words that go: 2 for "-isystem DIR", 1 for "-isystemDIR")
-            for (const char* flag : {"-isystem", "-I"})
-                if (const size_t n = std::strlen(flag); !gone && w.starts_with(flag)) {
-                    if (w.size() == n && i + 1 < words.size() && sdk_c_headers(words[i + 1])) gone = 2;
-                    else if (w.size() > n && sdk_c_headers(std::string_view(w).substr(n))) gone = 1;
-                }
-            if (!gone) out.push_back(w);
-            else changed = true, i += gone - 1;
-        }
-        return out;
-    };
-    json::Writer wr;
-    wr.begin_array();
-    for (const json::Value c : doc.root()) {
-        wr.begin_object();
-        for (const json::Value m : c) {
-            wr.key(m.key());
-            if (m.key() == "arguments" && m.is_array()) {
-                std::vector<std::string> words;
-                for (const json::Value a : m) words.emplace_back(a.str());
-                wr.begin_array();
-                for (const std::string& w : keep(words)) wr.value(w);
-                wr.end_array();
-            } else if (m.key() == "command" && m.is_string()) {
-                // (Its words split at spaces: a word with a space in it, quoted, is kept as it is.)
-                std::vector<std::string> words;
-                const std::string_view cmd = m.str();
-                for (size_t at = 0; at < cmd.size();) {
-                    const size_t e = std::min(cmd.find(' ', at), cmd.size());
-                    if (e > at) words.emplace_back(cmd.substr(at, e - at));
-                    at = e + 1;
-                }
-                std::string out;
-                for (const std::string& w : keep(words)) out += (out.empty() ? "" : " ") + w;
-                wr.value(out);
-            } else {
-                std::string raw;
-                json::dump(raw, m);
-                wr.raw(raw);
-            }
-        }
-        wr.end_object();
-    }
-    wr.end_array();
-    return changed ? wr.out + "\n" : std::string();
-}
-
 // The folder of the compile database clangd is to read for the one in
 // `db`: a copy in blit's cache where the build's is not as clangd takes it
 // (HIP's without ROCm, GCC's own flags clangd calls errors on line 1 of
@@ -410,7 +285,7 @@ bool compiler_named(const std::string& path) {
 // (in the commands, and in the fallbackFlags for a file with none).
 void CmakeFeature::server_args(LspServer* s) {
     if (s->name != "clangd" || s->command.empty()) return;
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (root && is_remote(*root)) return;
     // (Where ROCm is not installed, as on a Mac whose HIP is built on another
     // machine: HIP read without its headers, with Blit's stand-in for them.)
@@ -422,7 +297,7 @@ void CmakeFeature::server_args(LspServer* s) {
     // (HIP's files read as the host's compile or a GPU's, as the project
     // chose: its database's HIP commands made so, appgpukit.cpp.)
     std::string arch;
-    const std::string pass = core_.gpu_hip_pass(&arch);
+    const std::string pass = perf_.gpu_hip_pass(&arch);
     const bool has_db = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--compile-commands-dir"); });
     const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
     // (With no configuration chosen, the database clangd finds by itself:
@@ -476,39 +351,39 @@ void CmakeFeature::server_args(LspServer* s) {
 // active one, asked about through CMake's file API, and configured now if
 // it has not been since (so that CMake answers).
 void CmakeFeature::choose() {
-    const std::string* rootp = core_.open_folder();
-    if (!rootp) return core_.notify("No folder open", 1);
+    const std::string* rootp = workspace_.open_folder();
+    if (!rootp) return status_.notify("No folder open", 1);
     const std::string root = *rootp;
-    if (fs_kind(root + "/CMakeLists.txt") != 1) return core_.notify("Not a CMake project: no CMakeLists.txt in " + root, 1);
+    if (fs_kind(root + "/CMakeLists.txt") != 1) return status_.notify("Not a CMake project: no CMakeLists.txt in " + root, 1);
     struct Choice {
         std::string shown, dir, configure;  // (configure: the Build tab's task that configures it)
     };
     // (The list open at once, saying what it waits for, as cmake answers in
     // a second or so: what is typed meanwhile is the list's.)
     auto choices = std::make_shared<std::vector<Choice>>();
-    core_.find_live_rows("CMake configuration", [](const std::string&) {}, [this, root, choices](int i) {
+    status_.find_live_rows("CMake configuration", [](const std::string&) {}, [this, root, choices](int i) {
         if (i < 0 || static_cast<size_t>(i) > choices->size()) return;
         if (static_cast<size_t>(i) == choices->size()) return new_config(root);  // (the last: a new one)
         const Choice& c = (*choices)[static_cast<size_t>(i)];
-        if (c.dir.empty()) return core_.notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
+        if (c.dir.empty()) return status_.notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
         cmake_active_set(root, c.dir);
         const std::string build = root + "/" + c.dir;
         std::string why;
-        if (!cmake_query(build, &why)) return core_.notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
+        if (!cmake_query(build, &why)) return status_.notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
         CmakeModel m;
         if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
-            core_.notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
+            status_.notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
             // (Its task, or, the Build tab not having listed it yet, CMake's configure of it as it is.)
-            if (!core_.build_run_named(c.configure)) core_.run_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
+            if (!build_.build_run_named(c.configure)) tasks_.run_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
         } else {
-            core_.notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
+            status_.notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
         }
-        core_.build_changed();  // (its Run tasks and Target row from it)
-        core_.tests_find();      // (its tests alone)
-        if (core_.config().lsp) core_.restart_servers();  // (clangd given its commands)
+        build_.build_changed();  // (its Run tasks and Target row from it)
+        tests_.tests_find();      // (its tests alone)
+        if (workspace_.config().lsp) code_.restart_servers();  // (clangd given its commands)
     });
-    core_.find_wait("Listing the presets\xE2\x80\xA6");
-    core_.host_run("", {"cmake", "--list-presets"}, root, [this, root, choices](int code, const std::string& out, const std::string&) {
+    input_.find_wait("Listing the presets\xE2\x80\xA6");
+    tasks_.host_run("", {"cmake", "--list-presets"}, root, [this, root, choices](int code, const std::string& out, const std::string&) {
         std::vector<Choice>& list = *choices;
         std::vector<std::string> presets = code == 0 ? cmake_listed_presets(out) : cmake_preset_names(root);
         for (const std::string& p : presets) {
@@ -532,7 +407,7 @@ void CmakeFeature::choose() {
         std::vector<std::string> items;
         for (const Choice& c : list) items.push_back((c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
         items.push_back("  New configuration\xE2\x80\xA6 (another compiler, another build type)");
-        if (core_.find_waiting("CMake configuration")) core_.find_set_items(std::move(items));
+        if (input_.find_waiting("CMake configuration")) status_.find_set_items(std::move(items));
     });
 }
 
@@ -570,14 +445,14 @@ void CmakeFeature::new_config(const std::string& root) {
             found.push_back({shown, cc, cxx});
         }
     }
-    if (found.empty()) return core_.notify("No C++ compiler found (g++, clang++) on the PATH", 1);
+    if (found.empty()) return status_.notify("No C++ compiler found (g++, clang++) on the PATH", 1);
     std::vector<std::string> items;
     for (const Compiler& c : found) items.push_back(c.shown);
-    core_.choose("New CMake configuration: the compiler", std::move(items), [this, root, found](int i) {
+    status_.choose("New CMake configuration: the compiler", std::move(items), [this, root, found](int i) {
         if (i < 0 || static_cast<size_t>(i) >= found.size()) return;
         const Compiler c = found[static_cast<size_t>(i)];
         static const char* const kTypes[] = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
-        core_.choose("New CMake configuration: the build type", {kTypes[0], kTypes[1], kTypes[2], kTypes[3]}, [this, root, c](int k) {
+        status_.choose("New CMake configuration: the build type", {kTypes[0], kTypes[1], kTypes[2], kTypes[3]}, [this, root, c](int k) {
             if (k < 0 || k >= 4) return;
             const std::string type = kTypes[k];
             std::string name = c.cxx.substr(c.cxx.find_last_of('/') + 1);
@@ -586,15 +461,15 @@ void CmakeFeature::new_config(const std::string& root) {
                 if (ch == '+') ch = 'p';
             std::string suggest = "build-" + name + (type == "Debug" ? "" : "-" + type);
             for (char& ch : suggest) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            core_.ask("New CMake configuration: its folder", suggest, [this, root, c, type](const std::string& dir) {
+            status_.ask("New CMake configuration: its folder", suggest, [this, root, c, type](const std::string& dir) {
                 if (dir.empty()) return;
                 cmake_active_set(root, dir);
                 std::string why;
                 cmake_query(root + "/" + dir, &why);  // (so that the configure answers what blit asks of it)
-                core_.run_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
-                core_.notify("CMake configuration: " + dir + " (" + type + ", " + c.cxx.substr(c.cxx.find_last_of('/') + 1) + "), configured now");
-                core_.build_changed();
-                core_.tests_find();
+                tasks_.run_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
+                status_.notify("CMake configuration: " + dir + " (" + type + ", " + c.cxx.substr(c.cxx.find_last_of('/') + 1) + "), configured now");
+                build_.build_changed();
+                tests_.tests_find();
             });
         });
     });
@@ -603,7 +478,7 @@ void CmakeFeature::new_config(const std::string& root) {
 // For the tests: the active configuration, its build type, and its targets
 // (kind, and an executable's program); "db": clangd's database.
 std::string CmakeFeature::dump(const std::string& what) {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root) return "no folder";
     if (what == "db") {  // (clangd's: the build folder's own, or one written; how many commands, and the compilers)
         std::vector<std::string> compilers;

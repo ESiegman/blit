@@ -18,7 +18,8 @@ struct KcValue;
 
 class KconfigFeature {
 public:
-    KconfigFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    KconfigFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void open();
     void done();
     bool key(const SDL_KeyboardEvent& k);

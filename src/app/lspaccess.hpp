@@ -1,0 +1,139 @@
+#pragma once
+// LspAccess: the language servers as a feature sees them: told of a file,
+// their problems, edits and commands, their popups and completions, the
+// outline, formatting and Peek, the servers restarted and their arguments,
+// and what they ask of the rest of blit (snippets, captures, a compilation
+// database, a number's bases, a word's spelling).
+// One of the interfaces AppCore is made of (appcore.hpp): a feature that
+// needs no more than these takes them, not the whole of AppCore. App lends
+// it (App::Lent, appcore.cpp); calls are from the main thread.
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct ResultHit;  // (panelhost.hpp)
+struct Diagnostic;
+struct LspWorkspaceEdit;
+struct Doc;
+struct LspSymbol;
+struct LspLocation;
+struct CompletionItem;  // (lsp.hpp)
+struct LspServer;  // (lsp.hpp)
+class Lsp;
+
+class LspAccess {
+public:
+    virtual ~LspAccess() = default;
+
+    // Every language server stopped and started again for the open files
+    // (a configuration they read has changed).
+    virtual void restart_servers() = 0;
+
+    // A document's language set ("-": plain text), as the status bar sets it.
+    virtual void set_language(Doc& d, const std::string& lang) = 0;
+
+    // A file's outline (gO) shown: its symbols, `pick` the one picked (~0:
+    // none); whether the docked Outline is what asks for it.
+    virtual void outline_show(std::vector<LspSymbol> list, u64 pick) = 0;
+    virtual bool outline_docked() = 0;
+
+    // A notification sent to a language server by its name ("clangd"), its
+    // params JSON; the problems it gives for a tab (false: it is not the tab
+    // the servers follow); a workspace edit made, as Replace in files makes one
+    // (*said: what was changed).
+    virtual void lsp_notify(const std::string& server, const std::string& method, const std::string& params) = 0;
+    virtual bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) = 0;
+    virtual bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) = 0;
+
+    // Whether the language server of the file in front offers a command; it
+    // asked to run one (`then` given its result; false: no server asked).
+    virtual bool lsp_has_command(const std::string& name) = 0;
+    virtual bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) = 0;
+
+    // The language servers told a folder's Python (its interpreter, as found).
+    virtual void lsp_set_python(const std::string& dir, const std::string& exe) = 0;
+
+    // The clangd command CMake's build would have (its database, its query driver).
+    virtual void cmake_server_args(LspServer* s) = 0;
+
+    // A connection come up: the language servers that failed on its machine
+    // (their names end in `suffix`) may be tried again, and are, with the
+    // files, when the next frame has been drawn (servers_due).
+    virtual void servers_forget_failed(const std::string& suffix) = 0;
+    virtual void servers_due() = 0;
+
+    // The language servers' client, to read their state from; the servers that
+    // would not start, or stopped working.
+    virtual const Lsp& language_servers() = 0;
+    virtual std::vector<std::string> lsp_failed() = 0;
+
+    // For the language servers' part (applsp.hpp): the client (App's: it
+    // lets go of the documents' text before they go).
+    virtual Lsp& lsp_client() = 0;
+
+    // A language server to start after the next frame: asked, and whether
+    // it is (and no longer).
+    virtual void lsp_soon(bool on) = 0;
+    virtual bool lsp_soon_due() = 0;
+
+    // A rename's edits as a results tab; the docked Outline handed the
+    // symbols it asked for; the Inspector's answer; a peek of a place (and
+    // a definition asked for one: asked, and taken).
+    virtual void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) = 0;
+    virtual void right_outline_take(std::vector<LspSymbol> symbols, bool server) = 0;
+    virtual void lab_inspected() = 0;
+    virtual void peek_show(LspLocation loc) = 0;
+    virtual void peek_wait() = 0;
+    virtual bool peek_taken() = 0;
+
+    // The file's language's formatter program (format.programs): waited
+    // for, or off the main thread; a format of the changed lines only
+    // (asked: set, and taken), and a save being made of one formatted
+    // already; the front file's indentation (a level's columns, spaces).
+    virtual bool format_with_program() = 0;
+    virtual bool format_soon(bool then_save, bool changed_only) = 0;
+    virtual bool format_only_changed(Doc& d, const std::string& formatted) = 0;
+    virtual void format_changed_set(bool on) = 0;
+    virtual bool format_changed_take() = 0;
+    virtual bool format_saving() = 0;
+    virtual std::pair<u32, bool> format_indent() = 0;
+
+    // One's snippets for a language as completions; tree-sitter's
+    // captures of a snippet of code; a C or C++ file's compile command
+    // looked for; Python bindings' definitions (a server's, if it found
+    // one).
+    virtual void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) = 0;
+    virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
+    virtual void cdb_check(const std::string& path) = 0;
+    virtual bool bindings_definition(const LspLocation* server) = 0;
+
+    // The plugins' completion and hover sources: whether any; asked; their
+    // blit.lsp.request answers.
+    virtual bool script_sources(bool hover) = 0;
+    virtual void script_complete_ask(u64 anchor) = 0;
+    virtual void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) = 0;
+    virtual void script_lsp_answers() = 0;
+
+    // The servers' window; a number's bases; a word's spelling fixed; clangd's
+    // server arguments.
+    virtual void servers_show() = 0;
+    virtual std::vector<std::string> number_hover(u64 off) = 0;
+    virtual bool spelling_fix() = 0;
+    virtual void clangd_overrides(LspServer* s) = 0;
+
+    // The language servers' popups shut (LspFeature::kPop*), whether a
+    // completion list is open, a key and text typed there told to them.
+    virtual void lsp_pop(u32 which) = 0;
+    virtual bool lsp_completing() = 0;
+    virtual void lsp_after_key(u32 key) = 0;
+    virtual void lsp_typed(const std::string& typed) = 0;
+};
+
+}  // namespace blit

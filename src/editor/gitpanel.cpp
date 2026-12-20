@@ -133,30 +133,6 @@ std::vector<std::string> diff_args(const std::string& rel, bool staged) {
 }
 
 
-// What points at a commit, from git's decoration ("HEAD -> main,
-// origin/main, origin/HEAD, tag: v1"): the branch checked out, others, the
-// server's (its HEAD left out) and tags.
-struct GitRef {
-    std::string name;
-    bool head = false, remote = false, tag = false;
-};
-std::vector<GitRef> refs_of(std::string_view s) {
-    std::vector<GitRef> out;
-    while (!s.empty()) {
-        const size_t comma = s.find(", ");
-        std::string_view r = s.substr(0, comma);
-        s = comma == std::string_view::npos ? std::string_view{} : s.substr(comma + 2);
-        GitRef ref;
-        if (r.starts_with("HEAD -> ")) r.remove_prefix(8), ref.head = true;
-        else if (r.starts_with("tag: ")) r.remove_prefix(5), ref.tag = true;
-        else if (r.ends_with("/HEAD")) continue;
-        else ref.remote = r.find('/') != std::string_view::npos && r != "HEAD";  // (a branch may have a / in its name: then it shows as the server's, quietly)
-        ref.name = r;
-        out.push_back(std::move(ref));
-    }
-    return out;
-}
-
 
 // A character as UTF-8 (the graph's are all below U+10000).
 std::string utf8_of(char32_t c) {

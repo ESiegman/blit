@@ -35,10 +35,10 @@ std::string mca_find() {
 }  // namespace
 
 void McaFeature::analyze() {
-    Doc* d = core_.front_doc();
-    Doc* tab = core_.asm_tab_of(d);
+    Doc* d = docs_.front_doc();
+    Doc* tab = perf_.asm_tab_of(d);
     if (!tab || !tab->asmv || tab->asmv->kind != AsmKind::kAssembly || tab->asmv->gpu || !tab->asmv->program.empty())
-        return core_.notify("No assembly beside this file: Show the assembly beside the file first (llvm-mca models a CPU's, not a GPU's)", 1);
+        return status_.notify("No assembly beside this file: Show the assembly beside the file first (llvm-mca models a CPU's, not a GPU's)", 1);
     const AsmTab& t = *tab->asmv;
     const Editor& ed = d->ed;
     u64 lo = ed.buf.line_of(ed.cursor()), hi = lo;
@@ -72,37 +72,37 @@ void McaFeature::analyze() {
         what = lo == hi ? "line " + std::to_string(lo + 1) : "lines " + std::to_string(lo + 1) + "\xE2\x80\x93" + std::to_string(hi + 1);
     }
     const std::string input = mca_input(lines);
-    if (input.empty()) return core_.notify("No instructions there: choose lines of the assembly (or of the file) that have some", 1);
+    if (input.empty()) return status_.notify("No instructions there: choose lines of the assembly (or of the file) that have some", 1);
     std::string why;
     std::vector<std::string> flags = mca_flags(t.argv, &why);
-    if (!why.empty()) return core_.notify(why, 1);
+    if (!why.empty()) return status_.notify(why, 1);
     const std::string mca = mca_find();
-    if (mca.empty()) return core_.notify(not_installed("llvm-mca", "") + " (LLVM's: on the PATH, Homebrew's llvm, or ROCm's)", 1);
+    if (mca.empty()) return status_.notify(not_installed("llvm-mca", "") + " (LLVM's: on the PATH, Homebrew's llvm, or ROCm's)", 1);
     std::string host, there;
     if (split_remote(t.path, &host, &there) && std::ranges::find(flags, std::string("-mcpu=native")) != flags.end())
         std::erase(flags, std::string("-mcpu=native"));  // (another machine's file: this machine's CPU is not its; llvm-mca's generic model)
     const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
     const std::string in = cache_dir() + "/mca/input.s";
     std::string werr0;
-    if (!fs_mkdirs(parent_of(in), &werr0) || !fs_write(in, input, &werr0)) return core_.notify("Cannot write llvm-mca's input: " + werr0, 1);
+    if (!fs_mkdirs(parent_of(in), &werr0) || !fs_write(in, input, &werr0)) return status_.notify("Cannot write llvm-mca's input: " + werr0, 1);
     std::vector<std::string> argv = {mca};
     for (std::string& f : flags) argv.push_back(std::move(f));
     for (const char* f : {"-iterations=100", "-bottleneck-analysis", "-timeline", "-timeline-max-iterations=3"}) argv.emplace_back(f);
     argv.push_back(in);
     std::string shown;
     for (size_t i = 1; i + 1 < argv.size(); ++i) shown += " " + argv[i];
-    core_.notify("llvm-mca on " + file + "'s " + what + "\xE2\x80\xA6");
-    core_.host_run("", std::move(argv), parent_of(in), [this, file, what, shown, input](int code, const std::string& out, const std::string& err) {
-        if (code != 0 || out.empty()) return core_.notify("llvm-mca: " + (err.empty() ? std::string("it failed") : err.substr(0, err.find('\n'))), 1);
+    status_.notify("llvm-mca on " + file + "'s " + what + "\xE2\x80\xA6");
+    tasks_.host_run("", std::move(argv), parent_of(in), [this, file, what, shown, input](int code, const std::string& out, const std::string& err) {
+        if (code != 0 || out.empty()) return status_.notify("llvm-mca: " + (err.empty() ? std::string("it failed") : err.substr(0, err.find('\n'))), 1);
         McaSummary s;
         mca_summary(out, &s);
         const std::string head = "llvm-mca" + shown + "\n" + file + ", " + what + ":\n\n" + input + "\n";
         const std::string path = cache_dir() + "/mca/" + file + " throughput.txt";
         std::string werr;
-        if (!fs_write(path, head + out + (err.empty() ? "" : "\n" + err), &werr)) return core_.notify("Cannot write the report: " + werr, 1);
-        core_.open_file(path.c_str());
+        if (!fs_write(path, head + out + (err.empty() ? "" : "\n" + err), &werr)) return status_.notify("Cannot write the report: " + werr, 1);
+        docs_.open_file(path.c_str());
         said_ = mca_line(s);
-        core_.notify(file + ", " + what + ": " + said_);
+        status_.notify(file + ", " + what + ": " + said_);
     });
 }
 

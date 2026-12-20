@@ -15,7 +15,6 @@
 #include <set>
 
 #include "apparch.hpp"
-#include "apphdl.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "remote.hpp"
@@ -83,10 +82,10 @@ std::string line_link(const std::string& root, const std::string& rel, u32 line)
 // The project's history: once, and again after git's state changed (at most a minute apart).
 void ArchFeature::history(std::function<void()> then) {
     ArchUi& u = ui();
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return;
     const i64 now = arch_now();
-    const bool fresh = u.root == *root && (u.read_gen == core_.git_gen() || now - u.read_at < 60);
+    const bool fresh = u.root == *root && (u.read_gen == repo_.git_gen() || now - u.read_at < 60);
     if (fresh && !u.reading) {
         if (then) then();
         return;
@@ -95,8 +94,8 @@ void ArchFeature::history(std::function<void()> then) {
     if (u.reading) return;
     u.reading = true;
     const std::string r = *root;
-    const u64 gen = core_.git_gen();
-    core_.job([this, r, gen](std::stop_token) -> std::function<void()> {
+    const u64 gen = repo_.git_gen();
+    tasks_.job([this, r, gen](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H -n 3000", &out, 30'000);
         auto commits = std::make_shared<std::vector<std::vector<std::string>>>(ok ? arch_commits(out) : std::vector<std::vector<std::string>>{});
@@ -107,7 +106,7 @@ void ArchFeature::history(std::function<void()> then) {
             a.commits = std::move(*commits);
             a.notes.clear();
             ++gen_;
-            core_.redraw();
+            status_.redraw();
             std::vector<std::function<void()>> after;
             after.swap(a.after);
             for (auto& f : after) f();
@@ -116,11 +115,11 @@ void ArchFeature::history(std::function<void()> then) {
 }
 
 std::string ArchFeature::note(const std::string& path) {
-    if (!core_.config().git || path.empty() || is_remote(path)) return {};
-    const std::string* root = core_.open_folder();
+    if (!workspace_.config().git || path.empty() || is_remote(path)) return {};
+    const std::string* root = workspace_.open_folder();
     if (!root || !path.starts_with(*root + "/")) return {};
     ArchUi& u = ui();
-    if (u.root != *root || (u.read_gen != core_.git_gen() && arch_now() - u.read_at >= 60)) history(nullptr);
+    if (u.root != *root || (u.read_gen != repo_.git_gen() && arch_now() - u.read_at >= 60)) history(nullptr);
     if (u.root != *root) return {};
     const std::string rel = path.substr(root->size() + 1);
     if (const auto it = u.notes.find(rel); it != u.notes.end()) return it->second;
@@ -134,24 +133,24 @@ std::string ArchFeature::note(const std::string& path) {
 
 // Writes a report and shows it in the preview.
 void ArchFeature::report(const std::string& name, const std::string& text) {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root) return;
     const std::string dir = project_state(*root, "arch");
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
     const std::string path = dir + "/" + name + ".md";
-    if (!fs_write(path, text, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-    if (!core_.open_report(path, nullptr)) return;
+    if (!fs_write(path, text, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+    if (!panels_.open_report(path, nullptr)) return;
 }
 
 void ArchFeature::coupling_show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Change coupling: a project folder on this machine, in git", 1);
-    core_.notify("Reading the history\xE2\x80\xA6");
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Change coupling: a project folder on this machine, in git", 1);
+    status_.notify("Reading the history\xE2\x80\xA6");
     history([this] {
         ArchUi& u = ui();
         const std::string top = u.root;
-        if (u.commits.empty()) return core_.notify("No history: not a git repository, or no commits", 1);
+        if (u.commits.empty()) return status_.notify("No history: not a git repository, or no commits", 1);
         const std::vector<ArchPair> pairs = arch_pairs(u.commits);
         const std::vector<ArchFile> files = arch_files(top);
         std::set<std::pair<std::string, std::string>> linked;
@@ -177,16 +176,16 @@ void ArchFeature::coupling_show() {
         md += "\n## With a link\n\n";
         md += ns ? head + seen : std::string("None.\n");
         report("coupling", md);
-        core_.notify(std::to_string(nh) + (nh == 1 ? " pair changes" : " pairs change") + " together with no link between them");
+        status_.notify(std::to_string(nh) + (nh == 1 ? " pair changes" : " pairs change") + " together with no link between them");
     });
 }
 
 void ArchFeature::dsm_show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("The dependency matrix: a project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("The dependency matrix: a project folder on this machine", 1);
     const std::vector<ArchFile> files = arch_files(*root);
     const std::vector<ArchDep> deps = arch_deps(files);
-    if (deps.empty()) return core_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1);
+    if (deps.empty()) return status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1);
     // (a level deeper while the top has fewer than three folders)
     int depth = 1;
     for (; depth < 4; ++depth) {
@@ -221,8 +220,8 @@ void ArchFeature::dsm_show() {
 }
 
 void ArchFeature::reflexion_show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Checking the architecture: a project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Checking the architecture: a project folder on this machine", 1);
     std::string sketch_path, text;
     for (const char* c : {"docs/architecture.md", "docs/ARCHITECTURE.md", "ARCHITECTURE.md", "architecture.md", ".blit/architecture.md"})
         if (fs_read(*root + "/" + c, &text)) {
@@ -246,13 +245,13 @@ void ArchFeature::reflexion_show() {
         md += "```\n\nWhich files are in which part (the first glob that matches wins):\n\n```map\n" + map + "```\n";
         std::string err;
         sketch_path = *root + "/docs/architecture.md";
-        if (!fs_mkdirs(*root + "/docs", &err) || !fs_write(sketch_path, md, &err)) return core_.notify("Could not write " + sketch_path + ": " + err, 1);
-        core_.open_file(sketch_path.c_str());
-        return core_.notify("Draw the arrows allowed between the parts in docs/architecture.md (one written to start from), then check again");
+        if (!fs_mkdirs(*root + "/docs", &err) || !fs_write(sketch_path, md, &err)) return status_.notify("Could not write " + sketch_path + ": " + err, 1);
+        docs_.open_file(sketch_path.c_str());
+        return status_.notify("Draw the arrows allowed between the parts in docs/architecture.md (one written to start from), then check again");
     }
     ArchSketch s;
     std::string why;
-    if (!arch_sketch(text, &s, &why)) return core_.notify(leaf_of(sketch_path) + ": " + why, 1);
+    if (!arch_sketch(text, &s, &why)) return status_.notify(leaf_of(sketch_path) + ": " + why, 1);
     const std::vector<ArchFile> files = arch_files(*root);
     const ArchReflexion r = arch_reflexion(s, arch_deps(files));
     ArchUi& u = ui();
@@ -288,16 +287,16 @@ void ArchFeature::reflexion_show() {
         md += "## In no part\n\nNo glob of the map matches these:\n\n";
         for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + md_escape(r.unmapped[k]) + "\n";
     }
-    if (!u.arch_problems) u.arch_problems = core_.new_id();
-    core_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
+    if (!u.arch_problems) u.arch_problems = layout_.new_id();
+    build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
     report("architecture", md);
-    core_.notify(r.divergent.empty() ? "The code keeps to the architecture's sketch" : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between parts is" : " dependencies between parts are") + " not in the sketch");
+    status_.notify(r.divergent.empty() ? "The code keeps to the architecture's sketch" : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between parts is" : " dependencies between parts are") + " not in the sketch");
 }
 
 void ArchFeature::link(const std::string& link) {
-    if (link.starts_with("blit-arch:block:")) return core_.hdl_blocks_show(link.substr(16));  // (a block diagram's box: a level down)
+    if (link.starts_with("blit-arch:block:")) return hdl_tools_.hdl_blocks_show(link.substr(16));  // (a block diagram's box: a level down)
     ArchUi& u = ui();
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root) return;
     std::vector<ArchDep> ds;
     std::string title;
@@ -310,7 +309,7 @@ void ArchFeature::link(const std::string& link) {
         if (it != u.edges.end()) ds = it->second;
         title = "Not in the sketch: " + link.substr(15);
     }
-    if (ds.empty()) return core_.notify("Nothing behind it now: show the report again", 1);
+    if (ds.empty()) return status_.notify("Nothing behind it now: show the report again", 1);
     std::vector<ResultHit> hits;
     for (const ArchDep& d : ds) {
         ResultHit h;
@@ -319,15 +318,15 @@ void ArchFeature::link(const std::string& link) {
         h.label = "on " + d.to;
         hits.push_back(std::move(h));
     }
-    core_.results_show(title, std::move(hits));
+    views_.results_show(title, std::move(hits));
 }
 
 void ArchFeature::hotspots_show() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("The hotspot map: a project folder on this machine, in git", 1);
-    core_.notify("Reading the history\xE2\x80\xA6");
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("The hotspot map: a project folder on this machine, in git", 1);
+    status_.notify("Reading the history\xE2\x80\xA6");
     const std::string r = *root;
-    core_.job([this, r](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, r](std::stop_token) -> std::function<void()> {
         std::string out;
         fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H --since=12.months", &out, 30'000);
         auto churn = std::make_shared<std::map<std::string, u32>>(arch_churn(arch_commits(out, 200)));
@@ -337,8 +336,8 @@ void ArchFeature::hotspots_show() {
 }
 
 void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchFile>& files, const std::map<std::string, u32>& churn) {
-    core_.unnotify("Reading the history\xE2\x80\xA6");
-    if (files.empty()) return core_.notify("No source files in the project", 1);
+    status_.unnotify("Reading the history\xE2\x80\xA6");
+    if (files.empty()) return status_.notify("No source files in the project", 1);
     // The tree: folders, then files, by lines; each file's commits.
     auto tree = std::make_shared<SizeTree>();
     tree->nodes.push_back({});
@@ -394,18 +393,18 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
     report("hotspots", md);
     // The map: a picture tab after the report, painted on a worker.
     ArchUi& u = ui();
-    if (!u.pic_doc || !core_.tab_open(u.pic_doc)) {
-        core_.new_doc_behind([&](Doc& p) {
+    if (!u.pic_doc || !panels_.tab_open(u.pic_doc)) {
+        panels_.new_doc_behind([&](Doc& p) {
             p.title = "Hotspot map";
             p.read_only = true;
             u.pic_doc = p.id;
             u.picture = "hotspots:" + std::to_string(p.id) + ":0";
             static const u8 kClear[4] = {0, 0, 0, 0};
-            core_.picture_made(u.picture, kClear, 1, 1);
-            p.image = core_.picture_view(u.picture);
+            panels_.picture_made(u.picture, kClear, 1, 1);
+            p.image = panels_.picture_view(u.picture);
         });
     }
-    const TabLooks lk = core_.tab_looks();
+    const TabLooks lk = panels_.tab_looks();
     DiagramPalette pal;
     md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
@@ -416,7 +415,7 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
     const std::vector<FontFile> fallbacks = font_fallbacks();
     const u64 pic = u.pic_doc, gen = ++u.gen;
     const std::string title = leaf_of(root);
-    core_.job([this, tree, heat, most, pal, font_path, font_index, size, density, fallbacks, pic, gen, title](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, tree, heat, most, pal, font_path, font_index, size, density, fallbacks, pic, gen, title](std::stop_token) -> std::function<void()> {
         DiagramFont font;
         font.open(font_path, font_index, fallbacks);
         const float W = 960, H = 600, top = size * 2.2f;
@@ -454,12 +453,12 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
         }
         return [this, px, w, h, pic, gen] {
             ArchUi& a = ui();
-            Doc* d = core_.find_doc(pic);
+            Doc* d = docs_.find_doc(pic);
             if (!d || gen != a.gen) return;
             a.picture = "hotspots:" + std::to_string(pic) + ":" + std::to_string(gen) + "/" + d->title;
-            core_.picture_made(a.picture, px->data(), w, h, true);
+            panels_.picture_made(a.picture, px->data(), w, h, true);
             if (d->image) ImageTabs::repoint(*d->image, a.picture);
-            core_.redraw();
+            status_.redraw();
         };
     });
 }
@@ -467,8 +466,8 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
 // ---------------------------------------------------------------- docs that stay true
 
 void ArchFeature::docs_check() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Checking the docs: a project folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Checking the docs: a project folder on this machine", 1);
     const std::vector<ArchFile> files = arch_files(*root);
     std::set<std::string> known = arch_words(files);
     // (every file's name, anywhere in the project: a bare name in a doc is enough)
@@ -499,10 +498,10 @@ void ArchFeature::docs_check() {
         }
     }
     ArchUi& u = ui();
-    if (!u.doc_problems) u.doc_problems = core_.new_id();
+    if (!u.doc_problems) u.doc_problems = layout_.new_id();
     const size_t n = problems.size();
-    core_.build_crashes(u.doc_problems, "Docs", std::move(problems));
-    core_.notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
+    build_.build_crashes(u.doc_problems, "Docs", std::move(problems));
+    status_.notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
              : "Every code reference in the project's " + std::to_string(mds.size()) + " Markdown files resolves");
 }
 
@@ -539,30 +538,30 @@ std::map<int, std::string> adr_files(const std::string& root) {
 }  // namespace
 
 void ArchFeature::adr_go() {
-    const std::string* root = core_.open_folder();
-    if (!root || !core_.front_doc()) return core_.notify("No project folder", 1);
-    Editor& ed = core_.front_doc()->ed;
+    const std::string* root = workspace_.open_folder();
+    if (!root || !docs_.front_doc()) return status_.notify("No project folder", 1);
+    Editor& ed = docs_.front_doc()->ed;
     const u64 line = ed.buf.line_of(ed.cursor());
     const u64 start = ed.buf.line_start(line);
     const u64 end = line + 1 < ed.buf.line_count() ? ed.buf.line_start(line + 1) : ed.buf.size();
     const std::string text = ed.buf.text(start, end - start);
     int n = adr_at(text, ed.cursor() - start);
     if (n < 0) n = adr_at(text, std::string_view::npos);
-    if (n < 0) return core_.notify("No decision named here (ADR-7)", 1);
+    if (n < 0) return status_.notify("No decision named here (ADR-7)", 1);
     const std::map<int, std::string> adrs = adr_files(*root);
     const auto it = adrs.find(n);
-    if (it == adrs.end()) return core_.notify("No ADR-" + std::to_string(n) + " in docs/adr", 1);
-    core_.open_file(it->second.c_str());
+    if (it == adrs.end()) return status_.notify("No ADR-" + std::to_string(n) + " in docs/adr", 1);
+    docs_.open_file(it->second.c_str());
 }
 
 void ArchFeature::adr_cited() {
-    const std::string* root = core_.open_folder();
-    if (!root || !core_.front_doc() || core_.front_doc()->ed.path.empty()) return core_.notify("A decision record (docs/adr/0007-….md) in front", 1);
-    const std::string path = full_path(core_.front_doc()->ed.path);
+    const std::string* root = workspace_.open_folder();
+    if (!root || !docs_.front_doc() || docs_.front_doc()->ed.path.empty()) return status_.notify("A decision record (docs/adr/0007-….md) in front", 1);
+    const std::string path = full_path(docs_.front_doc()->ed.path);
     int n = -1;
     for (const auto& [k, p] : adr_files(*root))
         if (p == path) n = k;
-    if (n < 0) return core_.notify("Not one of the project's decision records (docs/adr)", 1);
+    if (n < 0) return status_.notify("Not one of the project's decision records (docs/adr)", 1);
     std::vector<ResultHit> hits;
     for (const ArchFile& f : arch_files(*root)) {
         u32 line = 0;
@@ -579,8 +578,8 @@ void ArchFeature::adr_cited() {
             at = e + 1;
         }
     }
-    if (hits.empty()) return core_.notify("No code cites ADR-" + std::to_string(n));
-    core_.results_show("The code that cites ADR-" + std::to_string(n), std::move(hits));
+    if (hits.empty()) return status_.notify("No code cites ADR-" + std::to_string(n));
+    views_.results_show("The code that cites ADR-" + std::to_string(n), std::move(hits));
 }
 
 }  // namespace blit

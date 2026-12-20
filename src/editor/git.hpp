@@ -456,4 +456,28 @@ private:
     std::shared_ptr<Worker> w_;
 };
 
+// One entry of the reflog: the commit HEAD was at, and what moved it there
+// ("commit: Fix the parser", "rebase (finish): returning to refs/heads/main",
+// "checkout: moving from main to side").
+struct GitReflog {
+    std::string full, hash, when, what;
+};
+
+// `git reflog --format=%H%x1f%h%x1f%gd%x1f%gs` (%gd with --date=relative: "HEAD@{3 minutes ago}").
+std::vector<GitReflog> parse_reflog(std::string_view text);
+
+// Commits as `git log --format=%h %s` lists them, a few by name and the
+// rest counted ("abc1234 Fix it, def5678 Start and 3 more").
+std::string some_commits(std::string_view text, size_t* count);
+
+// What points at a commit, from git's decoration ("HEAD -> main,
+// origin/main, origin/HEAD, tag: v1"): the branch checked out, others, the
+// server's (its HEAD left out) and tags.
+struct GitRef {
+    std::string name;
+    bool head = false, remote = false, tag = false;
+};
+// The refs a decoration names, in its order.
+std::vector<GitRef> refs_of(std::string_view s);
+
 }  // namespace blit

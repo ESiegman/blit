@@ -37,11 +37,11 @@ bool heap_own(std::string_view f) {
 }  // namespace
 
 void FwImageFeature::heap_trace_show() {
-    if (!core_.front_doc()) return;
-    const Buffer& b = core_.front_doc()->ed.buf;
+    if (!docs_.front_doc()) return;
+    const Buffer& b = docs_.front_doc()->ed.buf;
     const HeapTrace t = heap_trace_read(b.text(0, b.size()));
     if (!t.found)
-        return core_.notify("No heap trace in this tab: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
+        return status_.notify("No heap trace in this tab: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
                       "serial monitor",
                       1);
     std::string why;
@@ -100,10 +100,10 @@ void FwImageFeature::heap_trace_show() {
             md += "- `" + hexs(a) + "` " + (p.words.empty() ? std::string("?") : p.words) + "\n";
         }
     }
-    core_.open_page("Heap trace", md);
+    panels_.open_page("Heap trace", md);
     if (!hits.empty()) {
         const size_t n = hits.size();
-        core_.quickfix("Heap trace: " + std::to_string(n) + (n == 1 ? " call site" : " call sites") + " not freed", std::move(hits));
+        panels_.quickfix("Heap trace: " + std::to_string(n) + (n == 1 ? " call site" : " call sites") + " not freed", std::move(hits));
     }
 }
 

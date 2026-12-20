@@ -13,7 +13,8 @@ namespace blit {
 
 class CaptureFeature {
 public:
-    CaptureFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    CaptureFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     bool busy() const;
     void frame();                        // a capture preset's "Capture a frame"
     void sync();

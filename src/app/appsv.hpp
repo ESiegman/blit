@@ -1,7 +1,7 @@
 #pragma once
-// "Choose the simulation configuration…", "Edit the simulation
-// configurations" and "Run the simulation…" (appsv.cpp): a feature of its
-// own, through AppCore.
+// "Choose the simulation configuration…", "Edit the simulation configurations"
+// and "Run the simulation…" (appsv.cpp): a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <map>
@@ -10,7 +10,17 @@
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "docsaccess.hpp"
+#include "hdlaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -19,7 +29,10 @@ struct FrameDesc;
 
 class SvFeature {
 public:
-    explicit SvFeature(AppCore& core) : core_(core) {}
+    SvFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LspAccess& code,
+              ScriptAccess& scripts, DocsAccess& pages, TermAccess& terms, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), code_(code), scripts_(scripts),
+          pages_(pages), terms_(terms), views_(views) {}
     std::shared_ptr<const struct FileList> project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
     void config_pick();
     void config_edit();
@@ -79,7 +92,17 @@ private:
     void tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
     void fill(Doc& d, struct SvOut& o, i64 line = -1);
     Doc* show_tab(const std::string& title, u8 kind);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    HdlAccess& hdl_tools_;
+    LspAccess& code_;
+    ScriptAccess& scripts_;
+    DocsAccess& pages_;
+    TermAccess& terms_;
+    ViewAccess& views_;
     std::shared_ptr<SvUi> svui_;
     std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place
 };

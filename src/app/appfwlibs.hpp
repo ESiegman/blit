@@ -11,7 +11,8 @@ namespace blit {
 
 class FwLibsFeature {
 public:
-    FwLibsFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    FwLibsFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     bool system_task(BuildTask* build, BuildTask* compile_db);
     void add(const std::string& query = {});
 

@@ -11,7 +11,8 @@ namespace blit {
 
 class GhActionsFeature {
 public:
-    GhActionsFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace) {}
+    GhActionsFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace) {}
     void check();    // actionlint
     void run_job();  // a workflow's job run here by act
 

@@ -10,7 +10,8 @@ namespace blit {
 
 class ArrayCmpFeature {
 public:
-    ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
+    ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
     void compare_ask();
 
 private:

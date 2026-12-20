@@ -1,12 +1,12 @@
 #pragma once
 // Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the
 // connections, remotefiles.hpp the threads that read, write and list files
-// there): their files in tabs, read and saved on threads, closing and
-// quitting waiting for saves; the connections followed, ssh's questions in
-// the box (answered from the keychain), the log, the agent stopped; each
-// machine's colour; the room left on a disk; Slurm's interactive
-// allocation; copies, uploads and downloads: a feature of its own, through
-// AppCore.
+// there): their files in tabs, read and saved on threads, closing and quitting
+// waiting for saves; the connections followed, ssh's questions in the box
+// (answered from the keychain), the log, the agent stopped; each machine's
+// colour; the room left on a disk; Slurm's interactive allocation; copies,
+// uploads and downloads: a feature of its own, through the parts of AppCore it
+// takes.
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -15,8 +15,24 @@
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "frameaccess.hpp"
+#include "gitaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "notebookaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
 #include "remotefiles.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -24,7 +40,11 @@ struct RemoteEntry;
 
 class RemoteFeature {
 public:
-    explicit RemoteFeature(AppCore& core) : core_(core) {}
+    RemoteFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
+                  BoardAccess& board, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks, TermAccess& terms, FrameAccess& frame,
+                  LayoutAccess& layout, InputAccess& input, SessionAccess& session, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), board_(board), code_(code),
+          python_(python), notebooks_(notebooks), terms_(terms), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) {}
     void start();
     void gone();  // (the files' threads and the connections let go: as blit goes, before the documents)
     void sync();  // (Wake::kRemote)
@@ -95,7 +115,23 @@ private:
     void saved();
     void hold_box(u8 what, u64 doc);
     void copy_sync();
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    GitAccess& repo_;
+    BoardAccess& board_;
+    LspAccess& code_;
+    PythonAccess& python_;
+    NotebookAccess& notebooks_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
+    ViewAccess& views_;
     std::shared_ptr<Ui> remote_;
     std::set<std::string> asks_kept_;
     bool asks_kept_read_ = false;

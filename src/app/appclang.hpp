@@ -2,13 +2,21 @@
 // C and C++ with the file's own compile command (appclang.cpp): compile
 // this file, a header's context, define sets, the includes' tree and who
 // includes a header, a macro expanded, a struct's layout, the compiler's
-// fixes: a feature of its own, through AppCore.
+// fixes: a feature of its own, through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "frameaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -17,7 +25,10 @@ struct RecordLayout;
 
 class ClangFeature {
 public:
-    explicit ClangFeature(AppCore& core) : core_(core) {}
+    ClangFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, LspAccess& code,
+                 FrameAccess& frame, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), code_(code), frame_(frame),
+          views_(views) {}
     // A file's own compile command (a header's: its context's).
     struct CppCommand {
         std::vector<std::string> words;
@@ -49,7 +60,15 @@ private:
     std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
     void include_index_then(std::function<void()> then);
     void header_context_tell(const std::string& header);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    LspAccess& code_;
+    FrameAccess& frame_;
+    ViewAccess& views_;
     std::shared_ptr<ClangUi> clang_;
 };
 

@@ -1,8 +1,8 @@
 #pragma once
-// Two files compared byte by byte (or as notebooks, PDFs, lines) in a
-// tab of their own (apphexdiff.cpp): "Compare the bytes with another
-// file…", blit --diff, a binary file's diff in the Git tab: a feature of
-// its own, through AppCore.
+// Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of
+// their own (apphexdiff.cpp): "Compare the bytes with another file…", blit
+// --diff, a binary file's diff in the Git tab: a feature of its own, through
+// the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <map>
@@ -10,7 +10,11 @@
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "gitaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
 
 namespace blit {
 
@@ -22,7 +26,8 @@ struct HexSide {
 
 class HexDiffFeature {
 public:
-    explicit HexDiffFeature(AppCore& core) : core_(core) {}
+    HexDiffFeature(BufferAccess& docs, PanelHost& panels, Status& status, GitAccess& repo, LayoutAccess& layout)
+        : docs_(docs), panels_(panels), status_(status), repo_(repo), layout_(layout) {}
     void pick(bool bytes);
     u64 files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
     Doc& tab_for(const std::string& title);  // (the one open of that title, made again)
@@ -40,7 +45,11 @@ public:
 
 private:
     struct HexUi;
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    GitAccess& repo_;
+    LayoutAccess& layout_;
     std::shared_ptr<HexUi> hex_ui_;
     struct Wait {
         HexSide a, b;

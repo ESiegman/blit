@@ -1,0 +1,111 @@
+#pragma once
+// What a debugger says, read (debugger.cpp asks and shows it): why an
+// expression could not be evaluated, a value in hex or binary, an address,
+// a C++ name as shown, gdb's and lldb's signals and threads tables, a
+// breakpoint's condition that failed, a board's gdb server's last error,
+// and DAP's completions and disassembly answers.
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+#include "json.hpp"
+
+namespace blit {
+
+// A value read whole (Debugger::debug_value_tree): its name, type, value
+// and members, each in turn (a pointer's target a member of it, or
+// left closed: `points` says which).
+struct DebugValue {
+    std::string name, type, value;
+    u64 addr = 0, points = 0;  // where it is (if the debugger says), and a pointer's value
+    bool pointer = false, cut = false;  // cut: it has more than was read
+    std::vector<std::shared_ptr<DebugValue>> kids;
+};
+
+// An instruction of the disassembly's, as the debugger gave it (the file
+// and line gdb gives only where they change, filled in).
+struct DisasmIns {
+    u64 addr = 0;
+    std::string symbol, path, text;
+    i64 line = -1;
+};
+
+// A signal, as the debugger handles it (the signals tab).
+struct DebugSignal {
+    std::string name, what;
+    bool stop = false, print = false, pass = false;
+};
+
+// What a board's gdb server said last as an error, among what it and gdb
+// wrote as errors (OpenOCD's "Error: ..." lines, probe-rs's), as more of
+// why an attach failed: " (WORDS)", or "" when it said none.
+std::string server_said(std::string_view errors);
+
+// A C++ name as shown (its own kept for the debugger): libc++'s and
+// libstdc++'s inline namespaces, ABI tags and default allocators left out,
+// "std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"
+// as "std::vector<geo::Point>::operator[]".
+std::string display_name(std::string_view name);
+
+// Why an expression could not be evaluated, in a line: a debugger's
+// "error:" line, without where in the expression it was ("<user
+// expression 1>:1:1: use of undeclared identifier 'x'" is the last part).
+std::string why_not(std::string_view m);
+
+// An address as the debugger writes it ("0x1000004FC") or a number: 0 where it is neither.
+u64 address_of(std::string_view s);
+
+// A value as the Variables and Watch rows show it (X): an integer's (in
+// decimal, or in hex as gdb writes a pointer) in hex (1) or binary (2),
+// what follows it kept ("65 'A'" is "0x41 'A'"); a negative one as its
+// two's complement in 32 bits where it fits there, else 64. Anything else
+// (a float, a name, a struct) as it is.
+std::string value_in(const std::string& v, u8 fmt);
+
+// A pointer's value as the debuggers write it: "0x00005555...",
+// "(Item *) 0x5555...", "0x5555... \"text\"" (a char *); 0 where the value is
+// no pointer (a number, a struct's "{...}") or is NULL.
+u64 pointer_value(std::string_view v);
+
+// What gdb says as it puts a breakpoint somewhere ("Breakpoint 2 at
+// 0x5555...: file count.c, line 7.", "Breakpoint 1 (-source ...) pending.").
+bool gdb_breakpoint_said(std::string_view s);
+
+// The signals table as the debugger says it: gdb's `info signals` ("SIGHUP
+// Yes Yes Yes Hangup": stop, print, pass, what it is), lldb's `process
+// handle` ("SIGHUP true true true": pass, stop, notify).
+std::vector<DebugSignal> read_signals(std::string_view text, bool gdb);
+
+// A breakpoint's condition the debugger could not evaluate, as it says so
+// (it stops there all the same, as at a plain breakpoint): lldb's "Stopped
+// due to an error evaluating condition of breakpoint 1.1: \"cond\"" and its
+// "error: <user expression 0>:1:1: why" after; gdb's "Error in testing
+// condition for breakpoint 1:" (older: "Error in testing breakpoint
+// condition 1:") and why on the next line. The condition (where said) and
+// why; false when nothing so was said.
+bool cond_failure(std::string_view text, std::string* cond, std::string* why, i64* id);
+
+// A debugger's command line (a run configuration's debug.adapter) named
+// as the program it starts: "arm-none-eabi-gdb", "codelldb".
+std::string adapter_name(const std::string& line);
+
+// gdb's `info threads`: each thread's number and its system id ("Thread 0x7ffff7d8a740 (LWP 4242)").
+std::map<i64, i64> gdb_thread_ids(std::string_view text);
+
+// A register's value as a debugger writes it: gdb's "1627389958", "-7" (a
+// signed type's), "0x5c <UsageFault_Handler+4>"; lldb's "0x0000005c".
+// False for what is no number ("{...}", "<unavailable>").
+bool register_value(std::string_view s, u64* v);
+
+// What a completions answer makes of what is typed: each completion, the
+// whole of what would be typed with it in. lldb's own commands (with their
+// help, "frame -- Commands for ...") only where a command can be typed.
+std::vector<std::string> completions_of(const std::string& typed, const json::Value& targets, bool commands);
+
+// The debugger's instructions, as kept (each named by the file and line
+// gdb gives only where they change, filled in).
+std::vector<DisasmIns> disasm_read(const json::Value& all);
+}  // namespace blit

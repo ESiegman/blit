@@ -1,0 +1,70 @@
+// What the forges answer, read (forgeread.hpp): gh's pull requests and
+// their line comments, runs, jobs and artefacts, issues; glab's merge
+// requests, pipelines and jobs; a runner's paths, a GitLab project's path
+// and a job's log tidied.
+#include <cstdio>
+#include <string>
+
+#include "forgeread.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+int main() {
+    std::string got;
+    for (const PrInfo& p : pr_list_read(R"([{"number":7,"title":"Fix","author":{"login":"ada"},"headRefName":"fix","baseRefName":"main","isDraft":true,"reviewDecision":"APPROVED"}])"))
+        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.decision + "|";
+    check("pull requests", got, "7 Fix ada fix>main draft APPROVED|");
+    got.clear();
+    for (const PrComment& c :
+         pr_comments_read(R"([{"id":1,"path":"a.c","user":{"login":"bo"},"body":"Why?","line":3,"side":"RIGHT"},{"id":2,"in_reply_to_id":1,"path":"a.c","user":{"login":"ada"},"body":"So.","line":null,"side":"LEFT"}])"))
+        got += std::to_string(c.id) + "<" + std::to_string(c.reply_to) + " " + c.path + ":" + std::to_string(c.line) + " " + c.author + " " + c.body + (c.taken_out ? " out" : "") + "|";
+    check("line comments", got, "1<0 a.c:3 bo Why?|2<1 a.c:0 ada So. out|");
+    check("not JSON", std::to_string(pr_list_read("gh: not found").size()), "0");
+    got.clear();
+    for (const CiRun& r : ci_runs_read(R"([{"databaseId":99,"number":12,"status":"completed","conclusion":"failure","workflowName":"CI","displayTitle":"Fix","headBranch":"main","event":"push","createdAt":"2026-01-02T03:04:05Z"}])"))
+        got += std::to_string(r.id) + " " + r.workflow + " #" + std::to_string(r.number) + " " + r.status + "/" + r.conclusion + " " + r.title + " " + r.branch + " " + r.event + " " + r.created;
+    check("runs", got, "99 CI #12 completed/failure Fix main push 2026-01-02T03:04:05Z");
+    CiRunView v;
+    const bool ok = ci_run_read(R"({"displayTitle":"Fix","status":"completed","conclusion":"success","headBranch":"main","headSha":"abc","event":"push",)"
+                                R"("jobs":[{"databaseId":5,"name":"build","status":"completed","conclusion":"success","steps":[{"name":"Set up","status":"completed","conclusion":"success"}]}]})",
+                                &v);
+    check("a run", std::string(ok ? "" : "no ") + v.title + " " + v.sha + " " + std::to_string(v.jobs.size()) + " " + (v.jobs.empty() ? "" : v.jobs[0].name + " " + std::to_string(v.jobs[0].id) + " " + v.jobs[0].steps.at(0).name),
+          "Fix abc 1 build 5 Set up");
+    check("a run, not JSON", ci_run_read("<html>", &v) ? "yes" : "no", "no");
+    got.clear();
+    for (const CiArtefact& a : ci_artefacts_read(R"({"total_count":1,"artifacts":[{"name":"logs","size_in_bytes":2048,"expired":true}]})"))
+        got += a.name + " " + std::to_string(a.size) + (a.expired ? " expired" : "");
+    check("artefacts", got, "logs 2048 expired");
+    check("a runner's path", ci_path_map("/home/runner/work/blit/blit/src/a.c:3: error", "/me/blit"), "/me/blit/src/a.c:3: error");
+    check("not twice its name", ci_path_map("/home/runner/work/blit/other/a.c", "/me"), "/home/runner/work/blit/other/a.c");
+    got.clear();
+    for (const IssueRow& i : issues_read(R"([{"number":3,"title":"Crash","author":{"login":"bo"},"labels":[{"name":"bug"},{"name":"ui"}],"comments":[{},{}]}])"))
+        got += std::to_string(i.number) + " " + i.title + " " + i.author + " " + i.labels + " " + std::to_string(i.comments);
+    check("issues", got, "3 Crash bo bug, ui 2");
+    got.clear();
+    for (const GitLabMr& m : gitlab_mrs_read(R"([{"iid":4,"title":"Add","author":{"username":"cy"},"source_branch":"add","target_branch":"main","web_url":"https://x/4","work_in_progress":true}])"))
+        got += "!" + std::to_string(m.iid) + " " + m.title + " " + m.author + " " + m.source + ">" + m.target + " " + m.url + (m.draft ? " draft" : "");
+    check("merge requests", got, "!4 Add cy add>main https://x/4 draft");
+    got.clear();
+    for (const GitLabPipelineRow& p : gitlab_pipelines_read(R"([{"id":8,"status":"failed","ref":"main","source":"push","created_at":"2026-01-01T00:00:00Z"}])"))
+        got += std::to_string(p.id) + " " + p.status + " " + p.ref + " " + p.source + " " + p.created;
+    check("pipelines", got, "8 failed main push 2026-01-01T00:00:00Z");
+    std::vector<GitLabJob> jobs;
+    const bool jok = gitlab_jobs_read(R"([{"id":2,"name":"test","stage":"test","status":"failed","duration":12.5,"allow_failure":true},{"id":1,"name":"build","stage":"build","status":"success","duration":null}])", &jobs);
+    got.clear();
+    for (const GitLabJob& j : jobs) got += std::to_string(j.id) + " " + j.name + "/" + j.stage + " " + j.status + " " + std::to_string(static_cast<int>(j.seconds)) + (j.allow_failure ? " may" : "") + "|";
+    check("jobs, oldest first", std::string(jok ? "" : "no ") + got, "1 build/build success 0|2 test/test failed 12 may|");
+    check("a project's path", gitlab_project_path("git@gitlab.com:group/sub/p.git") + " " + gitlab_project_path("https://gitlab.example.org/g/p/"), "group/sub/p g/p");
+    check("a job's log", gitlab_log_tidy("section_start:1700000000:build_script\r\x1b[0K\x1b[32;1m$ make\x1b[0;m\r\nok\n"), "$ make\nok\n");
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("forgeread: all passed\n");
+    return failed ? 1 : 0;
+}

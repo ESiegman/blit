@@ -1,18 +1,26 @@
 #pragma once
 // Modal editing in the window (appvimfeature.cpp): Vim taking up the file in
-// front, keys and typed text on their way to it (with more carets than
-// one), the bottom line, the matches, Visual Block's rectangle, :s's preview
-// and gs's labels lit in the text, the marks kept by file in a project's
-// state, <C-^>, :!CMD, Tab on the command line, the command-line window and
-// the boxes of lines over the text. A feature of its own, through AppCore.
-// (Vim itself, the engine, is App's, lent as AppCore::vim_engine; what it
-// asks for after keys is App's too: appvim.cpp.)
+// front, keys and typed text on their way to it (with more carets than one),
+// the bottom line, the matches, Visual Block's rectangle, :s's preview and
+// gs's labels lit in the text, the marks kept by file in a project's state,
+// <C-^>, :!CMD, Tab on the command line, the command-line window and the boxes
+// of lines over the text. A feature of its own, through the parts of AppCore
+// it takes. (Vim itself, the engine, is App's, lent as
+// InputAccess::vim_engine; what it asks for after keys is App's too:
+// appvim.cpp.)
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 struct SDL_KeyboardEvent;
 
@@ -24,7 +32,8 @@ struct VimRequest;
 
 class VimFeature {
 public:
-    explicit VimFeature(AppCore& core);
+    VimFeature(BufferAccess& docs, Status& status, Workspace& workspace, LspAccess& code, ScriptAccess& scripts, FrameAccess& frame,
+               LayoutAccess& layout, InputAccess& input);
     ~VimFeature();
     VimFeature(const VimFeature&) = delete;
     VimFeature& operator=(const VimFeature&) = delete;
@@ -91,7 +100,14 @@ private:
     struct Ui;
     Vim& vim();
     Doc& front();
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    LspAccess& code_;
+    ScriptAccess& scripts_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::unique_ptr<Ui> ui_;
     u64 doc_ = 0;    // which document that was when Vim last looked
     u64 split_ = 0;  // and in which split (a file two splits show: its selection is drawn in that one)

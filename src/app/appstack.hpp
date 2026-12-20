@@ -18,7 +18,8 @@ class StackGraph;
 
 class StackFeature {
 public:
-    StackFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    StackFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     std::shared_ptr<const StackGraph> graph() const;  // (the stack depths last worked out, if any)
     void show();
     void done();

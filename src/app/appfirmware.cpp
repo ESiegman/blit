@@ -79,12 +79,12 @@ struct FirmwareFeature::FirmwareUi {
 
 BuildTask FirmwareFeature::board(const BuildTask& task) {
     BuildTask c = task;
-    const BuildTask* user = core_.board_config();  // (the Run button's run configuration if it has a board, else the first that has one)
+    const BuildTask* user = build_.board_config();  // (the Run button's run configuration if it has a board, else the first that has one)
     if (!user || !user->config) {
         // (The port chosen for its Monitor, from several: its Flash's too,
         // so that a serial tab on it lets go of it for the flash.)
         if (c.board.port.empty() && c.board.probe.empty() && firmwareui_)
-            if (const auto it = firmwareui_->chosen.find(core_.build_root()); it != firmwareui_->chosen.end()) c.board.port = it->second;
+            if (const auto it = firmwareui_->chosen.find(workspace_.build_root()); it != firmwareui_->chosen.end()) c.board.port = it->second;
         return c;
     }
     Board b = user->board;  // (its word first)
@@ -102,7 +102,7 @@ BuildTask FirmwareFeature::board(const BuildTask& task) {
 
 void FirmwareFeature::monitor(const BuildTask& task) {
     const BuildTask c = board(task);
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
     if (!firmwareui_) firmwareui_ = std::make_shared<FirmwareUi>();
@@ -131,13 +131,13 @@ void FirmwareFeature::monitor(const BuildTask& task) {
         return;
     }
     // (Open already: its tab shown.)
-    for (const auto& [d, s] : core_.serial_tabs())
-        if (s->is(id.serial, id.path, host)) return core_.tab_show_docked(d->id, true);
+    for (const auto& [d, s] : board_.serial_tabs())
+        if (s->is(id.serial, id.path, host)) return terms_.tab_show_docked(d->id, true);
     SerialConfig cfg;
-    cfg.baud = c.board.baud > 0 ? static_cast<u32>(c.board.baud) : core_.config().serial_baud;
+    cfg.baud = c.board.baud > 0 ? static_cast<u32>(c.board.baud) : workspace_.config().serial_baud;
     SerialReturn ret = SerialReturn::kCR;
-    serial_return_parse(core_.config().serial_line_end, &ret);
-    core_.serial_open(id, cfg, ret, &c);  // (its crash dumps decoded with its ELF)
+    serial_return_parse(workspace_.config().serial_line_end, &ret);
+    board_.serial_open(id, cfg, ret, &c);  // (its crash dumps decoded with its ELF)
 }
 
 void FirmwareFeature::sync() {
@@ -150,7 +150,7 @@ void FirmwareFeature::sync() {
     }
     if (!l) return;
     u.busy = false;
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);
     auto open = [this, root, task = l->task](const std::string& port) {
@@ -160,14 +160,14 @@ void FirmwareFeature::sync() {
     };
     if (l->ports.empty()) {
         const std::string family = esp_chip(l->task.board.chip) ? "an ESP32's" : rp_chip(l->task.board.chip) ? "an RP2040's" : std::string();
-        return core_.notify(family.empty() ? l->task.firmware + "'s board has no serial port (a run configuration's board.serial says it)"
+        return status_.notify(family.empty() ? l->task.firmware + "'s board has no serial port (a run configuration's board.serial says it)"
                                      : "No serial port of " + family + " is plugged in to " + machine_name(host),
                       1);
     }
     if (l->ports.size() == 1) return open(l->ports.front().port);
     std::vector<std::string> items;
     for (const ProbeRow& r : l->ports) items.push_back(r.port.substr(r.port.rfind('/') + 1) + "  " + r.name + (r.serial.empty() ? "" : "  " + r.serial));
-    core_.choose("Serial port", std::move(items), [ports = l->ports, open](int i) {
+    status_.choose("Serial port", std::move(items), [ports = l->ports, open](int i) {
         if (i >= 0 && static_cast<size_t>(i) < ports.size()) open(ports[static_cast<size_t>(i)].port);
     });
 }
@@ -181,11 +181,11 @@ void FirmwareFeature::holding(u64 doc) {
 void FirmwareFeature::ended(u64 doc) {
     if (!firmwareui_ || !doc || firmwareui_->holding != doc) return;
     firmwareui_->holding = 0;
-    core_.serial_reclaim();
+    board_.serial_reclaim();
 }
 
 void FirmwareFeature::settle() {
-    if (firmwareui_) core_.settle_until([&] { return !firmwareui_->busy; }, 30'000);
+    if (firmwareui_) tasks_.settle_until([&] { return !firmwareui_->busy; }, 30'000);
 }
 
 bool FirmwareFeature::busy() const { return firmwareui_ && firmwareui_->busy; }

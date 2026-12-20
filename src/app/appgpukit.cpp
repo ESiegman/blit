@@ -139,7 +139,7 @@ std::string arch_list_text(const std::string& archs) {
 
 // The folder blit's GPU choices are kept for: the project's (its environment's).
 std::string AsmFeature::gpu_choice_root() const {
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     return root.empty() ? std::string() : project_env_root(root);
 }
 
@@ -154,7 +154,7 @@ std::string AsmFeature::gpu_project_arch() const {
 // (A shell line on the project's machine, with the project's environment
 // and ROCm's programs found: rocminfo, hipify.)
 std::vector<std::string> AsmFeature::gpu_sh(const std::string& script, std::vector<std::string> args) {
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string exports = root.empty() ? std::string() : project_env_exports(project_env(root, 0).vars);
     std::vector<std::string> argv = {"sh", "-c", exports + script, "sh"};
     for (std::string& a : args) argv.push_back(std::move(a));
@@ -168,23 +168,23 @@ std::vector<std::string> AsmFeature::gpu_sh(const std::string& script, std::vect
 // each with its version; the one chosen pinned for the project.
 void AsmFeature::gpu_rocm_choose() {
     const std::string root = gpu_choice_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    if (root.empty()) return status_.notify("No folder open", 1);
     std::string host, there;
     split_remote(root, &host, &there);
     const char* opt = SDL_getenv("BLIT_ROCM_OPT");  // (the tests' /opt)
-    core_.host_run(host, {"sh", "-c", rocm_installs_script(opt ? opt : "")}, "/", [this, root, host](int, const std::string& out, const std::string&) {
+    tasks_.host_run(host, {"sh", "-c", rocm_installs_script(opt ? opt : "")}, "/", [this, root, host](int, const std::string& out, const std::string&) {
         const std::vector<RocmInstall> list = read_rocm_installs(out);
         const std::string now = cmake_choice(root, "rocm");
-        if (list.empty() && now.empty()) return core_.notify("No ROCm installed on " + machine_name(host) + " (none in /opt/rocm or /opt/rocm-*)", 1);
+        if (list.empty() && now.empty()) return status_.notify("No ROCm installed on " + machine_name(host) + " (none in /opt/rocm or /opt/rocm-*)", 1);
         std::vector<std::string> items = {std::string("None pinned: whatever the PATH and ROCM_PATH find") + (now.empty() ? "  (chosen)" : "")};
         for (const RocmInstall& r : list)
             items.push_back("ROCm " + (r.version.empty() ? std::string("?") : r.version) + "  \xC2\xB7 " + r.path + (!r.real.empty() && r.real != r.path ? " \xE2\x86\x92 " + r.real : std::string()) +
                             (r.path == now ? "  (chosen)" : ""));
-        core_.choose("The project's ROCm", items, [this, root, list](int i) {
+        status_.choose("The project's ROCm", items, [this, root, list](int i) {
             if (i < 0 || static_cast<size_t>(i) > list.size()) return;
             const std::string path = i == 0 ? std::string() : list[static_cast<size_t>(i) - 1].path;
             gpu_choice_set(root, "rocm", path);
-            core_.notify(path.empty() ? std::string("ROCm: none pinned (the PATH's)")
+            status_.notify(path.empty() ? std::string("ROCm: none pinned (the PATH's)")
                                 : "ROCm: " + path + " for the project's builds, runs, debugger and clangd (ROCM_PATH, HIP_PATH, HIPCXX, CMAKE_PREFIX_PATH, PATH)");
         });
     });
@@ -193,8 +193,8 @@ void AsmFeature::gpu_rocm_choose() {
 // A choice kept for the project, and what has it (clangd, its tasks) told.
 void AsmFeature::gpu_choice_set(const std::string& root, const std::string& what, const std::string& value) {
     cmake_choice_set(root, what, value);
-    if (what != "gpus" && core_.config().lsp) core_.restart_servers();  // (clangd's environment and database: read as it starts)
-    core_.redraw();
+    if (what != "gpus" && workspace_.config().lsp) code_.restart_servers();  // (clangd's environment and database: read as it starts)
+    status_.redraw();
 }
 
 // "Choose the GPU architectures to build for…": those of the project
@@ -204,11 +204,11 @@ void AsmFeature::gpu_choice_set(const std::string& root, const std::string& what
 // HIPCC_COMPILE_FLAGS_APPEND and PYTORCH_ROCM_ARCH.
 void AsmFeature::gpu_archs_choose() {
     const std::string root = gpu_choice_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    if (root.empty()) return status_.notify("No folder open", 1);
     std::string host, there;
     split_remote(root, &host, &there);
-    core_.find_wait("Asking rocminfo\xE2\x80\xA6");
-    core_.host_run(host, gpu_sh("rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
+    input_.find_wait("Asking rocminfo\xE2\x80\xA6");
+    tasks_.host_run(host, gpu_sh("rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
         std::vector<std::string> here;
         const size_t split = out.find("--- amdgpu-arch");
         for (const RocmAgent& a : read_rocminfo(std::string_view(out).substr(0, split)))
@@ -232,7 +232,7 @@ void AsmFeature::gpu_archs_choose() {
         }
         for (const GpuArch& a : gpu_archs()) items.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family + "  \xC2\xB7 " + a.products + chosen(a.name)), values.push_back(a.name);
         items.push_back("Several, typed\xE2\x80\xA6"), values.push_back("\x01");
-        core_.choose("Build for", items, [this, root, values, now](int i) {
+        status_.choose("Build for", items, [this, root, values, now](int i) {
             if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
             auto take = [this, root](std::string archs) {
                 std::replace(archs.begin(), archs.end(), ',', ';');
@@ -246,11 +246,11 @@ void AsmFeature::gpu_archs_choose() {
                     at = s + 1;
                 }
                 gpu_choice_set(root, "gpu archs", clean);
-                core_.notify(clean.empty() ? std::string("GPU architectures: the project's own")
+                status_.notify(clean.empty() ? std::string("GPU architectures: the project's own")
                                      : "GPU architectures: " + arch_list_text(clean) + " (the next configure has -DCMAKE_HIP_ARCHITECTURES and -DGPU_TARGETS; other builds HIPARCHS and HIPCC_COMPILE_FLAGS_APPEND)");
             };
             if (values[static_cast<size_t>(i)] == "\x01")
-                return core_.ask("GPU architectures (gfx90a;gfx942)", now, [take](const std::string& typed) { take(typed); });
+                return status_.ask("GPU architectures (gfx90a;gfx942)", now, [take](const std::string& typed) { take(typed); });
             take(values[static_cast<size_t>(i)]);
         });
     });
@@ -262,12 +262,12 @@ void AsmFeature::gpu_archs_choose() {
 // The database clangd is given (appcmake.cpp) has HIP's commands made so.
 void AsmFeature::gpu_hip_pass_toggle() {
     const std::string root = gpu_choice_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    if (root.empty()) return status_.notify("No folder open", 1);
     const std::string now = cmake_choice(root, "hip pass");
     const std::string next = now == "device" ? std::string() : std::string("device");
     gpu_choice_set(root, "hip pass", next);
-    const std::string arch = gpu_project_arch().empty() ? core_.config().gpu_arch : gpu_project_arch();
-    core_.notify(next.empty() ? std::string("clangd reads HIP files as the host's compile does")
+    const std::string arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
+    status_.notify(next.empty() ? std::string("clangd reads HIP files as the host's compile does")
                         : "clangd reads HIP files as the GPU's compile does (--cuda-device-only --offload-arch=" + (arch.empty() ? std::string("the command's first") : arch) + ")");
 }
 
@@ -275,7 +275,7 @@ void AsmFeature::gpu_hip_pass_toggle() {
 std::string AsmFeature::gpu_hip_pass(std::string* arch) {
     const std::string root = gpu_choice_root();
     if (root.empty()) return {};
-    if (arch) *arch = gpu_project_arch().empty() ? core_.config().gpu_arch : gpu_project_arch();
+    if (arch) *arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
     return cmake_choice(root, "hip pass");
 }
 
@@ -284,11 +284,11 @@ std::string AsmFeature::gpu_hip_pass(std::string* arch) {
 // and CUDA's numbers after it) from then on.
 void AsmFeature::gpu_devices_choose() {
     const std::string root = gpu_choice_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    if (root.empty()) return status_.notify("No folder open", 1);
     std::string host, there;
     split_remote(root, &host, &there);
-    core_.find_wait("Asking rocminfo\xE2\x80\xA6");
-    core_.host_run(host, gpu_sh("rocminfo 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
+    input_.find_wait("Asking rocminfo\xE2\x80\xA6");
+    tasks_.host_run(host, gpu_sh("rocminfo 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
         const std::vector<RocmAgent> agents = read_rocminfo(out);
         const std::string now = cmake_choice(root, "gpus");
         std::vector<std::string> items = {std::string("All of them") + (now.empty() ? "  (chosen)" : "")}, values = {""};
@@ -298,10 +298,10 @@ void AsmFeature::gpu_devices_choose() {
             values.push_back(std::to_string(i));
         }
         items.push_back("Several, typed (0,2)\xE2\x80\xA6"), values.push_back("\x01");
-        core_.choose("The GPUs the runs see", items, [this, root, values, now](int i) {
+        status_.choose("The GPUs the runs see", items, [this, root, values, now](int i) {
             if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
             if (values[static_cast<size_t>(i)] == "\x01")
-                return core_.ask("GPUs (their numbers: 0,2)", now, [this, root](const std::string& typed) { gpu_devices_set(root, typed); });
+                return status_.ask("GPUs (their numbers: 0,2)", now, [this, root](const std::string& typed) { gpu_devices_set(root, typed); });
             gpu_devices_set(root, values[static_cast<size_t>(i)]);
         });
     });
@@ -310,10 +310,10 @@ void AsmFeature::gpu_devices_choose() {
 void AsmFeature::gpu_devices_set(const std::string& root, std::string ids) {
     std::erase(ids, ' ');
     for (const char c : ids)
-        if (!std::isdigit(static_cast<unsigned char>(c)) && c != ',') return core_.notify("\"" + ids + "\": the GPUs' numbers, with commas between", 1);
+        if (!std::isdigit(static_cast<unsigned char>(c)) && c != ',') return status_.notify("\"" + ids + "\": the GPUs' numbers, with commas between", 1);
     gpu_choice_set(root, "gpus", ids);
-    core_.notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
-    core_.machine_tabs_fill();
+    status_.notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
+    perf_.machine_tabs_fill();
 }
 
 // The GPUs the project's runs see, in words for the Machine tab ("" all).
@@ -329,9 +329,9 @@ std::string AsmFeature::gpu_devices_chosen() const {
 // labels, else the last asked, as a line to change; its answer in a tab.
 void AsmFeature::isa_occupancy() {
     OccupancyAsk q;
-    q.arch = gpu_project_arch().empty() ? core_.config().gpu_arch : gpu_project_arch();
+    q.arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
     const KernelResources* r = nullptr;
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (d && d->asmv && d->asmv->gpu) {
         AsmTab& t = *d->asmv;
         q.arch = t.arch;
@@ -362,14 +362,14 @@ void AsmFeature::isa_occupancy() {
     } else {
         line = u.occ_line.empty() ? (q.arch.empty() || q.arch == "native" ? std::string("gfx942") : q.arch) + " vgpr=64 sgpr=32 lds=0 group=256" : u.occ_line;
     }
-    core_.ask("Occupancy of (arch vgpr= agpr= sgpr= lds= group= wave=)", line, [this](const std::string& typed) { isa_occupancy_show(typed); });
+    status_.ask("Occupancy of (arch vgpr= agpr= sgpr= lds= group= wave=)", line, [this](const std::string& typed) { isa_occupancy_show(typed); });
 }
 
 void AsmFeature::isa_occupancy_show(const std::string& line) {
     GpuKitUi& u = kit(gpukit_);
     OccupancyAsk q;
     std::string why;
-    if (!read_occupancy_ask(line, &q, &why)) return core_.notify(why, 1);
+    if (!read_occupancy_ask(line, &q, &why)) return status_.notify(why, 1);
     u.occ_line = occupancy_ask_text(q);
     const GpuArch& a = *gpu_arch(q.arch);
     std::string text = occupancy_text(a, q.vgprs, q.agprs, q.sgprs, q.lds, q.group, q.wave);
@@ -377,8 +377,8 @@ void AsmFeature::isa_occupancy_show(const std::string& line) {
     std::vector<u32> off = {0};
     std::vector<u8> style = {3};
     if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
-    Doc* d = core_.view_open(&u.occ_doc, "Occupancy");
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+    Doc* d = panels_.view_open(&u.occ_doc, "Occupancy");
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 // "Show the GPU architectures' figures": each architecture blit knows, its
@@ -386,26 +386,26 @@ void AsmFeature::isa_occupancy_show(const std::string& line) {
 // GPUs under them.
 void AsmFeature::gpu_specs() {
     GpuKitUi& u = kit(gpukit_);
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);
     if (!u.specs_asked || u.specs_host != host) {
         u.specs_asked = true;
         u.specs_host = host;
         u.specs_agents.clear();
-        core_.host_run(host, gpu_sh("rocminfo 2>&1 || echo 'blit: rocminfo failed'"), "/", [this](int code, const std::string& out, const std::string&) {
+        tasks_.host_run(host, gpu_sh("rocminfo 2>&1 || echo 'blit: rocminfo failed'"), "/", [this](int code, const std::string& out, const std::string&) {
             GpuKitUi& v = kit(gpukit_);
             v.specs_agents = out.empty() && code != 0 ? std::string("\x01") : out;
-            if (v.specs_doc && core_.tab_open(v.specs_doc)) gpu_specs_fill();
+            if (v.specs_doc && panels_.tab_open(v.specs_doc)) gpu_specs_fill();
         });
     }
-    core_.view_open(&u.specs_doc, "GPU architectures");
+    panels_.view_open(&u.specs_doc, "GPU architectures");
     gpu_specs_fill();
 }
 
 void AsmFeature::gpu_specs_fill() {
     GpuKitUi& u = kit(gpukit_);
-    Doc* d = core_.find_doc(u.specs_doc);
+    Doc* d = docs_.find_doc(u.specs_doc);
     if (!d) return;
     std::string text;
     std::vector<u32> off;
@@ -448,7 +448,7 @@ void AsmFeature::gpu_specs_fill() {
             if (!gpu_arch(g.name)) put("         (an architecture blit does not know the limits of)", 4);
         }
     }
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
 // ---------------------------------------------------------------- the ISA compared
@@ -470,49 +470,49 @@ void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::st
     std::vector<u8> dstyle;
     i64 first = 0;
     diff_text(isa_normalized(was), isa_normalized(now), &diff, &doff, &dstyle, &first);
-    Pane* where = core_.tab_split(from);
+    Pane* where = layout_.tab_split(from);
     if (!where) return;
-    Pane* const keep = core_.keys_split();
-    core_.split_lend(where);
+    Pane* const keep = input_.keys_split();
+    layout_.split_lend(where);
     Doc* tab = nullptr;
-    core_.each_tab_split([&](Pane* p, Doc& x, bool) {
+    layout_.each_tab_split([&](Pane* p, Doc& x, bool) {
         if (!tab && p == where && x.read_only && x.title == title) tab = &x;
     });
     if (!tab) {
-        tab = core_.new_doc_after(from);
+        tab = layout_.new_doc_after(from);
         tab->title = title;
         tab->read_only = true;
     }
     if (diff.empty()) diff = "(the same instructions, registers aside)", doff = {0}, dstyle = {0};
-    core_.view_fill(tab->id, std::move(diff), std::move(doff), std::move(dstyle), std::max<i64>(0, first), 0);
-    core_.show_doc(tab->id);
-    core_.split_lend(keep);
-    core_.theme_pick();
+    panels_.view_fill(tab->id, std::move(diff), std::move(doff), std::move(dstyle), std::max<i64>(0, first), 0);
+    docs_.show_doc(tab->id);
+    layout_.split_lend(keep);
+    frame_.theme_pick();
 }
 
 // "Compare the ISA with its build before": the ISA tab in front's code
 // against what it was before it was last made (the file saved since).
 void AsmFeature::isa_compare_before() {
-    Doc* d = core_.front_doc();
-    if (!d || !d->asmv || !d->asmv->gpu) return core_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || !d->asmv || !d->asmv->gpu) return status_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
     GpuKitUi& u = kit(gpukit_);
     const auto it = u.made.find(d->id);
-    if (it == u.made.end() || it->second.second.empty()) return core_.notify("Made once so far: save the file (or choose another architecture) and it is made again", 1);
+    if (it == u.made.end() || it->second.second.empty()) return status_.notify("Made once so far: save the file (or choose another architecture) and it is made again", 1);
     const AsmTab& t = *d->asmv;
     isa_diff_show(d->id, "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " before and now", it->second.second, it->second.first);
 }
 
 // "Compare two kernels of the ISA…": two of the tab's functions, chosen in turn.
 void AsmFeature::isa_compare_kernels() {
-    Doc* d = core_.front_doc();
-    if (!d || !d->asmv || !d->asmv->gpu) return core_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || !d->asmv || !d->asmv->gpu) return status_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
     const std::vector<std::string> fns = isa_functions(d->asmv->made.text);
-    if (fns.size() < 2) return core_.notify("The ISA has " + std::string(fns.empty() ? "no kernels" : "one kernel") + ": nothing to compare it with", 1);
+    if (fns.size() < 2) return status_.notify("The ISA has " + std::string(fns.empty() ? "no kernels" : "one kernel") + ": nothing to compare it with", 1);
     const u64 id = d->id;
-    core_.choose("The first kernel", fns, [this, id, fns](int a) {
+    status_.choose("The first kernel", fns, [this, id, fns](int a) {
         if (a < 0 || static_cast<size_t>(a) >= fns.size()) return;
-        core_.choose("Against", fns, [this, id, fns, a](int b) {
-            Doc* t = core_.find_doc(id);
+        status_.choose("Against", fns, [this, id, fns, a](int b) {
+            Doc* t = docs_.find_doc(id);
             if (b < 0 || static_cast<size_t>(b) >= fns.size() || !t || !t->asmv) return;
             const std::string& was = fns[static_cast<size_t>(a)];
             const std::string& now = fns[static_cast<size_t>(b)];
@@ -537,7 +537,7 @@ std::string AsmFeature::isa_insn_doc(const std::string& line, std::string* mnemo
     const std::string m = mnemonic_of(line);
     if (mnemonic) *mnemonic = m;
     if (m.empty()) return {};
-    if (std::string own = core_.script_gpu_insn(m); !own.empty()) return own;
+    if (std::string own = perf_.script_gpu_insn(m); !own.empty()) return own;
     return insn_doc(m);
 }
 
@@ -548,9 +548,9 @@ std::string AsmFeature::isa_insn_doc(const std::string& line, std::string* mnemo
 // the file; in that tab, a applies it to the file (one change, undone as
 // one), w writes it beside the file as NAME.hip and opens that.
 void AsmFeature::hipify_preview() {
-    Doc* d = core_.front_doc();
-    if (!d || d->ed.path.empty() || d->asmv || d->term) return core_.notify("No file in front to port", 1);
-    if (d->ed.modified()) return core_.notify("Save the file first: hipify ports what is on disk", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || d->ed.path.empty() || d->asmv || d->term) return status_.notify("No file in front to port", 1);
+    if (d->ed.modified()) return status_.notify("Save the file first: hipify ports what is on disk", 1);
     std::string host, there;
     const bool far = split_remote(d->ed.path, &host, &there);
     const std::string path = far ? there : d->ed.path;
@@ -559,12 +559,12 @@ void AsmFeature::hipify_preview() {
         "if command -v hipify-clang >/dev/null 2>&1; then t=$(mktemp -d) || exit 1; hipify-clang \"$f\" -o \"$t/out\" >&2; c=$?; "
         "[ $c = 0 ] && cat \"$t/out\"; rm -rf \"$t\"; exit $c; fi; echo 'blit: no hipify' >&2; exit 127";
     const u64 source = d->id;
-    core_.notify("hipify: porting " + file_name(path) + "\xE2\x80\xA6");
-    core_.host_run(host, gpu_sh(kScript, {path}), parent_of(path), [this, source, host](int code, const std::string& out, const std::string& err) {
-        Doc* src = core_.find_doc(source);
+    status_.notify("hipify: porting " + file_name(path) + "\xE2\x80\xA6");
+    tasks_.host_run(host, gpu_sh(kScript, {path}), parent_of(path), [this, source, host](int code, const std::string& out, const std::string& err) {
+        Doc* src = docs_.find_doc(source);
         if (!src) return;
-        if (code == 127 || err.find("blit: no hipify") != std::string::npos) return core_.notify(not_installed("hipify-perl", host) + " (nor hipify-clang: ROCm's hipify package)", 1);
-        if (code != 0 || out.empty()) return core_.notify("hipify did not port " + file_name(src->ed.path) + (err.empty() ? std::string() : ": " + err.substr(0, err.find('\n'))), 1, err);
+        if (code == 127 || err.find("blit: no hipify") != std::string::npos) return status_.notify(not_installed("hipify-perl", host) + " (nor hipify-clang: ROCm's hipify package)", 1);
+        if (code != 0 || out.empty()) return status_.notify("hipify did not port " + file_name(src->ed.path) + (err.empty() ? std::string() : ": " + err.substr(0, err.find('\n'))), 1, err);
         GpuKitUi& u = kit(gpukit_);
         u.port_source = source;
         u.port_path = src->ed.path;
@@ -581,40 +581,40 @@ void AsmFeature::hipify_preview() {
         if (diff.empty()) diff = "(hipify changed nothing)", off = {0}, style = {0};
         for (u32& o : off) o += static_cast<u32>(head.size());
         off.insert(off.begin(), 0), style.insert(style.begin(), 3);
-        Doc* tab = core_.view_open(&u.port_doc, ("HIPIFY: " + file_name(src->ed.path)).c_str());
+        Doc* tab = panels_.view_open(&u.port_doc, ("HIPIFY: " + file_name(src->ed.path)).c_str());
         tab->title = "HIPIFY: " + file_name(src->ed.path);
-        core_.view_fill(tab->id, head + diff, std::move(off), std::move(style), std::max<i64>(0, first) + 2, 0);
+        panels_.view_fill(tab->id, head + diff, std::move(off), std::move(style), std::max<i64>(0, first) + 2, 0);
     });
 }
 
 // The preview's keys: a, w.
 bool AsmFeature::gpukit_key(const SDL_KeyboardEvent& k) {
-    if (!gpukit_ || !core_.front_doc() || !core_.tab_in_front(gpukit_->port_doc) || !gpukit_->port_source) return false;
+    if (!gpukit_ || !docs_.front_doc() || !panels_.tab_in_front(gpukit_->port_doc) || !gpukit_->port_source) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
     if (k.key != SDLK_A && k.key != SDLK_W) return false;
     GpuKitUi& u = *gpukit_;
-    core_.key_taken();
+    panels_.key_taken();
     if (k.key == SDLK_W) {
         std::string to = u.port_path;
         const size_t dot = to.find_last_of('.');
         to = (dot != std::string::npos && dot > to.find_last_of('/') ? to.substr(0, dot) : to) + ".hip";
         std::string why;
-        if (fs_kind(to) != 0 && !core_.confirm(file_name(to) + " is there: write over it?", "Write over it")) return true;
-        if (!fs_write(to, u.port_text, &why)) return core_.notify("Cannot write " + to + ": " + why, 1), true;
-        core_.open_file(to.c_str());
+        if (fs_kind(to) != 0 && !status_.confirm(file_name(to) + " is there: write over it?", "Write over it")) return true;
+        if (!fs_write(to, u.port_text, &why)) return status_.notify("Cannot write " + to + ": " + why, 1), true;
+        docs_.open_file(to.c_str());
         port_lint_text(to, u.port_text);
         return true;
     }
-    Doc* src = core_.find_doc(u.port_source);
-    if (!src) return core_.notify("The file is no longer open"), true;
+    Doc* src = docs_.find_doc(u.port_source);
+    if (!src) return status_.notify("The file is no longer open"), true;
     const u64 was = src->ed.cursor();
     src->ed.replace(0, src->ed.buf.size(), u.port_text);
     src->ed.move_to(std::min<u64>(was, src->ed.buf.size()), false);  // (where it was, not at the end)
-    if (Pane* p = core_.tab_split(u.port_source)) {
-        core_.keys_back(p);
-        core_.show_doc(u.port_source);
+    if (Pane* p = layout_.tab_split(u.port_source)) {
+        input_.keys_back(p);
+        docs_.show_doc(u.port_source);
     }
-    core_.notify("Applied hipify's port to " + file_name(u.port_path) + " (undo takes it back)");
+    status_.notify("Applied hipify's port to " + file_name(u.port_path) + " (undo takes it back)");
     port_lint_text(u.port_path, u.port_text);
     u.port_source = 0;
     return true;
@@ -623,15 +623,15 @@ bool AsmFeature::gpukit_key(const SDL_KeyboardEvent& k) {
 // "Look for CUDA's assumptions in the file (the porting lint)": the front
 // file's warp-of-32 assumptions and kin, as problems.
 void AsmFeature::port_lint() {
-    Doc* d = core_.front_doc();
-    if (!d || d->ed.path.empty() || d->term) return core_.notify("No file in front", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || d->ed.path.empty() || d->term) return status_.notify("No file in front", 1);
     port_lint_text(d->ed.path, d->ed.buf.text(0, d->ed.buf.size()), true);
 }
 
 void AsmFeature::port_lint_text(const std::string& path, const std::string& text, bool say_none) {
     const std::vector<PortHit> hits = cuda_port_lint(text);
     if (hits.empty()) {
-        if (say_none) core_.notify("No CUDA-isms in " + file_name(path) + ": no warp of 32 assumed");
+        if (say_none) status_.notify("No CUDA-isms in " + file_name(path) + ": no warp of 32 assumed");
         return;
     }
     std::vector<BuildProblem> found;
@@ -640,7 +640,7 @@ void AsmFeature::port_lint_text(const std::string& path, const std::string& text
         p.path = path, p.line = h.line, p.col = h.col, p.severity = 2, p.code = h.code, p.message = h.message;
         found.push_back(std::move(p));
     }
-    core_.own_problems("Porting lint: " + file_name(path), "porting lint", std::move(found));
+    panels_.own_problems("Porting lint: " + file_name(path), "porting lint", std::move(found));
 }
 
 // ---------------------------------------------------------------- sweeps
@@ -653,14 +653,14 @@ void AsmFeature::port_lint_text(const std::string& path, const std::string& text
 // and at the end the table is written as CSV and opened (p plots a column).
 void AsmFeature::sweep_ask(bool kernels) {
     GpuKitUi& u = kit(gpukit_);
-    if (u.sweep && !u.sweep->done) return core_.notify("A sweep is running: \"Stop the sweep\" first", 1);
+    if (u.sweep && !u.sweep->done) return status_.notify("A sweep is running: \"Stop the sweep\" first", 1);
     sweep_kernels_ = kernels;
-    core_.ask(kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
+    status_.ask(kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
         Sweep sw;
         std::string why;
-        if (!read_sweep(line, &sw, &why)) return core_.notify(why, 1);
+        if (!read_sweep(line, &sw, &why)) return status_.notify(why, 1);
         kit(gpukit_).sweep_line = line;
-        core_.ask("The number to read from each run's output (a Lua pattern; empty: the time alone)", kit(gpukit_).sweep_pattern,
+        status_.ask("The number to read from each run's output (a Lua pattern; empty: the time alone)", kit(gpukit_).sweep_pattern,
                     [this, sw](const std::string& pattern) { sweep_start(sw, pattern); });
     });
 }
@@ -693,22 +693,22 @@ bool sweep_fpga_files(const std::string& dir, std::filesystem::file_time_type si
 
 void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
     GpuKitUi& u = kit(gpukit_);
-    if (u.sweep && !u.sweep->done) return core_.notify("A sweep is running: Stop the sweep first", 1);
+    if (u.sweep && !u.sweep->done) return status_.notify("A sweep is running: Stop the sweep first", 1);
     std::string why;
-    if (!pattern.empty() && lua_pattern_check(pattern, &why) < 0) return core_.notify("Not a pattern: " + why, 1);
+    if (!pattern.empty() && lua_pattern_check(pattern, &why) < 0) return status_.notify("Not a pattern: " + why, 1);
     u.sweep_pattern = pattern;
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("No folder open", 1);
     auto s = std::make_shared<GpuKitUi::SweepRun>();
     s->sw = sw, s->pattern = pattern, s->dir = root, s->points = sweep_points(sw);
     s->title = "Sweep: " + sw.command.substr(0, 40);
     s->kernels = sweep_kernels_;
     if (s->kernels) {
-        const std::string a = !gpu_project_arch().empty() ? gpu_project_arch() : core_.config().gpu_arch;
+        const std::string a = !gpu_project_arch().empty() ? gpu_project_arch() : workspace_.config().gpu_arch;
         s->arch = gpu_arch(a);
     }
     u.sweep = s;
-    core_.view_open(&u.sweep_doc, "Sweep");
+    panels_.view_open(&u.sweep_doc, "Sweep");
     sweep_fill();
     std::string host, there;
     const bool far = split_remote(root, &host, &there);
@@ -739,22 +739,22 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
             bool said = fpga_results_take("", out + err, &fp.fpga);
             if (host.empty()) said |= sweep_fpga_files(dir, file_t0, &fp.fpga);
             fp.built = said && ran && code == 0 && !fp.fpga.empty();
-            core_.main_queue().post([this, s, r = std::move(r), fp = std::move(fp)] {
+            tasks_.main_queue().post([this, s, r = std::move(r), fp = std::move(fp)] {
                 s->fpga.push_back(fp);
                 s->rows.push_back(r);
                 if (gpukit_ && gpukit_->sweep == s) sweep_fill();
             });
         }
-        core_.main_queue().post([this, s] {
+        tasks_.main_queue().post([this, s] {
             if (gpukit_ && gpukit_->sweep == s) sweep_done();
         });
     });
 }
 
 void AsmFeature::sweep_stop() {
-    if (!sweep_running()) return core_.notify("No sweep is running");
+    if (!sweep_running()) return status_.notify("No sweep is running");
     gpukit_->sweep->stop.request_stop();
-    core_.notify("Stopping the sweep after the run going now");
+    status_.notify("Stopping the sweep after the run going now");
 }
 
 bool AsmFeature::sweep_running() const { return gpukit_ && gpukit_->sweep && !gpukit_->sweep->done; }
@@ -769,7 +769,7 @@ void AsmFeature::sweep_end() {
 
 void AsmFeature::sweep_fill() {
     GpuKitUi& u = kit(gpukit_);
-    Doc* d = core_.find_doc(u.sweep_doc);
+    Doc* d = docs_.find_doc(u.sweep_doc);
     if (!d || !u.sweep) return;
     const GpuKitUi::SweepRun& s = *u.sweep;
     std::string text;
@@ -817,7 +817,7 @@ void AsmFeature::sweep_fill() {
         l += r.status == 0 ? std::string("ok") : r.status < 0 ? std::string("not run") : "exit " + std::to_string(r.status);
         put(l, r.status != 0 ? 4 : r.seconds == best ? 3 : 0);
     }
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
 void AsmFeature::sweep_done() {
@@ -832,7 +832,7 @@ void AsmFeature::sweep_done() {
     const std::string dir = far ? cache_dir() + "/sweeps" : s->dir + "/.blit/sweeps";
     const std::string file = dir + "/sweep-" + stamp + ".csv";
     if (!fs_mkdirs(dir, &why) || !fs_write(file, csv, &why)) {
-        core_.notify("The sweep's table could not be written: " + why, 1);
+        status_.notify("The sweep's table could not be written: " + why, 1);
     } else {
         s->csv = file;
         if (gpukit_ && gpukit_->sweep == s) sweep_fill();
@@ -855,23 +855,23 @@ void AsmFeature::sweep_done() {
             const std::string pcsv = base + "/pareto.csv", pmd = base + "/pareto.md";
             if (fs_write(pcsv, fpga_pareto_csv(params, s->fpga, t), &why) && fs_write(pmd, fpga_pareto_markdown(s->sw.command, params, s->fpga, t), &why)) {
                 const size_t front = static_cast<size_t>(std::ranges::count(t.front, true));
-                core_.notify("Sweep: " + std::to_string(s->rows.size()) + " FPGA builds, " + std::to_string(front) + " on the front; the trade-offs in " + file_name(pmd));
-                core_.open_file(pmd.c_str());
-                if (core_.front_doc()) core_.front_doc()->read_only = true;
-                core_.markdown_view();
-                if (core_.open_file(pcsv.c_str()) && core_.front_doc() && core_.front_doc()->table && !t.kinds.empty()) {
+                status_.notify("Sweep: " + std::to_string(s->rows.size()) + " FPGA builds, " + std::to_string(front) + " on the front; the trade-offs in " + file_name(pmd));
+                docs_.open_file(pmd.c_str());
+                if (docs_.front_doc()) docs_.front_doc()->read_only = true;
+                pages_.markdown_view();
+                if (docs_.open_file(pcsv.c_str()) && docs_.front_doc() && docs_.front_doc()->table && !t.kinds.empty()) {
                     const i64 x = static_cast<i64>(params.size());
                     const u32 y = static_cast<u32>(params.size() + (t.timing.empty() ? 1 : t.kinds.size()));
                     std::vector<u32> ys = {y};
                     if (!t.timing.empty()) ys.push_back(y + 1);
-                    if (!t.timing.empty() || t.kinds.size() > 1) TableTabs::plot_when_read(*core_.front_doc()->table, x, ys, true);
+                    if (!t.timing.empty() || t.kinds.size() > 1) TableTabs::plot_when_read(*docs_.front_doc()->table, x, ys, true);
                 }
                 return;
             }
         }
-        core_.notify("Sweep: " + std::to_string(s->rows.size()) + " of " + std::to_string(s->points.size()) + " points run" + (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "; its table in " +
+        status_.notify("Sweep: " + std::to_string(s->rows.size()) + " of " + std::to_string(s->points.size()) + " points run" + (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "; its table in " +
                file_name(file) + " (p plots a column)");
-        core_.open_file(file.c_str());
+        docs_.open_file(file.c_str());
     }
 }
 
@@ -902,7 +902,7 @@ std::string AsmFeature::gpukit_dump(const std::string& what) {
         LspServer s;
         s.name = "clangd";
         s.command = {"clangd"};
-        core_.cmake_server_args(&s);
+        code_.cmake_server_args(&s);
         std::string out;
         for (const std::string& w : s.command) out += (out.empty() ? "" : " ") + w;
         for (const std::string& w : s.command)

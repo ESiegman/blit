@@ -1,9 +1,9 @@
 #pragma once
-// Jupyter notebooks: an .ipynb opened as the script of its cells, saved
-// back as the notebook, its outputs shown; a cell run in its kernel (or a
-// script's # %% cells in the Python console, a MATLAB script's %% sections
-// in MATLAB); the kernel's variables: a feature of its own, through
-// AppCore.
+// Jupyter notebooks: an .ipynb opened as the script of its cells, saved back
+// as the notebook, its outputs shown; a cell run in its kernel (or a script's
+// # %% cells in the Python console, a MATLAB script's %% sections in MATLAB);
+// the kernel's variables: a feature of its own, through the parts of AppCore
+// it takes.
 #include <SDL3/SDL_events.h>
 
 #include <map>
@@ -12,9 +12,22 @@
 #include <string_view>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "docsaccess.hpp"
 #include "frame.hpp"
+#include "frameaccess.hpp"
 #include "grid.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "matlabaccess.hpp"
+#include "notebookaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -31,7 +44,11 @@ std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) 
 
 class NotebookFeature {
 public:
-    explicit NotebookFeature(AppCore& core) : core_(core) {}
+    NotebookFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                    PythonAccess& python, NotebookAccess& notebooks, MatlabAccess& matlab, DocsAccess& pages, FrameAccess& frame,
+                    LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), python_(python), notebooks_(notebooks),
+          matlab_(matlab), pages_(pages), frame_(frame), layout_(layout), input_(input), views_(views) {}
     void complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor
     bool kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     bool help_value(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
@@ -88,7 +105,20 @@ private:
     void jupyter_read(Doc& d);
     void jupyter_keep(Doc& d);
     std::string host_down(const Doc& d);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    PythonAccess& python_;
+    NotebookAccess& notebooks_;
+    MatlabAccess& matlab_;
+    DocsAccess& pages_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ViewAccess& views_;
     std::vector<GridNote> notes_[kMaxViews];
 };
 
