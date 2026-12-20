@@ -119,7 +119,8 @@ src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, funct
 src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
 src/core/pty.*              programs under a pseudo-terminal (built into the agent too)
 src/app/appterm.cpp         terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
-src/app/appcommands.cpp     every command and its keys: the command search, the keys for what had none
+src/app/appcommands.cpp     the command list: each area's commands gathered, the command search, the keys for what had none
+src/app/appcommands_*.cpp   the commands of the areas that are features of their own (git, the debugger, the boards, the HDL...)
 src/editor/dap.*            the Debug Adapter Protocol: the debugger's process (here or remote) and its messages
 src/app/appdebug.cpp        debugging: breakpoints, the session, the Debug tab, the stopped line
 src/editor/isa.*,           src/app/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
@@ -199,15 +200,41 @@ src/app/appstack.hpp...) does not include app.hpp, so a change to App
 rebuilds none of them, and none of them can read or write another
 feature's state. App holds them together (App::Features, made when one
 is first asked for), each behind an accessor named for it (ulp(), esp(),
-stack_depth()...), which the command table, the key handlers and the
+stack_depth()...), which the commands, the key handlers and the
 wake-ups call.
 
 What is still App's own is its core (the windows, splits and tabs, the
-documents and their editing, Vim, the find box, the command table, the
+documents and their editing, Vim, the find box, the command list, the
 frame) and the features that work in it closely (the language servers,
 git, the debugger, the build, the terminals, the file tree, Markdown,
 notebooks, the profiler, the HDL tools and others): they move out the
 same way, a few at a time, as AppCore learns what they need.
+
+Each area adds its own commands to the command search, in a block at the
+end of its file (src/app/appcommands.hpp):
+
+```cpp
+BLIT_COMMANDS(Splits, 610) {
+    cmds.own("Close the other splits", {}, [this] { split_only(); });
+    cmds.sent("Split to the right", {key(SDLK_BACKSLASH, kP)});
+    cmds.own("Give the split the whole window (on or off)", {}, [this] { split_fill(); }).state = [this] { return split_filled_.empty() ? 0 : 1; };
+}
+```
+
+The block is a member of App, so what a command runs is written as App's
+own code is. `cmds.own` adds one whose keys App handles (and what it runs),
+`cmds.sent` one whose keys another part of blit already handles (the search
+runs it by sending them), and `cmds.in_cells`, `cmds.in_term` and `cmds.tab`
+a cell's, a terminal's and a side panel tab's. Each gives the command back,
+so what it needs to be offered (`.needs |= kNeedMcu`) and whether what it
+turns on is on (`.state`) are said where it is added, and a name it had
+before beside it (`cmds.renamed("Toggle soft wrap", "Soft wrap (on or
+off)")`). The number places the area among the others in the command
+search's list (src/app/appcommands.cpp's commands_create runs them in
+that order). A feature of its own does not include app.hpp, so its
+commands go in the App file of its area, src/app/appcommands_git.cpp,
+appcommands_embedded.cpp and the like; a new command goes in the block of
+its area, and a new area is a block of its own in its file.
 
 A feature is moved out of App the same way each time: its methods become
 the class's (named without the feature's prefix: todos_show is

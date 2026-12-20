@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
 #include "process.hpp"
@@ -205,6 +206,10 @@ void App::paste_prepare(const Doc& d, std::string* text, u64 at) {
     const size_t col = static_cast<size_t>(at - ls);
     if (col < blank) moved.insert(0, indent.substr(col));
     *text = std::move(moved);
+}
+
+BLIT_COMMANDS(Clipboard, 430) {
+    cmds.own("Show the clipboard history", {}, [this] { clip_history_show(); });
 }
 
 }  // namespace blit

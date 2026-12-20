@@ -1439,7 +1439,7 @@ std::string LeaderFeature::check() {
         const std::string& t = core_.command_title(i);
         if (t != "Open the command menu" && !have.contains(t)) out += "not in the menu: " + t + "\n";
     }
-    out += core_.command_needs_check();  // (and every name the table of what commands need names is a command)
+    out += core_.command_needs_check();  // (and every name an area says something of, or a name a command had, is a command)
     return out;
 }
 

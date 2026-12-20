@@ -9,6 +9,8 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "apppgo.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
@@ -443,6 +445,28 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     if (!confirm(asked, "Trust and run", "Cancel", false)) return false;
     trust_folder(root);
     return true;
+}
+
+BLIT_COMMANDS(Build, 1200) {
+    cmds.own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { builds().build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
+#if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
+    cmds.own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
+#endif
+#if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
+    cmds.own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
+#endif
+    cmds.own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
+    cmds.own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
+    cmds.own("Where did this file come from?", {}, [this] { variants().prov_where(); });
+    cmds.own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
+    cmds.renamed("Run the build task", "Run the chosen task");  // (it runs a run configuration too, once one is chosen)
+    cmds.own("Build the project", {}, [this] { builds().build_default(); });
+    cmds.own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
+    cmds.own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { builds().build_stop(); });
+    cmds.tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
+    cmds.own("Look for build systems again", {}, [this] { build_changed(); });
+    cmds.own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
+    cmds.own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
 }
 
 }  // namespace blit

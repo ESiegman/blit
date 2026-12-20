@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appvim.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
@@ -3601,5 +3602,52 @@ void App::vendor_allow() {
 }
 
 bool App::find_busy() const { return find_ && ((find_->engine && !find_->engine->idle()) || (find_open_ && find_->preview && !find_->preview->idle())); }
+
+BLIT_COMMANDS(Finding, 300) {
+    cmds.sent("Go to file", {key(SDLK_P, kP)});
+    // A line of the file in front: Go to file with ":" typed (Ctrl+G, as
+    // VS Code has it; blit's Vim has no use for Ctrl+G, and :120 and 120G
+    // do it there too).
+    cmds.own("Go to line\xE2\x80\xA6", {key(SDLK_G, kC)}, [this] {
+        if (panel_has_keyboard()) panel_focus(false);
+        find_open(kFindNames, ":");
+    });
+    cmds.sent("Search in files", {key(SDLK_F, kP | kS)});
+    cmds.own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
+    cmds.own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
+    cmds.own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { finding().replace_in_files(); });
+    // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
+    cmds.own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
+    cmds.own("Edit the pinned files", {}, [this] { pins_edit(); });
+    for (u32 n = 1; n <= 4; ++n) cmds.own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
+    // (Their keys work while a find box is open, and are its own then: Option
+    // and a letter types a character everywhere else.)
+    cmds.push({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { finding().toggle(kToggleRegex); }});
+    cmds.push({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { finding().toggle(kToggleCase); }});
+    cmds.push({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { finding().toggle(kToggleWord); }});
+    // (These keys only in the box: Option and the letter types a character elsewhere.)
+    cmds.own("Replace: keep each match's case (on or off)", {}, [this] { finding().toggle(kToggleKeepCase); });
+    cmds.renamed("Replace: keep each match's case, or not", "Replace: keep each match's case (on or off)");
+    cmds.own("Search in files: leave vendored code out (on or off)", {}, [this] { finding().toggle(kToggleVendor); });
+    cmds.renamed("Search in files: leave vendored code out, or not", "Search in files: leave vendored code out (on or off)");
+    cmds.own("Search in files: only some files (globs)", {}, [this] { finding().globs(); });
+    cmds.own("Search in files: in the changed files", {}, [this] { finding().scope(kScopeChanged); });
+    cmds.own("Search in files: in the open files", {}, [this] { finding().scope(kScopeOpen); });
+    cmds.own("Search in files: in every file", {}, [this] { finding().scope(kScopeAll); });
+    cmds.own("Search in files: in a folder\xE2\x80\xA6", {}, [this] {
+        const std::string* root = panel_root();
+        find_choose(kFindFolder, "Search in", (root ? *root : default_workdir()) + "/", [this](const std::string& path) {
+            if (!path.empty()) finding().scope(kScopeFolder, path);
+        });
+    });
+    cmds.own("Find the next match", {kMac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
+    cmds.own("Find the previous match", {kMac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
+    // (Or of the references found, while their list is the last one made.)
+    cmds.own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) finding().step(1); });
+    cmds.own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) finding().step(-1); });
+    cmds.own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
+    cmds.own("Reopen the last finder", {}, [this] { find_resume(); });
+    cmds.own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
+}
 
 }  // namespace blit

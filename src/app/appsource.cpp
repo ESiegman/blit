@@ -22,6 +22,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appemb.hpp"
 #include "appremote.hpp"
@@ -384,6 +385,12 @@ bool App::ctrl_x_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     return false;
+}
+
+BLIT_COMMANDS(Source, 690) {
+    cmds.own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
+    cmds.own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
+    cmds.own("Highlight this large file anyway", {}, [this] { syntax_force(); });
 }
 
 }  // namespace blit

@@ -80,7 +80,7 @@ public:
     WaveTabs(const WaveTabs&) = delete;
     WaveTabs& operator=(const WaveTabs&) = delete;
 
-    // The tabs' keys, each a command (listed by appcommands.cpp).
+    // The tabs' keys, each a command (listed by appwave.cpp).
     struct Command {
         const char* title;
         SDL_Keycode key;  // (0: none of one key)

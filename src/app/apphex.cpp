@@ -15,6 +15,8 @@
 #include <map>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "apphexdiff.hpp"
 #include "scripthooks.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
@@ -402,6 +404,15 @@ void App::hex_struct(const std::string& spec) {
     focus_pane(hex_pane);
     pick_theme();
     dirty_ = true;
+}
+
+BLIT_COMMANDS(Hex, 560) {
+    cmds.own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
+    cmds.own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
+    cmds.own("Open the file as hex", {}, [this] { hex_open({}); });
+    cmds.own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); }).needs |= kNeedHex;
+    cmds.own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); }).needs |= kNeedHex;
+    cmds.own("Take the struct off the bytes", {}, [this] { hex_unlay(); }).needs |= kNeedHex;
 }
 
 }  // namespace blit

@@ -393,7 +393,18 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appclang.cpp, appclang.hpp`: C and C++ with the file's own compile command (appclang.cpp)
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
-- `appcommands.cpp`: Every command blit has, with its keys
+- `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
+- `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
+- `appcommands_debug.cpp`: The debugger's commands
+- `appcommands_docs.cpp`: The commands of the documentation (man pages, docsets, a PDF, the preview beside a file) and of the data shown as such (a table, a tree, a log, a picture).
+- `appcommands_embedded.cpp`: The boards' commands
+- `appcommands_git.cpp`: Git's commands, and its forges' (pull requests, issues, CI).
+- `appcommands_gpu.cpp`: The GPU's commands: its code (ISA, hipify), its architectures and ROCm, its dumps, frame capture and parameter sweeps.
+- `appcommands_hdl.cpp`: The HDL's and the FPGA's commands
+- `appcommands_matlab.cpp`: MATLAB's and Simulink's commands.
+- `appcommands_python.cpp`: Python's commands, and a notebook's or a "# %%" file's cells'.
+- `appcommands_remote.cpp`: The commands of other machines
+- `appcommands_tests.cpp`: The tests' and the profiler's commands.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)

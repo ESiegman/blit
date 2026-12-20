@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appfind.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -2806,6 +2807,17 @@ void App::problems_merge_toggle() {
     panel_show_problems();
     notify(s.problems_merged ? "Problems: the build's and the language servers' in one list, by file (each tagged with what said it)" : "Problems: by run, then the language servers'");
     dirty_ = true;
+}
+
+BLIT_COMMANDS(SidePanel, 500) {
+    cmds.sent("Show or hide the side panel", also({key(SDLK_B, kP)}, {key(SDLK_B, kA)})).state = [this] { return panel_px() > 0 ? 1 : 0; };
+    cmds.sent("Show Files", {key(SDLK_E, kP | kS)});
+    cmds.tab("Show Problems", {key(SDLK_M, kP | kS)}, Commands::kProblems);
+    cmds.tab("Show Git", {key(SDLK_G, kCtl | kS)}, Commands::kGit);
+    cmds.tab("Show Profile", {key(SDLK_R, kP | kS)}, Commands::kProfile);
+    cmds.own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
+    cmds.own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
+    cmds.own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
 }
 
 }  // namespace blit

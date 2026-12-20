@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "appfindbox.hpp"
@@ -605,6 +606,16 @@ bool App::results_save(Doc& d) {
                (failed.empty() ? std::string() : "; not to " + failed) + unsaved,
            failed.empty() ? 0 : 1);
     return failed.empty();
+}
+
+BLIT_COMMANDS(Results, 340) {
+    // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
+    cmds.own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
+    cmds.own("Open the references as a tab", {}, [this] { results_open(1); });
+    cmds.own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
+    cmds.own("Open the problems as a tab", {}, [this] { results_open(3); });
+    cmds.own("Replace in the hits left", {}, [this] { results_replace(); });
+    cmds.own("Edit the results in place", {}, [this] { results_edit(); });
 }
 
 }  // namespace blit

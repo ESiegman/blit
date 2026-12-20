@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appfind.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
@@ -1053,6 +1054,18 @@ std::string App::ruler_dump() {
     std::string out;
     for (const auto& [at, kind] : pane_->ruler->marks) out += (out.empty() ? "" : " ") + std::to_string(at) + ":" + kind;
     return out;
+}
+
+BLIT_COMMANDS(Selection, 410) {
+    // (Where there is no fourth key to hold with the arrows, Alt+Shift with
+    // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)
+    cmds.own("Expand the selection", {kMac ? key(SDLK_RIGHT, kP | kS | kC) : key(SDLK_EQUALS, kA | kS)}, [this] { select_grow(true); });
+    cmds.own("Fold the block at the cursor", {key(SDLK_LEFTBRACKET, kP | kA)}, [this] { fold_close(); });
+    cmds.own("Unfold the block at the cursor", {key(SDLK_RIGHTBRACKET, kP | kA)}, [this] { fold_open(); });
+    cmds.own("Fold or unfold the block at the cursor", {}, [this] { fold_toggle(); });
+    cmds.own("Fold every block", {}, [this] { fold_all(true); });
+    cmds.own("Unfold every block", {}, [this] { fold_all(false); });
+    cmds.own("Shrink the selection", {kMac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
 }
 
 }  // namespace blit

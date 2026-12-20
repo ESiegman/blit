@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -1144,6 +1145,17 @@ void App::view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vec
     }
     ++debug_gen_;
     dirty_ = true;
+}
+
+BLIT_COMMANDS(Tabs, 600) {
+    cmds.sent("Go to the next tab", also({key(SDLK_TAB, kC), key(SDLK_RIGHTBRACKET, kP | kS)}, {key(SDLK_PAGEDOWN, kC)}));
+    cmds.sent("Go to the previous tab", also({key(SDLK_TAB, kC | kS), key(SDLK_LEFTBRACKET, kP | kS)}, {key(SDLK_PAGEUP, kC)}));
+    cmds.sent("Go to the last tab", {key(SDLK_9, kP)});
+    for (int n = 1; n <= 8; ++n) cmds.sent("Go to tab " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kP)});
+    // (Keys a MacBook has first: it has no Page Up or Page Down.)
+    cmds.own("Move the tab left", {key(SDLK_LEFTBRACKET, kP | kA | kS), key(SDLK_PAGEUP, kC | kS)}, [this] { tab_shift(-1); });
+    cmds.own("Move the tab right", {key(SDLK_RIGHTBRACKET, kP | kA | kS), key(SDLK_PAGEDOWN, kC | kS)}, [this] { tab_shift(1); });
+    cmds.own("New scratch tab", {}, [this] { tab_new(); });
 }
 
 }  // namespace blit

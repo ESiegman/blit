@@ -10,6 +10,8 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "scripthooks.hpp"
 #include "render.hpp"
 #include "tabbar.hpp"
 
@@ -184,6 +186,29 @@ std::string App::zoom_dump() const {
     }
     out += " fonts " + std::to_string(zoom_fonts_.size());
     return out;
+}
+
+BLIT_COMMANDS(Zoom, 510) {
+    cmds.sent("Make the text bigger", {key(SDLK_EQUALS, kP)});
+    cmds.sent("Make the text smaller", {key(SDLK_MINUS, kP)});
+    cmds.sent("Reset text size", {key(SDLK_0, kP)});
+    // The interface's size (the bars, panels, menus and messages), the text
+    // as it is: look.ui_scale, kept for this run (init.lua keeps it).
+    auto ui_size = [this](float to) {
+        to = std::clamp(std::round(to * 20) / 20, 0.75f, 2.5f);
+        char num[16];
+        std::snprintf(num, sizeof num, "%g", static_cast<double>(to));
+        if (const std::string wrong = script_set("look.ui_scale", num, "command"); !wrong.empty()) return notify(wrong, kError);
+        notify("The interface at " + std::to_string(static_cast<int>(std::lround(to * 100))) + "% (blit.opt.look.ui_scale = " + num + " in init.lua keeps it)");
+        dirty_ = true;
+    };
+    cmds.own("Make the interface bigger", {}, [this, ui_size] { ui_size(cfg_.ui_scale + 0.1f); });
+    cmds.own("Make the interface smaller", {}, [this, ui_size] { ui_size(cfg_.ui_scale - 0.1f); });
+    cmds.own("Reset the interface size", {}, [ui_size] { ui_size(1); });
+    // (One split's own text size, the window's keys with Option or Alt: appzoom.cpp.)
+    cmds.own("Make this split's text bigger", {key(SDLK_EQUALS, kP | kA)}, [this] { pane_zoom_step(1); });
+    cmds.own("Make this split's text smaller", {key(SDLK_MINUS, kP | kA)}, [this] { pane_zoom_step(-1); });
+    cmds.own("Reset this split's text size", {key(SDLK_0, kP | kA)}, [this] { pane_zoom_step(0); });
 }
 
 }  // namespace blit

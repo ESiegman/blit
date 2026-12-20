@@ -10,7 +10,7 @@
 // nothing changes, and no timer is added.
 //
 // Its keys are the timeline's (evaluation 6.13), each a command
-// (WaveTabs::commands, listed by appcommands.cpp), so that Command search finds
+// (WaveTabs::commands, listed by appwave.cpp), so that Command search finds
 // them; * and # find the value at the cursor again in the row's changes
 // (Lane::same_next), as Vim's find the word. Rows take colours from the
 // theme's own by name, as inks of the tab's palette and in the tiles'

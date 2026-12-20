@@ -333,7 +333,7 @@ def test_search_everywhere(t):
     # finds them: findwait.)
     t.init(INIT + "blit.opt.editor.modal = false\n")
     t.check("Cmd+K with nothing typed: the files open and opened lately", run(t, "key:cmd+K;finddump"), "everywhere [] 1 : Open: >README.md")
-    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 3 : Files: >src/helper.hpp Commands: Open the manual Document the function (Doxygen, docstring or help block)")  # (the manual by its other words, and the documentation command)
+    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 3 : Files: >src/helper.hpp Commands: Document the function (Doxygen, docstring or help block) Open the manual")  # (the manual by its other words, and the documentation command)
     t.check(
         "each kind under its heading",
         run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;finddump"),  # (the folder looked through first: no ESP-IDF commands without ESP-IDF)
@@ -344,7 +344,7 @@ def test_search_everywhere(t):
     t.check(
         "commands and settings by the starts of their words, not any letters in order",
         run(t, "key:cmd+K;text:tot;finddump"),
-        "everywhere [tot] 6 : Commands: >Reconnect to the servers that dropped Go to the next hit of Search in files Go to the previous hit of Search in files Go to the next tab Go to the previous tab Go to the last tab",
+        "everywhere [tot] 6 : Commands: >Go to the next hit of Search in files Go to the previous hit of Search in files Go to the test, header or binding file\u2026 Add the next match to the carets Go to the next problem Go to the previous problem",
     )
     t.check("nothing", run(t, "key:cmd+K;text:qqqzzz;findwait;frame;finddump"), "everywhere [qqqzzz] 0 :")
     # A file open from outside the folder (init.lua, a plugin's) by its name

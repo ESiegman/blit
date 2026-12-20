@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appvim.hpp"
 #include "applsp.hpp"
 #include "appserial.hpp"
@@ -950,6 +951,37 @@ void App::splits_carry_layout(int w, int h, FrameDesc& fd) {
         fx_float(p, kFxGhost);
         if (l.box > 0) p.opacity *= 0.94f;  // (what it is over shows through a little)
     }
+}
+
+BLIT_COMMANDS(Splits, 610) {
+    cmds.sent("Split to the right", {key(SDLK_BACKSLASH, kP)});
+    cmds.sent("Split below", {key(SDLK_BACKSLASH, kP | kS)});
+    cmds.sent("Close the split", {key(SDLK_W, kP | kS)});
+    // (Off a Mac the desktop often has Ctrl+Alt+arrows for its workspaces,
+    // GNOME's, Xfce's, Cinnamon's: Alt+Shift with Vim's h j k l goes there too;
+    // plain Alt+K is the command search's find by keys.)
+    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return kMac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA | kS)}; };
+    cmds.own("Go to the split on the left", go(SDLK_LEFT, SDLK_H), [this] { focus_towards(kEdgeLeft); });
+    cmds.own("Go to the split on the right", go(SDLK_RIGHT, SDLK_L), [this] { focus_towards(kEdgeRight); });
+    cmds.own("Go to the split above", go(SDLK_UP, SDLK_K), [this] { focus_towards(kEdgeTop); });
+    cmds.own("Go to the split below", go(SDLK_DOWN, SDLK_J), [this] { focus_towards(kEdgeBottom); });
+    cmds.own("Move the tab to the split on the left", {key(SDLK_LEFT, kP | kA | kS)}, [this] { tab_to_split(kEdgeLeft); });
+    cmds.own("Move the tab to the split on the right", {key(SDLK_RIGHT, kP | kA | kS)}, [this] { tab_to_split(kEdgeRight); });
+    cmds.own("Move the tab to the split above", {key(SDLK_UP, kP | kA | kS)}, [this] { tab_to_split(kEdgeTop); });
+    cmds.own("Move the tab to the split below", {key(SDLK_DOWN, kP | kA | kS)}, [this] { tab_to_split(kEdgeBottom); });
+    // (Where every arrow chord is taken, Ctrl+Alt+Shift with H, J, K, L as
+    // Vim's arrows: a terminal leaves those to the editor, and Alt+Shift's
+    // arrows copy lines, as the Mac's Option+Shift ones do. Vim's Ctrl-W
+    // + - < > do it too.)
+    auto grow = [&](SDL_Keycode arrow, SDL_Keycode letter) { return kMac ? key(arrow, kP | kC) : key(letter, kP | kA | kS); };
+    cmds.own("Make the split wider", {grow(SDLK_RIGHT, SDLK_L)}, [this] { split_grow(true, 1); });
+    cmds.own("Make the split narrower", {grow(SDLK_LEFT, SDLK_H)}, [this] { split_grow(true, -1); });
+    cmds.own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
+    cmds.own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
+    cmds.own("Make the splits the same size", {}, [this] { splits_equal(); });
+    cmds.own("Give the split the whole window (on or off)", {}, [this] { split_fill(); }).state = [this] { return split_filled_.empty() ? 0 : 1; };
+    cmds.renamed("Give the split the whole window, or not", "Give the split the whole window (on or off)");
+    cmds.own("Close the other splits", {}, [this] { split_only(); });
 }
 
 }  // namespace blit

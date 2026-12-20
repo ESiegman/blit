@@ -42,6 +42,11 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "apparchive.hpp"
+#include "appdesktop.hpp"
+#include "appdired.hpp"
+#include "appprojects.hpp"
 #include "appvim.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -1555,6 +1560,34 @@ void App::layout_debug_follow() {
         }
     }
     dirty_ = true;
+}
+
+BLIT_COMMANDS(Files, 200) {
+    cmds.own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
+        if (!desktop().native_dialog(kFindFolder)) find_open(kFindFolder);
+    });
+    cmds.own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folders().add(); });
+    cmds.own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folders().remove(); });
+    cmds.own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folders().window(); });
+    // (From a remote project's window too: its folders are this machine's, not the server's.)
+    cmds.own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {
+        const char* home = std::getenv("HOME");
+        find_open(kFindFolder, std::string(home && *home ? home : "/") + "/");
+    });
+    cmds.own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archives().extract_to(panel_selected()); });
+    cmds.own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
+    cmds.own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
+    cmds.own("Edit the folder as text", {}, [this] { dired().here(); });
+    cmds.own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
+    cmds.own("Save with sudo", {}, [this] { desktop().save_sudo(); });
+}
+
+BLIT_COMMANDS(Session, 1800) {
+    cmds.own("Trust this folder", {}, [this] { trust_here(); });
+    cmds.own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
+    cmds.own("Keep the layout as\xE2\x80\xA6", {}, [this] { layout_save_ask(); });
+    cmds.own("Switch to a layout\xE2\x80\xA6", {}, [this] { layout_choose(); });
+    cmds.own("Forget a layout\xE2\x80\xA6", {}, [this] { layout_delete_choose(); });
 }
 
 }  // namespace blit
