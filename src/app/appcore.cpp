@@ -26,6 +26,7 @@
 #include "appdiag.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
+#include "appdiskuse.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
@@ -534,6 +535,7 @@ struct App::Lent final : AppCore {
     bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override { return app.remote().errand(std::move(work)); }
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
+    void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
@@ -2095,6 +2097,7 @@ struct App::Features {
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core};
     MachineFeature machine{core, core, core, core, core, core, core, core};
+    DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
@@ -2243,6 +2246,7 @@ WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
+DiskFeature& App::disk_use() { return features().disk_use; }
 PdfFeature& App::pdfs() { return features().pdfs; }
 TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
@@ -2337,6 +2341,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();
+    if (which == "diskuse") return features_->disk_use.busy();
     if (which == "profile") return features_->profiling.prof_busy();
     if (which == "pdfs") return features_->pdfs.busy();
     if (which == "tables") return features_->tables.busy();

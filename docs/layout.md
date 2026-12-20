@@ -18,6 +18,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
+- `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
 - `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
 
@@ -203,6 +204,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
+- `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
@@ -246,6 +248,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hexdiff.cpp, hexdiff.hpp`: Two files' bytes compared (milestone 24's hex diff)
 - `hipify.cpp, hipify.hpp`: HIPIFY's statistics: what `hipify-clang --print-stats` prints after it ports CUDA to HIP ("[HIPIFY] info: file 'x.cu' statistics:", its counts, then its refe...
 - `hls.cpp, hls.hpp`: Vitis HLS (C/C++ to RTL)
+- `holders.cpp, holders.hpp`: Who holds a device or a port (the Machine tab's "who holds it")
 - `htmldoc.cpp, htmldoc.hpp`: The HTML reader: a documentation page's HTML (cppreference's, Sphinx's, Doxygen's, a man page's on man7.org, a notebook's text/html) parsed with lexbor (thir...
 - `hungstacks.cpp, hungstacks.hpp`: A paused program's threads, grouped as Visual Studio's Parallel Stacks does (the threads that share the outer part of their stacks in one box, which splits w...
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
@@ -463,6 +466,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
+- `appdiskuse.cpp, appdiskuse.hpp`: "Show the disk use" (appdiskuse.cpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
@@ -524,7 +528,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp, applsp.hpp`: The language servers' part of the editor (applsp.cpp)
 - `applua.cpp, applua.hpp`: What App's scripting code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can call)
-- `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on show
+- `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on sho...
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them

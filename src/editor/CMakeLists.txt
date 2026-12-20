@@ -36,6 +36,7 @@ target_sources(blit PRIVATE
   debugtext.cpp
   diagram.cpp
   dired.cpp
+  diskuse.cpp
   doclib.cpp
   docstub.cpp
   editorconfig.cpp
@@ -75,6 +76,7 @@ target_sources(blit PRIVATE
   hexdiff.cpp
   hipify.cpp
   hls.cpp
+  holders.cpp
   htmldoc.cpp
   hungstacks.cpp
   ila.cpp

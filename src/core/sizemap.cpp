@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "elf.hpp"
+#include "squarify.hpp"
 
 namespace blit {
 
@@ -526,54 +527,21 @@ void size_sort(SizeTree* t, bool by_name, bool by_growth) {
 
 namespace {
 
-// Squarified (Bruls, Huizing, van Wijk): items laid in rows along the
-// shorter side, a row taking another while that makes its worst aspect
-// no worse.
-void squarify(const SizeTree& t, const std::vector<u32>& items, float x, float y, float w, float h, int level, int depth, std::vector<SizeBox>* out) {
-    std::vector<std::pair<u32, double>> v;
-    double total = 0;
-    for (const u32 k : items)
-        if (t.nodes[k].size > 0) v.push_back({k, static_cast<double>(t.nodes[k].size)}), total += static_cast<double>(t.nodes[k].size);
-    if (v.empty() || w < 1 || h < 1) return;
-    std::ranges::stable_sort(v, [](const auto& a, const auto& b) { return a.second > b.second; });
-    const double scale = static_cast<double>(w) * h / total;
-    for (auto& e : v) e.second *= scale;
-    size_t i = 0;
-    double rx = x, ry = y, rw = w, rh = h;
-    auto worst = [](double sum, double mx, double mn, double side) {
-        const double s2 = sum * sum, side2 = side * side;
-        return std::max(side2 * mx / s2, s2 / (side2 * mn));
-    };
-    while (i < v.size()) {
-        const double side = std::min(rw, rh);
-        size_t j = i;
-        double sum = 0, mx = 0, mn = 1e300;
-        double best = 1e300;
-        while (j < v.size()) {
-            const double a = v[j].second;
-            const double w2 = worst(sum + a, std::max(mx, a), std::min(mn, a), side);
-            if (j > i && w2 > best) break;
-            best = w2, sum += a, mx = std::max(mx, a), mn = std::min(mn, a);
-            ++j;
+// The squarified layout (squarify.hpp) of a node's children, and of
+// theirs inside each, `depth` levels down.
+void squarify_nodes(const SizeTree& t, const std::vector<u32>& items, float x, float y, float w, float h, int level, int depth, std::vector<SizeBox>* out) {
+    std::vector<double> sizes;
+    sizes.reserve(items.size());
+    for (const u32 k : items) sizes.push_back(static_cast<double>(t.nodes[k].size));
+    for (const SquareBox& s : squarify(sizes, x, y, w, h)) {
+        SizeBox b;
+        b.node = items[s.item], b.level = level;
+        b.x = s.x, b.y = s.y, b.w = s.w, b.h = s.h;
+        out->push_back(b);
+        if (level < depth && !t.nodes[b.node].kids.empty()) {
+            const float pad = 3, top = 16;  // (room for its name at its top)
+            if (b.w > 2 * pad + 8 && b.h > top + pad + 8) squarify_nodes(t, t.nodes[b.node].kids, b.x + pad, b.y + top, b.w - 2 * pad, b.h - top - pad, level + 1, depth, out);
         }
-        const double thick = side > 0 ? sum / side : 0;
-        double along = 0;
-        for (size_t k = i; k < j; ++k) {
-            const double len = thick > 0 ? v[k].second / thick : 0;
-            SizeBox b;
-            b.node = v[k].first, b.level = level;
-            if (rw >= rh) b.x = static_cast<float>(rx), b.y = static_cast<float>(ry + along), b.w = static_cast<float>(thick), b.h = static_cast<float>(len);
-            else b.x = static_cast<float>(rx + along), b.y = static_cast<float>(ry), b.w = static_cast<float>(len), b.h = static_cast<float>(thick);
-            along += len;
-            out->push_back(b);
-            if (level < depth && !t.nodes[b.node].kids.empty()) {
-                const float pad = 3, top = 16;  // (room for its name at its top)
-                if (b.w > 2 * pad + 8 && b.h > top + pad + 8) squarify(t, t.nodes[b.node].kids, b.x + pad, b.y + top, b.w - 2 * pad, b.h - top - pad, level + 1, depth, out);
-            }
-        }
-        if (rw >= rh) rx += thick, rw -= thick;
-        else ry += thick, rh -= thick;
-        i = j;
     }
 }
 
@@ -584,7 +552,7 @@ std::vector<SizeBox> size_treemap(const SizeTree& t, u32 node, float w, float h,
     if (node >= t.nodes.size()) return out;
     std::vector<u32> kids = t.nodes[node].kids;  // (what the linker threw away takes no room: not in the memory's map)
     std::erase_if(kids, [&](u32 k) { return t.nodes[k].kind == SizeNode::kDiscarded; });
-    squarify(t, kids, 0, 0, w, h, 1, depth, &out);
+    squarify_nodes(t, kids, 0, 0, w, h, 1, depth, &out);
     return out;
 }
 
