@@ -20,6 +20,7 @@ add_library(blit_core STATIC
   dot.cpp
   editor.cpp
   elf.cpp
+  elfdiff.cpp
   encoding.cpp
   fault.cpp
   filewatch.cpp

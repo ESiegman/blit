@@ -285,6 +285,7 @@ int App::run(const Options& opt) {
         print_grammars(list);
         return 0;
     }
+    if (opt_.headless) return run_headless();  // (no window, no GPU: appheadless.cpp)
     std::string err;
     if (!init(&err)) {
         std::fprintf(stderr, "blit: %s\n", err.c_str());

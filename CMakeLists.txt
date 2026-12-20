@@ -424,6 +424,11 @@ if(BLIT_DEV)
   add_executable(blit_foldercmp_test tests/foldercmp_test.cpp src/editor/foldercmp.cpp)
   target_link_libraries(blit_foldercmp_test PRIVATE blit_core)
   add_test(NAME foldercmp COMMAND blit_foldercmp_test)
+  # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
+  # test (tests/elfdiff_test.cpp).
+  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp)
+  target_link_libraries(blit_elfdiff_test PRIVATE blit_core)
+  add_test(NAME elfdiff COMMAND blit_elfdiff_test)
   # What docker and podman say of their containers, read (tests/containers_test.cpp).
   add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
   target_link_libraries(blit_containers_test PRIVATE blit_core)
@@ -568,6 +573,13 @@ if(BLIT_DEV)
   # The manual against the source: links, the command menu's keys, settings,
   # command-line options and pictures (tests/docs_check.py; nothing is run).
   add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
+  if(NOT WIN32)
+    # blit with no window, from the command line: --lua, --headless,
+    # --lua-test and --diff of two ELFs (tests/headless_test.py).
+    add_test(NAME headless COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
+    # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
+    add_test(NAME luatest COMMAND blit --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
+  endif()
   function(blit_drive_test name)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
     if(arg_PARTS)
