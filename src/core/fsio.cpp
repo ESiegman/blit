@@ -19,6 +19,7 @@
 #include "process.hpp"
 #include "remote.hpp"
 #include "safewrite.hpp"
+#include "vfs.hpp"
 
 extern char** environ;
 
@@ -27,9 +28,7 @@ namespace blit {
 std::string parent_of(const std::string& path) {
     std::string host, there;
     if (split_remote(path, &host, &there)) return remote_path(host, parent_of(there));  // (another machine's: its parent there)
-    const size_t slash = path.find_last_of("/\\");
-    if (slash == std::string::npos) return ".";
-    return slash == 0 ? "/" : path.substr(0, slash);
+    return dir_of(path);
 }
 
 std::string full_path(const std::string& path) {
@@ -123,10 +122,13 @@ bool fs_read(const std::string& path, std::string* text, u64 most) {
 
 bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why, u64 most, std::stop_token stop, i64* modified) {
     if (is_remote(path)) return fs_read_range(path, 0, ~0ull, most, bytes, why, stop, {}, modified);
-    // (A byte more than may be, to tell a file of just that size from a larger one.)
-    if (!fs_read(path, bytes, most + 1)) return *why = fs_kind(path) == 0 ? "there is no such file" : "the file could not be read", false;
-    if (bytes->size() > most) return *why = "the file is too big (over " + std::to_string(most >> 20) + " MB)", false;
-    return true;
+    i64 here = 0;
+    switch (read_whole(path, most, bytes, &here)) {
+        case kReadOk: return true;
+        case kReadNone: return *why = "there is no such file", false;
+        case kReadTooBig: return *why = "the file is too big (over " + std::to_string(most >> 20) + " MB)", false;
+        default: return *why = "the file could not be read", false;
+    }
 }
 
 bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
@@ -148,21 +150,15 @@ bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, st
         }
         return false;
     }
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return *why = fs_kind(path) == 0 ? "there is no such file" : "the file could not be read", false;
-    std::fseek(f, 0, SEEK_END);
-    const long end = std::ftell(f);
-    const u64 size = end > 0 ? static_cast<u64>(end) : 0, n = offset < size ? std::min(length, size - offset) : 0;
-    if (n > most) {
-        std::fclose(f);
-        return *why = too_big, false;
+    u64 size = 0;
+    i64 here = 0;
+    switch (read_part(path, offset, length, bytes, &size, &here, most)) {
+        case kReadOk: break;
+        case kReadNone: return *why = "there is no such file", false;
+        case kReadTooBig: return *why = too_big, false;
+        default: return *why = "the file could not be read", false;
     }
-    std::fseek(f, static_cast<long>(std::min(offset, size)), SEEK_SET);
-    bytes->resize(static_cast<size_t>(n));
-    const size_t got = n ? std::fread(bytes->data(), 1, static_cast<size_t>(n), f) : 0;
-    std::fclose(f);
-    bytes->resize(got);
-    if (progress) progress(got, n);
+    if (progress) progress(bytes->size(), bytes->size());
     return true;
 }
 
@@ -298,9 +294,7 @@ bool fs_mkdirs(const std::string& path, std::string* err) {
         if (!r) return *err = remote_error(path), false;
         return r->make_dir(there, true, err);
     }
-    std::error_code ec;
-    std::filesystem::create_directories(path, ec);
-    if (ec && fs_kind(path) != 2) return *err = ec.message(), false;
+    if (const int why = make_dirs(path, true, 0777, 0777); why != 0 && fs_kind(path) != 2) return *err = errno_text(why), false;
     return true;
 }
 

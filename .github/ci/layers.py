@@ -21,20 +21,24 @@ import re
 import sys
 
 # Each library and the ones below it that it may use (its links, as the
-# CMakeLists.txt of its folder makes them). The editor (blit) may use them all.
+# CMakeLists.txt of its folder makes them). The editor (blit) may use them
+# all. (blit_agentcore: what blit and its agent are both built with, which
+# the agent links alone, src/agent.)
 LAYERS = {
     "blit_base": [],
-    "blit_core": ["blit_base"],
-    "blit_view": ["blit_core", "blit_base"],
-    "blit_syntax": ["blit_core", "blit_base"],
-    "blit_lsp": ["blit_core", "blit_base"],
+    "blit_agentcore": ["blit_base"],
+    "blit_core": ["blit_agentcore", "blit_base"],
+    "blit_view": ["blit_core", "blit_agentcore", "blit_base"],
+    "blit_syntax": ["blit_core", "blit_agentcore", "blit_base"],
+    "blit_lsp": ["blit_core", "blit_agentcore", "blit_base"],
     "blit_sign": [],
-    "blit_archive": ["blit_core", "blit_base"],
+    "blit_archive": ["blit_core", "blit_agentcore", "blit_base"],
     "blit_gpu": ["blit_base"],
 }
 # Each library's folders under src/.
 FOLDERS = {
     "blit_base": ["base"],
+    "blit_agentcore": ["agentcore"],
     "blit_core": ["core"],
     "blit_view": ["view"],
     "blit_syntax": ["syntax"],

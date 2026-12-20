@@ -1,0 +1,253 @@
+#include "vfs.hpp"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <sys/statfs.h>
+#endif
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <vector>
+
+namespace blit {
+
+i64 mtime_ns(const struct stat& st) {
+#if defined(__APPLE__)
+    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+}
+
+u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified, bool text_only) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return errno == ENOENT ? kReadNone : kReadFailed;
+    struct stat st{};
+    if (::fstat(fd, &st) != 0) {
+        ::close(fd);
+        return kReadFailed;
+    }
+    if (!S_ISREG(st.st_mode) || static_cast<u64>(st.st_size) > most) {
+        const bool file = S_ISREG(st.st_mode);
+        ::close(fd);
+        return file ? kReadTooBig : kReadNotFile;
+    }
+    *modified = mtime_ns(st);
+    size_t got = 0;
+    bool binary = false;
+    out->resize_and_overwrite(static_cast<size_t>(st.st_size), [&](char* p, size_t n) {
+        constexpr size_t kFirst = 8192;
+        while (got < n) {
+            const ssize_t k = ::read(fd, p + got, (text_only && got < kFirst ? std::min(n, kFirst) : n) - got);
+            if (k > 0) got += static_cast<size_t>(k);
+            else if (k < 0 && errno == EINTR) continue;
+            else break;
+            if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got)) {
+                binary = true;
+                break;
+            }
+        }
+        return binary ? 0 : got;
+    });
+    ::close(fd);
+    return binary ? kReadNotFile : kReadOk;
+}
+
+u8 read_part(const std::string& path, u64 offset, u64 length, std::string* out, u64* size, i64* modified, u64 most) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return errno == ENOENT ? kReadNone : kReadFailed;
+    struct stat st{};
+    const bool stated = ::fstat(fd, &st) == 0;
+    if (!stated || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return stated ? kReadNotFile : kReadFailed;
+    }
+    *size = static_cast<u64>(st.st_size);
+    *modified = mtime_ns(st);
+    const u64 n = offset < *size ? std::min(length, *size - offset) : 0;
+    if (n > most) {
+        ::close(fd);
+        return kReadTooBig;
+    }
+    size_t got = 0;
+    bool failed = false;
+    out->resize_and_overwrite(static_cast<size_t>(n), [&](char* p, size_t want) {
+        while (got < want) {
+            const ssize_t k = ::pread(fd, p + got, want - got, static_cast<off_t>(offset + got));
+            if (k > 0) got += static_cast<size_t>(k);
+            else if (k < 0 && errno == EINTR) continue;
+            else {
+                failed = k < 0;
+                break;
+            }
+        }
+        return got;
+    });
+    ::close(fd);
+    return failed ? kReadFailed : kReadOk;
+}
+
+int make_dirs(const std::string& path, bool parents, mode_t mode, mode_t parent_mode) {
+    if (parents)
+        for (size_t at = 1; (at = path.find('/', at)) != std::string::npos; ++at) ::mkdir(path.substr(0, at).c_str(), parent_mode);
+    if (::mkdir(path.c_str(), mode) == 0 || (parents && errno == EEXIST)) return 0;
+    return errno;
+}
+
+std::string dir_of(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return ".";
+    return slash == 0 ? "/" : path.substr(0, slash);
+}
+
+bool network_fs([[maybe_unused]] const std::string& dir) {
+#if defined(__linux__)
+    struct statfs s;
+    if (::statfs(dir.c_str(), &s) != 0) return false;
+    switch (static_cast<unsigned>(s.f_type)) {
+        case 0x6969u:      // NFS
+        case 0x517Bu:      // SMB
+        case 0xFF534D42u:  // CIFS
+        case 0xFE534D42u:  // SMB2
+        case 0x65735546u:  // FUSE: sshfs and the like
+        case 0x01021997u:  // 9p: a VM's shared folder, WSL's Windows drives
+        case 0x6B414653u:  // AFS
+        case 0x564Cu:      // NCP
+        case 0x73757245u:  // Coda
+        case 0x47504653u:  // GPFS
+        case 0x00C36400u:  // Ceph
+        case 0x0BD00BD0u:  // Lustre
+        case 0x786F4256u:  // VirtualBox's shared folders
+            return true;
+        default:
+            return false;
+    }
+#else
+    return false;
+#endif
+}
+
+u64 fs_signature(const std::string& path, bool file) {
+    u64 h = 0xcbf29ce484222325ull;
+    auto mix = [&](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 0x100000001b3ull;
+    };
+    auto stamp = [&](const struct stat& st) {
+        const i64 t = mtime_ns(st);
+        mix(&t, sizeof t);
+        mix(&st.st_size, sizeof st.st_size);
+        mix(&st.st_mode, sizeof st.st_mode);
+        mix(&st.st_ino, sizeof st.st_ino);
+    };
+    struct stat st;
+    if (file) {
+        if (::stat(path.c_str(), &st) != 0) return 0;
+        stamp(st);
+        return h | 1;
+    }
+    DIR* d = ::opendir(path.c_str());
+    if (!d) return 0;
+    std::vector<std::string> names;
+    while (const dirent* e = ::readdir(d))
+        if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) names.emplace_back(e->d_name);
+    ::closedir(d);
+    std::ranges::sort(names);
+    for (const std::string& n : names) {
+        mix(n.data(), n.size() + 1);
+        if (::lstat((path + "/" + n).c_str(), &st) == 0) stamp(st);
+    }
+    return h | 1;
+}
+
+std::string url_escaped(std::string_view path) {
+    static const char hex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(path.size());
+    for (const char ch : path) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' || c == '/')
+            out += ch;
+        else
+            out += {'%', hex[c >> 4], hex[c & 15]};
+    }
+    return out;
+}
+
+namespace {
+
+// (A link is there even when what it leads to is not: nothing is moved over it.)
+bool taken(const std::string& path) {
+    struct stat st;
+    return ::lstat(path.c_str(), &st) == 0;
+}
+
+}  // namespace
+
+int trash_into(const TrashBin& bin, const std::string& path, const std::string& noted, bool plain) {
+    make_dirs(bin.files, true, 0700);
+    if (!bin.info.empty()) make_dirs(bin.info, true, 0700);
+    const std::string leaf = path.substr(path.find_last_of('/') + 1);
+    const size_t dot = plain ? std::string::npos : leaf.rfind('.');
+    const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
+    const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
+    // A name not taken in the trash: neither in files/ nor in info/, whose
+    // NAME.trashinfo is made first, as the desktop's own trash does, to keep
+    // the name.
+    std::string name = leaf, note;
+    int fd = -1;
+    for (int n = 2;; ++n) {
+        if (!taken(bin.files + "/" + name)) {
+            if (bin.info.empty()) break;
+            note = bin.info + "/" + name + ".trashinfo";
+            fd = ::open(note.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+            if (fd >= 0 || errno != EEXIST) break;
+        }
+        if (n >= 10000) break;
+        name = stem + " " + std::to_string(n) + ext;
+    }
+    if (fd >= 0) {  // (what the desktop needs to offer "restore")
+        char when[32];
+        const std::time_t now = std::time(nullptr);
+        struct tm t;
+        ::localtime_r(&now, &t);
+        std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
+        const std::string text = "[Trash Info]\nPath=" + url_escaped(noted) + "\nDeletionDate=" + when + "\n";
+        [[maybe_unused]] const ssize_t put = ::write(fd, text.data(), text.size());
+        ::close(fd);
+    }
+    if (::rename(path.c_str(), (bin.files + "/" + name).c_str()) == 0) return 0;
+    const int why = errno;
+    if (fd >= 0) ::unlink(note.c_str());
+    return why;
+}
+
+int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why) {
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    const std::string base = (data && *data ? std::string(data) : std::string(home ? home : "") + "/.local/share") + "/Trash";
+    const int why = trash_into({base + "/files", base + "/info"}, path, path, plain);
+    struct stat at{}, up{};
+    if (why != EXDEV || ::lstat(path.c_str(), &at) != 0) return why;
+    // (On another file system than the trash's, /tmp's tmpfs, a USB stick's,
+    // a second disk: that one's own, at its top.)
+    std::string top = path.substr(0, path.find_last_of('/'));
+    while (!top.empty()) {
+        const std::string parent = top.substr(0, top.find_last_of('/'));
+        if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
+        top = parent;
+    }
+    const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
+    ::mkdir(vol.c_str(), 0700);
+    const int vwhy = trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain);
+    if (vwhy == 0) return 0;
+    if (volume) *volume = vol;
+    if (volume_why) *volume_why = vwhy;
+    return why;
+}
+
+}  // namespace blit

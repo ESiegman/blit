@@ -87,7 +87,7 @@ DOMAINS = {
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """sql xmltree chart diagram flowchart sequence gantt pie mindmap classdiagram markdown
-        htmldoc matfile datafile texdata picturestore arraycmp regextest table inspect remotetable""",
+        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -97,8 +97,8 @@ DOMAINS = {
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
-    "devices": """serial serial_linux probes flash boards boarddebug rtt svd corereg packs livewatch
-        embcheck scpi pump loopback""",
+    "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch
+        embcheck scpi loopback""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress

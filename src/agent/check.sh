@@ -14,9 +14,9 @@
 #                               builds into each agent, and what names the
 #                               release publish.sh makes)
 #
-# The hash is of the files build.sh compiles (agent_sources below) and of
-# the headers beside them (the same names' .hpp, and agent/*.hpp), each
-# its path under src/ and its contents, in order; build.sh writes it into
+# The hash is of the agent's sources, src/agent's and src/agentcore's (see
+# hash() below), each its path under src/ and its contents, in order;
+# build.sh writes it into
 # each agent ("blit-agent-source HASH", a string in the binary, so that it
 # is read without running it, whatever its processor). CI runs this
 # (.github/workflows/agents.yml), so that a change to the agent's sources
@@ -27,17 +27,16 @@ src=$(cd "$here/.." && pwd)
 top=$(cd "$src/.." && pwd)
 bin=$top/agents/bin
 [ -d "$bin" ] || bin=$top/build/agents
-# (The agent's sources, from src/: as build.sh compiles them.)
-agent_sources="agent/blit-agent.cpp core/finder.cpp core/fuzzy.cpp core/pty.cpp core/usb.cpp editor/serial.cpp editor/serial_linux.cpp editor/pump.cpp core/sample.cpp editor/table.cpp core/regex.cpp core/buffer.cpp core/safewrite.cpp core/timeline.cpp core/wave.cpp core/waveila.cpp core/wavefst.cpp core/wavewire.cpp"
+# (The agent's sources, from src/: its own (agent/*.cpp and agent/*.hpp,
+# not this folder's scripts or agents.cmake, which names the agents built
+# from them) and all of blit_agentcore's (agentcore/, its source list
+# with them), each its path and its contents, in order.)
 hash() {
     (
         cd "$src"
-        for f in $agent_sources; do
-            echo "$f"
-            h=${f%.cpp}.hpp
-            [ -f "$h" ] && echo "$h"
+        for f in agent/*.cpp agent/*.hpp agentcore/*.cpp agentcore/*.hpp agentcore/sources.txt; do
+            [ -f "$f" ] && echo "$f"
         done
-        for h in agent/*.hpp; do echo "$h"; done
     ) | LC_ALL=C sort -u | while read -r f; do
         printf '%s\n' "$f"
         cat "$src/$f"

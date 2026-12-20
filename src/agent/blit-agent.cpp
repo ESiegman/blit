@@ -92,6 +92,7 @@
 #include "sample.hpp"
 #include "table.hpp"
 #include "usb.hpp"
+#include "vfs.hpp"
 #include "wave.hpp"
 #include "wavewire.hpp"
 
@@ -111,6 +112,7 @@ namespace {
 
 using namespace blit_wire;
 using Clock = std::chrono::steady_clock;
+using blit::mtime_ns;
 
 const std::string kAgentVersion = std::format("blit-agent {}", kAgentLevel);
 
@@ -705,85 +707,6 @@ void run_query(const std::string& path, const std::string& sql, uint64_t most, W
 
 // ---------------------------------------------------------------- files
 
-// ---------------------------------------------------------------- files
-
-int64_t mtime_ns(const struct stat& st) {
-#if defined(__APPLE__)
-    return static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<int64_t>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-
-// A file whole into `out` (no more than `most` bytes). The status as kRead
-// has it; with text_only, a file with a zero byte in its first 8 KB is not
-// read further (status 2, as for something that is not a file).
-uint8_t read_file(const std::string& path, uint64_t most, std::string* out, int64_t* modified, bool text_only = false) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return errno == ENOENT ? 1 : 4;
-    struct stat st{};
-    if (::fstat(fd, &st) != 0) {
-        ::close(fd);
-        return 4;
-    }
-    if (!S_ISREG(st.st_mode) || static_cast<uint64_t>(st.st_size) > most) {
-        const bool file = S_ISREG(st.st_mode);
-        ::close(fd);
-        return file ? 3 : 2;
-    }
-    *modified = mtime_ns(st);
-    size_t got = 0;
-    bool binary = false;
-    out->resize_and_overwrite(static_cast<size_t>(st.st_size), [&](char* p, size_t n) {
-        constexpr size_t kFirst = 8192;
-        while (got < n) {
-            const ssize_t k = ::read(fd, p + got, (text_only && got < kFirst ? std::min(n, kFirst) : n) - got);
-            if (k > 0) got += static_cast<size_t>(k);
-            else if (k < 0 && errno == EINTR) continue;
-            else break;
-            if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got)) {
-                binary = true;
-                break;
-            }
-        }
-        return binary ? 0 : got;
-    });
-    ::close(fd);
-    return binary ? 2 : 0;
-}
-
-// A part of a file into `out`: from offset, no more than length bytes (none
-// past its end), and its whole size. The status as kRead has it.
-uint8_t read_part(const std::string& path, uint64_t offset, uint64_t length, std::string* out, uint64_t* size, int64_t* modified) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return errno == ENOENT ? 1 : 4;
-    struct stat st{};
-    const bool stated = ::fstat(fd, &st) == 0;
-    if (!stated || !S_ISREG(st.st_mode)) {
-        ::close(fd);
-        return stated ? 2 : 4;
-    }
-    *size = static_cast<uint64_t>(st.st_size);
-    *modified = mtime_ns(st);
-    const uint64_t n = offset < *size ? std::min(length, *size - offset) : 0;
-    size_t got = 0;
-    bool failed = false;
-    out->resize_and_overwrite(static_cast<size_t>(n), [&](char* p, size_t want) {
-        while (got < want) {
-            const ssize_t k = ::pread(fd, p + got, want - got, static_cast<off_t>(offset + got));
-            if (k > 0) got += static_cast<size_t>(k);
-            else if (k < 0 && errno == EINTR) continue;
-            else {
-                failed = k < 0;
-                break;
-            }
-        }
-        return got;
-    });
-    ::close(fd);
-    return failed ? 4 : 0;
-}
-
 // A file being written as safewrite.hpp says: through a new file beside it
 // (made under a random name with O_EXCL and O_NOFOLLOW, readable only by its
 // owner until it has the file's owner and mode), so that it is never seen
@@ -831,69 +754,14 @@ struct Writes : Serial {
     std::map<uint32_t, Writing> open;
 };
 
-bool make_dirs(const std::string& path, bool parents, std::string* err) {
-    if (parents)
-        for (size_t at = 1; (at = path.find('/', at)) != std::string::npos; ++at) ::mkdir(path.substr(0, at).c_str(), 0755);
-    if (::mkdir(path.c_str(), 0755) == 0 || (parents && errno == EEXIST)) return true;
-    *err = std::format("cannot make {}: {}", path, std::strerror(errno));
-    return false;
-}
-
 std::string home() {
     const char* h = std::getenv("HOME");
     return h ? h : "";
 }
 
-// A path as a URL writes it (the trash's Path=): each byte but the
-// unreserved ones and '/' as %XX.
-std::string url_escaped(std::string_view p) {
-    std::string out;
-    for (const char ch : p) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
-        else out += std::format("%{:02X}", c);
-    }
-    return out;
-}
-
-// Into a trash folder (its files/ and info/, made if need be with `mode`)
-// under a name not taken in either, with a note of where it came from
-// (`noted`: its path as the note has it). 0, or errno's reason it could not
-// be moved there (EXDEV: another file system).
-int trash_into(const std::string& base, const std::string& path, const std::string& noted, mode_t mode) {
-    const std::string files = base + "/files", info = base + "/info";
-    ::mkdir(base.c_str(), mode), ::mkdir(files.c_str(), mode), ::mkdir(info.c_str(), mode);
-    const std::string leaf = path.substr(path.find_last_of('/') + 1);
-    const size_t dot = leaf.rfind('.');
-    const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot), ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
-    std::string target = leaf, note;
-    int fd = -1;
-    for (int k = 1; k < 10000; target = std::format("{} {}{}", stem, ++k, ext)) {
-        if (::access((files + "/" + target).c_str(), F_OK) == 0) continue;
-        note = info + "/" + target + ".trashinfo";
-        fd = ::open(note.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);  // (made first, to keep the name, as the desktop's own trash does)
-        if (fd >= 0 || errno != EEXIST) break;
-    }
-    if (fd >= 0) {
-        char when[32];
-        const time_t now = ::time(nullptr);
-        struct tm t;
-        ::localtime_r(&now, &t);
-        std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
-        const std::string text = std::format("[Trash Info]\nPath={}\nDeletionDate={}\n", url_escaped(noted), when);
-        [[maybe_unused]] const ssize_t put = ::write(fd, text.data(), text.size());
-        ::close(fd);
-    }
-    if (::rename(path.c_str(), (files + "/" + target).c_str()) == 0) return 0;
-    const int why = errno;
-    if (fd >= 0) ::unlink(note.c_str());
-    return why;
-}
-
 // Into the freedesktop trash (~/.local/share/Trash), as file managers do,
-// with a note of where it came from. What is on another file system than
-// home's (/tmp, /scratch, a second disk) goes into that one's own trash,
-// .Trash-UID at its top, as the desktop's file managers do.
+// with a note of where it came from (vfs.hpp: what is on another file
+// system than home's goes into that one's own trash).
 bool trash(const std::string& named, std::string* err) {
     // What is moved: the last name as it is (a link itself, not what it
     // names) in the folder it is really in, so that the note says where it
@@ -912,43 +780,18 @@ bool trash(const std::string& named, std::string* err) {
         return false;
     }
     const std::string path = (std::strcmp(real, "/") == 0 ? std::string() : std::string(real)) + "/" + leaf;
-    const char* data = std::getenv("XDG_DATA_HOME");
-    const std::string base = (data && *data ? std::string(data) : home() + "/.local/share") + "/Trash";
-    make_dirs(base, true, err);
-    int why = trash_into(base, path, path, 0700);
+    std::string vol, also;
+    int vwhy = 0;
+    const int why = blit::trash_freedesktop(path, false, &vol, &vwhy);
     if (why == 0) return true;
-    std::string also;
-    struct stat at{}, up{};
-    if (why == EXDEV && ::lstat(path.c_str(), &at) == 0) {
-        std::string top = path.substr(0, path.find_last_of('/'));
-        while (!top.empty()) {
-            const std::string parent = top.substr(0, top.find_last_of('/'));
-            if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
-            top = parent;
-        }
-        const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
-        // (Its path from the top, as the trash spec has it for a volume's trash.)
-        const int vwhy = trash_into(vol, path, path.substr(std::min(path.size(), top.size() + 1)), 0700);
-        if (vwhy == 0) return true;
-        also = std::format(" (nor to {}: {}; delete it from a terminal to delete it for good)", vol, std::strerror(vwhy));
-    }
+    if (!vol.empty()) also = std::format(" (nor to {}: {}; delete it from a terminal to delete it for good)", vol, std::strerror(vwhy));
     *err = std::format("cannot move {} to the trash: {}{}", path, std::strerror(why), also);
     return false;
 }
 
 std::string which(const std::string& program, const char* path) {
     if (program.contains('/')) return ::access(program.c_str(), X_OK) == 0 ? program : std::string();
-    const std::string_view dirs = path ? path : "/usr/bin:/bin";
-    for (size_t at = 0; at <= dirs.size();) {
-        const size_t colon = dirs.find(':', at);
-        const std::string_view d = dirs.substr(at, colon == std::string_view::npos ? std::string_view::npos : colon - at);
-        const std::string full = std::format("{}/{}", d.empty() ? "." : d, program);
-        struct stat st;
-        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::access(full.c_str(), X_OK) == 0) return full;
-        if (colon == std::string_view::npos) break;
-        at = colon + 1;
-    }
-    return {};
+    return blit::find_program(program, path);
 }
 
 // A blit's searches (kWalk, kGrep): no more than kSearchesMost at once
@@ -1129,19 +972,7 @@ bool spawn(Session& s, uint32_t id, const std::string& cwd, std::vector<std::str
     // The environment: the connection's (the PATH a login there has now,
     // its SSH_AUTH_SOCK), or this process's for one that did not say, and
     // what blit gives over it.
-    std::vector<std::string> envs;
-    auto given = [&](std::string_view var) {
-        const std::string_view name = var.substr(0, var.find('=') + 1);
-        return std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); });
-    };
-    if (!s.env.empty()) {
-        for (const std::string& e : s.env)
-            if (!given(e)) envs.push_back(e);
-    } else {
-        for (char** e = environ; e && *e; ++e)
-            if (!given(*e)) envs.emplace_back(*e);
-    }
-    envs.insert(envs.end(), env.begin(), env.end());
+    std::vector<std::string> envs = blit::merged_env(s.env.empty() ? nullptr : &s.env, env);
     std::vector<char*> envp;
     for (std::string& e : envs) envp.push_back(e.data());
     envp.push_back(nullptr);
@@ -1193,13 +1024,9 @@ constexpr auto kKillAfter = std::chrono::seconds(2), kLeaveAfter = std::chrono::
 // even when the program has exited: what it started may still be running.
 // Its pid is not another program's meanwhile: finish_children.)
 void signal_group(Child& c, int sig) {
-    if (c.pid <= 0) return;
     // (And the program in front of a terminal's shell, which a shell with
     // job control puts in a group of its own.)
-    if (c.pty && c.out >= 0)
-        if (const pid_t front = ::tcgetpgrp(c.out); front > 0 && front != c.pid) ::kill(-front, sig);
-    ::kill(-c.pid, sig);
-    if (!c.exited) ::kill(c.pid, sig);
+    blit::signal_group(c.pid, sig, c.exited, c.pty ? c.out : -1);
 }
 
 void signal_child(Child& c, int sig) {
@@ -1985,68 +1812,8 @@ struct Polled {
 };
 
 #if defined(__linux__)
-// A file system whose changes inotify does not hear when another machine
-// makes them (as watch.cpp has them, by statfs's f_type).
-bool network_fs(const std::string& path) {
-    struct statfs s;
-    if (::statfs(path.c_str(), &s) != 0) return false;
-    switch (static_cast<unsigned>(s.f_type)) {
-        case 0x6969u:      // NFS
-        case 0x517Bu:      // SMB
-        case 0xFF534D42u:  // CIFS
-        case 0xFE534D42u:  // SMB2
-        case 0x65735546u:  // FUSE: sshfs and the like
-        case 0x01021997u:  // 9p
-        case 0x6B414653u:  // AFS
-        case 0x564Cu:      // NCP
-        case 0x73757245u:  // Coda
-        case 0x47504653u:  // GPFS
-        case 0x00C36400u:  // Ceph
-        case 0x0BD00BD0u:  // Lustre
-        case 0x786F4256u:  // VirtualBox's shared folders
-            return true;
-        default:
-            return false;
-    }
-}
-
-// What a folder holds, as one number: each entry's name, kind, size and
-// time (a file in it written changes it); a file's own; 0 for none there.
-uint64_t signature(const std::string& path, bool file) {
-    uint64_t h = 0xcbf29ce484222325ull;
-    auto mix = [&](const void* p, size_t n) {
-        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 0x100000001b3ull;
-    };
-    auto stamp = [&](const struct stat& st) {
-        mix(&st.st_mtim, sizeof st.st_mtim);
-        mix(&st.st_size, sizeof st.st_size);
-        mix(&st.st_mode, sizeof st.st_mode);
-        mix(&st.st_ino, sizeof st.st_ino);
-    };
-    struct stat st;
-    if (file) {
-        if (::stat(path.c_str(), &st) != 0) return 0;
-        stamp(st);
-        return h | 1;
-    }
-    DIR* d = ::opendir(path.c_str());
-    if (!d) return 0;
-    std::vector<std::string> names;
-    while (const dirent* e = ::readdir(d))
-        if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) names.emplace_back(e->d_name);
-    ::closedir(d);
-    std::ranges::sort(names);
-    for (const std::string& n : names) {
-        mix(n.data(), n.size() + 1);
-        if (::lstat((path + "/" + n).c_str(), &st) == 0) stamp(st);
-    }
-    return h | 1;
-}
-
-std::string parent_of(const std::string& p) {
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
-}
+using blit::dir_of;
+using blit::network_fs;
 
 // One more folder or file polled (its thread started with the first).
 void poll_add(Client::Watching& w, const std::string& path, bool file) {
@@ -2061,23 +1828,23 @@ void poll_add(Client::Watching& w, const std::string& path, bool file) {
                 for (const auto& [where, it] : p->items) todo.emplace_back(where, it.second);
                 lock.unlock();
                 std::vector<uint64_t> now;
-                for (const auto& [where, f] : todo) now.push_back(signature(where, f));
+                for (const auto& [where, f] : todo) now.push_back(blit::fs_signature(where, f));
                 lock.lock();
                 bool any = false;
                 for (size_t i = 0; i < todo.size(); ++i) {
                     const auto it = p->items.find(todo[i].first);
                     if (it == p->items.end() || it->second.first == now[i]) continue;
                     it->second.first = now[i];
-                    p->heard.insert(it->second.second ? parent_of(it->first) : it->first);
+                    p->heard.insert(it->second.second ? dir_of(it->first) : it->first);
                     any = true;
                 }
                 if (any) wake_loop();
             }
         }).detach();
     }
-    const uint64_t sig = signature(path, file);  // (the first look)
+    const uint64_t sig = blit::fs_signature(path, file);  // (the first look)
     std::lock_guard lock(w.polled->mu);
-    if (w.polled->items.emplace(path, std::make_pair(sig, file)).second) w.polled->newly.insert(file ? parent_of(path) : path);
+    if (w.polled->items.emplace(path, std::make_pair(sig, file)).second) w.polled->newly.insert(file ? dir_of(path) : path);
 }
 #endif
 
@@ -2304,7 +2071,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             return on_its_own([cl, id, path = std::move(path), most] {
                 std::string data;
                 int64_t m = 0;
-                const uint8_t status = read_file(path, most, &data, &m);
+                const uint8_t status = blit::read_whole(path, most, &data, &m);
                 Writer out;
                 out.u8(status).str(data).i64(m);
                 reply(*cl, id, out, true);
@@ -2317,7 +2084,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 std::string data;
                 uint64_t size = 0;
                 int64_t m = 0;
-                const uint8_t status = read_part(path, offset, length, &data, &size, &m);
+                const uint8_t status = blit::read_part(path, offset, length, &data, &size, &m);
                 Writer out;
                 out.u8(status).u64(size).i64(m).str(data);
                 reply(*cl, id, out, true);
@@ -2450,9 +2217,8 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             std::string path = r.str();
             const bool parents = r.u8() != 0;
             return pooled([path = std::move(path), parents](Writer& out) {
-                std::string err;
-                const bool ok = make_dirs(path, parents, &err);
-                out.u8(ok).str(err);
+                const int why = blit::make_dirs(path, parents);
+                out.u8(why == 0).str(why == 0 ? std::string() : std::format("cannot make {}: {}", path, std::strerror(why)));
             });
         }
         case kCreate: {
@@ -2599,7 +2365,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                             const uint32_t file = only.empty() ? static_cast<uint32_t>(k) : only[k];
                             if (file >= ix->size()) continue;
                             int64_t mt = 0;
-                            if (read_file(std::format("{}/{}", ix->root, ix->path(file)), most_bytes, &text, &mt, true) != 0 || text.empty()) continue;
+                            if (blit::read_whole(std::format("{}/{}", ix->root, ix->path(file)), most_bytes, &text, &mt, true) != 0 || text.empty()) continue;
                             found.clear();
                             if (!blit::Finder::grep(text, terms, file, most_lines, &found) || found.empty()) continue;
                             std::lock_guard lock(m);

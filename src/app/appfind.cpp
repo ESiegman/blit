@@ -41,6 +41,7 @@
 #include "remote.hpp"
 #include "encoding.hpp"
 #include "finder.hpp"
+#include "findmore.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -1067,7 +1068,7 @@ void App::find_open(int mode, const std::string& typed) {
     }
     if (mode == kFindNames || mode == kFindText || mode == kFindAll) {
         if (!f.engine) {
-            f.engine = std::make_unique<Finder>();
+            f.engine = std::make_unique<Finder>(&finder_hooks());
             f.engine->set_notify([] {
                 post_wake(Wake::kFind);
             });

@@ -20,23 +20,7 @@ on:
     branches: [main]
     paths: &agent-paths
       - src/agent/**
-      - src/core/finder.*
-      - src/core/fuzzy.*
-      - src/core/pty.*
-      - src/core/usb.*
-      - src/editor/serial.*
-      - src/editor/serial_linux.*
-      - src/editor/pump.*
-      - src/core/sample.*
-      - src/editor/table.*
-      - src/core/regex.*
-      - src/core/buffer.*
-      - src/core/safewrite.*
-      - src/core/timeline.*
-      - src/core/wave.*
-      - src/core/waveila.*
-      - src/core/wavefst.*
-      - src/core/wavewire.*
+      - src/agentcore/**
       - third_party/libfst/**
       - third_party/sqlite/**
       - .github/workflows/agents.yml

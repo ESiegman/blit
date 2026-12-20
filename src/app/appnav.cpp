@@ -23,6 +23,7 @@
 #include "datafile.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
+#include "findmore.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
@@ -832,7 +833,7 @@ void App::bindings_index(bool again) {
     cpp_job([root, o](std::stop_token) -> std::function<void(App&)> {
         auto made = std::make_shared<Bindings>();
         made->root = root;
-        const std::shared_ptr<FileIndex> ix = Finder::walk(root, o);
+        const std::shared_ptr<FileIndex> ix = Finder::walk(root, o, nullptr, 0, &finder_hooks());
         std::string text;
         std::set<std::string, std::less<>> wanted;
         for (size_t i = 0; i < ix->size(); ++i) {
