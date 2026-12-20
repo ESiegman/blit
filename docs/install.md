@@ -392,7 +392,7 @@ reduced, how Save with sudo would ask, and whether the desktop portal is
 running; then the toolchains (below). Paste it into a bug report.
 
 **Toolchains and PATH.** The end of `blit --doctor`, and the command
-**Show the toolchains and PATH** in a tab, list the compilers, debuggers
+**Show the toolchains and PATH** (`\ xT`) in a tab, list the compilers, debuggers
 and build tools that programs blit starts would run (cc, gcc, clang and
 clangd, CMake, Ninja, gdb and lldb, Python and pip, Rust, Go, Node, the
 Arm GNU toolchain, OpenOCD, probe-rs, Verilator, Yosys and git), each
