@@ -1,0 +1,23 @@
+# blit_agentcore's sources: the code blit and its agent (src/agent) are both
+# built with, the same objects for both. Read by src/agentcore/sources.cmake
+# (blit_agentcore, the fuzzers), src/agent/build.sh (the Linux agents) and
+# src/agent/check.sh (their sources' hash). One file a line; after it,
+# "posix": not on Windows; "linux": only on Linux.
+buffer.cpp
+finder.cpp
+fuzzy.cpp
+pty.cpp posix
+pump.cpp
+regex.cpp
+safewrite.cpp
+sample.cpp posix
+serial.cpp
+serial_linux.cpp linux
+table.cpp
+timeline.cpp
+usb.cpp posix
+vfs.cpp posix
+wave.cpp
+wavefst.cpp
+waveila.cpp
+wavewire.cpp

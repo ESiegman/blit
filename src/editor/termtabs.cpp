@@ -36,6 +36,7 @@
 #include "config.hpp"
 #include "crashscan.hpp"
 #include "finder.hpp"
+#include "findmore.hpp"
 #include "font.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
@@ -320,10 +321,7 @@ struct TermView {
         link.reset();  // (its link's thread stopped: it draws on the screen here)
         // The program is hung up on (a shell ends), and the reader stops.
         if (conn && proc.id) conn->kill(proc.id, SIGHUP);
-        if (pty.pid > 0 && !ended) {
-            ::kill(-pty.pid, SIGHUP);
-            ::kill(pty.pid, SIGHUP);
-        }
+        if (!ended) signal_group(pty.pid, SIGHUP);
         reader.request_stop();
         if (reader.joinable()) reader.join();
         if (conn && proc.id) conn->kill(proc.id, SIGHUP);  // (started meanwhile)
@@ -335,8 +333,7 @@ struct TermView {
             int st = 0;
             if (::waitpid(pty.pid, &st, WNOHANG) == 0) {
                 // A shell that ignores the hangup does not get to keep the tab, or its programs, alive.
-                ::kill(-pty.pid, SIGKILL);
-                ::kill(pty.pid, SIGKILL);
+                signal_group(pty.pid, SIGKILL);
                 ::waitpid(pty.pid, &st, 0);
             }
         }
@@ -1093,7 +1090,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
                     files = tv->scan_files;
                 }
                 if (!files) {
-                    files = Finder::walk(tv->dir, FinderOptions{});
+                    files = Finder::walk(tv->dir, FinderOptions{}, nullptr, 0, &finder_hooks());
                     std::lock_guard lock(tv->scan_mu);
                     tv->scan_files = files;
                 }
@@ -1251,10 +1248,7 @@ void TermTabs::stop(TermView& v, bool hard) {
     v.stopped = true;
     const int sig = hard ? SIGKILL : SIGINT;
     if (v.in >= 0 && v.conn && v.proc.id) v.conn->kill(v.proc.id, sig);  // (there: once it has started, which `in` says)
-    if (v.pty.pid > 0) {
-        ::kill(-v.pty.pid, sig);
-        ::kill(v.pty.pid, sig);
-    }
+    signal_group(v.pty.pid, sig);
 }
 
 std::string TermTabs::cwd_now(TermView& v) {

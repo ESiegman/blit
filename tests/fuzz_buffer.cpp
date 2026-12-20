@@ -43,6 +43,8 @@
 #include "dap.hpp"
 #include "editor.hpp"
 #include "finder.hpp"
+#include "findmore.hpp"
+#include "vfs.hpp"
 #include "folds.hpp"
 #include "fsio.hpp"
 #include "snippet.hpp"
@@ -5965,27 +5967,29 @@ void find_test() {
         return all;
     };
     FinderOptions opt;
-    check(list(*Finder::walk(root, opt)) == ".gitignore .hidden a.txt bin.dat keep.log sub/b.cpp sub/top_only sub2/.gitignore sub2/open.txt ",
+    check(list(*Finder::walk(root, opt, nullptr, 0, &finder_hooks())) == ".gitignore .hidden a.txt bin.dat keep.log sub/b.cpp sub/top_only sub2/.gitignore sub2/open.txt ",
           "the files of a folder, without what .gitignore files and the usual rules leave out");
     opt.hidden = false;
-    check(list(*Finder::walk(root, opt)) == "a.txt bin.dat keep.log sub/b.cpp sub/top_only sub2/open.txt ", "and without the ones that start with a dot");
+    check(list(*Finder::walk(root, opt, nullptr, 0, &finder_hooks())) == "a.txt bin.dat keep.log sub/b.cpp sub/top_only sub2/open.txt ", "and without the ones that start with a dot");
     opt.hidden = true;
     opt.gitignore = false;
     opt.ignore = {"sub2/", "*.txt"};
-    check(list(*Finder::walk(root, opt)) == ".gitignore .hidden bin.dat keep.log sub/b.cpp sub/top_only top_only x.log ", "the settings' own rules, with .gitignore files not heeded");
+    check(list(*Finder::walk(root, opt, nullptr, 0, &finder_hooks())) == ".gitignore .hidden bin.dat keep.log sub/b.cpp sub/top_only top_only x.log ", "the settings' own rules, with .gitignore files not heeded");
     opt = FinderOptions{};
     opt.max_files = 3;
-    check(Finder::walk(root, opt)->size() == 3 && Finder::walk(root, opt)->truncated, "a folder with more files than the limit is listed that far");
+    check(Finder::walk(root, opt, nullptr, 0, &finder_hooks())->size() == 3 && Finder::walk(root, opt, nullptr, 0, &finder_hooks())->truncated, "a folder with more files than the limit is listed that far");
     opt = FinderOptions{};
     {  // (What the build made, in the build folder left out: on the list's end, for Go to file; not searched for text.)
         put("build/fw.elf", "x");
         put("build/CMakeFiles/x.bin", "x");
         put("cmake-build-debug/app/fw.map", "three");
-        const std::shared_ptr<FileIndex> ix = Finder::walk(root, opt);
+        const std::shared_ptr<FileIndex> ix = Finder::walk(root, opt, nullptr, 0, &finder_hooks());
         std::string outs;
         for (size_t i = 0; i < ix->size(); ++i)
             if (ix->output(i)) outs += std::string(ix->path(i)) + " ";
         check(outs == "build/fw.elf cmake-build-debug/app/fw.map " && ix->sources() == ix->size() - 2, "the build's outputs listed after the files");
+        const std::shared_ptr<FileIndex> bare = Finder::walk(root, opt);
+        check(bare->sources() == bare->size() && bare->size() == ix->size() - 2, "a walk with no hooks (the agent's): the folder's own files only");
         FindResults r;
         const std::vector<FuzzyTerm> t = fuzzy_terms("fw");
         Finder::rank_names(*ix, t, &r);
@@ -6021,7 +6025,7 @@ void find_test() {
 
     // The worker: the folder read in the background, then searches.
     {
-        Finder f;
+        Finder f(&finder_hooks());
         std::atomic<int> told{0};
         f.set_notify([&] { ++told; });
         f.index(root);
@@ -6051,6 +6055,35 @@ void find_test() {
         check(f.results()->hits.size() == 3, "the folder read again: the last search is answered again");
         f.cancel();
         check(f.idle(), "a search given up");
+    }
+    {  // vfs.hpp: what blit and its agent both read and trash files with.
+        std::string got;
+        i64 when = 0;
+        u64 size = 0;
+        check(read_whole(root + "/a.txt", 100, &got, &when) == kReadOk && got == "one two\nthree One\nfour\n" && when > 0, "vfs: a file read whole, with its time");
+        check(read_whole(root + "/a.txt", 5, &got, &when) == kReadTooBig && read_whole(root + "/none", 5, &got, &when) == kReadNone &&
+                  read_whole(root + "/sub", 5, &got, &when) == kReadNotFile && read_whole(root + "/bin.dat", 100, &got, &when, true) == kReadNotFile,
+              "vfs: too big, not there, a folder, not text");
+        check(read_part(root + "/a.txt", 4, 3, &got, &size, &when) == kReadOk && got == "two" && size == 23 &&
+                  read_part(root + "/a.txt", 0, ~0ull, &got, &size, &when, 10) == kReadTooBig && read_part(root + "/a.txt", 30, 3, &got, &size, &when) == kReadOk && got.empty(),
+              "vfs: a part of a file, none past its end, too much refused");
+        check(make_dirs(root + "/m/n/o", true) == 0 && make_dirs(root + "/m/n/o", true) == 0 && make_dirs(root + "/m/n/o", false) == EEXIST &&
+                  make_dirs(root + "/p/q", false) == ENOENT,
+              "vfs: folders made");
+        check(dir_of("/a/b") == "/a" && dir_of("/a") == "/" && dir_of("a") == "." && url_escaped("/a b/%c") == "/a%20b/%25c", "vfs: a path's folder, a path as a URL");
+        put("t/notes.txt", "1");
+        put("t/notes2.txt", "2");
+        put("t/dir.d/x", "3");
+        const TrashBin bin{root + "/bin/files", root + "/bin/info"};
+        check(trash_into(bin, root + "/t/notes.txt", root + "/t/notes.txt") == 0 && ::rename((root + "/t/notes2.txt").c_str(), (root + "/t/notes.txt").c_str()) == 0 &&
+                  trash_into(bin, root + "/t/notes.txt", root + "/t/notes.txt") == 0 && trash_into(bin, root + "/t/dir.d", root + "/t/dir.d", true) == 0,
+              "vfs: into a trash");
+        check(read_whole(root + "/bin/files/notes 2.txt", 10, &got, &when) == kReadOk && got == "2" && read_whole(root + "/bin/files/dir.d/x", 10, &got, &when) == kReadOk &&
+                  read_whole(root + "/bin/info/notes 2.txt.trashinfo", 1000, &got, &when) == kReadOk && got.starts_with("[Trash Info]\nPath=" + url_escaped(root) + "/t/notes.txt\n"),
+              "vfs: a name not taken, a folder's whole name kept, where each came from noted");
+        const u64 before = fs_signature(root + "/t", false);
+        put("t/new.txt", "4");
+        check(before != 0 && fs_signature(root + "/t", false) != before && fs_signature(root + "/none", false) == 0, "vfs: a folder polled sees a file made in it");
     }
     const std::string rm = "rm -rf '" + root + "'";
     check(std::system(rm.c_str()) == 0, "the scratch folder taken away");

@@ -21,11 +21,11 @@ RULES = [
     # apart from blit, and loginpath.cpp's fork that runs blit's own code
     # before any thread has started.
     (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
-     {"src/base/process.cpp", "src/core/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp"},
+     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp"},
      "starts a program by hand: use process_start, process_run or process_start_apart (process.hpp)"),
     # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start.
     (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
-     {"src/base/process.cpp", "src/core/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/pump.cpp"},
+     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/agentcore/pump.cpp"},
      "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at

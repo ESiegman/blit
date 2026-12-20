@@ -17,10 +17,6 @@ extern char** environ;
 
 namespace blit {
 
-namespace {
-
-// The program's full path (PATH searched now: between fork and exec
-// nothing may allocate).
 std::string find_program(const std::string& name, const char* path) {
     if (name.find('/') != std::string::npos) return name;
     const std::string_view dirs = path && *path ? path : "/usr/bin:/bin";
@@ -36,7 +32,31 @@ std::string find_program(const std::string& name, const char* path) {
     return {};
 }
 
-}  // namespace
+std::vector<std::string> merged_env(const std::vector<std::string>* base, std::span<const std::string> env) {
+    std::vector<std::string> envs;
+    auto add = [&](std::string_view var) {
+        const std::string_view key = var.substr(0, var.find('=') + 1);
+        bool replaced = false;
+        for (const std::string& mine : env) replaced |= mine.starts_with(key);
+        if (!replaced) envs.emplace_back(var);
+    };
+    if (base) {
+        for (const std::string& e : *base) add(e);
+    } else {
+        for (char** e = environ; e && *e; ++e) add(*e);
+    }
+    envs.insert(envs.end(), env.begin(), env.end());
+    return envs;
+}
+
+void signal_group(pid_t pid, int sig, bool exited, int tty) {
+    if (pid <= 0) return;
+    if (tty >= 0)
+        if (const pid_t front = ::tcgetpgrp(tty); front > 0 && front != pid) ::kill(-front, sig);
+    ::kill(-pid, sig);
+    if (!exited) ::kill(pid, sig);
+}
+
 
 bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, unsigned rows, unsigned cols, Pty* out,
                std::string* err, const std::vector<std::string>* base) {
@@ -72,19 +92,7 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
     std::vector<char*> args;
     for (std::string& a : args_store) args.push_back(a.data());
     args.push_back(nullptr);
-    std::vector<std::string> envs;
-    auto add = [&](std::string_view var) {
-        const std::string_view key = var.substr(0, var.find('=') + 1);
-        bool replaced = false;
-        for (const std::string& mine : env) replaced |= mine.starts_with(key);
-        if (!replaced) envs.emplace_back(var);
-    };
-    if (base) {
-        for (const std::string& e : *base) add(e);
-    } else {
-        for (char** e = environ; e && *e; ++e) add(*e);
-    }
-    envs.insert(envs.end(), env.begin(), env.end());
+    std::vector<std::string> envs = merged_env(base, env);
     std::vector<char*> envp;
     for (std::string& e : envs) envp.push_back(e.data());
     envp.push_back(nullptr);

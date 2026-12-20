@@ -1,7 +1,6 @@
 # The editor's (blit's) files that are not App's: the engines, models and
 # views its features (src/app) use, and the window's own (the renderer, its
-# painters, the tabs' views): compiled into the editor (and a few, serial.*,
-# pump.*, table.*, into the agent too: src/agent). Added to the target
+# painters, the tabs' views): compiled into the editor. Added to the target
 # src/app makes; both folders are its include directories.
 target_sources(blit PRIVATE
   archmodel.cpp
@@ -139,7 +138,6 @@ target_sources(blit PRIVATE
   project.cpp
   projenv.cpp
   provlog.cpp
-  pump.cpp
   pyasync.cpp
   pydeps.cpp
   pyimportgraph.cpp
@@ -159,7 +157,6 @@ target_sources(blit PRIVATE
   secret.cpp
   secretscan.cpp
   sequence.cpp
-  serial.cpp
   serialtab.cpp
   share.cpp
   shellint.cpp
@@ -183,7 +180,6 @@ target_sources(blit PRIVATE
   svxtrace.cpp
   syntaxdiff.cpp
   sysview.cpp
-  table.cpp
   tabletabs.cpp
   tclsession.cpp
   termtabs.cpp
@@ -231,10 +227,6 @@ target_sources(blit PRIVATE
   wrap.cpp
   xmltree.cpp
 )
-# (A serial port's speed when termios has no name for it, on Linux.)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(blit PRIVATE serial_linux.cpp)
-endif()
 # (The properties below are the editor target's (TARGET_DIRECTORY), and
 # the top folder's too, where blit_shared and the tests compile some of
 # these files again.)
