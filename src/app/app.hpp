@@ -1614,6 +1614,7 @@ private:
     // run, the state as JSON.
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
+    std::string remote_eval(const std::string& eval);  // (applua.cpp)
     // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)

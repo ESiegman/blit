@@ -35,6 +35,10 @@ namespace blit {
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR.
 std::string plugins_dir(const std::string& data_dir);
 
+// How much memory a Lua state holds, in bytes (applua.cpp: the files that
+// need no more of Lua than this do not include its headers).
+u64 lua_heap_bytes(lua_State* L);
+
 namespace script {
 
 // No reference (Lua's LUA_NOREF; src/app/applua.hpp checks they agree).

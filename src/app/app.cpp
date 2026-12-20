@@ -16,7 +16,6 @@
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
-#include "applua.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
@@ -4042,60 +4041,6 @@ void App::text_new(const std::string& text) {
     dirty_ = true;
 }
 
-namespace {
-
-// A Lua value as JSON (tables to 8 deep: a list where it is one, else an
-// object of its string keys).
-void lua_json(lua_State* L, int i, json::Writer& w, int depth = 0) {
-    i = lua_absindex(L, i);
-    switch (lua_type(L, i)) {
-        case LUA_TBOOLEAN: w.value(static_cast<bool>(lua_toboolean(L, i))); return;
-        case LUA_TNUMBER:
-            if (lua_isinteger(L, i)) w.value(static_cast<i64>(lua_tointeger(L, i)));
-            else w.value(static_cast<double>(lua_tonumber(L, i)));
-            return;
-        case LUA_TSTRING: {
-            size_t n = 0;
-            const char* p = lua_tolstring(L, i, &n);
-            w.value(std::string_view(p, n));
-            return;
-        }
-        case LUA_TTABLE: {
-            if (depth > 8 || !lua_checkstack(L, 4)) {
-                w.null();
-                return;
-            }
-            const lua_Unsigned n = lua_rawlen(L, i);
-            if (n > 0) {
-                w.begin_array();
-                for (lua_Unsigned k = 1; k <= n; ++k) {
-                    lua_rawgeti(L, i, static_cast<lua_Integer>(k));
-                    lua_json(L, -1, w, depth + 1);
-                    lua_pop(L, 1);
-                }
-                w.end_array();
-                return;
-            }
-            w.begin_object();
-            lua_pushnil(L);
-            while (lua_next(L, i)) {
-                if (lua_type(L, -2) == LUA_TSTRING) {
-                    size_t kn = 0;
-                    const char* k = lua_tolstring(L, -2, &kn);
-                    w.key(std::string_view(k, kn));
-                    lua_json(L, -1, w, depth + 1);
-                }
-                lua_pop(L, 1);
-            }
-            w.end_object();
-            return;
-        }
-        default: w.null(); return;
-    }
-}
-
-}  // namespace
-
 // What blit is like now, for a script: the folder, the files open (each
 // split's), the one in front and its cursor, what is working.
 std::string App::remote_state_json() {
@@ -4171,36 +4116,7 @@ std::string App::remote_answer(const InstanceAsk& ask) {
         dirty_ = true;
         return w.out;
     }
-    if (!ask.eval.empty()) {
-        // (Lua, as init.lua runs: the socket is this account's alone, and
-        // so is what it runs. "return " is tried first, so that an
-        // expression gives its value.)
-        if (!script_ensure()) return failed("Lua could not be started");
-        lua_State* L = script_->L;
-        const int top = lua_gettop(L);
-        std::string code = "return " + ask.eval;
-        if (luaL_loadbufferx(L, code.data(), code.size(), "=remote", "t") != LUA_OK) {
-            lua_pop(L, 1);
-            if (luaL_loadbufferx(L, ask.eval.data(), ask.eval.size(), "=remote", "t") != LUA_OK) {
-                const std::string why = lua_tostring(L, -1) ? lua_tostring(L, -1) : "cannot load";
-                lua_settop(L, top);
-                return failed(why);
-            }
-        }
-        const size_t errors = script_->messages.size();
-        if (!script_call(0, 1, "remote")) {
-            const std::string why = script_ && script_->messages.size() > errors ? script_->messages.back() : std::string("error");
-            if (script_ && script_->L) lua_settop(script_->L, top);
-            return failed(why.substr(0, why.find("\nstack traceback:")));
-        }
-        json::Writer w;
-        w.begin_object().member("ok", true).key("value");
-        lua_json(L, -1, w);
-        w.end_object();
-        lua_settop(L, top);
-        dirty_ = true;
-        return w.out;
-    }
+    if (!ask.eval.empty()) return remote_eval(ask.eval);  // (Lua: applua.cpp)
     return failed("nothing asked");
 }
 
