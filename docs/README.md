@@ -22,5 +22,6 @@ takes a first project from install to a breakpoint.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Files that aren't code](files.md): Markdown, pictures, PDFs, LaTeX and Typst, tables and data files, the workbench.
 - [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
+- [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.
 - [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.
 - [Limits, and what was tried for real](status.md): what blit doesn't do yet, and which tools it has been run against.
