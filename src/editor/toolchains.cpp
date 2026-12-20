@@ -155,7 +155,19 @@ std::vector<ToolSeen> tools_seen(const std::vector<ToolAsked>& asked, const std:
         t.name = a.name;
         t.paths = find_on_path(a.name, path);
         if (t.paths.empty()) continue;
-        t.said = first_line(run(t.paths[0], a.arg));
+        // Its first line that has a version (clang-tidy's is its second,
+        // under "LLVM (http://llvm.org/):"), else its first.
+        const std::string said = run(t.paths[0], a.arg);
+        t.said = first_line(said);
+        size_t at = 0;
+        for (int i = 0; i < 5 && at < said.size(); ++i) {
+            const size_t nl = std::min(said.find('\n', at), said.size());
+            if (const std::string line = first_line(std::string_view(said).substr(at, nl - at)); !version_in(line).empty()) {
+                t.said = line;
+                break;
+            }
+            at = nl + 1;
+        }
         t.version = version_in(t.said);
         out.push_back(std::move(t));
     }
@@ -235,7 +247,8 @@ SearchPathSeen path_seen(const std::string& value) {
             continue;
         }
         if (!is_dir(d)) {
-            s.faults.push_back(d + ": not there");
+            // (macOS's path_helper lists its cryptexes' folders on every Mac, there or not.)
+            if (!d.starts_with("/var/run/com.apple.security.cryptexd/")) s.faults.push_back(d + ": not there");
             continue;
         }
         if (!where.insert(real(d)).second) continue;  // (a link to a folder already searched)
@@ -411,13 +424,16 @@ std::string toolchain_text(const ToolchainReport& r, size_t indent) {
         s.resize(std::max(indent, s.size() + 1), ' ');
         return s;
     };
-    size_t width = 0;
-    for (const ToolSeen& t : r.tools) width = std::max(width, t.name.size());
+    size_t width = 0, vwidth = 1;
+    for (const ToolSeen& t : r.tools) width = std::max(width, t.name.size()), vwidth = std::max(vwidth, t.version.size());
     bool first = true;
     for (const ToolSeen& t : r.tools) {
-        std::string name = t.name;
+        std::string name = t.name, version = t.version.empty() ? std::string("?") : t.version;
         name.resize(width, ' ');
-        out += (first ? heading("toolchains") : pad) + name + "  " + (t.version.empty() ? std::string("?") : t.version) + "  " + t.paths[0] + "\n";
+        version.resize(vwidth, ' ');
+        std::string said;  // (what it said instead, when that has no version: "Unable to locate a Java Runtime")
+        if (t.version.empty() && !t.said.empty()) said = "  (" + (t.said.size() > 80 ? t.said.substr(0, 77) + "..." : t.said) + ")";
+        out += (first ? heading("toolchains") : pad) + name + "  " + version + "  " + t.paths[0] + said + "\n";
         for (size_t i = 1; i < t.paths.size(); ++i) out += pad + std::string(width + 2, ' ') + "hides " + t.paths[i] + "\n";
         first = false;
     }

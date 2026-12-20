@@ -95,8 +95,12 @@ int main() {
     // tools_seen through a run that answers for them.
     const ToolRun fake = [&](const std::string& p, const std::string& arg) -> std::string {
         if (arg != "--version") return "";
-        return p == t + "/a/cc" ? "cc (GCC) 14.2.1 20240910\nCopyright\n" : "";
+        return p == t + "/a/cc" ? "cc (GCC) 14.2.1 20240910\nCopyright\n" : p == t + "/b/tidy" ? "LLVM (http://llvm.org/):\n  LLVM version 23.1.5\n" : "";
     };
+    write(t + "/b/tidy", "#!/bin/sh\n", true);
+    const std::vector<ToolSeen> tidy = tools_seen({{"tidy", "--version"}}, path, fake);
+    check("version on its second line", tidy.empty() ? "" : tidy[0].said + " = " + tidy[0].version, "LLVM version 23.1.5 = 23.1.5");
+    ::unlink((t + "/b/tidy").c_str());
     const std::vector<ToolSeen> seen = tools_seen({{"cc", "--version"}, {"nothere", "--version"}}, path, fake);
     check("seen count", std::to_string(seen.size()), "1");
     if (!seen.empty()) {
@@ -186,6 +190,13 @@ int main() {
     r.paths = {ps, ls};
     const std::string text = toolchain_text(r, 12);
     check_has("text tool", text, "toolchains  cc  14.2.1  " + t + "/a/cc\n");
+    {
+        ToolchainReport q;
+        q.tools = {ToolSeen{"java", {"/usr/bin/java"}, "Unable to locate a Java Runtime.", ""}, ToolSeen{"go", {"/x/go"}, "go version go1.23.1", "1.23.1"}};
+        const std::string qt = toolchain_text(q, 12);
+        check_has("no version: what it said", qt, "toolchains  java  ?       /usr/bin/java  (Unable to locate a Java Runtime.)\n");
+        check_has("versions in a column", qt, "            go    1.23.1  /x/go\n");
+    }
     check_has("text hides", text, "                hides " + t + "/b/cc\n");
     check_has("text mismatch", text, "mismatches  " + t + "/proj/build: C is GCC 14.2.1");
     check_has("text path", text, "PATH        7 folders, 1 program in more than one (the first is used)\n");

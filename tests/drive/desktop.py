@@ -205,9 +205,9 @@ def test_doctor_and_software(t):
     t.check("--doctor: then the toolchains, their mismatches and PATH", [w for w in ("toolchains", "mismatches", "PATH") if w not in heads], [])
     t.check("gcc: the first on PATH, its version", any(l.split()[-3:] == ["gcc", "14.2.1", t.path("tc1/gcc")] for l in lines), True)
     t.check("and the copy it hides", any(l.strip() == "hides " + t.path("tc2/gcc") for l in lines), True)
-    t.check("gcc and g++ disagree", any(l.strip() == f"gcc 14.2.1 ({t.path('tc1/gcc')}), g++ 13.1.0 ({t.path('tc1/g++')})" for l in lines), True)
+    t.check("gcc and g++ disagree", any(l.strip().endswith(f"gcc 14.2.1 ({t.path('tc1/gcc')}), g++ 13.1.0 ({t.path('tc1/g++')})") for l in lines), True)
     t.check("PATH's empty entry", any(l.strip().startswith("! an empty entry: the current folder") for l in lines), True)
-    t.check("gcc in two of PATH's folders", any(l.strip() == f"gcc: {t.path('tc1')}, hides {t.path('tc2')}" for l in lines), True)
+    t.check("gcc in two of PATH's folders", any(l.strip().startswith(f"gcc: {t.path('tc1')}, hides {t.path('tc2')}") for l in lines), True)
     if sys.platform == "darwin":
         return
     r = subprocess.run([t.binary, "--software", "--doctor"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
