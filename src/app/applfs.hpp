@@ -12,7 +12,8 @@ namespace blit {
 
 class LfsFeature {
 public:
-    LfsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    LfsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void fetch(bool all);
     void lock(bool lock);
     void show();

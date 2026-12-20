@@ -1,14 +1,22 @@
 #pragma once
 // The Plots tab: what Python processes and MATLAB runs blit starts draw, a
 // figure at a time, with data tips and brushing: a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "matlabaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -24,7 +32,10 @@ struct PlotSeries {
 
 class PlotsFeature {
 public:
-    explicit PlotsFeature(AppCore& core) : core_(core) {}
+    PlotsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, MatlabAccess& matlab, FrameAccess& frame,
+                 LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), matlab_(matlab), frame_(frame), layout_(layout), input_(input),
+          views_(views) {}
     void start();
     void matlab_helpers();
     void take();  // (Wake::kPlots)
@@ -43,7 +54,15 @@ private:
     void show(bool make);
     const std::vector<PlotSeries>& series(size_t fig);
     size_t brushed(std::vector<double>* xs, std::vector<double>* ys);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    MatlabAccess& matlab_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ViewAccess& views_;
     std::shared_ptr<Plots> plots_;
 };
 

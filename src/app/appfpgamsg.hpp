@@ -1,14 +1,22 @@
 #pragma once
 // "Explain this FPGA message", messages hidden by rule and lint waived
-// (appfpgamsg.cpp, applintwaive.cpp): a feature of its own, through
-// AppCore.
-#include "appcore.hpp"
+// (appfpgamsg.cpp, applintwaive.cpp): a feature of its own, through the parts
+// of AppCore it takes.
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "hdlaccess.hpp"
+#include "panelhost.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class FpgaMsgFeature {
 public:
-    explicit FpgaMsgFeature(AppCore& core) : core_(core) {}
+    FpgaMsgFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools,
+                   SessionAccess& session)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), session_(session) {}
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file
     u32 hide(std::vector<BuildProblem>* found);
     void explain(bool all);
@@ -17,7 +25,13 @@ public:
 
 private:
     const BuildProblem* problem_here();
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    HdlAccess& hdl_tools_;
+    SessionAccess& session_;
     u64 msg_tab_ = 0;
 };
 

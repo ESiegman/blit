@@ -1,14 +1,25 @@
 #pragma once
 // C and C++ depth (appcpp.cpp): optimisation remarks, coverage from a file,
-// build times, Tracy captures, crashes and their core dumps, vcpkg: a
-// feature of its own, through AppCore.
-#include "appcore.hpp"
+// build times, Tracy captures, crashes and their core dumps, vcpkg: a feature
+// of its own, through the parts of AppCore it takes.
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "perfaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "testaccess.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class CppDepthFeature {
 public:
-    explicit CppDepthFeature(AppCore& core) : core_(core) {}
+    CppDepthFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
+                    TestAccess& tests, PerfAccess& perf, ViewAccess& views)
+        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), tests_(tests), perf_(perf),
+          views_(views) {}
     void build_times_pick();  // "Read the build's times…"
     void build_times_open(const std::string& dir);
     void tracy_capture_ask();  // "Capture with Tracy…"
@@ -25,7 +36,15 @@ public:
 private:
     void tracy_capture(int seconds);
     void crash_cores(bool listed, const std::string& out);  // (Linux: coredumpctl's list, read on a worker, to choose from)
-    AppCore& core_;
+    BufferAccess& docs_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    TestAccess& tests_;
+    PerfAccess& perf_;
+    ViewAccess& views_;
 };
 
 }  // namespace blit

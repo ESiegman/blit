@@ -36,9 +36,9 @@ struct RtosFeature::RtosUi {
 
 void RtosFeature::show() {
     if (!ui_) ui_ = std::make_shared<RtosUi>();
-    core_.view_open(&ui_->doc, "Kernel");
+    panels_.view_open(&ui_->doc, "Kernel");
     // (Read at this stop if it has not been: shown again, as it is.)
-    if (core_.board_stopped() && ui_->read_at != ui_->stops) read();
+    if (debug_.board_stopped() && ui_->read_at != ui_->stops) read();
     else fill(-1);
 }
 
@@ -46,7 +46,7 @@ void RtosFeature::stopped(bool stopped) {
     if (!ui_) ui_ = std::make_shared<RtosUi>();
     RtosUi& ui = *ui_;
     if (stopped) ++ui.stops;
-    if (!ui.doc || !core_.tab_open(ui.doc)) return;
+    if (!ui.doc || !panels_.tab_open(ui.doc)) return;
     if (stopped) return read();
     if (ui.reading) ++ui.gen, ui.reading = false, fill(-1);  // (the session ended: what was read is kept)
 }
@@ -62,7 +62,7 @@ void RtosFeature::read() {
     ui.why.clear();
     ui.memory.clear();
     fill(-1);
-    core_.debugger_line(rtos_layout_command(), [this, gen](bool ok, std::string out) {
+    debug_.debugger_line(rtos_layout_command(), [this, gen](bool ok, std::string out) {
         if (!ui_ || ui_->gen != gen) return;
         RtosUi& u = *ui_;
         u.layout = {};
@@ -85,8 +85,8 @@ void RtosFeature::round() {
     RtosUi& ui = *ui_;
     rtos_walk(ui.layout, ui.memory, &ui.view);
     const std::vector<std::pair<u64, u64>> want = ui.memory.wanted();
-    if (want.empty() || ++ui.rounds > 64 || !core_.board_stopped()) {
-        if (want.empty() && core_.board_stopped()) return where();
+    if (want.empty() || ++ui.rounds > 64 || !debug_.board_stopped()) {
+        if (want.empty() && debug_.board_stopped()) return where();
         ui.reading = false, ui.read_once = true;
         return fill(-1);
     }
@@ -98,7 +98,7 @@ void RtosFeature::round() {
         if (--ui_->pending == 0) round();
     };
     for (const auto& [addr, len] : want)
-        core_.read_memory(addr, len, [this, gen, addr, len, one](std::string bytes, u64) {
+        debug_.read_memory(addr, len, [this, gen, addr, len, one](std::string bytes, u64) {
             if (!ui_ || ui_->gen != gen) return;
             ui_->memory.take(addr, bytes, len);
             one();
@@ -128,8 +128,8 @@ void RtosFeature::where() {
     auto pending = std::make_shared<size_t>(tasks.size() + 1);
     auto one = [this, gen, saved, pending, done] {
         if (!ui_ || ui_->gen != gen || --*pending) return;
-        if (saved->empty() || !core_.board_stopped()) return done();
-        core_.debugger_line(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
+        if (saved->empty() || !debug_.board_stopped()) return done();
+        debug_.debugger_line(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
             if (!ui_ || ui_->gen != gen) return;
             if (ok)
                 for (const auto& [tcb, at] : rtos_where_read(out))
@@ -140,7 +140,7 @@ void RtosFeature::where() {
     };
     for (const size_t i : tasks) {
         const RtosTask& t = ui.view.tasks[i];
-        core_.read_memory(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
+        debug_.read_memory(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
             if (!ui_ || ui_->gen != gen) return;
             std::vector<std::pair<std::string, u64>> regs;
             if (cortex_m_saved(bytes, top, &regs)) saved->emplace_back(tcb, std::move(regs));
@@ -152,8 +152,8 @@ void RtosFeature::where() {
 
 void RtosFeature::fill(i64 at) {
     RtosUi& ui = *ui_;
-    if (!core_.tab_open(ui.doc)) return;
-    if (at < 0) at = core_.tab_cursor_line(ui.doc);
+    if (!panels_.tab_open(ui.doc)) return;
+    if (at < 0) at = panels_.tab_cursor_line(ui.doc);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -192,7 +192,7 @@ void RtosFeature::fill(i64 at) {
         add(freertos ? "Tasks" : "Threads", 3), line();
         // (Stopped at a fault: the task that was running is the one that
         // faulted, and says so, not "running".)
-        const std::string fault = core_.fault_title();
+        const std::string fault = debug_.fault_title();
         for (size_t i = 0; i < v.tasks.size(); ++i) {
             RtosTask t = v.tasks[i];
             const bool faulted = !fault.empty() && t.state == "running";
@@ -219,24 +219,24 @@ void RtosFeature::fill(i64 at) {
         }
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
-    core_.view_faults(ui.doc);  // (a task that faulted)
+    panels_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+    debug_.view_faults(ui.doc);  // (a task that faulted)
 }
 
 bool RtosFeature::key(const SDL_KeyboardEvent& k) {
-    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc)) return false;
+    if (!ui_ || !ui_->doc || !panels_.tab_in_front(ui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (!core_.view_keys()) return false;
+    if (!panels_.view_keys()) return false;
     RtosUi& ui = *ui_;
-    const u64 at = core_.front_cursor_line();
+    const u64 at = docs_.front_cursor_line();
     if (k.key == SDLK_R) {
-        core_.key_taken();
-        if (!core_.board_stopped()) return core_.notify("The kernel's objects are read while a board's session is stopped", 1), true;
+        panels_.key_taken();
+        if (!debug_.board_stopped()) return status_.notify("The kernel's objects are read while a board's session is stopped", 1), true;
         read();
         return true;
     }
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
-    core_.key_taken();
+    panels_.key_taken();
     if (at >= ui.lines.size()) return true;
     const RtosUi::Line ln = ui.lines[at];
     const RtosView& v = ui.view;
@@ -249,21 +249,21 @@ bool RtosFeature::key(const SDL_KeyboardEvent& k) {
         const RtosTask& t = v.tasks[ln.i];
         for (size_t q = 0; q < v.queues.size(); ++q)
             if (t.event_list && (t.event_list == v.queues[q].send_list || t.event_list == v.queues[q].receive_list)) return to(2, q), true;
-        core_.notify(t.name + (t.waiting.empty() ? " waits on nothing" : " waits for " + t.waiting + ", which the registry does not name"));
+        status_.notify(t.name + (t.waiting.empty() ? " waits on nothing" : " waits for " + t.waiting + ", which the registry does not name"));
     } else if (ln.kind == 2) {
         const RtosQueue& q = v.queues[ln.i];
         for (size_t t = 0; t < v.tasks.size(); ++t)
             if (q.holder && v.tasks[t].tcb == q.holder) return to(1, t), true;
-        core_.notify(q.name + (q.kind.ends_with("mutex") ? " is held by no task" : ": no holder (not a mutex)"));
+        status_.notify(q.name + (q.kind.ends_with("mutex") ? " is held by no task" : ": no holder (not a mutex)"));
     }
     return true;
 }
 
 std::string RtosFeature::dump(bool cursor) {
     if (!ui_ || !ui_->doc) return "no kernel tab";
-    if (!core_.tab_open(ui_->doc)) return "no kernel tab";
-    if (cursor) return core_.tab_cursor_text(ui_->doc);
-    std::string out = core_.tab_text(ui_->doc);
+    if (!panels_.tab_open(ui_->doc)) return "no kernel tab";
+    if (cursor) return panels_.tab_cursor_text(ui_->doc);
+    std::string out = panels_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

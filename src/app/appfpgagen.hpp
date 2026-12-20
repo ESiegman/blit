@@ -1,18 +1,24 @@
 #pragma once
 // "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate
-// the IP (.xci)" (appfpgagen.cpp): a feature of its own, through AppCore.
+// the IP (.xci)" (appfpgagen.cpp): a feature of its own, through the parts of
+// AppCore it takes.
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "hdlaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class FpgaGenFeature {
 public:
-    explicit FpgaGenFeature(AppCore& core) : core_(core) {}
+    FpgaGenFeature(BufferAccess& docs, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools)
+        : docs_(docs), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools) {}
     void hdl_mark_debug();
     void hdl_ila_setup();
     void hdl_testbench();
@@ -25,7 +31,11 @@ public:
 
 private:
     struct FpgaGenUi;
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    HdlAccess& hdl_tools_;
     std::shared_ptr<FpgaGenUi> fpgagen_;
 };
 

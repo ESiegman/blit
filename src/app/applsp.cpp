@@ -643,7 +643,13 @@ struct LspFeature::Assist {
     std::vector<Place> back;
 };
 
-LspFeature::LspFeature(AppCore& core) : core_(core), lsp_(&core.lsp_client()), assist_(std::make_unique<Assist>()) {}
+LspFeature::LspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug,
+                       BoardAccess& board, HdlAccess& hdl_tools, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks,
+                       ScriptAccess& scripts, DocsAccess& pages, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                       SessionAccess& session)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), debug_(debug), board_(board), hdl_tools_(hdl_tools),
+      code_(code), python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), terms_(terms), frame_(frame), layout_(layout),
+      input_(input), session_(session), lsp_(&code.lsp_client()), assist_(std::make_unique<Assist>()) {}
 LspFeature::~LspFeature() = default;
 
 // ---------------------------------------------------------------- lifecycle
@@ -661,20 +667,20 @@ void LspFeature::lsp_forget_failed(const std::string& suffix) {
 // once; the servers report in through sync_lsp().
 void LspFeature::lsp_reconcile() {
     Assist& a = *assist_;
-    if (!core_.config().lsp) return lsp_->shutdown();
-    const std::vector<LspServer> all = lsp_server_list(core_.config().lsp_servers);
+    if (!workspace_.config().lsp) return lsp_->shutdown();
+    const std::vector<LspServer> all = lsp_server_list(workspace_.config().lsp_servers);
     std::vector<LspServer> here;  // (another machine's are filtered by its own failures, below)
     for (const LspServer& s : all)
         if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
             here.push_back(s);
-            core_.hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
-            core_.cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
-            core_.clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
+            hdl_tools_.hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
+            code_.cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
+            code_.clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
         }
     lsp_->start_commands(here);
-    const double most = static_cast<double>(core_.config().lsp_max_mb) * 1048576.0;
+    const double most = static_cast<double>(workspace_.config().lsp_max_mb) * 1048576.0;
     a.waiting = false;
-    for (Doc* dp : core_.open_docs()) {  // (each once, however many splits show it)
+    for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
             const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() && static_cast<double>(d.ed.buf.size()) <= most;
             if (const std::string* as = lsp_->opened_as(d.id)) {
@@ -689,7 +695,7 @@ void LspFeature::lsp_reconcile() {
             char head[128];
             const u64 n = d.ed.buf.read(0, head, sizeof head);
             const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-            const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, core_.config().grammars));
+            const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, workspace_.config().grammars));
             std::string host, there;
             const bool remote = split_remote(d.ed.path, &host, &there);
             std::vector<LspServer> theirs;
@@ -698,7 +704,7 @@ void LspFeature::lsp_reconcile() {
                     if (std::find(a.failed.begin(), a.failed.end(), s.name + "@" + host) == a.failed.end()) theirs.push_back(s);
             bool wait = false;
             if (lsp_->open(d.id, d.ed, d.ed.path, lang, remote ? theirs : here, &wait)) {
-                if (!remote && (lang == "c" || lang == "cpp" || lang == "cuda")) core_.cdb_check(d.ed.path);  // (clangd without its command: said once)
+                if (!remote && (lang == "c" || lang == "cpp" || lang == "cuda")) code_.cdb_check(d.ed.path);  // (clangd without its command: said once)
                 continue;
             }
             if (wait) {
@@ -717,14 +723,14 @@ void LspFeature::lsp_reconcile() {
             a.said_missing.insert(lang);
             // (Said once for a project, not each time it is opened: the
             // status bar and the Settings still say it.)
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             if (root && !root->empty()) {
                 std::string key = "no server said: " + lang;
                 for (const std::string& server : names) key += " " + server;
                 if (cmake_choice(*root, key) == "1") continue;
                 cmake_choice_set(*root, key, "1");
             }
-            core_.notify(no_server_installed(language_name(lang, core_.config().grammars), names, {}), 1);
+            status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
         }
 }
 
@@ -746,13 +752,13 @@ void LspFeature::start_lsp() {
             return true;
         });
         lsp_->set_folder_source([this] {  // (the folder worked in: a MATLAB server's root where nothing else marks one)
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             return root && !root->empty() && !is_remote(*root) ? *root : std::string();
         });
         // (init.lua's folder and the plugins': blit's Lua API written as a
         // library for lua-language-server, so `blit` and its settings are known.)
         lsp_->set_lua_library([this](const std::string& root) {
-            const std::string init = core_.init_path().empty() ? default_init_path() : core_.init_path();
+            const std::string init = scripts_.init_path().empty() ? default_init_path() : scripts_.init_path();
             const std::string config = parent_of(init), plugins = grammar_dir() + "/plugins";
             const bool ours = root == config || root.starts_with(config + "/") || root.starts_with(plugins + "/");
             if (!ours) return std::string();
@@ -767,12 +773,12 @@ void LspFeature::start_lsp() {
             return dir;
         });
         lsp_->set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
-            const std::optional<PyFound> f = core_.python_known(root);
+            const std::optional<PyFound> f = python_.python_known(root);
             return f ? f->exe : std::string();
         });
     }
     lsp_reconcile();
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (d && lsp_->is_open(d->id)) {
         lsp_->follow(d->id);
         lsp_doc_ = d;
@@ -794,13 +800,13 @@ void LspFeature::stop_lsp(bool keep_server) {
     a.decos.clear();
     a.notes.clear();
     a.deco_gen = ~0ull;
-    core_.lsp_soon(false);
+    code_.lsp_soon(false);
 }
 
 // A file saved: if no server took it when it was opened (a new file, its
 // folder not made yet), it is offered to them again.
 void LspFeature::lsp_saved_new(const Doc& d) {
-    if (std::erase_if(assist_->tried, [&](const auto& t) { return t.first == d.id; })) core_.lsp_soon(true);
+    if (std::erase_if(assist_->tried, [&](const auto& t) { return t.first == d.id; })) code_.lsp_soon(true);
 }
 
 // A document is about to go: its server lets go of it first.
@@ -815,24 +821,24 @@ void LspFeature::lsp_close(u32 what) {
     if ((what & kPopCompletion) && (a.comp_open || a.comp_pending)) {
         a.comp_open = a.comp_pending = false;
         a.own = a.asked = false;
-        core_.redraw();
+        status_.redraw();
     }
     if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_due_ns)) {
         a.hover_open = a.hover_pending = false;
         a.hover_due_ns = 0;
-        core_.redraw();
+        status_.redraw();
     }
     if ((what & kPopSignature) && a.sig_open) {
         a.sig_open = false;
-        core_.redraw();
+        status_.redraw();
     }
 }
 
 // Takes in what the servers have sent since last time.
 void LspFeature::sync_lsp() {
     Assist& a = *assist_;
-    if (a.refs_picker && !core_.find_open()) a.refs_picker = false;  // (chosen from, or shut)
-    if (core_.find_open() && !a.refs_picker) a.refs_live = false;     // another list in the box: F4 is its
+    if (a.refs_picker && !status_.find_open()) a.refs_picker = false;  // (chosen from, or shut)
+    if (status_.find_open() && !a.refs_picker) a.refs_live = false;     // another list in the box: F4 is its
     const u32 news = lsp_->poll();
     if (!news) return;
     if (news & Lsp::kState) {
@@ -843,11 +849,11 @@ void LspFeature::sync_lsp() {
         for (const Lsp::Down& c : lsp_->take_crashes()) {
             const std::string project = c.root.substr(c.root.rfind('/') + 1);
             if (!c.held) {
-                core_.notify(c.why + ": starting it again", 1);
+                status_.notify(c.why + ": starting it again", 1);
                 continue;
             }
             const std::string shown = c.shown, root = c.root;
-            core_.notify_act(c.why + ", " + std::to_string(c.at.size()) + " times in " + std::to_string(Lsp::kRestartWindowNs / 60'000'000'000ull) +
+            status_.notify_act(c.why + ", " + std::to_string(c.at.size()) + " times in " + std::to_string(Lsp::kRestartWindowNs / 60'000'000'000ull) +
                            " minutes: not started again for " + project + " (Show the language server's log says why)",
                        2, "Restart", [this, shown, root] { lsp_restart_server(shown, root); });
         }
@@ -859,11 +865,11 @@ void LspFeature::sync_lsp() {
             const std::string text = m.server + ": " + m.text;
             const int level = m.type == 1 ? 2 : m.type == 2 ? 1 : 0;
             if (!m.serial) {
-                core_.notify(text, level);
+                status_.notify(text, level);
                 continue;
             }
             if (m.actions.empty()) {
-                core_.notify(text, level);
+                status_.notify(text, level);
                 lsp_->answer_message(m.serial, -1, {});
                 continue;
             }
@@ -871,10 +877,10 @@ void LspFeature::sync_lsp() {
             std::vector<std::string> actions = std::move(m.actions);
             const std::string prompt = m.text;
             if (actions.size() == 1)
-                core_.notify_act(text, level, actions[0], [this, serial, actions] { lsp_->answer_message(serial, 0, actions); });
+                status_.notify_act(text, level, actions[0], [this, serial, actions] { lsp_->answer_message(serial, 0, actions); });
             else
-                core_.notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
-                    core_.choose(prompt, actions, [this, serial, actions](int i) { lsp_->answer_message(serial, i, actions); });
+                status_.notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
+                    status_.choose(prompt, actions, [this, serial, actions](int i) { lsp_->answer_message(serial, i, actions); });
                 });
         }
         // Those servers are out; another one for the language may do.
@@ -883,22 +889,22 @@ void LspFeature::sync_lsp() {
             if (a.said_missing.insert(m.language + "@" + m.host).second) {
                 // (Each server there by its program, as here: the entries' names are what the worker knows them by.)
                 std::vector<std::string> programs;
-                const std::vector<LspServer> all = lsp_server_list(core_.config().lsp_servers);
+                const std::vector<LspServer> all = lsp_server_list(workspace_.config().lsp_servers);
                 for (const std::string& n : m.names) {
                     const auto it = std::ranges::find(all, n, &LspServer::name);
                     programs.push_back(it != all.end() && !it->command.empty() ? program_of(*it) : n);
                 }
-                core_.notify(no_server_installed(language_name(m.language, core_.config().grammars), programs, m.host), 1);
+                status_.notify(no_server_installed(language_name(m.language, workspace_.config().grammars), programs, m.host), 1);
             }
         a.tried.clear();
         if (lsp_doc_ && !lsp_->is_open(lsp_doc_->id)) {
             lsp_doc_ = nullptr;
             lsp_close(kPopAll);
         }
-        core_.lsp_soon(true);  // (and the tabs it had, or that waited for one to come up, are offered another)
-        core_.redraw();
+        code_.lsp_soon(true);  // (and the tabs it had, or that waited for one to come up, are offered another)
+        status_.redraw();
     }
-    if (news & (Lsp::kDiagnostics | Lsp::kHints | Lsp::kTokens | Lsp::kProgress | Lsp::kLenses)) core_.redraw();
+    if (news & (Lsp::kDiagnostics | Lsp::kHints | Lsp::kTokens | Lsp::kProgress | Lsp::kLenses)) status_.redraw();
     if (news & Lsp::kLenses) assist_->lens_key[0] = ~0ull;  // (drawn again)
     if ((news & (Lsp::kState | Lsp::kProgress)) && a.lens_partial != lsp_->partial()) {
         a.lens_partial = lsp_->partial();
@@ -912,11 +918,11 @@ void LspFeature::sync_lsp() {
     if ((news & Lsp::kCompletion) && a.comp_pending) {
         a.comp_pending = false;
         if (!filter_completions()) lsp_close(kPopCompletion);
-        core_.redraw();
+        status_.redraw();
     } else if (news & Lsp::kCompletion) {
-        core_.redraw();  // (an item's documentation filled in)
+        status_.redraw();  // (an item's documentation filled in)
     }
-    if (news & Lsp::kInspect) core_.lab_inspected();  // (the Inspector's answers: apptargets.cpp)
+    if (news & Lsp::kInspect) code_.lab_inspected();  // (the Inspector's answers: apptargets.cpp)
     if ((news & Lsp::kHover) && a.hover_pending && lsp_->hover_offset() == a.hover_off) {
         a.hover_pending = false;
         const std::vector<InfoLine>& lines = lsp_->hover_lines();
@@ -926,9 +932,9 @@ void LspFeature::sync_lsp() {
             // name bold in the colour the editor gives that kind of name; the
             // declaration, types and parameters in the code's colours; the
             // labels of the rest ("Type:", "provided by") quiet.
-            const Doc& doc = *core_.front_doc();
+            const Doc& doc = *docs_.front_doc();
             const std::string lang = doc.syntax.language();
-            const ThemeColors tc = core_.config().theme(core_.dark());
+            const ThemeColors tc = workspace_.config().theme(frame_.dark());
             auto ink_of = [&](std::string_view cap) -> std::array<u32, 2> {
                 const std::vector<std::string>& names = doc.syntax.style_names();
                 for (std::string_view c = cap; !c.empty(); c = c.substr(0, c.rfind('.') == std::string_view::npos ? 0 : c.rfind('.'))) {
@@ -938,11 +944,11 @@ void LspFeature::sync_lsp() {
                 }
                 const Rgb want = tc.syntax_color(cap);
                 for (u32 k = 1; k < kInkSyntaxEnd; ++k)
-                    if (core_.frame_theme().palette[k][0] == want.r && core_.frame_theme().palette[k][1] == want.g && core_.frame_theme().palette[k][2] == want.b) return {k, 0};
+                    if (frame_.frame_theme().palette[k][0] == want.r && frame_.frame_theme().palette[k][1] == want.g && frame_.frame_theme().palette[k][2] == want.b) return {k, 0};
                 return {0, 0};
             };
             auto code_runs = [&](std::string_view code, size_t at, std::vector<std::array<u32, 3>>* runs) {
-                const auto caps = core_.code_captures(lang, code);
+                const auto caps = code_.code_captures(lang, code);
                 if (caps.empty()) {
                     runs->push_back({static_cast<u32>(at + code.size()), 0, 0});
                     return;
@@ -1008,18 +1014,18 @@ void LspFeature::sync_lsp() {
                 a.hover_lines.push_back(std::move(out));
             }
             a.hover_open = true;
-            core_.redraw();
-        } else if (a.hover_at_cursor && !a.hover_open && core_.front_doc()->ed.cursor() == a.hover_off) {
-            core_.docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
+            status_.redraw();
+        } else if (a.hover_at_cursor && !a.hover_open && docs_.front_doc()->ed.cursor() == a.hover_off) {
+            pages_.docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
         }
     }
     if (news & Lsp::kSignature) {
         const bool open = !lsp_->signature_info().empty();
-        if (open || a.sig_open) core_.redraw();
+        if (open || a.sig_open) status_.redraw();
         a.sig_open = open;
     }
-    if ((news & Lsp::kDefinition) && core_.peek_taken()) {  // (asked for a peek: the place in a box, apppeek.cpp)
-        core_.peek_show(lsp_->definition_target());
+    if ((news & Lsp::kDefinition) && code_.peek_taken()) {  // (asked for a peek: the place in a box, apppeek.cpp)
+        code_.peek_show(lsp_->definition_target());
     } else if (news & Lsp::kDefinition) {
         goto_definition();
     }
@@ -1035,7 +1041,7 @@ void LspFeature::sync_lsp() {
     if ((news & Lsp::kReferences) && a.refs_pending) {
         a.refs_pending = false;
         lsp_show_places(lsp_->reference_list(), "Reference");
-        core_.redraw();
+        status_.redraw();
     }
 
     // Implementations and the like: one gone to, several listed.
@@ -1052,8 +1058,8 @@ void LspFeature::sync_lsp() {
     if ((news & Lsp::kSwitch) && a.switch_pending) {
         a.switch_pending = false;
         const std::string other = lsp_->switch_target();
-        if (other.empty()) other_half_open(core_.front_doc()->ed.path);  // (clangd did not know: looked for beside it)
-        else if (remember_place(), !core_.open_file(other, false)) core_.notify("Cannot open " + other);
+        if (other.empty()) other_half_open(docs_.front_doc()->ed.path);  // (clangd did not know: looked for beside it)
+        else if (remember_place(), !docs_.open_file(other, false)) status_.notify("Cannot open " + other);
     }
     if ((news & Lsp::kHierarchy) && a.hier_waiting) hier_take();
     if (news & Lsp::kCounts) {
@@ -1064,15 +1070,15 @@ void LspFeature::sync_lsp() {
                 a.lens_due_ns = now_ns();  // (room for another to be asked, if any on show is still to be)
             }
         a.lens_key[0] = ~0ull;  // (drawn again)
-        core_.redraw();
+        status_.redraw();
     }
     // (An empty outline, as a server gives while it starts or indexes: the
     // syntax tree's definitions instead, where it has some.)
     auto outline_of = [&](bool* from_tree) {
         std::vector<LspSymbol> list = lsp_->outline_list();
         *from_tree = false;
-        if (!list.empty() || lsp_doc_ != core_.front_doc()) return list;
-        Doc& d = *core_.front_doc();
+        if (!list.empty() || lsp_doc_ != docs_.front_doc()) return list;
+        Doc& d = *docs_.front_doc();
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) list = tree_symbols(d, all);
         *from_tree = !list.empty();
@@ -1081,31 +1087,31 @@ void LspFeature::sync_lsp() {
     if ((news & Lsp::kOutline) && a.outline_dock) {  // (the docked Outline's: appright.cpp)
         a.outline_dock = false;
         bool tree = false;
-        core_.right_outline_take(outline_of(&tree), true);
+        code_.right_outline_take(outline_of(&tree), true);
     }
     if ((news & Lsp::kOutline) && a.outline_pending) {
         a.outline_pending = false;
         bool tree = false;
         std::vector<LspSymbol> list = outline_of(&tree);
-        if (tree) core_.notify(lsp_->server_name() + " gave no symbols (yet): these are the syntax tree's");
+        if (tree) status_.notify(lsp_->server_name() + " gave no symbols (yet): these are the syntax tree's");
         outline_show(std::move(list), ~0ull);
     }
-    if ((news & Lsp::kSymbols) && core_.find_everywhere_open()) {  // (Search everywhere's)
+    if ((news & Lsp::kSymbols) && input_.find_everywhere_open()) {  // (Search everywhere's)
         a.symbol_rows = lsp_->found_symbols();
-        core_.find_everywhere_rebuild();
+        input_.find_everywhere_rebuild();
     } else if ((news & Lsp::kSymbols) && a.symbols_live) {
-        if (!core_.find_open()) {
+        if (!status_.find_open()) {
             a.symbols_live = false;
         } else {
             a.symbol_rows = lsp_->found_symbols();
             // (Those of the kinds asked for, and in the project folder unless dependencies are wanted.)
-            const std::string* top = core_.open_folder();
-            const std::string inside = (top ? *top : core_.default_workdir()) + "/";
+            const std::string* top = workspace_.open_folder();
+            const std::string inside = (top ? *top : workspace_.default_workdir()) + "/";
             std::erase_if(a.symbol_rows, [&](const LspSymbol& y) {
                 return (a.symbol_kinds && !(a.symbol_kinds & symbol_kind_bit(y))) || (!a.symbol_deps && !y.path.starts_with(inside));
             });
             std::vector<std::string> items;
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             for (const LspSymbol& y : a.symbol_rows) {
                 std::string row = y.name;
                 if (const char* k = symbol_kind_name(y.kind); *k) row += std::string("  \xC2\xB7 ") + k;
@@ -1113,7 +1119,7 @@ void LspFeature::sync_lsp() {
                 row += "  \xC2\xB7 " + shown_name(y.path, root) + ":" + std::to_string(y.line + 1);
                 items.push_back(std::move(row));
             }
-            core_.find_set_items(std::move(items));
+            status_.find_set_items(std::move(items));
         }
     }
     if (news & Lsp::kHighlights) {
@@ -1121,21 +1127,21 @@ void LspFeature::sync_lsp() {
         std::ranges::sort(a.uses);
         a.uses_doc = a.uses_ask_doc;  // (an answer to text since changed is never shown)
         a.uses_rev = a.uses_ask_rev;
-        core_.redraw();
+        status_.redraw();
     }
 
     // Rename: the name the server says can be renamed, then a new one for it.
     if ((news & Lsp::kRenameRange) && a.rename_pending) {
         a.rename_pending = false;
         if (lsp_->rename_lo() >= lsp_->rename_hi() || lsp_->front() != a.rename_doc) {
-            core_.notify(lsp_->rename_error().empty() ? std::string("Nothing to rename here") : lsp_->rename_error().starts_with("Cannot rename") ? lsp_->rename_error() : "Cannot rename: " + lsp_->rename_error());
+            status_.notify(lsp_->rename_error().empty() ? std::string("Nothing to rename here") : lsp_->rename_error().starts_with("Cannot rename") ? lsp_->rename_error() : "Cannot rename: " + lsp_->rename_error());
         } else {
             const std::string was = lsp_->rename_placeholder();
             a.rename_off = lsp_->rename_lo();
-            core_.ask("Rename " + was + " to", was, [this, was](const std::string& name) {
+            status_.ask("Rename " + was + " to", was, [this, was](const std::string& name) {
                 Assist& x = *assist_;
                 if (name.empty() || name == was) return;
-                if (!lsp_->can_rename() || lsp_->front() != x.rename_doc) return core_.notify("The file changed: rename again");
+                if (!lsp_->can_rename() || lsp_->front() != x.rename_doc) return status_.notify("The file changed: rename again");
                 x.rename_to = name;
                 x.rename_pending = true;
                 lsp_->rename(x.rename_off, name);
@@ -1146,9 +1152,9 @@ void LspFeature::sync_lsp() {
         a.rename_pending = false;
         const LspWorkspaceEdit& e = lsp_->rename_edit();
         if (!lsp_->rename_error().empty()) {
-            core_.notify(lsp_->rename_error().starts_with("Cannot rename") ? lsp_->rename_error() : "Cannot rename: " + lsp_->rename_error());
+            status_.notify(lsp_->rename_error().starts_with("Cannot rename") ? lsp_->rename_error() : "Cannot rename: " + lsp_->rename_error());
         } else if (e.empty()) {
-            core_.notify("Nothing to rename");
+            status_.notify("Nothing to rename");
         } else if (std::exchange(a.rename_preview, false)) {
             // Each edit as a hit of a results tab: dd drops one, "Replace in
             // the hits left" makes those left.
@@ -1165,7 +1171,7 @@ void LspFeature::sync_lsp() {
                     h.tag = static_cast<u32>(k);
                     hits.push_back(std::move(h));
                 }
-            core_.results_show_edit("Rename to " + a.rename_to, std::move(hits), std::make_shared<LspWorkspaceEdit>(e));
+            code_.results_show_edit("Rename to " + a.rename_to, std::move(hits), std::make_shared<LspWorkspaceEdit>(e));
         } else {
             // What it changes, file by file: Enter makes the change.
             size_t edits = 0;
@@ -1174,7 +1180,7 @@ void LspFeature::sync_lsp() {
             const bool partial = lsp_->partial();  // (said in the box, and once it is done)
             items.push_back("Rename to " + a.rename_to + ": " + std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(e.files.size()) +
                             (e.files.size() == 1 ? " file" : " files") + (partial ? " (open files only)" : ""));
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             for (const LspFileEdit& f : e.files)
                 items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
             // (Each open file it changes, as its text is now: the change is
@@ -1183,24 +1189,24 @@ void LspFeature::sync_lsp() {
             for (const LspFileEdit& f : e.files)
                 if (const Doc* d = lsp_edit_doc(f.path)) revs.emplace_back(d->id, d->ed.revision());
             auto edit = std::make_shared<LspWorkspaceEdit>(e);
-            core_.choose("Rename", std::move(items), [this, edit, revs, partial](int) {
+            status_.choose("Rename", std::move(items), [this, edit, revs, partial](int) {
                 std::vector<u64> clean, dirty;  // (the open files it changes: saved with it, unless they had changes of their own)
                 for (const auto& [id, rev] : revs) {
-                    const Doc* d = core_.find_doc(id);
-                    if (!d || d->ed.revision() != rev) return core_.notify("Cannot rename: the text changed meanwhile");
+                    const Doc* d = docs_.find_doc(id);
+                    if (!d || d->ed.revision() != rev) return status_.notify("Cannot rename: the text changed meanwhile");
                     (d->ed.modified() ? dirty : clean).push_back(id);
                 }
                 std::string said;
                 lsp_apply(*edit, &said);
                 if (partial) said.insert(std::min(said.find(';'), said.size()), " (open files only)");  // (after how much changed)
                 auto unchanged = [&](u64 id) {  // (one it could not change: read only, or still loading)
-                    const Doc* d = core_.find_doc(id);
+                    const Doc* d = docs_.find_doc(id);
                     return !d || std::ranges::count(revs, std::pair<u64, u64>{id, d->ed.revision()}) > 0;
                 };
                 std::erase_if(clean, unchanged);
                 std::erase_if(dirty, unchanged);
-                said += core_.save_changed(clean, dirty);
-                core_.notify("Renamed: " + said);
+                said += session_.save_changed(clean, dirty);
+                status_.notify("Renamed: " + said);
             });
         }
     }
@@ -1208,14 +1214,14 @@ void LspFeature::sync_lsp() {
     // Formatting: made as one step that undo takes back.
     if ((news & Lsp::kFormat) && a.format_pending) {
         a.format_pending = false;
-        const bool only = core_.format_changed_take();  // (the changed lines only)
-        Doc* d = core_.find_doc(lsp_->format_key());
+        const bool only = code_.format_changed_take();  // (the changed lines only)
+        Doc* d = docs_.find_doc(lsp_->format_key());
         const std::vector<Lsp::ByteEdit>& edits = lsp_->format_edits();
         if (!d) {
         } else if (lsp_->format_failed()) {
-            core_.notify("Not formatted: the file changed meanwhile, or the server would not");
+            status_.notify("Not formatted: the file changed meanwhile, or the server would not");
         } else if (edits.empty()) {
-            if (!a.format_quiet) core_.notify("Nothing to format");
+            if (!a.format_quiet) status_.notify("Nothing to format");
         } else if (only && [&] {  // (the changed lines only: the formatted text, and those of it)
                        std::vector<Change> c;
                        for (const Lsp::ByteEdit& e : edits) c.push_back({e.start, e.end, e.text});
@@ -1223,9 +1229,9 @@ void LspFeature::sync_lsp() {
                        std::string text = d->ed.buf.text(0, d->ed.buf.size());
                        for (auto x = c.rbegin(); x != c.rend(); ++x)
                            if (x->end <= text.size() && x->start <= x->end) text.replace(x->start, x->end - x->start, x->text);
-                       return core_.format_only_changed(*d, text);
+                       return code_.format_only_changed(*d, text);
                    }()) {
-            if (!a.format_quiet) core_.notify("Formatted the changed lines");
+            if (!a.format_quiet) status_.notify("Formatted the changed lines");
         } else {
             std::vector<Change> c;
             for (const Lsp::ByteEdit& e : edits) c.push_back({e.start, e.end, e.text});
@@ -1241,12 +1247,12 @@ void LspFeature::sync_lsp() {
             }
             ed.end_group();
             ed.move_to(std::min(cur, ed.buf.size()), false);
-            core_.splits_relaid();
+            frame_.splits_relaid();
             if (!d->indent_chosen) d->indent_rev = ~0ull;  // (indented as the formatter does now: guessed again)
-            if (!a.format_quiet) core_.notify("Formatted");
-            if (core_.config().modal) core_.vim_attach();
+            if (!a.format_quiet) status_.notify("Formatted");
+            if (workspace_.config().modal) docs_.vim_attach();
         }
-        core_.redraw();
+        status_.redraw();
     }
 
     // Code actions: a menu; a resolved one, its edit made.
@@ -1257,7 +1263,7 @@ void LspFeature::sync_lsp() {
         const bool quiet = std::exchange(a.resolving_quiet, false);
         if (resolved) {
             if (!acts.empty() && !acts[0].disabled.empty()) {
-                if (!quiet) core_.notify(acts[0].title + ": " + acts[0].disabled);
+                if (!quiet) status_.notify(acts[0].title + ": " + acts[0].disabled);
             } else if (!acts.empty()) {
                 std::string said;
                 if (!acts[0].edit.empty()) lsp_apply(acts[0].edit, &said);
@@ -1265,7 +1271,7 @@ void LspFeature::sync_lsp() {
                 } else if (!acts[0].command.empty()) {
                     if (!client_command(acts[0].command, acts[0].server)) lsp_->execute(acts[0]);
                 } else {
-                    core_.notify(acts[0].title);
+                    status_.notify(acts[0].title);
                 }
             }
         } else if (!a.source_kind.empty()) {  // (one kind, made at once: Organize imports, Fix all, or before a save)
@@ -1278,7 +1284,7 @@ void LspFeature::sync_lsp() {
                     break;
                 }
             if (!pick) {
-                if (!still) core_.notify(kind == "source.organizeImports" ? "Nothing to organize in the imports" : kind == "source.fixAll" ? "Nothing to fix in this file" : "No " + kind + " here", 1);
+                if (!still) status_.notify(kind == "source.organizeImports" ? "Nothing to organize in the imports" : kind == "source.fixAll" ? "Nothing to fix in this file" : "No " + kind + " here", 1);
             } else if (pick->edit.empty() && pick->command.empty() && !pick->resolve.empty()) {  // (its edit filled in when asked)
                 a.resolving = true;
                 a.resolving_quiet = still;
@@ -1290,12 +1296,12 @@ void LspFeature::sync_lsp() {
                 } else if (!pick->command.empty()) {
                     if (!client_command(pick->command, pick->server)) lsp_->execute(*pick);
                 } else {
-                    core_.notify(pick->title);
+                    status_.notify(pick->title);
                 }
             }
         } else if (lsp_->front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty())) {
             a.actions_only = 0;
-            core_.notify("No actions here");
+            status_.notify("No actions here");
         } else {
             // (Of one sort only: the refactorings, or the fixes that add an #include.)
             std::vector<LspAction> some;
@@ -1330,9 +1336,9 @@ void LspFeature::sync_lsp() {
                 // (And the page explaining the rule of each problem on the
                 // cursor's line that names one: Ruff's, clang-tidy's.)
                 std::vector<std::string> pages;
-                const Buffer& b = core_.front_doc()->ed.buf;
+                const Buffer& b = docs_.front_doc()->ed.buf;
                 for (const Diagnostic& x : lsp_->diagnostics())
-                    if (!x.href.empty() && x.start <= b.size() && b.line_of(x.start) == core_.front_split().cur_line && std::ranges::find(pages, x.href) == pages.end()) {
+                    if (!x.href.empty() && x.start <= b.size() && b.line_of(x.start) == frame_.front_split().cur_line && std::ranges::find(pages, x.href) == pages.end()) {
                         pages.push_back(x.href);
                         LspAction r;
                         r.title = "Open the rule's documentation (" + (x.code.empty() ? x.source : x.code) + ")";
@@ -1343,15 +1349,15 @@ void LspFeature::sync_lsp() {
                         some.push_back(std::move(r));
                     }
             }
-            if (some.empty()) core_.notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
+            if (some.empty()) status_.notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
             std::vector<std::string> items;
             bool fixes = false;
             for (const LspAction& x : some) {
                 items.push_back(x.title + (x.disabled.empty() ? "" : " (" + x.disabled + ")"));
                 fixes = fixes || x.kind.starts_with("quickfix");
             }
-            if (fixes && std::find(a.action_lines.begin(), a.action_lines.end(), core_.front_split().cur_line) == a.action_lines.end()) {
-                a.action_lines.push_back(core_.front_split().cur_line);
+            if (fixes && std::find(a.action_lines.begin(), a.action_lines.end(), frame_.front_split().cur_line) == a.action_lines.end()) {
+                a.action_lines.push_back(frame_.front_split().cur_line);
                 ++lsp_marks_gen_;
             }
             auto list = std::make_shared<std::vector<LspAction>>(some);
@@ -1359,7 +1365,7 @@ void LspFeature::sync_lsp() {
                 Assist& x = *assist_;
                 if (i < 0 || static_cast<size_t>(i) >= list->size()) return;
                 const LspAction& act = (*list)[static_cast<size_t>(i)];
-                if (!act.disabled.empty()) return core_.notify(act.title + ": " + act.disabled);
+                if (!act.disabled.empty()) return status_.notify(act.title + ": " + act.disabled);
                 if (!act.resolve.empty()) {  // (the server fills in its edit when asked)
                     x.resolving = true;
                     lsp_->resolve_action(act);
@@ -1370,17 +1376,17 @@ void LspFeature::sync_lsp() {
                 if (!act.command.empty()) {  // (what it changes, the server asks for, under its own name)
                     if (!client_command(act.command, act.server)) lsp_->execute(act);
                 } else {
-                    core_.notify(act.title);
+                    status_.notify(act.title);
                 }
             };
             if (some.empty()) {
             } else if (only == 2 && list->size() == 1) {
                 run(0);  // (one header to include: included)
             } else {
-                core_.choose(only == 1 ? "Refactor" : only == 2 ? "Include" : "Actions", std::move(items), run);
+                status_.choose(only == 1 ? "Refactor" : only == 2 ? "Include" : "Actions", std::move(items), run);
             }
         }
-        core_.redraw();
+        status_.redraw();
     }
 
     // A server asks for a file to be shown (slang-server's Go to Instantiation): there.
@@ -1388,17 +1394,17 @@ void LspFeature::sync_lsp() {
         bool at = false, utf16 = false, external = false;
         const LspLocation& l = lsp_->show_document(&at, &utf16, &external);
         if (external) {
-            core_.notify("A language server asks to open " + l.path);
+            status_.notify("A language server asks to open " + l.path);
         } else if (at) {
             lsp_go_place(l.path, l.line, l.character, utf16);
         } else {
-            core_.go_to(l.path, 1, 0);
+            docs_.go_to(l.path, 1, 0);
         }
-        core_.redraw();
+        status_.redraw();
     }
 
     // A command run for its answer: the places it names, else what it says.
-    if (news & Lsp::kRaw) core_.script_lsp_answers();  // (blit.lsp.request's)
+    if (news & Lsp::kRaw) code_.script_lsp_answers();  // (blit.lsp.request's)
     if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
         const std::string name = std::exchange(a.command_asked, {});
         if (auto then = std::exchange(a.command_then, {})) then(lsp_->command_result(), lsp_->command_failed());
@@ -1411,9 +1417,9 @@ void LspFeature::sync_lsp() {
         std::string label, said;
         while (lsp_->take_apply(&e, &label)) {
             lsp_->answer_apply(lsp_apply(e, &said));
-            if (!label.empty()) core_.notify(label);
+            if (!label.empty()) status_.notify(label);
         }
-        core_.redraw();
+        status_.redraw();
     }
 }
 
@@ -1453,9 +1459,9 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         edits += c.size();
         ++files;
     }
-    if (failed.empty()) core_.files_write(closed, true, &failed);
+    if (failed.empty()) session_.files_write(closed, true, &failed);
     if (!failed.empty()) {
-        *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + core_.files_said(failed);
+        *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + session_.files_said(failed);
         if (!e.unsupported.empty()) *said += "; not done either: " + e.unsupported;
         return false;
     }
@@ -1486,11 +1492,11 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         ++files;
     }
     const bool closed_changed = !undo.files.empty();
-    if (closed_changed || undo.open.size() > 1) core_.files_undo_keep(std::move(undo));
-    core_.splits_relaid();
-    if (core_.config().modal) core_.vim_attach();
-    core_.find_stale();
-    core_.redraw();
+    if (closed_changed || undo.open.size() > 1) session_.files_undo_keep(std::move(undo));
+    frame_.splits_relaid();
+    if (workspace_.config().modal) docs_.vim_attach();
+    input_.find_stale();
+    status_.redraw();
     *said = std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files");
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
     return true;
@@ -1498,9 +1504,9 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
 
 Doc* LspFeature::lsp_edit_doc(const std::string& path) {
     if (const u64 key = lsp_->key_of(path))
-        if (Doc* d = core_.find_doc(key)) return d;
-    const u64 id = core_.open_id(is_remote(path) ? path : full_path(path));
-    return id ? core_.find_doc(id) : nullptr;
+        if (Doc* d = docs_.find_doc(key)) return d;
+    const u64 id = layout_.open_id(is_remote(path) ? path : full_path(path));
+    return id ? docs_.find_doc(id) : nullptr;
 }
 
 // ---------------------------------------------------------------- references, rename, formatting, actions
@@ -1508,34 +1514,34 @@ Doc* LspFeature::lsp_edit_doc(const std::string& path) {
 void LspFeature::lsp_references() {
     Assist& a = *assist_;
     if (!lsp_->ready() || !lsp_->can_references()) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
     a.refs_pending = true;
-    lsp_->references(core_.front_doc()->ed.cursor());
+    lsp_->references(docs_.front_doc()->ed.cursor());
 }
 
 // Alt+Shift+F12: where the definition is, asked for a peek (apppeek.cpp).
 void LspFeature::peek_open() {
     Assist& a = *assist_;
     if (!lsp_->ready() || !lsp_->can_define()) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " does not find definitions" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find definitions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
-    core_.peek_wait();
-    lsp_->definition(core_.front_doc()->ed.cursor());
+    code_.peek_wait();
+    lsp_->definition(docs_.front_doc()->ed.cursor());
 }
 
 // The next (or previous) of the references found, round the ends. False
 // when there is no list for F4 to go through.
 bool LspFeature::lsp_step(int by) {
     Assist& a = *assist_;
-    if (a.refs_picker && !core_.find_open()) a.refs_picker = false;
-    if (core_.find_open() && !a.refs_picker) a.refs_live = false;
+    if (a.refs_picker && !status_.find_open()) a.refs_picker = false;
+    if (status_.find_open() && !a.refs_picker) a.refs_live = false;
     if (!a.refs_live || a.refs.empty()) return false;
     const i64 n = static_cast<i64>(a.refs.size());
     a.refs_at = a.refs_at < 0 ? (by < 0 ? n - 1 : 0) : ((a.refs_at + by) % n + n) % n;
@@ -1549,18 +1555,18 @@ bool LspFeature::lsp_step(int by) {
         if (!p.utf16 || p.line >= d.ed.buf.line_count()) return p.col;
         return Lsp::offset_at(d.ed.buf, p.line, p.col, true) - d.ed.buf.line_start(p.line);
     };
-    if (key && core_.tab_find(key, &where, &at)) {
+    if (key && layout_.tab_find(key, &where, &at)) {
         remember_place();
-        core_.tab_focus_at(where, at);
-        core_.show_place(p.line, column(*core_.find_doc(key)));
-    } else if (!core_.go_to(p.path, p.line + 1, p.col + 1)) {
+        layout_.tab_focus_at(where, at);
+        layout_.show_place(p.line, column(*docs_.find_doc(key)));
+    } else if (!docs_.go_to(p.path, p.line + 1, p.col + 1)) {
         return true;
     } else if (p.utf16) {
-        Doc& d = *core_.front_doc();
+        Doc& d = *docs_.front_doc();
         if (d.loading) d.goto_utf16 = true;  // (goto_col is p.col: show_place)
-        else core_.show_place(p.line, column(d));
+        else layout_.show_place(p.line, column(d));
     }
-    core_.notify(a.refs_word + " " + std::to_string(a.refs_at + 1) + " of " + std::to_string(n));
+    status_.notify(a.refs_word + " " + std::to_string(a.refs_at + 1) + " of " + std::to_string(n));
     return true;
 }
 
@@ -1605,7 +1611,7 @@ void LspFeature::lsp_show_places(std::vector<LspPlace> list, const std::string& 
     const bool partial = word == "Reference" && lsp_->partial();  // (the server knows the open files only: said in the heading)
     if (a.refs.empty()) {
         a.refs_live = false;
-        core_.notify(word == "Reference" ? std::string("No references found") + (partial ? " (open files only)" : "") : "No " + lower + " found");
+        status_.notify(word == "Reference" ? std::string("No references found") + (partial ? " (open files only)" : "") : "No " + lower + " found");
         return;
     }
     if (a.refs.size() == 1 && word != "Reference") {
@@ -1616,7 +1622,7 @@ void LspFeature::lsp_show_places(std::vector<LspPlace> list, const std::string& 
         return;
     }
     std::vector<std::string> items;
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     auto row_of = [&](const LspPlace& p) {
         std::string_view text = p.text;
         while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
@@ -1648,35 +1654,35 @@ void LspFeature::lsp_show_places(std::vector<LspPlace> list, const std::string& 
     }
     const std::string title = (word == "Type definition" ? std::string("Type definitions") : word + "s") + " (" + std::to_string(a.refs.size()) +
                               (partial ? ", open files only)" : ")");
-    core_.choose(title, std::move(items), [this, ref_of](int i) {
+    status_.choose(title, std::move(items), [this, ref_of](int i) {
         Assist& x = *assist_;
         if (i < 0 || static_cast<size_t>(i) >= ref_of.size() || ref_of[static_cast<size_t>(i)] < 0) return;
         x.refs_at = ref_of[static_cast<size_t>(i)] - 1;
         lsp_step(1);
     });
-    if (grouped) core_.find_headings(std::move(heads));
+    if (grouped) input_.find_headings(std::move(heads));
     a.refs_live = a.refs_picker = true;
 }
 
 void LspFeature::lsp_places(Lsp::PlaceKind kind) {
     Assist& a = *assist_;
     static const char* const kWhat[] = {"implementations", "type definitions", "declarations", "definitions"};
-    if (!lsp_->ready() || lsp_doc_ != core_.front_doc()) {
-        if (server_text(*core_.front_doc())) core_.notify(why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+    if (!lsp_->ready() || lsp_doc_ != docs_.front_doc()) {
+        if (server_text(*docs_.front_doc())) status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     if (!lsp_->can_place(kind)) {
         if (kind == Lsp::kDeclaration && lsp_->can_define()) {  // (a server with no declarations: the definition)
-            lsp_->definition(core_.front_doc()->ed.cursor());
+            lsp_->definition(docs_.front_doc()->ed.cursor());
             return;
         }
-        core_.notify(lsp_->server_name() + " does not find " + kWhat[static_cast<u8>(kind)]);
+        status_.notify(lsp_->server_name() + " does not find " + kWhat[static_cast<u8>(kind)]);
         return;
     }
     lsp_close(kPopAll);
     a.places_pending = true;
     a.rename_checking = 0;
-    lsp_->places(core_.front_doc()->ed.cursor(), kind);
+    lsp_->places(docs_.front_doc()->ed.cursor(), kind);
 }
 
 namespace {
@@ -1760,7 +1766,7 @@ std::string other_half_there(const std::string& path, const std::string& project
 std::string LspFeature::other_half(const std::string& path) const {
     if (path.empty() || is_remote(path)) return {};
     const std::string full = full_path(path);
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     Halves h;
     if (!halves_of(full, root ? *root : std::string(), &h)) return {};
     auto is_file = [](const std::string& p) {
@@ -1796,24 +1802,24 @@ std::string LspFeature::other_half(const std::string& path) const {
 // still the one in front.
 void LspFeature::other_half_open(const std::string& path) {
     auto open_it = [this, path](const std::string& other) {
-        if (other.empty()) core_.notify("No header or source found for " + std::string(base_name(path)));
-        else if (remember_place(), !core_.open_file(other, false)) core_.notify("Cannot open " + other);
+        if (other.empty()) status_.notify("No header or source found for " + std::string(base_name(path)));
+        else if (remember_place(), !docs_.open_file(other, false)) status_.notify("Cannot open " + other);
     };
     if (!is_remote(path)) return open_it(other_half(path));
-    const std::string* root = core_.open_folder();
-    core_.remote_errand([this, path, project = root ? *root : std::string(), doc = core_.front_doc()->id, open_it](std::stop_token) -> std::function<void()> {
+    const std::string* root = workspace_.open_folder();
+    tasks_.remote_errand([this, path, project = root ? *root : std::string(), doc = docs_.front_doc()->id, open_it](std::stop_token) -> std::function<void()> {
         std::string other = other_half_there(path, project);
         return [this, path, doc, open_it, other = std::move(other)] {
-            if (core_.front_doc() && core_.front_doc()->id == doc && core_.front_doc()->ed.path == path) open_it(other);
+            if (docs_.front_doc() && docs_.front_doc()->id == doc && docs_.front_doc()->ed.path == path) open_it(other);
         };
     });
 }
 
 void LspFeature::lsp_switch_header() {
     Assist& a = *assist_;
-    const std::string& path = core_.front_doc()->ed.path;
-    if (path.empty()) return core_.notify("This file has no name yet");
-    if (lsp_->ready() && lsp_doc_ == core_.front_doc() && lsp_->can_switch()) {  // (clangd knows, from what includes what)
+    const std::string& path = docs_.front_doc()->ed.path;
+    if (path.empty()) return status_.notify("This file has no name yet");
+    if (lsp_->ready() && lsp_doc_ == docs_.front_doc() && lsp_->can_switch()) {  // (clangd knows, from what includes what)
         a.switch_pending = true;
         lsp_->switch_header();
         return;
@@ -1822,19 +1828,19 @@ void LspFeature::lsp_switch_header() {
 }
 
 void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
-    if (core_.outline_docked()) return core_.right_outline_take(std::move(symbols), false);  // (asked for the docked Outline)
+    if (code_.outline_docked()) return code_.right_outline_take(std::move(symbols), false);  // (asked for the docked Outline)
     Assist& a = *assist_;
     a.outline_rows = std::move(symbols);
     const std::vector<LspSymbol>& all = a.outline_rows;
     {
         if (all.empty()) {
-            core_.notify("No symbols in " + std::string(base_name(core_.front_doc()->ed.path)));
+            status_.notify("No symbols in " + std::string(base_name(docs_.front_doc()->ed.path)));
         } else {
             // Each with its kind and the server's detail, indented as nested;
             // the one the cursor is in chosen to start with.
             std::vector<std::string> items;
             size_t at = 0;
-            const u64 cur = core_.front_doc()->ed.cursor();
+            const u64 cur = docs_.front_doc()->ed.cursor();
             for (size_t i = 0; i < all.size(); ++i) {
                 const LspSymbol& y = all[i];
                 std::string row(2 * std::min<u32>(y.depth, 8), ' ');
@@ -1845,28 +1851,28 @@ void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
                 if (pick == ~0ull ? y.offset <= cur : y.offset == pick) at = i;
             }
             const u64 back_off = cur;
-            const double back_y = core_.front_target_y();
-            core_.find_preview_item("Outline of " + std::string(base_name(core_.front_doc()->ed.path)), std::move(items), at,
+            const double back_y = frame_.front_target_y();
+            status_.find_preview_item("Outline of " + std::string(base_name(docs_.front_doc()->ed.path)), std::move(items), at,
                               [this](int i) {  // (the view follows the choice; the cursor stays until Enter)
                                   const std::vector<LspSymbol>& list = assist_->outline_rows;
                                   if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
-                                  const Editor& ed = core_.front_doc()->ed;
+                                  const Editor& ed = docs_.front_doc()->ed;
                                   const u64 line = ed.buf.line_of(std::min(list[static_cast<size_t>(i)].offset, ed.buf.size()));
-                                  const double ch = core_.text_ch(), vh = core_.view_h();
-                                  core_.front_target_y_set(std::clamp(static_cast<double>(core_.row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, core_.max_scroll_y())));
-                                  core_.redraw();
+                                  const double ch = frame_.text_ch(), vh = frame_.view_h();
+                                  frame_.front_target_y_set(std::clamp(static_cast<double>(frame_.row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, frame_.max_scroll_y())));
+                                  status_.redraw();
                               },
                               [this](int i) {
                                   const std::vector<LspSymbol>& list = assist_->outline_rows;
                                   if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
                                   remember_place();
-                                  core_.front_doc()->ed.move_to(std::min(list[static_cast<size_t>(i)].offset, core_.front_doc()->ed.buf.size()), false);
-                                  core_.cursor_shown();
+                                  docs_.front_doc()->ed.move_to(std::min(list[static_cast<size_t>(i)].offset, docs_.front_doc()->ed.buf.size()), false);
+                                  docs_.cursor_shown();
                               },
                               [this, back_off, back_y] {
-                                  core_.front_doc()->ed.move_to(std::min(back_off, core_.front_doc()->ed.buf.size()), false);
-                                  core_.front_target_y_set(back_y);
-                                  core_.redraw();
+                                  docs_.front_doc()->ed.move_to(std::min(back_off, docs_.front_doc()->ed.buf.size()), false);
+                                  frame_.front_target_y_set(back_y);
+                                  status_.redraw();
                               });
         }
     }
@@ -1879,16 +1885,16 @@ void LspFeature::lsp_outline_dock() {
 
 void LspFeature::lsp_outline() {
     Assist& a = *assist_;
-    if (!lsp_->ready() || lsp_doc_ != core_.front_doc() || !lsp_->can_outline()) {
+    if (!lsp_->ready() || lsp_doc_ != docs_.front_doc() || !lsp_->can_outline()) {
         // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
-        if (core_.fpga_outline() || core_.markdown_outline() || core_.ldscript_outline()) return;
-        Doc& d = *core_.front_doc();
+        if (hdl_tools_.fpga_outline() || pages_.markdown_outline() || board_.ldscript_outline()) return;
+        Doc& d = *docs_.front_doc();
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
             lsp_close(kPopAll);
             outline_show(tree_symbols(d, all), ~0ull);
         } else if (server_text(d)) {
-            core_.notify(lsp_->ready() && lsp_doc_ == core_.front_doc() ? lsp_->server_name() + " gives no outline" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, d));
+            status_.notify(lsp_->ready() && lsp_doc_ == docs_.front_doc() ? lsp_->server_name() + " gives no outline" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, d));
         }
         return;
     }
@@ -1919,8 +1925,8 @@ std::vector<LspSymbol> LspFeature::tree_symbols(const Doc& d, const SyntaxStruct
 // more, the cursor on one of them and nothing selected.
 bool LspFeature::lsp_uses_shown() const {
     const Assist& a = *assist_;
-    const Editor& ed = core_.front_doc()->ed;
-    if (a.uses.size() < 2 || a.uses_doc != core_.front_doc()->id || a.uses_rev != ed.revision() || ed.has_selection()) return false;
+    const Editor& ed = docs_.front_doc()->ed;
+    if (a.uses.size() < 2 || a.uses_doc != docs_.front_doc()->id || a.uses_rev != ed.revision() || ed.has_selection()) return false;
     const u64 cur = ed.cursor();
     auto after = std::ranges::upper_bound(a.uses, cur, {}, &std::pair<u64, u64>::first);
     return after != a.uses.begin() && cur <= std::prev(after)->second;
@@ -1928,7 +1934,7 @@ bool LspFeature::lsp_uses_shown() const {
 
 std::string LspFeature::lsp_uses_dump() {
     Assist& a = *assist_;
-    const Editor& ed = core_.front_doc()->ed;
+    const Editor& ed = docs_.front_doc()->ed;
     if (!lsp_uses_shown()) return "uses: none";
     std::string out = "uses:";
     for (const auto& [lo, hi] : a.uses) {
@@ -1945,7 +1951,7 @@ void LspFeature::lsp_find_symbols() {
         // the files that are open.
         std::vector<LspSymbol> rows;
         std::vector<u64> seen;
-        core_.each_tab([&](Doc& d, bool) {
+        layout_.each_tab([&](Doc& d, bool) {
             if (std::ranges::find(seen, d.id) != seen.end()) return;
             seen.push_back(d.id);
             SyntaxStructure all;
@@ -1956,20 +1962,20 @@ void LspFeature::lsp_find_symbols() {
             lsp_close(kPopAll);
             a.symbol_rows = std::move(rows);
             std::vector<std::string> items;
-            const std::string* root = core_.open_folder();
+            const std::string* root = workspace_.open_folder();
             for (const LspSymbol& y : a.symbol_rows) {
                 std::string row = y.name;
                 if (const char* k = symbol_kind_name(y.kind); *k) row += std::string("  \xC2\xB7 ") + k;
                 row += "  \xC2\xB7 " + shown_name(y.path, root) + ":" + std::to_string(y.line + 1);
                 items.push_back(std::move(row));
             }
-            core_.choose("Symbols in the open files", std::move(items), [this](int i) {
+            status_.choose("Symbols in the open files", std::move(items), [this](int i) {
                 if (i >= 0) lsp_go_symbol(static_cast<size_t>(i));
             });
             return;
         }
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -1980,26 +1986,26 @@ void LspFeature::lsp_find_symbols() {
         Assist& x = *assist_;
         std::string name;
         x.symbol_kinds = symbol_kinds_typed(typed, &name);
-        const std::string* top = core_.open_folder();
+        const std::string* top = workspace_.open_folder();
         lsp_->find_symbols(name, top ? *top : std::string());
     };
     auto footer = [this] {
-        core_.find_ask_footer(std::string("fn: type: var: macro: ns: narrow by kind  \xC2\xB7  ") + key_symbols(kPrimaryMod == SDL_KMOD_GUI ? "Option+D" : "Alt+D", core_.font()) +
+        status_.find_ask_footer(std::string("fn: type: var: macro: ns: narrow by kind  \xC2\xB7  ") + key_symbols(kPrimaryMod == SDL_KMOD_GUI ? "Option+D" : "Alt+D", frame_.font()) +
                         (assist_->symbol_deps ? " leaves out other folders' symbols" : " brings in other folders' symbols"));
     };
-    core_.find_live_items("Symbols in the project", ask, [this](int i) {
+    input_.find_live_items("Symbols in the project", ask, [this](int i) {
         if (i >= 0) lsp_go_symbol(static_cast<size_t>(i));
     });
-    core_.find_filter_by([](const std::string& typed) {
+    input_.find_filter_by([](const std::string& typed) {
         std::string name;
         symbol_kinds_typed(typed, &name);
         return name;
     });
-    core_.find_on_alt([this, ask, footer](SDL_Keycode key) {
+    input_.find_on_alt([this, ask, footer](SDL_Keycode key) {
         if (key != SDLK_D) return false;
         assist_->symbol_deps = !assist_->symbol_deps;
         footer();
-        ask(core_.find_typed_text());
+        ask(input_.find_typed_text());
         return true;
     });
     footer();
@@ -2014,20 +2020,20 @@ void LspFeature::lsp_go_symbol(size_t i) {
     Pane* where = nullptr;
     size_t at = 0;
     remember_place();
-    if (key && core_.tab_find(key, &where, &at)) {
-        core_.tab_focus_at(where, at);
-        core_.front_doc()->ed.move_to(Lsp::offset_at(core_.front_doc()->ed.buf, y.line, y.character, lsp_->counts_utf16()), false);
-        core_.cursor_shown();
-    } else if (core_.go_to(y.path, y.line + 1, 1)) {
+    if (key && layout_.tab_find(key, &where, &at)) {
+        layout_.tab_focus_at(where, at);
+        docs_.front_doc()->ed.move_to(Lsp::offset_at(docs_.front_doc()->ed.buf, y.line, y.character, lsp_->counts_utf16()), false);
+        docs_.cursor_shown();
+    } else if (docs_.go_to(y.path, y.line + 1, 1)) {
         // (Its column is as the server counts: worked out against the text,
         // once it is here.)
-        Doc& d = *core_.front_doc();
+        Doc& d = *docs_.front_doc();
         if (d.loading) {
             d.goto_col = y.character;
             d.goto_utf16 = lsp_->counts_utf16();
         } else {
             d.ed.move_to(Lsp::offset_at(d.ed.buf, y.line, y.character, lsp_->counts_utf16()), false);
-            core_.cursor_shown();
+            docs_.cursor_shown();
         }
     }
 }
@@ -2039,14 +2045,14 @@ void LspFeature::lsp_everywhere_ask(const std::string& typed) {
         a.symbol_rows.clear();
         return;
     }
-    const std::string* top = core_.open_folder();
+    const std::string* top = workspace_.open_folder();
     lsp_->find_symbols(typed, top ? *top : std::string());  // (the rows there are stay, those that still match, until the answer comes)
 }
 
 std::vector<std::pair<std::string, std::string>> LspFeature::lsp_symbol_rows() const {
     const Assist& a = *assist_;
     std::vector<std::pair<std::string, std::string>> rows;
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     for (const LspSymbol& y : a.symbol_rows) {
         std::string what = symbol_kind_name(y.kind);
         if (!y.container.empty()) what += (what.empty() ? "in " : " in ") + y.container;
@@ -2060,17 +2066,17 @@ std::vector<std::pair<std::string, std::string>> LspFeature::lsp_symbol_rows() c
 // kind for the whole file, made at once.
 void LspFeature::lsp_source_action(const std::string& kind) {
     Assist& a = *assist_;
-    if (!lsp_->ready() || lsp_doc_ != core_.front_doc() || !lsp_->can_act()) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+    if (!lsp_->ready() || lsp_doc_ != docs_.front_doc() || !lsp_->can_act()) {
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
     a.actions_pending = true;
-    a.actions_doc = core_.front_doc()->id;
+    a.actions_doc = docs_.front_doc()->id;
     a.source_kind = kind;
     a.source_quiet = false;
-    lsp_->code_actions(0, core_.front_doc()->ed.buf.size(), ~0ull, 0, {kind});
+    lsp_->code_actions(0, docs_.front_doc()->ed.buf.size(), ~0ull, 0, {kind});
 }
 
 // Before the file in front is written: the kinds of action
@@ -2079,13 +2085,13 @@ void LspFeature::lsp_source_action(const std::string& kind) {
 // at most for all of them.
 void LspFeature::lsp_actions_on_save() {
     Assist& a = *assist_;
-    if (!core_.config().lsp || core_.config().lsp_actions_on_save.empty()) return;
-    Doc& d = *core_.front_doc();
+    if (!workspace_.config().lsp || workspace_.config().lsp_actions_on_save.empty()) return;
+    Doc& d = *docs_.front_doc();
     if (!lsp_->is_open(d.id)) return;
     lsp_->follow(d.id);
     lsp_doc_ = &d;
     const u64 until = now_ns() + 1'000'000'000ull;
-    for (const std::string& kind : core_.config().lsp_actions_on_save) {
+    for (const std::string& kind : workspace_.config().lsp_actions_on_save) {
         if (!lsp_->ready() || !lsp_->can_act() || now_ns() >= until) break;
         a.actions_pending = true;
         a.actions_doc = d.id;
@@ -2116,21 +2122,21 @@ void LspFeature::lsp_rename() {
     Assist& a = *assist_;
     a.rename_preview = false;
     if (!lsp_->ready() || !lsp_->can_rename()) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " does not rename" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not rename" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
-    a.rename_doc = core_.front_doc()->id;
+    a.rename_doc = docs_.front_doc()->id;
     if (lsp_->partial() && (lsp_->can_place(Lsp::kDeclaration) || lsp_->can_place(Lsp::kDefinitions))) {  // (where it is declared and defined, first)
         const bool declared = lsp_->can_place(Lsp::kDeclaration);
         a.rename_checking = declared ? 1 : 2;
         a.places_pending = false;
-        lsp_->places(core_.front_doc()->ed.cursor(), declared ? Lsp::kDeclaration : Lsp::kDefinitions);
+        lsp_->places(docs_.front_doc()->ed.cursor(), declared ? Lsp::kDeclaration : Lsp::kDefinitions);
         return;
     }
     a.rename_pending = true;
-    lsp_->prepare_rename(core_.front_doc()->ed.cursor());
+    lsp_->prepare_rename(docs_.front_doc()->ed.cursor());
 }
 
 // While the server knows the open files only, a rename changes the open
@@ -2144,32 +2150,32 @@ void LspFeature::lsp_rename() {
 // the rename goes on.
 void LspFeature::lsp_rename_checked(const std::vector<LspPlace>& found, bool defined) {
     Assist& a = *assist_;
-    if (lsp_->front() != a.rename_doc || core_.front_doc()->id != a.rename_doc) return core_.notify("The file changed: rename again");
-    const std::string* root = core_.open_folder();
+    if (lsp_->front() != a.rename_doc || docs_.front_doc()->id != a.rename_doc) return status_.notify("The file changed: rename again");
+    const std::string* root = workspace_.open_folder();
     for (const LspPlace& p : found)
         if (!lsp_edit_doc(p.path))
-            return core_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", which is not open, and " +
+            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", which is not open, and " +
                           lsp_->partial_why());
     for (const LspPlace& p : found)
         if (header_file(p.path))
-            return core_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", a header that files not open may use, and " +
+            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", a header that files not open may use, and " +
                           lsp_->partial_why());
     if (!defined && lsp_->can_place(Lsp::kDefinitions)) {
         a.rename_checking = 2;
-        lsp_->places(core_.front_doc()->ed.cursor(), Lsp::kDefinitions);
+        lsp_->places(docs_.front_doc()->ed.cursor(), Lsp::kDefinitions);
         return;
     }
     a.rename_pending = true;
-    lsp_->prepare_rename(core_.front_doc()->ed.cursor());
+    lsp_->prepare_rename(docs_.front_doc()->ed.cursor());
 }
 
 void LspFeature::lsp_format() {
-    if (core_.format_soon(false, false)) return;  // (its language's program, where it has one, off the main thread)
-    Doc& d = *core_.front_doc();
+    if (code_.format_soon(false, false)) return;  // (its language's program, where it has one, off the main thread)
+    Doc& d = *docs_.front_doc();
     u64 lo = d.ed.sel_min(), hi = d.ed.sel_max();
-    if (core_.config().modal) {
-        core_.vim_attach();
-        if (!core_.vim_selected(&lo, &hi)) lo = hi = 0;
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (!input_.vim_selected(&lo, &hi)) lo = hi = 0;
     }
     if (hi > lo) {
         const Buffer& b = d.ed.buf;
@@ -2183,12 +2189,12 @@ void LspFeature::lsp_format_lines(u64 l0, u64 l1) {
     Assist& a = *assist_;
     const bool whole = l0 == ~0ull;
     if (!lsp_->ready() || !lsp_->can_format(!whole)) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " does not format" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not format" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
-    const Buffer& b = core_.front_doc()->ed.buf;
+    const Buffer& b = docs_.front_doc()->ed.buf;
     u64 lo = 0, hi = 0;
     if (!whole) {
         l1 = std::min(std::max(l0, l1), b.line_count() - 1);
@@ -2197,7 +2203,7 @@ void LspFeature::lsp_format_lines(u64 l0, u64 l1) {
     }
     a.format_pending = true;
     a.format_quiet = false;
-    const auto [width, spaces] = core_.format_indent();
+    const auto [width, spaces] = code_.format_indent();
     lsp_->format(lo, hi, whole, 0, width, spaces);
 }
 
@@ -2207,18 +2213,18 @@ void LspFeature::lsp_format_lines(u64 l0, u64 l1) {
 void LspFeature::lsp_format_on_save() {
     Assist& a = *assist_;
     lsp_actions_on_save();  // (imports organized, fixes made: then formatted)
-    if (core_.format_saving()) return;  // (formatted already, off the main thread: format_soon)
-    core_.format_changed_set(core_.config().format_changed_lines);
-    if ((core_.config().format_on_save || core_.config().lsp_format_on_save) && core_.format_with_program()) return core_.format_changed_set(false);  // (its language's program first)
-    if (!core_.config().lsp || !core_.config().lsp_format_on_save) return;
-    Doc& d = *core_.front_doc();
+    if (code_.format_saving()) return;  // (formatted already, off the main thread: format_soon)
+    code_.format_changed_set(workspace_.config().format_changed_lines);
+    if ((workspace_.config().format_on_save || workspace_.config().lsp_format_on_save) && code_.format_with_program()) return code_.format_changed_set(false);  // (its language's program first)
+    if (!workspace_.config().lsp || !workspace_.config().lsp_format_on_save) return;
+    Doc& d = *docs_.front_doc();
     if (!lsp_->is_open(d.id)) return;
     lsp_->follow(d.id);
     lsp_doc_ = &d;
     if (!lsp_->can_format(false)) return;
     a.format_pending = true;
     a.format_quiet = true;
-    const auto [width, spaces] = core_.format_indent();
+    const auto [width, spaces] = code_.format_indent();
     lsp_->format(0, 0, true, d.id, width, spaces);
     const u64 until = now_ns() + 1'000'000'000ull;
     while (a.format_pending && now_ns() < until) {
@@ -2226,30 +2232,30 @@ void LspFeature::lsp_format_on_save() {
         sync_lsp();
     }
     a.format_pending = false;
-    core_.format_changed_set(false);
+    code_.format_changed_set(false);
 }
 
 void LspFeature::lsp_actions() {
     Assist& a = *assist_;
-    if (core_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
+    if (code_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
-    Editor& ed = core_.front_doc()->ed;
+    Editor& ed = docs_.front_doc()->ed;
     u64 lo = ed.sel_min(), hi = ed.sel_max();
-    if (core_.config().modal) {
-        core_.vim_attach();
-        if (!core_.vim_selected(&lo, &hi)) lo = hi = ed.cursor();
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (!input_.vim_selected(&lo, &hi)) lo = hi = ed.cursor();
     }
     // (The cursor on a line whose problem has a fix ("fix available"), but
     // not on the problem's own place (clang puts a missing ';' in the next
     // line's number): that problem given with the question, so its fixes
     // are offered with what can be done where the cursor is.)
     u64 also_lo = ~0ull, also_hi = 0;
-    if (lo == hi && lsp_->front() == core_.front_doc()->id) {
+    if (lo == hi && lsp_->front() == docs_.front_doc()->id) {
         const Buffer& b = ed.buf;
         const u64 line = b.line_of(lo), l0 = b.line_start(line), l1 = b.line_start(line + 1);
         const Diagnostic* on = nullptr;
@@ -2261,7 +2267,7 @@ void LspFeature::lsp_actions() {
         if (!touched && on) also_lo = on->start, also_hi = std::max(on->end, on->start);
     }
     a.actions_pending = true;
-    a.actions_doc = core_.front_doc()->id;
+    a.actions_doc = docs_.front_doc()->id;
     lsp_->code_actions(lo, hi, also_lo, also_hi);
 }
 
@@ -2269,7 +2275,7 @@ void LspFeature::lsp_actions() {
 // server could not resolve (missing_import), each once.
 std::vector<std::string> LspFeature::lsp_imports_missing() {
     std::vector<std::string> out;
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
     if (!diags) return out;
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
@@ -2283,7 +2289,7 @@ std::vector<std::string> LspFeature::lsp_imports_missing() {
 // a PlatformIO, Arduino or ESP-IDF project (a library may have them).
 std::vector<std::string> LspFeature::lsp_headers_missing() {
     std::vector<std::string> out;
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     const std::vector<Diagnostic>* diags = lsp_->diagnostics_of(d.id);
     if (!diags) return out;
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
@@ -2291,7 +2297,7 @@ std::vector<std::string> LspFeature::lsp_headers_missing() {
         if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
             if (std::string h = header_not_found(x.code, x.message); !h.empty() && std::ranges::find(out, h) == out.end()) out.push_back(std::move(h));
     BuildTask sys;
-    if (!out.empty() && !core_.fw_system_task(&sys, nullptr)) out.clear();
+    if (!out.empty() && !board_.fw_system_task(&sys, nullptr)) out.clear();
     return out;
 }
 
@@ -2315,27 +2321,27 @@ u32 LspFeature::lsp_gutter(const Doc& d, u64 line) {
         a.fix_lines = std::move(lines);
     }
     if (!std::binary_search(a.fix_lines.begin(), a.fix_lines.end(), line)) return 0;
-    const char32_t bulb = core_.font().has(0xF0335) ? 0xF0335 : 0x2022;  // (a Nerd Font's light bulb, else a dot)
-    return (core_.font().glyph(bulb) & (Font::kWide - 1)) | (kInkDiagnostic + 1) << kCellInkShift;
+    const char32_t bulb = frame_.font().has(0xF0335) ? 0xF0335 : 0x2022;  // (a Nerd Font's light bulb, else a dot)
+    return (frame_.font().glyph(bulb) & (Font::kWide - 1)) | (kInkDiagnostic + 1) << kCellInkShift;
 }
 
 // (Tests.) The view in front's inlay hints as they are put in ("line:col
 // label"), and the servers' colours laid over tree-sitter's ("text=capture",
 // or with `colours` "text=capture#rrggbb").
 std::string LspFeature::lsp_extras_dump(bool colours) {
-    const Assist::Extras& x = assist_->extras[core_.front_split().view];
+    const Assist::Extras& x = assist_->extras[frame_.front_split().view];
     std::string out = "hints:";
     for (size_t i = 0; i < x.notes.size() && i < x.labels.size(); ++i)
         out += " " + std::to_string(x.notes[i].line + 1) + ":" + std::to_string(x.notes[i].col + 1) + "[" + x.labels[i] + "]";
     out += " | colours:";
     const Highlights& m = x.merged;
-    if (x.doc == core_.front_doc()->id)
+    if (x.doc == docs_.front_doc()->id)
         for (size_t i = 0; i < m.size(); ++i) {
             if (m.style[i] < x.styles || m.style[i] - x.styles >= x.made.size()) continue;
             const u64 a = m.at(i), b = i + 1 < m.size() ? m.at(i + 1) : m.end;
-            out += " " + core_.front_doc()->ed.buf.text(a, std::min<u64>(b - a, 40)) + "=" + x.made[m.style[i] - x.styles];
+            out += " " + docs_.front_doc()->ed.buf.text(a, std::min<u64>(b - a, 40)) + "=" + x.made[m.style[i] - x.styles];
             if (colours) {
-                const float* c = core_.frame_theme().palette[(x.lut[m.style[i]] >> kCellInkShift) & 31];
+                const float* c = frame_.frame_theme().palette[(x.lut[m.style[i]] >> kCellInkShift) & 31];
                 char hex[8];
                 std::snprintf(hex, sizeof hex, "#%02x%02x%02x", static_cast<int>(c[0] * 255 + 0.5f), static_cast<int>(c[1] * 255 + 0.5f), static_cast<int>(c[2] * 255 + 0.5f));
                 out += hex;
@@ -2345,7 +2351,7 @@ std::string LspFeature::lsp_extras_dump(bool colours) {
 }
 
 std::string LspFeature::tags_dump() {
-    const std::string& said = assist_->extras[core_.front_split().view].tag_said;
+    const std::string& said = assist_->extras[frame_.front_split().view].tag_said;
     return said.empty() ? "no tags" : said;
 }
 
@@ -2373,13 +2379,13 @@ std::string LspFeature::completion_dump() {
 
 std::string LspFeature::lsp_dump() {
     std::string out = lsp_->servers_dump() + " |";
-    for (Doc* d : core_.open_docs()) {
+    for (Doc* d : docs_.open_docs()) {
             if (d->ed.path.empty()) continue;
             const size_t slash = d->ed.path.rfind('/');
             out += " " + d->ed.path.substr(slash == std::string::npos ? 0 : slash + 1) + (lsp_->is_open(d->id) ? "+" : "-");
         }
-    const std::vector<Diagnostic>* front = lsp_->diagnostics_of(core_.front_doc()->id);
-    out += " | front " + std::string(lsp_doc_ == core_.front_doc() ? "followed" : "not followed") + " " + std::to_string(front ? front->size() : 0);
+    const std::vector<Diagnostic>* front = lsp_->diagnostics_of(docs_.front_doc()->id);
+    out += " | front " + std::string(lsp_doc_ == docs_.front_doc() ? "followed" : "not followed") + " " + std::to_string(front ? front->size() : 0);
     return out;
 }
 
@@ -2394,7 +2400,7 @@ std::string LspFeature::hover_dump(bool text) {
         return out;
     }
     return "hover " + std::to_string(a.hover_box.rows) + " rows, " + std::to_string(a.hover_rect.y) + " to " + std::to_string(a.hover_rect.y + a.hover_rect.h) + " of " +
-           std::to_string(core_.window_h());
+           std::to_string(frame_.window_h());
 }
 
 // ---------------------------------------------------------------- completion
@@ -2436,17 +2442,17 @@ u64 LspFeature::comp_items_serial() const {
 // none, or has not answered yet).
 void LspFeature::comp_kernel(u64 anchor, std::vector<CompletionItem> items) {
     Assist& a = *assist_;
-    if (anchor != a.comp_anchor || core_.front_doc()->ed.cursor() < anchor) return;
+    if (anchor != a.comp_anchor || docs_.front_doc()->ed.cursor() < anchor) return;
     a.kernel_items = std::move(items);
     a.kernel_anchor = anchor;
     ++a.kernel_serial;
     if (!filter_completions() && !a.comp_pending) lsp_close(kPopCompletion);
-    core_.redraw();
+    status_.redraw();
 }
 
 void LspFeature::comp_script(u64 doc, u64 anchor, const std::string& source, std::vector<CompletionItem> items) {
     Assist& a = *assist_;
-    if (core_.front_doc()->id != doc || anchor != a.comp_anchor || core_.front_doc()->ed.cursor() < anchor) return;
+    if (docs_.front_doc()->id != doc || anchor != a.comp_anchor || docs_.front_doc()->ed.cursor() < anchor) return;
     if (a.script_anchor != anchor) a.script_by.clear(), a.script_anchor = anchor;
     auto it = std::ranges::find_if(a.script_by, [&](const auto& x) { return x.first == source; });
     if (it == a.script_by.end()) a.script_by.emplace_back(source, std::move(items));
@@ -2455,12 +2461,12 @@ void LspFeature::comp_script(u64 doc, u64 anchor, const std::string& source, std
     for (const auto& [id, list] : a.script_by) a.script_items.insert(a.script_items.end(), list.begin(), list.end());
     ++a.script_serial;
     if (!filter_completions() && !a.comp_pending) lsp_close(kPopCompletion);
-    core_.redraw();
+    status_.redraw();
 }
 
 void LspFeature::hover_script(u64 doc, u64 off, std::vector<HoverLine> lines) {
     Assist& a = *assist_;
-    if (core_.front_doc()->id != doc || a.hover_off != off || lines.empty()) return;
+    if (docs_.front_doc()->id != doc || a.hover_off != off || lines.empty()) return;
     if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
     for (HoverLine& l : lines) {
         Line out;
@@ -2471,20 +2477,20 @@ void LspFeature::hover_script(u64 doc, u64 off, std::vector<HoverLine> lines) {
         a.hover_lines.push_back(std::move(out));
     }
     a.hover_open = true;
-    core_.redraw();
+    status_.redraw();
 }
 
 // Whether the file in front completes from its words and snippets: no server
 // that completes, and text one types in.
 bool LspFeature::own_completion() const {
-    const Doc* d = core_.front_doc();
-    if (!core_.config().word_completion || !d || d->read_only || d->drawn_over() || d->sch) return false;
+    const Doc* d = docs_.front_doc();
+    if (!workspace_.config().word_completion || !d || d->read_only || d->drawn_over() || d->sch) return false;
     return !(lsp_->ready() && lsp_->can_complete() && lsp_doc_ == d);
 }
 
 // A file of a language other than prose (plain text, Markdown).
 bool LspFeature::code_file() const {
-    const std::string l = core_.front_language();
+    const std::string l = docs_.front_language();
     return !l.empty() && l != "markdown" && l != "text";
 }
 
@@ -2495,10 +2501,10 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     Assist& a = *assist_;
     a.own_items.clear();
     ++a.own_serial;
-    const std::string lang = core_.front_language();
-    core_.ldscript_completions(&a.own_items);  // (a linker script's: its regions, sections and symbols, ld's words: appemb.cpp)
-    core_.xdc_items(&a.own_items);  // (an XDC file's: the top's ports, its commands: apppins.cpp)
-    core_.snippet_items(lang, &a.own_items);
+    const std::string lang = docs_.front_language();
+    board_.ldscript_completions(&a.own_items);  // (a linker script's: its regions, sections and symbols, ld's words: appemb.cpp)
+    hdl_tools_.xdc_items(&a.own_items);  // (an XDC file's: the top's ports, its commands: apppins.cpp)
+    code_.snippet_items(lang, &a.own_items);
     std::unordered_set<std::string> seen;
     for (const CompletionItem& it : a.own_items) seen.insert(it.label);
     auto add_words = [&](const Buffer& b, u64 from, u64 to, std::vector<std::pair<u64, std::string>>* out) {
@@ -2520,7 +2526,7 @@ void LspFeature::own_completions(u64 start, u64 cur) {
         }
     };
     // (Its own: two megabytes about the cursor at most.)
-    Editor& ed = core_.front_doc()->ed;
+    Editor& ed = docs_.front_doc()->ed;
     const u64 size = ed.buf.size(), span = 1u << 20;
     std::vector<std::pair<u64, std::string>> words;
     add_words(ed.buf, cur > span ? cur - span : 0, std::min(size, cur + span), &words);
@@ -2537,8 +2543,8 @@ void LspFeature::own_completions(u64 start, u64 cur) {
         a.own_items.push_back(std::move(it));
     };
     for (const auto& [at, w] : words) take(w, "");
-    for (Doc* d : core_.open_docs()) {  // (the other open files of its language: a megabyte of each)
-        if (d == core_.front_doc() || d->loading || core_.doc_language(*d) != lang) continue;
+    for (Doc* d : docs_.open_docs()) {  // (the other open files of its language: a megabyte of each)
+        if (d == docs_.front_doc() || d->loading || docs_.doc_language(*d) != lang) continue;
         std::vector<std::pair<u64, std::string>> theirs;
         add_words(d->ed.buf, 0, std::min<u64>(d->ed.buf.size(), span), &theirs);
         const std::string name = d->ed.path.substr(d->ed.path.find_last_of('/') + 1);
@@ -2554,28 +2560,28 @@ void LspFeature::request_completion(char trigger, bool again) {
     a.script_items.clear();
     a.script_anchor = ~0ull;
     if (own_completion()) {  // (no server completes this file: its words and snippets)
-        const u64 cur = core_.front_doc()->ed.cursor();
+        const u64 cur = docs_.front_doc()->ed.cursor();
         u64 start = cur;
         char b;
-        while (start > 0 && cur - start < 200 && core_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
+        while (start > 0 && cur - start < 200 && docs_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
         a.comp_anchor = start;
         a.comp_trigger = 0;
         a.comp_pending = false;
         a.own = true;
         own_completions(start, cur);
         if (!filter_completions()) lsp_close(kPopCompletion);
-        core_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
-        core_.script_complete_ask(start);  // (and the plugins')
-        core_.redraw();
+        notebooks_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
+        code_.script_complete_ask(start);  // (and the plugins')
+        status_.redraw();
         return;
     }
     if (!lsp_->can_complete()) return;
     a.own = false;
-    const u64 cur = core_.front_doc()->ed.cursor();
+    const u64 cur = docs_.front_doc()->ed.cursor();
     u64 start = cur;
     if (!trigger) {
         char b;
-        while (start > 0 && cur - start < 200 && core_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
+        while (start > 0 && cur - start < 200 && docs_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
     }
     // (Asked again for a list the server said was incomplete: the list on
     // show stays until the fuller one comes, its anchor and trigger kept.)
@@ -2586,19 +2592,19 @@ void LspFeature::request_completion(char trigger, bool again) {
     }
     a.comp_pending = true;
     lsp_->complete(cur, again ? a.comp_trigger : trigger, again);
-    core_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
-    core_.script_complete_ask(start);  // (and the plugins')
+    notebooks_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
+    code_.script_complete_ask(start);  // (and the plugins')
 }
 
 // Narrows the list to what matches the word typed so far. False if the
 // list has nothing left to offer (or the cursor has left the word).
 bool LspFeature::filter_completions() {
     Assist& a = *assist_;
-    const u64 cur = core_.front_doc()->ed.cursor();
+    const u64 cur = docs_.front_doc()->ed.cursor();
     const u64 was = a.comp_serial;
     a.comp_serial = ~0ull;  // (until `shown` is made again below)
     if (cur < a.comp_anchor || cur - a.comp_anchor > 200) return false;
-    const std::string prefix = core_.front_doc()->ed.buf.text(a.comp_anchor, cur - a.comp_anchor);
+    const std::string prefix = docs_.front_doc()->ed.buf.text(a.comp_anchor, cur - a.comp_anchor);
     for (const char c : prefix)
         if (!word_byte(static_cast<u8>(c))) return false;
     const std::vector<CompletionItem>& items = comp_items();
@@ -2649,7 +2655,7 @@ bool LspFeature::completion_is_typed() {
     if (!a.comp_open || a.sel >= a.shown.size()) return false;
     const CompletionItem& item = comp_items()[a.shown[a.sel].item];
     if (!item.extra.empty() || item.replace_tail) return false;
-    const Editor& ed = core_.front_doc()->ed;
+    const Editor& ed = docs_.front_doc()->ed;
     const u64 cur = ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
     if (from > cur) from = cur;
@@ -2663,38 +2669,38 @@ void LspFeature::accept_completion() {
     if (!a.comp_open || a.sel >= a.shown.size()) return;
     const CompletionItem item = comp_items()[a.shown[a.sel].item];  // a copy: the edit below invalidates the list
     lsp_close(kPopCompletion);
-    const u64 cur = core_.front_doc()->ed.cursor();
+    const u64 cur = docs_.front_doc()->ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
     if (from > cur) from = cur;
     // (and what of the line after the cursor its edit covers: the rest of a word, a closing quote)
-    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, core_.front_doc()->ed.line_end(core_.front_doc()->ed.buf.line_of(cur))) : cur;
+    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, docs_.front_doc()->ed.line_end(docs_.front_doc()->ed.buf.line_of(cur))) : cur;
     if (item.snippet) {  // with its tab stops: the edits elsewhere first (all before it), then it
         u64 at = from, end = to;
         std::vector<CompletionItem::Extra> extra = item.extra;
         std::sort(extra.begin(), extra.end(), [](const auto& x, const auto& y) { return x.start > y.start; });
         for (const CompletionItem::Extra& x : extra) {
             if (x.end > from || x.start > x.end) continue;
-            core_.front_doc()->ed.replace(x.start, x.end, x.text);
+            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
             at = at + x.text.size() - (x.end - x.start);
             end = end + x.text.size() - (x.end - x.start);
         }
-        core_.snippet(item.insert, at, end, {});
+        docs_.snippet(item.insert, at, end, {});
         return;
     }
-    core_.front_doc()->ed.replace(from, to, item.insert);
+    docs_.front_doc()->ed.replace(from, to, item.insert);
     // Edits elsewhere (an import, say), last first so earlier ones stay put.
     if (!item.extra.empty()) {
-        u64 end = core_.front_doc()->ed.cursor();
+        u64 end = docs_.front_doc()->ed.cursor();
         std::vector<CompletionItem::Extra> extra = item.extra;
         std::sort(extra.begin(), extra.end(), [](const auto& x, const auto& y) { return x.start > y.start; });
         for (const CompletionItem::Extra& x : extra) {
             if (x.end > from || x.start > x.end) continue;  // not safely before what was just typed
-            core_.front_doc()->ed.replace(x.start, x.end, x.text);
+            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
             end = end + x.text.size() - (x.end - x.start);
         }
-        core_.front_doc()->ed.move_to(end, false);
+        docs_.front_doc()->ed.move_to(end, false);
     }
-    core_.cursor_shown();
+    docs_.cursor_shown();
 }
 
 // ---------------------------------------------------------------- hover
@@ -2705,9 +2711,9 @@ void LspFeature::accept_completion() {
 // what its SVD says, and its value now, first in the hover (as it comes).
 bool LspFeature::periph_hover(u64 off, bool ask) {
     {
-        const Buffer& tb = core_.front_doc()->ed.buf;
+        const Buffer& tb = docs_.front_doc()->ed.buf;
         const u64 line = tb.line_of(off), start = tb.line_start(line);
-        const std::string text = tb.text(start, std::min<u64>(core_.front_doc()->ed.line_end(line) - start, 2000));
+        const std::string text = tb.text(start, std::min<u64>(docs_.front_doc()->ed.line_end(line) - start, 2000));
         const size_t at = static_cast<size_t>(off - start);
         auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
         size_t a0 = at, a1 = at;
@@ -2725,8 +2731,8 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
         }
         const u64 asked = off;
         if (periph.empty() || reg.empty()) return false;
-        if (!ask) return core_.debug_periph_hover(periph, reg, {});
-        return core_.debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
+        if (!ask) return debug_.debug_periph_hover(periph, reg, {});
+        return debug_.debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
                 Assist& h = *assist_;
                 if (h.hover_off != asked || said.empty()) return;
                 std::vector<Line> lines;
@@ -2739,23 +2745,23 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
                 if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
                 h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
                 h.hover_open = true;
-                core_.redraw();
+                status_.redraw();
             });
     }
 }
 
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    const std::vector<std::string> number = core_.number_hover(off);  // (a number literal: its value in every base)
-    if (at_cursor && number.empty() && !lsp_->ready() && server_text(*core_.front_doc()) && !periph_hover(off, false) && !core_.script_sources(true) && core_.ldscript_hover(off).empty() && !core_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
-        if (core_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
-        core_.notify(why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+    const std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
+    if (at_cursor && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+        if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
+        status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     u64 w0 = off, w1 = off;
     char b;
-    while (w0 > 0 && off - w0 < 200 && core_.front_doc()->ed.buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
-    while (w1 < core_.front_doc()->ed.buf.size() && w1 - off < 200 && core_.front_doc()->ed.buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
+    while (w0 > 0 && off - w0 < 200 && docs_.front_doc()->ed.buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
+    while (w1 < docs_.front_doc()->ed.buf.size() && w1 - off < 200 && docs_.front_doc()->ed.buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
     a.hover_lines.clear();
     a.hover_open = a.hover_pending = false;
     for (const Diagnostic& d : lsp_->diagnostics()) {
@@ -2797,7 +2803,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     a.hover_w0 = w0;
     a.hover_w1 = w1;
     a.hover_at_cursor = at_cursor;
-    if (const std::vector<std::string> ld = core_.ldscript_hover(off); !ld.empty()) {  // (a linker script's region, section or symbol: appemb.cpp)
+    if (const std::vector<std::string> ld = board_.ldscript_hover(off); !ld.empty()) {  // (a linker script's region, section or symbol: appemb.cpp)
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
         for (size_t i = 0; i < ld.size(); ++i) {
             Line l;
@@ -2806,7 +2812,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
             a.hover_lines.push_back(std::move(l));
         }
     }
-    if (std::vector<std::string> port; core_.xdc_port_info(off, &port, nullptr)) {  // (a port of the top in an XDC file: its declaration, apppins.cpp)
+    if (std::vector<std::string> port; hdl_tools_.xdc_port_info(off, &port, nullptr)) {  // (a port of the top in an XDC file: its declaration, apppins.cpp)
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
         for (size_t i = 0; i < port.size(); ++i) {
             Line l;
@@ -2820,8 +2826,8 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     if (periph_hover(off)) a.hover_pending = true;
     // Stopped in the debugger: the value of what the name is (with the
     // members before it: p->pos.x), first, as the debugger has it now.
-    if (w1 > w0 && core_.debug_stopped()) {
-        const Buffer& tb = core_.front_doc()->ed.buf;
+    if (w1 > w0 && debug_.debug_stopped()) {
+        const Buffer& tb = docs_.front_doc()->ed.buf;
         const u64 ls = tb.line_start(tb.line_of(w0));
         const std::string before = tb.text(ls, w0 - ls);
         size_t e0 = before.size();
@@ -2838,7 +2844,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
         const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
         const u64 asked = off;
         if (!expr.empty() && !std::isdigit(static_cast<unsigned char>(expr[0])))
-            if (core_.debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
+            if (debug_.debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
                     Assist& h = *assist_;
                     if (h.hover_off != asked) return;
                     std::vector<Line> lines;
@@ -2849,7 +2855,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
                     l.text = expr + " = " + value;
                     l.ink = ink::kStrong.ink, l.style = ink::kStrong.style;
                     // (the value in its kind's colour, the name bold before it)
-                    const Ink vin = value_ink_in_editor(core_.tab_looks(), value);
+                    const Ink vin = value_ink_in_editor(panels_.tab_looks(), value);
                     l.mark0 = static_cast<u32>(expr.size() + 3), l.mark1 = static_cast<u32>(l.text.size());
                     l.mark_ink = vin.ink, l.mark_style = vin.style;
                     lines.push_back(std::move(l));
@@ -2862,7 +2868,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
                     if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
                     h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
                     h.hover_open = true;
-                    core_.redraw();
+                    status_.redraw();
                 }))
                 a.hover_pending = true;
     }
@@ -2870,18 +2876,18 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
         lsp_->hover(off);
         a.hover_pending = true;
     }
-    core_.script_hover_ask(off, w0, w1, !at_cursor);  // (the plugins': blit.hover)
-    if (a.hover_open) core_.redraw();
+    code_.script_hover_ask(off, w0, w1, !at_cursor);  // (the plugins': blit.hover)
+    if (a.hover_open) status_.redraw();
 }
 
 // A second K on the place the hover is open for: what it says, in the Docs
 // tab. False if it is not open there (K then shows it).
 bool LspFeature::hover_to_docs() {
     Assist& a = *assist_;
-    if (!a.hover_open || !a.hover_at_cursor || a.hover_off != core_.front_doc()->ed.cursor() || lsp_->hover_markdown().empty()) return false;
-    const std::string word = a.hover_w1 > a.hover_w0 ? core_.front_doc()->ed.buf.text(a.hover_w0, a.hover_w1 - a.hover_w0) : std::string();
+    if (!a.hover_open || !a.hover_at_cursor || a.hover_off != docs_.front_doc()->ed.cursor() || lsp_->hover_markdown().empty()) return false;
+    const std::string word = a.hover_w1 > a.hover_w0 ? docs_.front_doc()->ed.buf.text(a.hover_w0, a.hover_w1 - a.hover_w0) : std::string();
     lsp_close(kPopHover);
-    core_.docs_from_hover(word, lsp_->hover_markdown());
+    pages_.docs_from_hover(word, lsp_->hover_markdown());
     return true;
 }
 
@@ -2904,41 +2910,41 @@ int LspFeature::lsp_wait_ms() const {
 void LspFeature::lsp_tick() {
     Assist& a = *assist_;
     if (const u64 stop = lsp_->next_tick_ns(); stop && now_ns() >= stop && lsp_->tick()) {  // (a server that stopped: its pause is over)
-        core_.lsp_soon(true);
-        core_.redraw();
+        code_.lsp_soon(true);
+        status_.redraw();
     }
     if (a.extras_due_ns && now_ns() >= a.extras_due_ns) {  // (a frame asks for the hints and colours now due)
         a.extras_due_ns = 0;
-        core_.redraw();
+        status_.redraw();
     }
-    if (a.lens_due_ns && now_ns() >= a.lens_due_ns) core_.redraw();  // (typing has paused: a frame asks for the counts)
+    if (a.lens_due_ns && now_ns() >= a.lens_due_ns) status_.redraw();  // (typing has paused: a frame asks for the counts)
     if (a.uses_due_ns && now_ns() >= a.uses_due_ns) {  // (the cursor has rested: the uses of what it is on)
         a.uses_due_ns = 0;
-        const Editor& ed = core_.front_doc()->ed;
+        const Editor& ed = docs_.front_doc()->ed;
         auto word = [&](u64 at) {  // (on a name, or just after one)
             char c = 0;
             return at < ed.buf.size() && ed.buf.read(at, &c, 1) == 1 &&
                    (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80);
         };
         const u64 cur = ed.cursor();
-        if (core_.config().lsp_uses && lsp_->ready() && lsp_doc_ == core_.front_doc() && lsp_->can_highlight() && !ed.has_selection() &&
+        if (workspace_.config().lsp_uses && lsp_->ready() && lsp_doc_ == docs_.front_doc() && lsp_->can_highlight() && !ed.has_selection() &&
             (word(cur) || (cur > 0 && word(cur - 1)))) {
-            a.uses_ask_doc = core_.front_doc()->id;
+            a.uses_ask_doc = docs_.front_doc()->id;
             a.uses_ask_rev = ed.revision();
             lsp_->highlight(cur);
         }
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_->ready() && !core_.script_sources(true) && !core_.debug_stopped()) || a.comp_open || core_.dragging() || a.mouse_line < 0) return;
-    if (static_cast<u64>(a.mouse_line) >= core_.front_doc()->ed.buf.line_count()) return;
+    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped()) || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
+    if (static_cast<u64>(a.mouse_line) >= docs_.front_doc()->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
-    const u64 start = core_.front_doc()->ed.buf.line_start(line), end = core_.front_doc()->ed.line_end(line);
+    const u64 start = docs_.front_doc()->ed.buf.line_start(line), end = docs_.front_doc()->ed.line_end(line);
     // Past the end of the line there is nothing to describe, except a
     // problem reported right at the end.
-    const u32 width = core_.front_doc()->ed.col_between(start, end);
+    const u32 width = docs_.front_doc()->ed.col_between(start, end);
     if (static_cast<u64>(a.mouse_col) > width) return;
-    show_hover(core_.front_doc()->ed.off_at(line, static_cast<u32>(a.mouse_col)), false);
+    show_hover(docs_.front_doc()->ed.off_at(line, static_cast<u32>(a.mouse_col)), false);
 }
 
 // The view moved under a resting pointer (the debugger's stop shown): the
@@ -2952,15 +2958,15 @@ void LspFeature::hover_quiet() {
 
 void LspFeature::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_->ready() && !core_.script_sources(true) && !core_.debug_stopped()) return;
+    if (!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped()) return;
     a.mouse_x = x;
     a.mouse_y = y;
-    const int cw = core_.text_cw(), ch = core_.text_ch();
-    const double px = x * core_.density(), py = y * core_.density();
-    const double tx = px - core_.front_split().text_x + std::llround(core_.front_split().scroll_x) - core_.front_split().pad_x, ty = py - core_.front_split().text_y + std::llround(core_.front_split().scroll_y);
-    const i64 line = ty < 0 ? -1 : static_cast<i64>(core_.line_of_row(static_cast<u64>(ty / ch)));
+    const int cw = frame_.text_cw(), ch = frame_.text_ch();
+    const double px = x * frame_.density(), py = y * frame_.density();
+    const double tx = px - frame_.front_split().text_x + std::llround(frame_.front_split().scroll_x) - frame_.front_split().pad_x, ty = py - frame_.front_split().text_y + std::llround(frame_.front_split().scroll_y);
+    const i64 line = ty < 0 ? -1 : static_cast<i64>(frame_.line_of_row(static_cast<u64>(ty / ch)));
     i64 col = tx < 0 ? -1 : static_cast<i64>(tx / cw);
-    if (ty >= 0 && col >= 0) col += core_.wrap_start_col(static_cast<u64>(ty / ch));  // (a wrapped line's row)
+    if (ty >= 0 && col >= 0) col += frame_.wrap_start_col(static_cast<u64>(ty / ch));  // (a wrapped line's row)
     if (line == a.mouse_line && col == a.mouse_col) return;
     a.mouse_line = line;
     a.mouse_col = col;
@@ -2968,32 +2974,32 @@ void LspFeature::lsp_mouse(float x, float y) {
         const bool in_popup = px >= a.hover_rect.x && px < a.hover_rect.x + a.hover_rect.w && py >= a.hover_rect.y &&
                               py < a.hover_rect.y + a.hover_rect.h;
         bool on_word = false;
-        if (line >= 0 && static_cast<u64>(line) < core_.front_doc()->ed.buf.line_count() && col >= 0) {
-            const u64 off = core_.front_doc()->ed.off_at(static_cast<u64>(line), static_cast<u32>(col));
-            on_word = off >= a.hover_w0 && off <= a.hover_w1 && core_.front_doc()->ed.buf.line_of(a.hover_off) == static_cast<u64>(line);
+        if (line >= 0 && static_cast<u64>(line) < docs_.front_doc()->ed.buf.line_count() && col >= 0) {
+            const u64 off = docs_.front_doc()->ed.off_at(static_cast<u64>(line), static_cast<u32>(col));
+            on_word = off >= a.hover_w0 && off <= a.hover_w1 && docs_.front_doc()->ed.buf.line_of(a.hover_off) == static_cast<u64>(line);
         }
         if (!in_popup && !on_word) lsp_close(kPopHover);
         else return;
     }
     a.hover_pending = false;
-    a.hover_due_ns = line >= 0 && col >= 0 ? now_ns() + static_cast<u64>(core_.config().lsp_hover_ms * 1e6f) : 0;
+    a.hover_due_ns = line >= 0 && col >= 0 ? now_ns() + static_cast<u64>(workspace_.config().lsp_hover_ms * 1e6f) : 0;
 }
 
 // ---------------------------------------------------------------- definition
 
 void LspFeature::goto_definition() {
     Assist& a = *assist_;
-    if (core_.ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
-    if (!lsp_->ready() && core_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
+    if (board_.ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
+    if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
-        if (core_.bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
-        if (server_text(*core_.front_doc())) core_.notify(why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (code_.bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (server_text(*docs_.front_doc())) status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     const LspLocation loc = lsp_->definition_target();
     // (Python, and the server finds nothing, or only a stub or a library's
     // file: the C++ the name is bound to, from the project's bindings.)
-    if (core_.bindings_definition(&loc)) return;
+    if (code_.bindings_definition(&loc)) return;
     // Several (an overloaded name, a virtual call, a module defined in two
     // places): listed, to choose from, as the references are.
     if (lsp_->definition_places().size() > 1) {
@@ -3003,62 +3009,62 @@ void LspFeature::goto_definition() {
     }
     if (!loc.valid()) return definition_missing();
     const bool utf16 = lsp_->counts_utf16();
-    const Assist::Place here{lsp_->path(), core_.front_doc()->ed.cursor()};
-    core_.jump_record();  // (Ctrl+- comes back here: app.cpp)
-    if (loc.path != lsp_->path() && !core_.open_file(loc.path, false)) return;  // in another file, which gets a tab
+    const Assist::Place here{lsp_->path(), docs_.front_doc()->ed.cursor()};
+    input_.jump_record();  // (Ctrl+- comes back here: app.cpp)
+    if (loc.path != lsp_->path() && !docs_.open_file(loc.path, false)) return;  // in another file, which gets a tab
     a.back.push_back(here);
     if (a.back.size() > 64) a.back.erase(a.back.begin());
-    if (core_.front_doc()->loading) {  // (on its way from another machine: the place, when it is here)
-        core_.front_doc()->goto_line = loc.line;
-        core_.front_doc()->goto_col = loc.character;
-        core_.front_doc()->goto_utf16 = utf16;
+    if (docs_.front_doc()->loading) {  // (on its way from another machine: the place, when it is here)
+        docs_.front_doc()->goto_line = loc.line;
+        docs_.front_doc()->goto_col = loc.character;
+        docs_.front_doc()->goto_utf16 = utf16;
         return;
     }
-    core_.front_doc()->ed.move_to(Lsp::offset_at(core_.front_doc()->ed.buf, loc.line, loc.character, utf16), false);
-    core_.cursor_jumped();
+    docs_.front_doc()->ed.move_to(Lsp::offset_at(docs_.front_doc()->ed.buf, loc.line, loc.character, utf16), false);
+    input_.cursor_jumped();
 }
 
 // The server found no definition: one the syntax tree has in this file,
 // by its name, else said, with the project searched for the name offered.
 void LspFeature::definition_missing() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     const u64 cur = d.ed.cursor();
     u64 a = cur, b = cur;
     char ch = 0;
     while (a > 0 && cur - a < 256 && d.ed.buf.read(a - 1, &ch, 1) == 1 && word_byte(static_cast<u8>(ch))) --a;
     while (b < d.ed.buf.size() && b - cur < 256 && d.ed.buf.read(b, &ch, 1) == 1 && word_byte(static_cast<u8>(ch))) ++b;
     const std::string word = d.ed.buf.text(a, b - a);
-    if (word.empty()) return core_.notify("No definition found", 1);
+    if (word.empty()) return status_.notify("No definition found", 1);
     for (const SyntaxScope& sc : d.syntax.structure().scopes) {
         const std::string_view name = sc.name;
         const bool same = name == word || (name.size() > word.size() + 2 && name.ends_with(word) && name.substr(0, name.size() - word.size()).ends_with("::"));
         if (!same || sc.name_at >= d.ed.buf.size() || (cur >= sc.name_at && cur <= sc.name_at + name.size())) continue;
-        core_.jump_record();
+        input_.jump_record();
         assist_->back.push_back({lsp_->path(), cur});
         d.ed.move_to(sc.name_at, false);
-        core_.cursor_jumped();
-        return core_.notify("The server found no definition of '" + word + "': this one is the syntax tree's, in this file");
+        input_.cursor_jumped();
+        return status_.notify("The server found no definition of '" + word + "': this one is the syntax tree's, in this file");
     }
-    core_.notify_act("No definition found for '" + word + "'", 1, "Search the project", [this, word] { core_.find_in_files(word); });
+    status_.notify_act("No definition found for '" + word + "'", 1, "Search the project", [this, word] { input_.find_in_files(word); });
 }
 
 // A place a server names (a line and a column from 0, the column as the
 // server counts): the file at it, a column in UTF-16 units worked out
 // against its text, here or once it has come.
 void LspFeature::lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16) {
-    if (!core_.go_to(path, line + 1, character + 1) || !utf16) return;
-    Doc& d = *core_.front_doc();
+    if (!docs_.go_to(path, line + 1, character + 1) || !utf16) return;
+    Doc& d = *docs_.front_doc();
     if (d.loading) d.goto_utf16 = true;  // (goto_col is the server's: show_place)
-    else if (line < d.ed.buf.line_count()) core_.show_place(line, Lsp::offset_at(d.ed.buf, line, character, true) - d.ed.buf.line_start(line));
+    else if (line < d.ed.buf.line_count()) layout_.show_place(line, Lsp::offset_at(d.ed.buf, line, character, true) - d.ed.buf.line_start(line));
 }
 
 // Notes where the cursor is, as somewhere go_back() returns to (before
 // going to a file or a line that was searched for).
 void LspFeature::remember_place() {
-    core_.jump_record();  // (into the one list Ctrl+- walks: app.cpp)
+    input_.jump_record();  // (into the one list Ctrl+- walks: app.cpp)
     Assist& a = *assist_;
-    if (core_.front_doc()->ed.path.empty()) return;
-    a.back.push_back({lsp_->attached() ? lsp_->path() : core_.front_doc()->ed.path, core_.front_doc()->ed.cursor()});
+    if (docs_.front_doc()->ed.path.empty()) return;
+    a.back.push_back({lsp_->attached() ? lsp_->path() : docs_.front_doc()->ed.path, docs_.front_doc()->ed.cursor()});
     if (a.back.size() > 64) a.back.erase(a.back.begin());
 }
 
@@ -3067,9 +3073,9 @@ void LspFeature::go_back() {
     if (a.back.empty()) return;
     const Assist::Place place = a.back.back();
     a.back.pop_back();
-    if (place.path != (lsp_->attached() ? lsp_->path() : core_.front_doc()->ed.path) && !core_.open_file(place.path, false)) return;
-    core_.front_doc()->ed.move_to(std::min<u64>(place.off, core_.front_doc()->ed.buf.size()), false);
-    core_.cursor_jumped();
+    if (place.path != (lsp_->attached() ? lsp_->path() : docs_.front_doc()->ed.path) && !docs_.open_file(place.path, false)) return;
+    docs_.front_doc()->ed.move_to(std::min<u64>(place.off, docs_.front_doc()->ed.buf.size()), false);
+    input_.cursor_jumped();
 }
 
 // ---------------------------------------------------------------- input
@@ -3084,15 +3090,15 @@ void LspFeature::lsp_typed(std::string_view text) {
         const bool ident = word_byte(static_cast<u8>(c));
         if (a.comp_open) {
             if (!ident || !filter_completions()) lsp_close(kPopCompletion);
-            core_.redraw();
-        } else if (c == '.' && core_.config().lsp_completion && core_.notebook_kernel_up()) {  // (a notebook's kernel knows what a value has)
+            status_.redraw();
+        } else if (c == '.' && workspace_.config().lsp_completion && notebooks_.notebook_kernel_up()) {  // (a notebook's kernel knows what a value has)
             request_completion('.');
-        } else if (ident && core_.config().lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
-            const u64 cur = core_.front_doc()->ed.cursor();
+        } else if (ident && workspace_.config().lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
+            const u64 cur = docs_.front_doc()->ed.cursor();
             u64 start = cur;
             char b;
-            while (start > 0 && cur - start < 4 && core_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
-            if (cur - start >= 3 && !std::isdigit(static_cast<unsigned char>(core_.front_doc()->ed.buf.text(start, 1)[0]))) request_completion(0);
+            while (start > 0 && cur - start < 4 && docs_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
+            if (cur - start >= 3 && !std::isdigit(static_cast<unsigned char>(docs_.front_doc()->ed.buf.text(start, 1)[0]))) request_completion(0);
         }
         if (!lsp_->ready()) return;
     }
@@ -3120,19 +3126,19 @@ void LspFeature::lsp_typed(std::string_view text) {
         } else if (incomplete) {
             request_completion(0, true);
         }
-        core_.redraw();
+        status_.redraw();
     } else if (a.comp_pending && !ident) {
         lsp_close(kPopCompletion);
     }
-    if (!a.comp_open && !a.comp_pending && core_.config().lsp_completion && !own_completion()) {
+    if (!a.comp_open && !a.comp_pending && workspace_.config().lsp_completion && !own_completion()) {
         if (text.size() == 1 && lsp_->completion_trigger(c)) request_completion(c);
         else if (ident) request_completion(0);
     }
     // Signature help: asked when a character the server names is typed,
     // and again as typing goes on while it shows (an inner call's ")" too:
     // it closes when the server says the cursor has left the call).
-    if (text.size() == 1 && lsp_->signature_trigger(c)) lsp_->signature(core_.front_doc()->ed.cursor(), c, a.sig_open);
-    else if (a.sig_open) lsp_->signature(core_.front_doc()->ed.cursor(), 0, true);
+    if (text.size() == 1 && lsp_->signature_trigger(c)) lsp_->signature(docs_.front_doc()->ed.cursor(), c, a.sig_open);
+    else if (a.sig_open) lsp_->signature(docs_.front_doc()->ed.cursor(), 0, true);
 }
 
 bool LspFeature::lsp_completing() const { return assist_->comp_open; }
@@ -3147,7 +3153,7 @@ bool LspFeature::lsp_overload_key(const SDL_KeyboardEvent& k) {
     const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT, cmd = k.mod & kPrimaryMod;
     if (!a.sig_open || a.comp_open || !alt || ctrl || cmd || shift || (k.key != SDLK_UP && k.key != SDLK_DOWN)) return false;
     if (!lsp_->signature_next(k.key == SDLK_DOWN ? 1 : -1)) return false;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -3168,7 +3174,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
             // One step past either end wraps round; a page stops at the end.
             a.sel = by == 1 && to >= n ? 0 : by == -1 && to < 0 ? n - 1 : static_cast<u32>(std::clamp<i64>(to, 0, n - 1));
             a.moved = true;
-            core_.redraw();
+            status_.redraw();
         };
         switch (k.key) {
             case SDLK_DOWN: move(1); return true;
@@ -3211,12 +3217,12 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_F2 && !shift && !ctrl && !alt && !cmd) return lsp_rename(), true;
     if (k.key == SDLK_F && alt && shift && !ctrl && !cmd) {
         lsp_format();
-        core_.term_drop_text();
+        terms_.term_drop_text();
         return true;
     }
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && alt && !shift && !ctrl && !cmd) {
         lsp_actions();
-        core_.term_drop_text();
+        terms_.term_drop_text();
         return true;
     }
     if (((ctrl && k.key == SDLK_SPACE && !shift) || (alt && k.key == SDLK_ESCAPE)) && own_completion()) {  // (no server completes it: its words and snippets)
@@ -3225,18 +3231,18 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (!lsp_->ready()) {
-        if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && core_.bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(core_.front_doc()->ed.cursor(), false) || core_.script_sources(true)) {  // (or a plugin's words: blit.hover)
-                show_hover(core_.front_doc()->ed.cursor(), true);
+            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true)) {  // (or a plugin's words: blit.hover)
+                show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }
         }
-        if (!asks || !server_text(*core_.front_doc())) return false;
-        core_.notify(why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (!asks || !server_text(*docs_.front_doc())) return false;
+        status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return true;
     }
     // Ctrl+Space, or Option+Escape as macOS has it: complete here.
@@ -3245,18 +3251,18 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     // (Ctrl-S in Insert mode is Neovim's key for it, where Ctrl-S is not "save".)
-    const bool vim_insert = core_.config().modal && kPrimaryMod != SDL_KMOD_CTRL && (core_.vim_mode() == Vim::kInsert || core_.vim_mode() == Vim::kReplace);
+    const bool vim_insert = workspace_.config().modal && kPrimaryMod != SDL_KMOD_CTRL && (input_.vim_mode() == Vim::kInsert || input_.vim_mode() == Vim::kReplace);
     if ((ctrl && shift && k.key == SDLK_SPACE) || (vim_insert && ctrl && !shift && !alt && k.key == SDLK_S)) {
-        lsp_->signature(core_.front_doc()->ed.cursor());
+        lsp_->signature(docs_.front_doc()->ed.cursor());
         return true;
     }
     if (cmd && k.key == SDLK_I) {
         if (a.hover_open && a.hover_at_cursor) lsp_close(kPopHover);
-        else show_hover(core_.front_doc()->ed.cursor(), true);
+        else show_hover(docs_.front_doc()->ed.cursor(), true);
         return true;
     }
     if (k.key == SDLK_F12 && !shift && !alt && !cmd && !ctrl) {
-        lsp_->definition(core_.front_doc()->ed.cursor());
+        lsp_->definition(docs_.front_doc()->ed.cursor());
         return true;
     }
     // Back to where the last jump came from: Ctrl+- on macOS, Alt+Left
@@ -3279,26 +3285,26 @@ void LspFeature::lsp_after_key(SDL_Keycode key) {
     if (!lsp_->attached()) return;
     lsp_close(kPopHover);
     if (a.comp_open || a.comp_pending) {
-        const u64 cur = core_.front_doc()->ed.cursor();
+        const u64 cur = docs_.front_doc()->ed.cursor();
         const bool still = key == SDLK_BACKSPACE && cur >= a.comp_anchor && (cur > a.comp_anchor || a.comp_trigger);
         if (!still) lsp_close(kPopCompletion);
         else if (a.comp_open && lsp_->completions_incomplete()) request_completion(0, true);  // (fewer letters: what the server left out may match now)
         else if (a.comp_open && !filter_completions()) lsp_close(kPopCompletion);
-        core_.redraw();
+        status_.redraw();
     }
     // (On another line too, as in an argument list one argument a line:
     // the server says when the cursor is out of the call.)
-    if (a.sig_open) lsp_->signature(core_.front_doc()->ed.cursor(), 0, true);
+    if (a.sig_open) lsp_->signature(docs_.front_doc()->ed.cursor(), 0, true);
 }
 
 // A mouse press. True if it was used up here: a click on the completion
 // list picks from it, and Cmd+click goes to the definition.
 bool LspFeature::lsp_click(float x, float y, bool cmd) {
     Assist& a = *assist_;
-    const int px = static_cast<int>(x * core_.density()), py = static_cast<int>(y * core_.density());
+    const int px = static_cast<int>(x * frame_.density()), py = static_cast<int>(y * frame_.density());
     if (a.comp_open && px >= a.comp_rect.x && px < a.comp_rect.x + a.comp_rect.w && py >= a.comp_rect.y &&
         py < a.comp_rect.y + a.comp_rect.h) {
-        const int row = (py - a.comp_rect.y - core_.font().cell_h() / 4) / core_.font().cell_h();
+        const int row = (py - a.comp_rect.y - frame_.font().cell_h() / 4) / frame_.font().cell_h();
         if (row >= 0 && a.top + static_cast<u32>(row) < a.shown.size()) {
             a.sel = a.top + static_cast<u32>(row);
             accept_completion();
@@ -3307,7 +3313,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
     }
     lsp_close(kPopAll);
     if (cmd && (lsp_->can_link() || lsp_->can_define())) {
-        lsp_link(core_.offset_at_point(x, y), {}, true);
+        lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
     }
     return false;
@@ -3333,23 +3339,23 @@ void LspFeature::lsp_link(u64 offset, std::string word, bool click) {
 // tab (at its line, if it names one).
 void LspFeature::link_follow(const LspLink& l) {
     if (!l.url.empty()) {
-        core_.open_link(l.url, false);
+        layout_.open_link(l.url, false);
         return;
     }
     if (!l.at.valid()) {
-        core_.notify("The link goes nowhere the server says");
+        status_.notify("The link goes nowhere the server says");
         return;
     }
     if (l.line) {
-        core_.go_to(l.at.path, l.at.line + 1, l.at.character + 1);
+        docs_.go_to(l.at.path, l.at.line + 1, l.at.character + 1);
         return;
     }
     if (!is_remote(l.at.path) && !SDL_GetPathInfo(l.at.path.c_str(), nullptr)) {
-        core_.notify("No file " + l.at.path, 1);
+        status_.notify("No file " + l.at.path, 1);
         return;
     }
     remember_place();
-    core_.open_file(l.at.path, true);
+    docs_.open_file(l.at.path, true);
 }
 
 // No link of the server's there: a click goes to the definition, as
@@ -3368,7 +3374,7 @@ void LspFeature::link_unlinked(u64 offset, std::string word, bool click) {
     }
     while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
     if (word.empty()) {
-        core_.notify("No link under the cursor");
+        status_.notify("No link under the cursor");
         return;
     }
     const size_t scheme = word.find("://");
@@ -3376,19 +3382,19 @@ void LspFeature::link_unlinked(u64 offset, std::string word, bool click) {
                           std::all_of(word.begin(), word.begin() + static_cast<std::ptrdiff_t>(scheme), [](char c) { return std::isalnum(static_cast<u8>(c)) || c == '+' || c == '-' || c == '.'; })) ||
                          word.starts_with("mailto:") || word.starts_with("www.");
     if (!address) {
-        if (core_.doc_library_link(word)) return;  // (RM0090#page=12: the document library's)
-        core_.open_named(word);
+        if (pages_.doc_library_link(word)) return;  // (RM0090#page=12: the document library's)
+        pages_.open_named(word);
         return;
     }
     if (word.starts_with("file://")) {  // (a file of this machine's: in blit)
         std::string path = Lsp::uri_path(word);
         if (!path.empty()) {
-            if (!SDL_GetPathInfo(path.c_str(), nullptr)) core_.notify("No file " + path, 1);
-            else core_.go_to(path, 0, 0);
+            if (!SDL_GetPathInfo(path.c_str(), nullptr)) status_.notify("No file " + path, 1);
+            else docs_.go_to(path, 0, 0);
             return;
         }
     }
-    core_.open_link(word.starts_with("www.") ? "https://" + word : word, false);
+    layout_.open_link(word.starts_with("www.") ? "https://" + word : word, false);
 }
 
 // Works out the squiggles for the visible lines and the message for the
@@ -3397,7 +3403,7 @@ void LspFeature::link_unlinked(u64 offset, std::string word, bool click) {
 void LspFeature::lsp_decorate(const GridSpec& g) {
     Assist& a = *assist_;
     static const std::vector<Diagnostic> none;
-    const std::vector<Diagnostic>* of = lsp_->diagnostics_of(core_.front_doc()->id);  // (the split's own file's, whether or not it is followed yet)
+    const std::vector<Diagnostic>* of = lsp_->diagnostics_of(docs_.front_doc()->id);  // (the split's own file's, whether or not it is followed yet)
     const std::vector<Diagnostic>& diags = of ? *of : none;
     if (diags.empty()) {
         a.decos.clear();
@@ -3406,38 +3412,38 @@ void LspFeature::lsp_decorate(const GridSpec& g) {
         return;
     }
     // The first column the view's right edge cuts (a message stops short of it).
-    const i64 right = std::llround(core_.front_split().scroll_x) - core_.front_split().pad_x + (core_.front_split().x1 - core_.front_split().text_x);
-    const u32 edge = right > 0 ? static_cast<u32>(right / core_.text_cw()) : 0;
+    const i64 right = std::llround(frame_.front_split().scroll_x) - frame_.front_split().pad_x + (frame_.front_split().x1 - frame_.front_split().text_x);
+    const u32 edge = right > 0 ? static_cast<u32>(right / frame_.text_cw()) : 0;
     // (While typing, in Insert mode or a moment after a key typed: the
     // cursor line's note not drawn, as it would change with every key.)
-    const bool typing = (core_.config().modal && (core_.vim_mode() == Vim::kInsert || core_.vim_mode() == Vim::kReplace)) || (a.typed_ns && now_ns() < a.typed_ns + kNoteAfterTyping);
-    if (a.deco_typing == typing && a.deco_gen == lsp_->diagnostics_generation() && a.deco_top == g.top_line && a.deco_rows == g.rows && a.deco_key == g.rows_key && a.deco_doc == core_.front_doc()->id &&
-        a.deco_rev == core_.front_doc()->ed.revision() && a.deco_line == core_.front_split().cur_line && a.deco_font == core_.font().generation() && a.deco_edge == edge)
+    const bool typing = (workspace_.config().modal && (input_.vim_mode() == Vim::kInsert || input_.vim_mode() == Vim::kReplace)) || (a.typed_ns && now_ns() < a.typed_ns + kNoteAfterTyping);
+    if (a.deco_typing == typing && a.deco_gen == lsp_->diagnostics_generation() && a.deco_top == g.top_line && a.deco_rows == g.rows && a.deco_key == g.rows_key && a.deco_doc == docs_.front_doc()->id &&
+        a.deco_rev == docs_.front_doc()->ed.revision() && a.deco_line == frame_.front_split().cur_line && a.deco_font == frame_.font().generation() && a.deco_edge == edge)
         return;
     a.deco_typing = typing;
     a.deco_gen = lsp_->diagnostics_generation();
-    a.deco_doc = core_.front_doc()->id;
+    a.deco_doc = docs_.front_doc()->id;
     a.deco_top = g.top_line;
     a.deco_rows = g.rows;
     a.deco_key = g.rows_key;
-    a.deco_rev = core_.front_doc()->ed.revision();
-    a.deco_line = core_.front_split().cur_line;
-    a.deco_font = core_.font().generation();
+    a.deco_rev = docs_.front_doc()->ed.revision();
+    a.deco_line = frame_.front_split().cur_line;
+    a.deco_font = frame_.font().generation();
     a.deco_edge = edge;
     a.decos.clear();
     a.notes.clear();
     a.note_cells.clear();
 
-    const Buffer& b = core_.front_doc()->ed.buf;
+    const Buffer& b = docs_.front_doc()->ed.buf;
     const u64 lines = b.line_count();
     const u64 first = g.top_line, last = std::min<u64>(lines, g.bottom());  // [first, last)
     if (first >= last) return;
     const u64 lo = b.line_start(first), hi = last >= lines ? b.size() + 1 : b.line_start(last);
     // The first problem that reaches into view: the furthest any reaches,
     // of those up to each one, only grows, so it can be searched for.
-    if (a.reach_gen != lsp_->diagnostics_generation() || a.reach.size() != diags.size() || a.reach_doc != core_.front_doc()->id) {
+    if (a.reach_gen != lsp_->diagnostics_generation() || a.reach.size() != diags.size() || a.reach_doc != docs_.front_doc()->id) {
         a.reach_gen = lsp_->diagnostics_generation();
-        a.reach_doc = core_.front_doc()->id;
+        a.reach_doc = docs_.front_doc()->id;
         a.reach.resize(diags.size());
         u64 far = 0;
         for (size_t i = 0; i < diags.size(); ++i) a.reach[i] = far = std::max(far, std::max(diags[i].end, diags[i].start + 1));
@@ -3455,30 +3461,30 @@ void LspFeature::lsp_decorate(const GridSpec& g) {
             GridDeco deco;
             deco.line = line;
             deco.kind = d.severity;
-            deco.col0 = d.start > ls ? core_.front_doc()->ed.col_between(ls, d.start) : 0;
-            deco.col1 = b.line_of(d.end) == line ? core_.front_doc()->ed.col_between(ls, d.end) : core_.front_doc()->ed.col_between(ls, core_.front_doc()->ed.line_end(line));
+            deco.col0 = d.start > ls ? docs_.front_doc()->ed.col_between(ls, d.start) : 0;
+            deco.col1 = b.line_of(d.end) == line ? docs_.front_doc()->ed.col_between(ls, d.end) : docs_.front_doc()->ed.col_between(ls, docs_.front_doc()->ed.line_end(line));
             if (deco.col1 <= deco.col0) deco.col1 = deco.col0 + 1;  // a problem at a point still shows
             a.decos.push_back(deco);
         }
         // The cursor's line shows its first error in words. (Warnings and
         // hints keep to their underline: the hover and the Problems tab say them.)
-        if (core_.config().lsp_inline && !typing && !note && d.severity == 1 && b.line_of(d.start) <= core_.front_split().cur_line && b.line_of(d.end) >= core_.front_split().cur_line &&
-            core_.front_split().cur_line >= first && core_.front_split().cur_line < last)
+        if (workspace_.config().lsp_inline && !typing && !note && d.severity == 1 && b.line_of(d.start) <= frame_.front_split().cur_line && b.line_of(d.end) >= frame_.front_split().cur_line &&
+            frame_.front_split().cur_line >= first && frame_.front_split().cur_line < last)
             note = &d;
     }
     if (note) {
         // Three columns after the code, and cut short of the view's edge; with
         // only a few columns left there, not at all.
-        const u64 ls = b.line_start(core_.front_split().cur_line);
-        const u32 col = core_.front_doc()->ed.col_between(ls, core_.front_doc()->ed.line_end(core_.front_split().cur_line)) + 3;
+        const u64 ls = b.line_start(frame_.front_split().cur_line);
+        const u32 col = docs_.front_doc()->ed.col_between(ls, docs_.front_doc()->ed.line_end(frame_.front_split().cur_line)) + 3;
         const u32 room = edge > col + 1 ? edge - col - 1 : 0;
         if (room >= 8) {
             const std::string text = fit_text(std::string_view(note->message).substr(0, note->message.find('\n')), room);
             TextBox box;
             box.resize(std::max<u32>(width_of(text), 1), 1);
-            put(box, core_.font(), 0, 0, text, ink::kError);
+            put(box, frame_.font(), 0, 0, text, ink::kError);
             a.note_cells = std::move(box.cells);
-            a.notes.push_back({core_.front_split().cur_line, col, a.note_cells.data(), static_cast<u32>(a.note_cells.size())});
+            a.notes.push_back({frame_.front_split().cur_line, col, a.note_cells.data(), static_cast<u32>(a.note_cells.size())});
         }
     }
 }
@@ -3488,32 +3494,32 @@ void LspFeature::lsp_decorate(const GridSpec& g) {
 void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     Assist& a = *assist_;
     popups_drawn_ = 0;
-    if (a.refs_picker && !core_.find_open()) a.refs_picker = false;
-    if (core_.find_open() && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
+    if (a.refs_picker && !status_.find_open()) a.refs_picker = false;
+    if (status_.find_open() && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
     lsp_tags(fd);
-    if (!lsp_->attached() && !lsp_->diagnostics_of(core_.front_doc()->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
+    if (!lsp_->attached() && !lsp_->diagnostics_of(docs_.front_doc()->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
     // The wave under a problem: about a tenth of a line high.
-    const float amp = std::max(1.0f, std::round(1.1f * core_.text_scale())), thick = std::max(1.0f, 0.75f * core_.text_scale());
+    const float amp = std::max(1.0f, std::round(1.1f * frame_.text_scale())), thick = std::max(1.0f, 0.75f * frame_.text_scale());
     fd.squiggle[0] = 4 * amp;
     fd.squiggle[1] = amp;
     fd.squiggle[2] = thick;
     fd.squiggle[3] = amp + thick * 0.5f + 0.5f;
     // Problems show in the split that has the keyboard: its file is the one
     // the language server is following.
-    if (core_.focus_view() < fd.view_count) {
-        GridSpec& grid = fd.views[core_.focus_view()].grid;
+    if (frame_.focus_view() < fd.view_count) {
+        GridSpec& grid = fd.views[frame_.focus_view()].grid;
         lsp_decorate(grid);
         grid.decos = a.decos;
         grid.notes = a.notes;
         // The uses of the symbol at the cursor: asked for once it has rested
         // (lsp_tick), shown while it stays on one of them and the text is
         // as it was when they were found.
-        const Editor& ed = core_.front_doc()->ed;
+        const Editor& ed = docs_.front_doc()->ed;
         const u64 cur = ed.cursor();
-        if (cur != a.uses_seen_cur || core_.front_doc()->id != a.uses_seen_doc || ed.revision() != a.uses_seen_rev) {
-            a.uses_seen_cur = cur, a.uses_seen_doc = core_.front_doc()->id, a.uses_seen_rev = ed.revision();
-            a.uses_due_ns = core_.config().lsp_uses ? now_ns() + 120'000'000 : 0;
+        if (cur != a.uses_seen_cur || docs_.front_doc()->id != a.uses_seen_doc || ed.revision() != a.uses_seen_rev) {
+            a.uses_seen_cur = cur, a.uses_seen_doc = docs_.front_doc()->id, a.uses_seen_rev = ed.revision();
+            a.uses_due_ns = workspace_.config().lsp_uses ? now_ns() + 120'000'000 : 0;
         }
         if (lsp_uses_shown()) {
             a.decos_all.assign(a.decos.begin(), a.decos.end());
@@ -3531,17 +3537,17 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
         }
     }
 
-    const int cw = core_.font().cell_w(), ch = core_.font().cell_h();
-    const int tcw = core_.text_cw(), tch = core_.text_ch();  // (the text's cells: a zoomed split's own; the boxes keep the window's)
-    const i64 sx = std::llround(core_.front_split().scroll_x), sy = std::llround(core_.front_split().scroll_y);
-    const Look lk = core_.look();
+    const int cw = frame_.font().cell_w(), ch = frame_.font().cell_h();
+    const int tcw = frame_.text_cw(), tch = frame_.text_ch();  // (the text's cells: a zoomed split's own; the boxes keep the window's)
+    const i64 sx = std::llround(frame_.front_split().scroll_x), sy = std::llround(frame_.front_split().scroll_y);
+    const Look lk = frame_.look();
     const int pad_x = lk.edge, pad_y = lk.pad_y, gap = lk.gap;
     const float border = static_cast<float>(lk.hair);
     // Pixel position of the top-left of the character cell at an offset.
     auto at_offset = [&](u64 off, int* x, int* y) {
-        const u64 line = core_.front_doc()->ed.buf.line_of(off);
-        *x = static_cast<int>(core_.front_split().text_x + core_.front_split().pad_x + static_cast<i64>(core_.front_doc()->ed.col_between(core_.front_doc()->ed.buf.line_start(line), off)) * tcw - sx);
-        *y = static_cast<int>(core_.front_split().text_y + static_cast<i64>(core_.row_of_line(line)) * tch - sy);
+        const u64 line = docs_.front_doc()->ed.buf.line_of(off);
+        *x = static_cast<int>(frame_.front_split().text_x + frame_.front_split().pad_x + static_cast<i64>(docs_.front_doc()->ed.col_between(docs_.front_doc()->ed.buf.line_start(line), off)) * tcw - sx);
+        *y = static_cast<int>(frame_.front_split().text_y + static_cast<i64>(frame_.row_of_line(line)) * tch - sy);
     };
     // Places a box so that its text starts at x and it sits just below the
     // line at y, or just above when `above` is asked for or there is no
@@ -3561,9 +3567,9 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
         const int below_y = y + tch + gap, above_y = y - p.h - gap;
         const bool fits_below = below_y + p.h <= h, fits_above = above_y >= 0;
         p.y = above ? (fits_above || !fits_below ? above_y : below_y) : (fits_below || !fits_above ? below_y : above_y);
-        p.x = std::clamp(x - pad_x, std::min(core_.front_split().text_x, std::max(0, w - p.w)), std::max(0, w - p.w));
+        p.x = std::clamp(x - pad_x, std::min(frame_.front_split().text_x, std::max(0, w - p.w)), std::max(0, w - p.w));
         if (rect) *rect = {p.x, p.y, p.w, p.h};
-        core_.float_popup(p, kind);
+        frame_.float_popup(p, kind);
         ++fd.popup_count;
         return &p;
     };
@@ -3572,13 +3578,13 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     // The cursor line's problems in full, under it, when the note at its
     // end does not say all of them (several, or a message of more lines or
     // more than fits there); not while typing, nor over another box.
-    if (core_.config().lsp_inline && !a.sig_open && !a.hover_open && !a.comp_open && !a.deco_typing) {
+    if (workspace_.config().lsp_inline && !a.sig_open && !a.hover_open && !a.comp_open && !a.deco_typing) {
         static const std::vector<Diagnostic> none;
-        const std::vector<Diagnostic>* of = lsp_->diagnostics_of(core_.front_doc()->id);
-        const Buffer& b = core_.front_doc()->ed.buf;
+        const std::vector<Diagnostic>* of = lsp_->diagnostics_of(docs_.front_doc()->id);
+        const Buffer& b = docs_.front_doc()->ed.buf;
         std::vector<const Diagnostic*> here;
         for (const Diagnostic& d : of ? *of : none)
-            if (b.line_of(d.start) <= core_.front_split().cur_line && b.line_of(std::max(d.end, d.start)) >= core_.front_split().cur_line) here.push_back(&d);
+            if (b.line_of(d.start) <= frame_.front_split().cur_line && b.line_of(std::max(d.end, d.start)) >= frame_.front_split().cur_line) here.push_back(&d);
         bool more = here.size() > 1;
         if (here.size() == 1) {
             const std::string& msg = here[0]->message;
@@ -3598,9 +3604,9 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
                     first = false;
                 }
             }
-            set_lines(a.diag_box, core_.font(), wrap(lines, std::min<u32>(max_cols, 100), 12));
+            set_lines(a.diag_box, frame_.font(), wrap(lines, std::min<u32>(max_cols, 100), 12));
             int x, y;
-            at_offset(b.line_start(core_.front_split().cur_line), &x, &y);
+            at_offset(b.line_start(frame_.front_split().cur_line), &x, &y);
             place(a.diag_box, x, y, false, nullptr, kFxHover);
         }
     }
@@ -3620,9 +3626,9 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
             if (lines.size() >= 4) break;
             lines.push_back({d.text, kInkMuted, 0, false, 0, 0, 0, 0});
         }
-        set_lines(a.sig_box, core_.font(), wrap(lines, std::min<u32>(max_cols, kInfoCols), 6));
+        set_lines(a.sig_box, frame_.font(), wrap(lines, std::min<u32>(max_cols, kInfoCols), 6));
         int x, y;
-        at_offset(core_.front_doc()->ed.cursor(), &x, &y);
+        at_offset(docs_.front_doc()->ed.cursor(), &x, &y);
         place(a.sig_box, x, y, true, nullptr, kFxSignature);
     }
 
@@ -3645,12 +3651,12 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
         detail_w = std::min<u32>(detail_w, 36);
         const u32 cols = std::min<u32>(max_cols, 2 + label_w + (detail_w ? 2 + detail_w : 0));
         a.comp_box.resize(cols, rows);
-        const std::string prefix = core_.front_doc()->ed.cursor() >= a.comp_anchor ? core_.front_doc()->ed.buf.text(a.comp_anchor, core_.front_doc()->ed.cursor() - a.comp_anchor) : std::string();
+        const std::string prefix = docs_.front_doc()->ed.cursor() >= a.comp_anchor ? docs_.front_doc()->ed.buf.text(a.comp_anchor, docs_.front_doc()->ed.cursor() - a.comp_anchor) : std::string();
         std::vector<u32> hits;
         for (u32 r = 0; r < rows; ++r) {
             const CompletionItem& it = items[a.shown[a.top + r].item];
             const KindTag tag = kind_tag(it.kind);
-            a.comp_box.put(core_.font(), r, 0, std::string_view(&tag.letter, 1), tag.ink);
+            a.comp_box.put(frame_.font(), r, 0, std::string_view(&tag.letter, 1), tag.ink);
             // The letters that matched what was typed stand out.
             const bool same = it.filter == it.label || it.label.starts_with(it.filter);
             if (same) lsp_match(prefix, it.filter, &hits);
@@ -3663,11 +3669,11 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
                 while (hit < hits.size() && hits[hit] < i) ++hit;
                 const bool matched = hit < hits.size() && hits[hit] == i;
                 Ink in = matched ? ink::kAccentStrong : ink::kText;
-                if (it.deprecated && core_.font().ensure_style(in.style | Font::kStrike)) in.style |= Font::kStrike;  // (deprecated: struck through)
-                c = put(a.comp_box, core_.font(), r, c, std::string_view(it.label).substr(i, d.len), in);
+                if (it.deprecated && frame_.font().ensure_style(in.style | Font::kStrike)) in.style |= Font::kStrike;  // (deprecated: struck through)
+                c = put(a.comp_box, frame_.font(), r, c, std::string_view(it.label).substr(i, d.len), in);
                 i += d.len;
             }
-            if (detail_w) put(a.comp_box, core_.font(), r, 2 + label_w + 2, it.detail, ink::kMuted);
+            if (detail_w) put(a.comp_box, frame_.font(), r, 2 + label_w + 2, it.detail, ink::kMuted);
             if (a.top + r == a.sel) a.comp_box.select_row(r);
         }
         int x, y;
@@ -3693,7 +3699,7 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
             const int room = std::max(room_right, room_left);
             const u32 doc_cols = static_cast<u32>(std::clamp((room - 2 * pad_x) / cw, 0, 56));
             if (doc_cols >= 16 && fd.popup_count < std::size(fd.popups)) {
-                set_lines(a.doc_box, core_.font(), wrap(lines, doc_cols, 12));
+                set_lines(a.doc_box, frame_.font(), wrap(lines, doc_cols, 12));
                 Popup& p = fd.popups[fd.popup_count++];
                 p.cols = a.doc_box.cols;
                 p.rows = a.doc_box.rows;
@@ -3705,18 +3711,18 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
                 p.border_px = border;
                 p.x = room_right >= p.w || room_right >= room_left ? right + gap : list->x - gap - p.w;
                 p.y = std::clamp(a.comp_rect.y, 0, std::max(0, h - p.h));
-                core_.float_popup(p, kFxDoc);
+                frame_.float_popup(p, kFxDoc);
             }
         }
     }
 
     if (a.hover_open && !a.hover_lines.empty()) {
         int x, y;
-        at_offset(a.hover_at_cursor ? core_.front_doc()->ed.cursor() : a.hover_w0, &x, &y);
+        at_offset(a.hover_at_cursor ? docs_.front_doc()->ed.cursor() : a.hover_w0, &x, &y);
         // No more rows than there is room for on the roomier side of the
         // line (the rest is "…"), so that none of it is off the window.
         const int room = std::max(y - gap, h - (y + tch + gap)) - 2 * pad_y;
-        set_lines(a.hover_box, core_.font(), wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, 18))));
+        set_lines(a.hover_box, frame_.font(), wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, 18))));
         if (!place(a.hover_box, x, y, !a.sig_open, &a.hover_rect, kFxHover)) a.hover_rect = {};
     }
     popups_drawn_ = fd.popup_count;
@@ -3783,10 +3789,10 @@ std::string LspFeature::hint_text(const InlayHint& h) { return (h.pad_left ? " "
 void LspFeature::lsp_extras(FrameDesc& fd) {
     Assist& a = *assist_;
     a.extras_due_ns = 0;
-    if (!core_.config().lsp || (!core_.config().lsp_inlay_hints && !core_.config().lsp_semantic)) return;
+    if (!workspace_.config().lsp || (!workspace_.config().lsp_inlay_hints && !workspace_.config().lsp_semantic)) return;
     const u64 now = now_ns();
-    for (const auto& [split, front] : core_.front_splits()) {
-        const u32 view = core_.split_view(split);
+    for (const auto& [split, front] : layout_.front_splits()) {
+        const u32 view = frame_.split_view(split);
         if (view >= fd.view_count) continue;
         Doc& d = *front;
         GridSpec& g = fd.views[view].grid;
@@ -3807,10 +3813,10 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
 
         // Inlay hints: those on show, but not on the cursor's line, where
         // the cursor goes by the text's own columns.
-        if (core_.config().lsp_inlay_hints && lsp_->can_hint(d.id)) {
+        if (workspace_.config().lsp_inlay_hints && lsp_->can_hint(d.id)) {
             if (settled && !lsp_->hints_cover(d.id, first, last - 1))
                 lsp_->ask_hints(d.id, first > g.rows / 2 ? first - g.rows / 2 : 0, last + g.rows / 2);
-            const u64 key = (((lsp_->hints_generation(d.id) * 1000003 + first) * 1000003 + last) * 1000003 + core_.split_cursor_line(split)) * 1000003 + core_.font().generation();
+            const u64 key = (((lsp_->hints_generation(d.id) * 1000003 + first) * 1000003 + last) * 1000003 + frame_.split_cursor_line(split)) * 1000003 + frame_.font().generation();
             if (key != x.hints_key) {
                 x.hints_key = key;
                 x.notes.clear();
@@ -3823,10 +3829,10 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
                 TextBox box;
                 for (auto it = from; it != hints.end() && it->off < hi; ++it) {
                     const u64 line = b.line_of(std::min(it->off, b.size()));
-                    if (line == core_.split_cursor_line(split)) continue;
+                    if (line == frame_.split_cursor_line(split)) continue;
                     const std::string text = hint_text(*it);
                     box.resize(std::max<u32>(1, width_of(text)), 1);
-                    put(box, core_.font(), 0, 0, text, ink::kMuted);
+                    put(box, frame_.font(), 0, 0, text, ink::kMuted);
                     x.notes.push_back({line, d.ed.col_between(b.line_start(line), it->off), nullptr, box.cols});
                     spans.push_back({x.cells.size(), box.cols});
                     x.labels.push_back(text);
@@ -3843,7 +3849,7 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
         const std::vector<SemanticToken>* toks = lsp_->tokens(d.id);
         const Highlights* own = d.syntax.active() ? &d.syntax.highlights() : nullptr;
         static const Highlights kNone;
-        if (core_.config().lsp_semantic && lsp_->can_tokens(d.id) && !d.marks && g.highlights == own) {
+        if (workspace_.config().lsp_semantic && lsp_->can_tokens(d.id) && !d.marks && g.highlights == own) {
             if (settled && !lsp_->tokens_current(d.id)) lsp_->ask_tokens(d.id);
             if (!toks || toks->empty()) continue;
             // The style table: tree-sitter's styles as pick_theme() made
@@ -3853,8 +3859,8 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
             const u32 styles = own ? static_cast<u32>(std::min<size_t>(d.syntax.style_names().size(), 256)) : 1;
             bool inks_hold = true;
             for (const auto& [ink, c] : x.inks)
-                inks_hold = inks_hold && core_.frame_theme().palette[ink][0] == c.r && core_.frame_theme().palette[ink][1] == c.g && core_.frame_theme().palette[ink][2] == c.b && core_.frame_theme().palette[ink][3] == 1;
-            const u64 lut_key = (reinterpret_cast<u64>(&types) * 31 + styles) * 2 + (core_.dark() ? 1 : 0);
+                inks_hold = inks_hold && frame_.frame_theme().palette[ink][0] == c.r && frame_.frame_theme().palette[ink][1] == c.g && frame_.frame_theme().palette[ink][2] == c.b && frame_.frame_theme().palette[ink][3] == 1;
+            const u64 lut_key = (reinterpret_cast<u64>(&types) * 31 + styles) * 2 + (frame_.dark() ? 1 : 0);
             if (lut_key != x.lut_key || !inks_hold || x.styles != styles || (own && std::memcmp(x.lut, d.style_bits, styles * sizeof(u32)) != 0)) {
                 x.lut_key = lut_key;
                 x.styles = styles;
@@ -3864,7 +3870,7 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
                 x.inks.clear();
                 x.type_style.assign(types.size(), 0);
                 x.builtin_style.assign(types.size(), 0);
-                const ThemeColors& tc = core_.config().theme(core_.dark());  // (as pick_theme() chose it)
+                const ThemeColors& tc = workspace_.config().theme(frame_.dark());  // (as pick_theme() chose it)
                 u32 next = styles;
                 std::vector<std::string>& made = x.made;
                 made.clear();
@@ -3873,16 +3879,16 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
                         if (made[i] == capture) return static_cast<u8>(styles + i);
                     if (next >= 256) return 0;
                     const TokenStyle st = tc.syntax_style(capture);
-                    u32 face = core_.config().font_style_of(st);
-                    if (!core_.font().ensure_style(face)) face = 0;
+                    u32 face = workspace_.config().font_style_of(st);
+                    if (!frame_.font().ensure_style(face)) face = 0;
                     // The ink: one already that colour, else a free one.
                     u32 ink = 0;
                     for (u32 i = 1; i < kInkSyntaxEnd && !ink; ++i)
-                        if (core_.frame_theme().palette[i][3] == 1 && core_.frame_theme().palette[i][0] == st.color.r && core_.frame_theme().palette[i][1] == st.color.g && core_.frame_theme().palette[i][2] == st.color.b) ink = i;
+                        if (frame_.frame_theme().palette[i][3] == 1 && frame_.frame_theme().palette[i][0] == st.color.r && frame_.frame_theme().palette[i][1] == st.color.g && frame_.frame_theme().palette[i][2] == st.color.b) ink = i;
                     for (u32 i = 1; i < kInkSyntaxEnd && !ink; ++i)
-                        if (core_.frame_theme().palette[i][3] == 0) {
+                        if (frame_.frame_theme().palette[i][3] == 0) {
                             ink = i;
-                            core_.palette_set(i, {st.color.r, st.color.g, st.color.b, 1});
+                            frame_.palette_set(i, {st.color.r, st.color.g, st.color.b, 1});
                             std::ranges::copy(std::array<float, 4>{st.color.r, st.color.g, st.color.b, 1}, fd.theme.palette[i]);  // (this frame's copy was taken already)
                         }
                     if (ink) x.inks.push_back({ink, st.color});
@@ -3905,7 +3911,7 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
                 x.ts_comment.assign(styles, false);
                 if (own)
                     for (u32 i = 0; i < styles; ++i) x.ts_comment[i] = d.syntax.style_names()[i].starts_with("comment");
-                core_.redraw();
+                status_.redraw();
             }
             // The marks for the lines on show: tree-sitter's, with the
             // tokens' runs laid over them. Made again when either changes,
@@ -3980,9 +3986,9 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
 // laid over the colours of each view's lines on show.
 void LspFeature::lsp_tags(FrameDesc& fd) {
     Assist& a = *assist_;
-    if (!core_.config().lsp) return;
-    for (const auto& [split, front] : core_.front_splits()) {
-        const u32 view = core_.split_view(split);
+    if (!workspace_.config().lsp) return;
+    for (const auto& [split, front] : layout_.front_splits()) {
+        const u32 view = frame_.split_view(split);
         if (view >= fd.view_count) continue;
         Doc& d = *front;
         GridSpec& g = fd.views[view].grid;
@@ -4005,7 +4011,7 @@ void LspFeature::lsp_tags(FrameDesc& fd) {
                 runs.push_back({std::max(k.start, lo), std::min(k.end, hi), k.tags});
             }
         u32 deprecated = 0;
-        if (core_.config().lsp_semantic && lsp_->can_tokens(d.id))
+        if (workspace_.config().lsp_semantic && lsp_->can_tokens(d.id))
             if (const std::vector<std::string>* mods = lsp_->token_modifiers(d.id))
                 for (size_t i = 0; i < mods->size() && i < 32; ++i)
                     if ((*mods)[i] == "deprecated") deprecated = 1u << i;
@@ -4023,7 +4029,7 @@ void LspFeature::lsp_tags(FrameDesc& fd) {
         const u32* bits = g.style_bits;
         u64 key = (((lsp_->diagnostics_generation() * 1000003 + lsp_->tokens_generation(d.id)) * 1000003 + d.ed.revision()) * 1000003 + lo) * 1000003 + hi;
         key = ((key * 1000003 + reinterpret_cast<u64>(base)) * 1000003 + (base ? base->size() + base->base : 0)) * 1000003 + reinterpret_cast<u64>(bits);
-        key = key * 1000003 + (bits ? bits[0] + bits[1] * 7 + bits[2] * 13 : 0) + core_.font().generation();
+        key = key * 1000003 + (bits ? bits[0] + bits[1] * 7 + bits[2] * 13 : 0) + frame_.font().generation();
         if (key != x.tag_key) {
             x.tag_key = key;
             // The table: the view's own, then a faded or struck one of each
@@ -4044,7 +4050,7 @@ void LspFeature::lsp_tags(FrameDesc& fd) {
                 if (tags & Diagnostic::kUnnecessary) cell = (cell & ~(31u << kCellInkShift)) | (kInkMuted << kCellInkShift);
                 if (tags & Diagnostic::kDeprecated) {
                     const u32 face = ((cell & Font::kStyleMask) >> Font::kStyleShift) | Font::kStrike;
-                    if (core_.font().ensure_style(face)) cell = (cell & ~Font::kStyleMask) | (face << Font::kStyleShift);
+                    if (frame_.font().ensure_style(face)) cell = (cell & ~Font::kStyleMask) | (face << Font::kStyleShift);
                 }
                 x.tag_lut[next] = cell;
                 return made[k] = static_cast<u8>(next++);
@@ -4105,9 +4111,9 @@ void LspFeature::hier_show(u8 kind) {
     Assist& a = *assist_;
     const bool types = kind >= Lsp::kSupertypes;
     if (!lsp_->ready() || !lsp_->can_hierarchy(types)) {
-        if (server_text(*core_.front_doc()))
-            core_.notify(lsp_->ready() ? lsp_->server_name() + (types ? " has no type hierarchy" : " has no call hierarchy")
-                                : why_no_server(core_.config(), *lsp_, lsp_doc_ == core_.front_doc(), a.failed, *core_.front_doc()));
+        if (server_text(*docs_.front_doc()))
+            status_.notify(lsp_->ready() ? lsp_->server_name() + (types ? " has no type hierarchy" : " has no call hierarchy")
+                                : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -4115,7 +4121,7 @@ void LspFeature::hier_show(u8 kind) {
     a.hier_kind = kind;
     a.hier_asking = -1;
     a.hier_waiting = true;
-    lsp_->hierarchy_prepare(core_.front_doc()->ed.cursor(), types);
+    lsp_->hierarchy_prepare(docs_.front_doc()->ed.cursor(), types);
 }
 
 namespace {
@@ -4168,7 +4174,7 @@ bool LspFeature::lsp_results(int kind, std::vector<ResultHit>* out, std::string*
 
 std::vector<std::string> LspFeature::hier_texts() {
     Assist& a = *assist_;
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::vector<std::string> out;
     for (size_t i = 0; i < a.hier_rows.size(); ++i) {
         const HierRow& r = a.hier_rows[i];
@@ -4187,28 +4193,28 @@ void LspFeature::hier_take() {
     static const char* const kTitles[] = {"Calls to ", "Calls from ", "Supertypes of ", "Subtypes of "};
     if (a.hier_asking < 0) {
         if (items.empty()) {
-            core_.notify(a.hier_kind >= Lsp::kSupertypes ? "No type here" : "No function here");
+            status_.notify(a.hier_kind >= Lsp::kSupertypes ? "No type here" : "No function here");
             return;
         }
         for (LspHierItem& it : items) a.hier_rows.push_back({std::move(it), 0, false});
         a.hier_title = kTitles[a.hier_kind] + a.hier_rows[0].item.name;
-        core_.choose(a.hier_title, hier_texts(), [this](int i) { hier_go(i); });
-        core_.find_on_side([this](int i, bool right) { return hier_side(i, right); });
+        status_.choose(a.hier_title, hier_texts(), [this](int i) { hier_go(i); });
+        input_.find_on_side([this](int i, bool right) { return hier_side(i, right); });
         hier_open(0);
         return;
     }
     const size_t at = static_cast<size_t>(a.hier_asking);
-    if (at >= a.hier_rows.size() || !core_.find_open()) return;  // (the box has gone since)
+    if (at >= a.hier_rows.size() || !status_.find_open()) return;  // (the box has gone since)
     const u32 depth = a.hier_rows[at].depth + 1;
     a.hier_rows[at].open = true;
     if (items.empty() && at > 0) {  // (opened, and nothing under it: said, not an empty level; the first row's is the title's)
         static const char* const kNone[] = {"No calls to it", "It calls nothing", "No supertypes", "No subtypes"};
-        core_.notify(std::string(kNone[a.hier_kind]) + ": " + a.hier_rows[at].item.name);
+        status_.notify(std::string(kNone[a.hier_kind]) + ": " + a.hier_rows[at].item.name);
     }
     std::vector<HierRow> under;
     for (LspHierItem& it : items) under.push_back({std::move(it), depth, false});
     a.hier_rows.insert(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());
-    core_.find_set_rows(hier_texts(), at);
+    input_.find_set_rows(hier_texts(), at);
 }
 
 // A row's level asked for.
@@ -4237,12 +4243,12 @@ bool LspFeature::hier_side(int index, bool right) {
         while (end < a.hier_rows.size() && a.hier_rows[end].depth > r.depth) ++end;
         a.hier_rows.erase(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(i + 1), a.hier_rows.begin() + static_cast<std::ptrdiff_t>(end));
         r.open = false;
-        core_.find_set_rows(hier_texts(), i);
+        input_.find_set_rows(hier_texts(), i);
         return true;
     }
     for (size_t k = i; k-- > 0;)
         if (a.hier_rows[k].depth < r.depth) {
-            core_.find_set_rows(hier_texts(), k);
+            input_.find_set_rows(hier_texts(), k);
             break;
         }
     return true;
@@ -4254,15 +4260,15 @@ void LspFeature::hier_go(int index) {
     if (index < 0 || static_cast<size_t>(index) >= a.hier_rows.size()) return;
     const LspLocation at = a.hier_rows[static_cast<size_t>(index)].item.at;
     remember_place();
-    if (at.path != core_.front_doc()->ed.path && full_path(core_.front_doc()->ed.path) != at.path && !core_.open_file(at.path, false)) return;
-    if (core_.front_doc()->loading) {
-        core_.front_doc()->goto_line = at.line;
-        core_.front_doc()->goto_col = at.character;
-        core_.front_doc()->goto_utf16 = lsp_->counts_utf16();
+    if (at.path != docs_.front_doc()->ed.path && full_path(docs_.front_doc()->ed.path) != at.path && !docs_.open_file(at.path, false)) return;
+    if (docs_.front_doc()->loading) {
+        docs_.front_doc()->goto_line = at.line;
+        docs_.front_doc()->goto_col = at.character;
+        docs_.front_doc()->goto_utf16 = lsp_->counts_utf16();
         return;
     }
-    core_.front_doc()->ed.move_to(Lsp::offset_at(core_.front_doc()->ed.buf, at.line, at.character, lsp_->counts_utf16()), false);
-    core_.cursor_shown();
+    docs_.front_doc()->ed.move_to(Lsp::offset_at(docs_.front_doc()->ed.buf, at.line, at.character, lsp_->counts_utf16()), false);
+    docs_.cursor_shown();
 }
 
 // For the tests: the hierarchy's rows as shown, or none.
@@ -4293,11 +4299,11 @@ static bool references_unindexed(const std::string& server) {
 // renamed), and all are asked again when the file is saved.
 void LspFeature::lens_marks(FrameDesc& fd) {
     Assist& a = *assist_;
-    if (core_.focus_view() >= fd.view_count || !lsp_->ready() || lsp_doc_ != core_.front_doc()) return;
-    Doc& d = *core_.front_doc();
+    if (frame_.focus_view() >= fd.view_count || !lsp_->ready() || lsp_doc_ != docs_.front_doc()) return;
+    Doc& d = *docs_.front_doc();
     // (Counts: none while clangd knows the open files only, which would count those alone.)
-    const bool counts = core_.config().lsp_ref_counts && lsp_->can_references() && !lsp_->partial() && (core_.config().lsp_ref_counts_set || !references_unindexed(lsp_->server_name()));
-    const bool lenses = core_.config().lsp_code_lenses && lsp_->can_lens(d.id);
+    const bool counts = workspace_.config().lsp_ref_counts && lsp_->can_references() && !lsp_->partial() && (workspace_.config().lsp_ref_counts_set || !references_unindexed(lsp_->server_name()));
+    const bool lenses = workspace_.config().lsp_code_lenses && lsp_->can_lens(d.id);
     if (!counts && !lenses) return;
     const u64 now = now_ns();
     constexpr size_t kInFlight = 3;  // (references asked at once: the server's workers are left for the file being typed in)
@@ -4324,7 +4330,7 @@ void LspFeature::lens_marks(FrameDesc& fd) {
         a.lens_due_ns = now + 400'000'000ull;
         a.lens_key[0] = ~0ull;
     }
-    GridSpec& g = fd.views[core_.focus_view()].grid;
+    GridSpec& g = fd.views[frame_.focus_view()].grid;
     const std::vector<SyntaxScope>& scopes = d.syntax.structure().scopes;
     auto counted = [](u8 kind) { return kind == 12 || kind == 6 || kind == 5 || kind == 23 || kind == 9 || kind == 11 || kind == 10; };
     // Each counted definition on show, by its name (see Assist::lens_counts).
@@ -4373,7 +4379,7 @@ void LspFeature::lens_marks(FrameDesc& fd) {
     u64 counted_sum = a.lens_counts.size();  // (what the counts on show are: drawn again when any changes)
     for (const auto& [sc, name] : shown)
         if (const auto it = a.lens_counts.find(name); it != a.lens_counts.end()) counted_sum = counted_sum * 1000003 + it->second + sc->name_at;
-    const u64 key[6] = {a.lens_rev, g.top_line, g.bottom(), counted_sum, core_.font().generation(), server ? lsp_->lenses_generation(d.id) + 1 : 0};
+    const u64 key[6] = {a.lens_rev, g.top_line, g.bottom(), counted_sum, frame_.font().generation(), server ? lsp_->lenses_generation(d.id) + 1 : 0};
     if (!std::equal(std::begin(key), std::end(key), std::begin(a.lens_key))) {
         std::copy(std::begin(key), std::end(key), std::begin(a.lens_key));
         a.lens_notes.clear();
@@ -4410,7 +4416,7 @@ void LspFeature::lens_marks(FrameDesc& fd) {
                 }
                 if (!title.empty()) lines[line].push_back({title, {line, 0, 0, true, i}});
             }
-        Font& font = core_.font();
+        Font& font = frame_.font();
         for (auto& [line, pieces] : lines) {
             const u64 start = d.ed.buf.line_start(line);
             const u32 col = d.ed.col_between(start, d.ed.line_end(line)) + 3;
@@ -4444,12 +4450,12 @@ void LspFeature::lens_marks(FrameDesc& fd) {
 // it, else the editor's own commands blit knows (showing references).
 bool LspFeature::lens_click(const SDL_MouseButtonEvent& b) {
     Assist& a = *assist_;
-    if (b.button != SDL_BUTTON_LEFT || a.lens_hits.empty() || a.lens_doc != core_.front_doc()->id || a.lens_rev != core_.front_doc()->ed.revision() || !lsp_->ready()) return false;
-    const int px = static_cast<int>(b.x * core_.density()), py = static_cast<int>(b.y * core_.density());
-    if (py < core_.front_split().text_y || py >= core_.front_split().y1 || px < core_.front_split().text_x || px >= core_.front_split().x1) return false;
+    if (b.button != SDL_BUTTON_LEFT || a.lens_hits.empty() || a.lens_doc != docs_.front_doc()->id || a.lens_rev != docs_.front_doc()->ed.revision() || !lsp_->ready()) return false;
+    const int px = static_cast<int>(b.x * frame_.density()), py = static_cast<int>(b.y * frame_.density());
+    if (py < frame_.front_split().text_y || py >= frame_.front_split().y1 || px < frame_.front_split().text_x || px >= frame_.front_split().x1) return false;
     u64 line = 0;
     u32 col = 0;
-    core_.point_line_col(b.x, b.y, &line, &col);
+    frame_.point_line_col(b.x, b.y, &line, &col);
     for (size_t i = 0; i < a.lens_hits.size(); ++i) {
         const Assist::LensHit& h = a.lens_hits[i];
         if (h.line != line || col < h.col0 || col >= h.col1) continue;
@@ -4471,7 +4477,7 @@ void LspFeature::lens_run(size_t i) {
             lsp_->references(h.k, false);  // (those counted: not the definition itself)
             return;
         }
-        lens_do(core_.front_doc()->id, h.k);
+        lens_do(docs_.front_doc()->id, h.k);
     }
 }
 
@@ -4489,7 +4495,7 @@ void LspFeature::lens_do(u64 doc, size_t k) {
         assist_->refs_pending = true;
         lsp_->references(l.off, false);
     } else if (!client_command(l.command, 0)) {
-        core_.notify(l.name + " is a command of another editor's, which blit does not have", 1);
+        status_.notify(l.name + " is a command of another editor's, which blit does not have", 1);
     }
 }
 
@@ -4533,15 +4539,15 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
     const std::string name(v["command"].str());
     const json::Value args = v["arguments"];
     if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
-        core_.fw_lib_add(std::string(args.at(0).str()));
+        board_.fw_lib_add(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
-        core_.py_add_dependency(std::string(args.at(0).str()));
+        python_.py_add_dependency(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)
-        core_.open_url(std::string(args.at(0).str()));
+        panels_.open_url(std::string(args.at(0).str()));
         return true;
     }
     if (name == "slang.quickPick") {
@@ -4555,10 +4561,10 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
             values.push_back(std::move(value));
         }
         const std::string then(pick["onSelectCommand"].str());
-        if (items.empty()) return core_.notify("Nothing to choose from"), true;
+        if (items.empty()) return status_.notify("Nothing to choose from"), true;
         std::string prompt(pick["placeholder"].str());
         if (prompt.empty()) prompt = "Choose";
-        core_.choose(prompt, std::move(items), [this, values, then, server](int i) {
+        status_.choose(prompt, std::move(items), [this, values, then, server](int i) {
             if (i < 0 || static_cast<size_t>(i) >= values.size() || then.empty()) return;
             LspAction x;
             x.title = then;
@@ -4580,15 +4586,15 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
             p.col = static_cast<u32>(at["character"].integer());
             found = !p.path.empty();
         }
-        if (!found) return core_.notify("slang.showLocation names no place", 1), true;
+        if (!found) return status_.notify("slang.showLocation names no place", 1), true;
         lsp_go_place(p.path, p.line, p.col, lsp_->counts_utf16(server));
         return true;
     }
     if (name == "slang.showInHierarchy") {
         const json::Value a0 = args.at(0);
         const std::string path(a0.is_string() ? a0.str() : a0["hierPath"].is_string() ? a0["hierPath"].str() : a0["path"].str());
-        if (path.empty()) return core_.notify("slang.showInHierarchy names no path", 1), true;
-        core_.hdl_go_path(path);
+        if (path.empty()) return status_.notify("slang.showInHierarchy names no path", 1), true;
+        hdl_tools_.hdl_go_path(path);
         return true;
     }
     return false;
@@ -4599,21 +4605,21 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
 // to command_answer().
 void LspFeature::lsp_run_command() {
     const std::vector<std::pair<std::string, u32>> list = lsp_->commands();
-    if (list.empty()) return core_.notify(lsp_->ready() ? lsp_->server_name() + " runs no commands" : "No language server for this file");
+    if (list.empty()) return status_.notify(lsp_->ready() ? lsp_->server_name() + " runs no commands" : "No language server for this file");
     std::vector<std::string> items;
     const u32 own = list.front().second;
     for (const auto& [name, server] : list) items.push_back(name + (server == own ? std::string() : "  " + lsp_->server_shown(server)));
-    core_.choose("Run a language server command", std::move(items), [this, list](int i) {
+    status_.choose("Run a language server command", std::move(items), [this, list](int i) {
         if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
         const auto [name, server] = list[static_cast<size_t>(i)];
-        core_.ask("Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) {
+        status_.ask("Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) {
             std::string args = typed;
             while (!args.empty() && args.back() == ' ') args.pop_back();
             json::Doc d, several;
             if (args.empty()) args = "[]";
             else if (d.parse(args) && d.root().is_array()) {}  // (a list: the arguments)
             else if (several.parse("[" + args + "]")) args = "[" + args + "]";  // (one value, or several with commas)
-            else return core_.notify("Not JSON: " + typed, 1);
+            else return status_.notify("Not JSON: " + typed, 1);
             std::string cmd = R"({"command":)";
             json::quote(cmd, name);
             cmd += R"(,"arguments":)" + args + "}";
@@ -4647,7 +4653,7 @@ bool LspFeature::lsp_ask_command(const std::string& name, const std::string& arg
 // A command's answer: the places it names, to choose from (one: gone to),
 // else what it said.
 void LspFeature::command_answer(const std::string& name, const std::string& result, bool failed, bool utf16) {
-    if (failed) return core_.notify(name + ": " + (result.empty() ? std::string("failed") : result), 1);
+    if (failed) return status_.notify(name + ": " + (result.empty() ? std::string("failed") : result), 1);
     json::Doc d;
     std::vector<LspPlace> places;
     if (d.parse(result)) {
@@ -4668,7 +4674,7 @@ void LspFeature::command_answer(const std::string& name, const std::string& resu
     if (!places.empty()) return lsp_show_places(std::move(places), "Place");
     std::string said = result == "null" || result.empty() ? std::string("done") : result;
     if (said.size() > 300) said = said.substr(0, 299) + "\xE2\x80\xA6";
-    core_.notify(name + ": " + said);
+    status_.notify(name + ": " + said);
 }
 
 // A file saved: what refers to what may have changed.
@@ -4685,7 +4691,7 @@ bool LspFeature::lsp_waiting() const { return assist_ && assist_->waiting; }
 
 bool LspFeature::lsp_asking() const {
     const Assist& a = *assist_;
-    return core_.lsp_soon_due() || lsp_->asking() || a.uses_due_ns || a.extras_due_ns || a.waiting;
+    return code_.lsp_soon_due() || lsp_->asking() || a.uses_due_ns || a.extras_due_ns || a.waiting;
 }
 
 // Counts due to be asked for, or asked for and not yet answered.
@@ -4785,20 +4791,20 @@ void LspFeature::lsp_restart() {
     a.said_missing.clear();
     lsp_->shutdown();
     start_lsp();
-    core_.notify(core_.config().lsp ? "Language servers started again" : "Language servers are off (lsp.enabled in Settings)");
+    status_.notify(workspace_.config().lsp ? "Language servers started again" : "Language servers are off (lsp.enabled in Settings)");
 }
 
 // "Restart this file's language server": that one alone stopped (if it
 // runs) and started again, forgiven if it had stopped too often; the
 // other servers, the other projects' too, go on as they are.
 void LspFeature::lsp_restart_one() {
-    if (!core_.config().lsp) return core_.notify("Language servers are off (lsp.enabled in Settings)");
-    Doc* d = core_.front_doc();
+    if (!workspace_.config().lsp) return status_.notify("Language servers are off (lsp.enabled in Settings)");
+    Doc* d = docs_.front_doc();
     stop_lsp(true);
     const std::string name = lsp_->restart(d->id);
     assist_->tried.clear();
     start_lsp();
-    core_.notify(name.empty() ? "No language server for this file" : name + " started again", name.empty() ? 1 : 0);
+    status_.notify(name.empty() ? "No language server for this file" : name + " started again", name.empty() ? 1 : 0);
 }
 
 void LspFeature::lsp_restart_server(const std::string& shown, const std::string& root) {
@@ -4806,19 +4812,19 @@ void LspFeature::lsp_restart_server(const std::string& shown, const std::string&
     const bool any = lsp_->restart_server(shown, root);
     assist_->tried.clear();
     start_lsp();
-    if (any) core_.notify(shown + " started again");
+    if (any) status_.notify(shown + " started again");
 }
 
 // A click on the status bar's "clangd (stopped)": start it again, its log,
 // or every server's state.
 void LspFeature::lsp_down_choose() {
-    const Lsp::Down* d = lsp_->down_of(core_.front_doc()->id);
-    if (!d) return core_.servers_show();
+    const Lsp::Down* d = lsp_->down_of(docs_.front_doc()->id);
+    if (!d) return code_.servers_show();
     const std::string name = d->name, shown = d->shown;
-    core_.choose(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
+    status_.choose(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
         if (i == 0) lsp_restart_one();
         else if (i == 1) lsp_log_of(name);
-        else if (i == 2) core_.servers_show();
+        else if (i == 2) code_.servers_show();
     });
 }
 
@@ -4834,16 +4840,16 @@ std::vector<std::string> LspFeature::lsp_failed() const {
 // opened as a file.
 void LspFeature::lsp_log() {
     std::string name = lsp_->attached() ? lsp_->server_name() : std::string();
-    if (const Lsp::Down* d = name.empty() ? lsp_->down_of(core_.front_doc()->id) : nullptr) name = d->name;
+    if (const Lsp::Down* d = name.empty() ? lsp_->down_of(docs_.front_doc()->id) : nullptr) name = d->name;
     if (const size_t at = name.find('@'); at != std::string::npos) name.resize(at);  // (another machine's: name@host)
-    if (name.empty()) return core_.notify("No language server for this file", 1);
+    if (name.empty()) return status_.notify("No language server for this file", 1);
     lsp_log_of(name);
 }
 
 void LspFeature::lsp_log_of(const std::string& name) {
     const std::string path = Lsp::log_path(name);
-    if (fs_kind(path) != 1) return core_.notify("No log of " + name + " yet", 1);
-    core_.open_file(path, true);
+    if (fs_kind(path) != 1) return status_.notify("No log of " + name + " yet", 1);
+    docs_.open_file(path, true);
 }
 // ---------------------------------------------------------------- paths
 
@@ -4852,7 +4858,7 @@ void LspFeature::lsp_log_of(const std::string& name) {
 // from the file's own folder), a folder's name with its slash.
 void LspFeature::complete_path() {
     Assist& a = *assist_;
-    Editor& ed = core_.front_doc()->ed;
+    Editor& ed = docs_.front_doc()->ed;
     const u64 cur = ed.cursor();
     u64 start = cur;
     char b;
@@ -4861,16 +4867,16 @@ void LspFeature::complete_path() {
     const std::string typed = ed.buf.text(start, cur - start);
     const size_t slash = typed.rfind('/');
     std::string dir = slash == std::string::npos ? std::string() : typed.substr(0, slash + 1);
-    const std::string here = core_.front_doc()->ed.path.empty() ? std::string() : full_path(core_.front_doc()->ed.path);
+    const std::string here = docs_.front_doc()->ed.path.empty() ? std::string() : full_path(docs_.front_doc()->ed.path);
     if (dir.starts_with("~/")) {
         const char* home = SDL_getenv("HOME");
         dir = std::string(home ? home : "") + dir.substr(1);
     } else if (!dir.starts_with('/')) {
-        const std::string* root = core_.open_folder();
-        const std::string base = !here.empty() ? here.substr(0, here.rfind('/')) : root ? *root : core_.default_workdir();
+        const std::string* root = workspace_.open_folder();
+        const std::string base = !here.empty() ? here.substr(0, here.rfind('/')) : root ? *root : workspace_.default_workdir();
         dir = base + "/" + dir;
     }
-    if (is_remote(dir)) return core_.notify("Ctrl-X Ctrl-F completes paths on this machine", 1);
+    if (is_remote(dir)) return status_.notify("Ctrl-X Ctrl-F completes paths on this machine", 1);
     const std::string name = slash == std::string::npos ? typed : typed.substr(slash + 1);
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
@@ -4904,14 +4910,14 @@ void LspFeature::complete_path() {
     for (u32 i = 0; i < a.own_items.size(); ++i) a.shown.push_back({i, 0});
     if (a.shown.empty() || (a.shown.size() == 1 && a.own_items[0].insert == name)) {
         lsp_close(kPopCompletion);
-        return core_.notify("No file in " + dir + (name.empty() ? std::string() : " starts with " + name), 1);
+        return status_.notify("No file in " + dir + (name.empty() ? std::string() : " starts with " + name), 1);
     }
     a.comp_serial = comp_items_serial();
     a.sel = a.top = 0;
     a.moved = false;
     a.asked = true;  // (Return takes the first)
     a.comp_open = true;
-    core_.redraw();
+    status_.redraw();
 }
 
 }  // namespace blit

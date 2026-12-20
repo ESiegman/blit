@@ -10,7 +10,8 @@ namespace blit {
 
 class IrqShareFeature {
 public:
-    IrqShareFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    IrqShareFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();
 
 private:

@@ -1,8 +1,8 @@
 #pragma once
-// Testing: the side panel's Tests tab (apptest.cpp): the project's tests
-// found (CTest's, pytest's, a framework's own), run, debugged, their
-// failures, coverage and the gutter's marks: a feature of its own, through
-// AppCore.
+// Testing: the side panel's Tests tab (apptest.cpp): the project's tests found
+// (CTest's, pytest's, a framework's own), run, debugged, their failures,
+// coverage and the gutter's marks: a feature of its own, through the parts of
+// AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -12,14 +12,31 @@
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
 #include "buildscan.hpp"
+#include "debugaccess.hpp"
+#include "frameaccess.hpp"
+#include "hdlaccess.hpp"
+#include "matlabaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "testaccess.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class TestsFeature {
 public:
-    explicit TestsFeature(AppCore& core) : core_(core) {}
+    TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                 DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
+                 FrameAccess& frame, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
+          python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views) {}
     void create();
     void find();
     void sync();
@@ -82,7 +99,20 @@ private:
     std::vector<size_t> row_tests(u32 row);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    HdlAccess& hdl_tools_;
+    PythonAccess& python_;
+    MatlabAccess& matlab_;
+    TestAccess& tests_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    ViewAccess& views_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

@@ -34,20 +34,20 @@ std::string from_dir(const std::string& path, const std::string& dir) {
 }  // namespace
 
 void VhdlBenchFeature::run_vhdl_testbench(const std::string& which) {
-    Doc* d = core_.front_doc();
-    if (!d || !vhdl_source_name(d->ed.path)) return core_.notify("Open a VHDL testbench (an entity with no ports)", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || !vhdl_source_name(d->ed.path)) return status_.notify("Open a VHDL testbench (an entity with no ports)", 1);
     std::string top = which;
     if (top.empty()) {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
-        for (const auto& [l, n] : core_.hdl_benches(*d))
+        for (const auto& [l, n] : hdl_tools_.hdl_benches(*d))
             if (l <= line || top.empty()) top = n;
     }
-    if (top.empty()) return core_.notify("No testbench in this file: an entity with no ports", 1);
+    if (top.empty()) return status_.notify("No testbench in this file: an entity with no ports", 1);
     const std::string tb = full_path(d->ed.path);
-    const std::string* rootp = core_.open_folder();
+    const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : parent(tb);
     std::vector<std::string> files;
-    if (const std::shared_ptr<const FileList> fl = core_.hdl_project_list(); fl && !fl->files.empty()) {
+    if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(); fl && !fl->files.empty()) {
         for (const std::string& f : fl->files)
             if (vhdl_source_name(f)) files.push_back(f);
     } else {
@@ -66,7 +66,7 @@ void VhdlBenchFeature::run_vhdl_testbench(const std::string& which) {
     // (the testbench last: what it instantiates analysed before it)
     std::erase(files, tb);
     files.push_back(tb);
-    std::string sim = core_.config().hdl_simulator;
+    std::string sim = workspace_.config().hdl_simulator;
     if (sim != "ghdl" && sim != "nvc" && sim != "xsim") sim = "auto";
     if (sim == "auto" && !is_remote(root))
         sim = !Lsp::find_program("ghdl").empty() ? "ghdl" : !Lsp::find_program("nvc").empty() ? "nvc" : !Lsp::find_program("xvhdl").empty() ? "xsim" : "ghdl";
@@ -90,7 +90,7 @@ void VhdlBenchFeature::run_vhdl_testbench(const std::string& which) {
     t.name = "Testbench " + top;
     t.cmd = cmd;
     t.kind = "simulation";
-    core_.run_task(root, cmd, t);
+    build_.run_task(root, cmd, t);
 }
 
 }  // namespace blit

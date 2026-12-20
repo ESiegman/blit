@@ -193,11 +193,11 @@ void EmbFeature::EmbUi::read_conf(const std::string& root) {
 
 void EmbFeature::frames_pick() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = core_.serial_here(&d, true);
+    const std::shared_ptr<SerialTab> s = board_.serial_here(&d, true);
     if (!s || !d) return;
     EmbUi& ui = emb();
-    ui.read_conf(core_.build_root());
-    if (!ui.conf_why.empty()) return core_.notify(ui.conf_why, 1);
+    ui.read_conf(workspace_.build_root());
+    if (!ui.conf_why.empty()) return status_.notify(ui.conf_why, 1);
     std::vector<std::string> items, names;
     std::vector<int> kinds;  // 0 off, 1 the file's, 2 Lua's
     if (s->frames()) items.push_back("Off (the frames no longer decoded)"), names.emplace_back(), kinds.push_back(0);
@@ -207,19 +207,19 @@ void EmbFeature::frames_pick() {
             const std::string name(v.key());
             items.push_back(name + "  (.blit/serial.json)"), names.push_back(name), kinds.push_back(1);
         }
-    for (const std::string& name : core_.serial_decoders()) items.push_back(name + "  (Lua)"), names.push_back(name), kinds.push_back(2);
+    for (const std::string& name : board_.serial_decoders()) items.push_back(name + "  (Lua)"), names.push_back(name), kinds.push_back(2);
     if (items.empty() || (items.size() == 1 && kinds[0] == 0 && !s->frames()))
-        return core_.notify("No decoders: .blit/serial.json's \"decoders\" describes a frame's layout, or init.lua's blit.serial.decoder(name, fn) decodes it", 1);
+        return status_.notify("No decoders: .blit/serial.json's \"decoders\" describes a frame's layout, or init.lua's blit.serial.decoder(name, fn) decodes it", 1);
     const u64 id = d->id;
-    core_.choose("Decode the port's frames", items, [this, id, names, kinds](int i) {
+    status_.choose("Decode the port's frames", items, [this, id, names, kinds](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        Doc* at = core_.find_doc(id);
+        Doc* at = docs_.find_doc(id);
         const std::shared_ptr<SerialTab> port = at ? serial_of(*at) : nullptr;
         if (!port) return;
         const size_t k = static_cast<size_t>(i);
         if (kinds[k] == 0) {
             port->set_frames(nullptr);
-            return core_.notify("The frames are no longer decoded");
+            return status_.notify("The frames are no longer decoded");
         }
         auto f = std::make_shared<StreamFrames>();
         f->name = names[k];
@@ -227,11 +227,11 @@ void EmbFeature::frames_pick() {
             json::Doc conf;
             FrameSpec spec;
             std::string why;
-            if (!conf.parse(emb().conf_text) || !frame_spec_read(conf.root()["decoders"][names[k]], names[k], &spec, &why)) return core_.notify(".blit/serial.json: " + why, 1);
+            if (!conf.parse(emb().conf_text) || !frame_spec_read(conf.root()["decoders"][names[k]], names[k], &spec, &why)) return status_.notify(".blit/serial.json: " + why, 1);
             f->decoder = std::make_unique<FrameDecoder>(std::move(spec));
         }
         port->set_frames(std::move(f));
-        core_.notify("Decoding " + names[k] + " frames on " + port->name() + ": each a dim line after what brought it; \"Show the port's frames\" (\\hD) lists them");
+        status_.notify("Decoding " + names[k] + " frames on " + port->name() + ": each a dim line after what brought it; \"Show the port's frames\" (\\hD) lists them");
     });
 }
 
@@ -242,9 +242,9 @@ void EmbFeature::tick() {
     // (Macros sent every so often: their tab gone, they stop.)
     for (size_t i = 0; i < ui.periodic.size();) {
         EmbUi::Periodic& p = ui.periodic[i];
-        Doc* d = core_.find_doc(p.doc);
+        Doc* d = docs_.find_doc(p.doc);
         if (!d) {
-            for (const auto& [h, tab] : core_.serial_tabs())
+            for (const auto& [h, tab] : board_.serial_tabs())
                 if (h->id == p.doc) d = h;
         }
         const std::shared_ptr<SerialTab> port = d ? serial_of(*d) : nullptr;
@@ -253,13 +253,13 @@ void EmbFeature::tick() {
             continue;
         }
         if (now >= p.next_ns) {
-            if (port->is_open()) core_.term_send(*d, p.bytes);
+            if (port->is_open()) terms_.term_send(*d, p.bytes);
             p.next_ns = std::max(p.next_ns + p.every_ns, now);
         }
         ++i;
     }
-    if (!core_.serial_decoders().empty())
-        for (const auto& [d, port] : core_.serial_tabs()) {
+    if (!board_.serial_decoders().empty())
+        for (const auto& [d, port] : board_.serial_tabs()) {
             const std::shared_ptr<StreamFrames> f = port->frames();
             if (!f || f->decoder) continue;
             std::string bytes;
@@ -270,7 +270,7 @@ void EmbFeature::tick() {
             if (bytes.empty()) continue;
             std::vector<FrameRow> rows;
             i64 used = 0;
-            const int decoded = core_.serial_decode(f->name, bytes, &rows, &used);
+            const int decoded = board_.serial_decode(f->name, bytes, &rows, &used);
             if (decoded < 0) continue;  // (its plugin gone: what comes is kept, for one that comes back)
             if (decoded == 0) {
                 port->set_frames(nullptr);  // (it failed: not called again for each byte that comes)
@@ -300,9 +300,9 @@ void EmbFeature::tick() {
             if (ui.dma_th.joinable()) ui.dma_th.join();
             if (!ui.dma_why.empty()) {
                 ui.dma_said = ui.dma_why;
-                core_.notify(ui.dma_why, 1);
+                status_.notify(ui.dma_why, 1);
             } else {
-                if (!ui.dma_id) ui.dma_id = core_.new_id();
+                if (!ui.dma_id) ui.dma_id = layout_.new_id();
                 std::vector<BuildProblem> found;
                 for (const DmaProblem& p : ui.dma_found) {
                     BuildProblem b;
@@ -312,19 +312,19 @@ void EmbFeature::tick() {
                     b.message = p.text;
                     found.push_back(std::move(b));
                 }
-                core_.forget_problems(ui.dma_id);
+                build_.forget_problems(ui.dma_id);
                 ui.dma_said = found.empty() ? "no problems" : std::to_string(found.size()) + (found.size() == 1 ? " problem" : " problems");
                 for (const DmaProblem& p : ui.dma_found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
-                if (found.empty()) core_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
+                if (found.empty()) status_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
                 else {
                     const size_t n = found.size();
-                    core_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
-                    core_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
+                    build_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
+                    status_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
                 }
             }
         }
     }
-    if (Doc* front = core_.front_doc()) cubemx_edited(*front, front->ed.cursor());
+    if (Doc* front = docs_.front_doc()) cubemx_edited(*front, front->ed.cursor());
 }
 
 int EmbFeature::wait_ms() {
@@ -342,16 +342,16 @@ int EmbFeature::wait_ms() {
 
 void EmbFeature::frames_show() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = core_.serial_here(&d, true);
+    const std::shared_ptr<SerialTab> s = board_.serial_here(&d, true);
     if (!s) return;
     const std::shared_ptr<StreamFrames> f = s->frames();
-    if (!f) return core_.notify("This port's frames are not decoded: \"Decode the port's frames\xE2\x80\xA6\" (\\hj) chooses a decoder", 1);
+    if (!f) return status_.notify("This port's frames are not decoded: \"Decode the port's frames\xE2\x80\xA6\" (\\hj) chooses a decoder", 1);
     std::vector<FrameRow> rows;
     {
         std::lock_guard l(f->mu);
         rows = f->rows;
     }
-    if (rows.empty()) return core_.notify("No " + f->name + " frames have come yet", 1);
+    if (rows.empty()) return status_.notify("No " + f->name + " frames have come yet", 1);
     // (Its columns: each field's name, in the order they first come.)
     std::vector<std::string> cols;
     for (const FrameRow& r : rows)
@@ -386,20 +386,20 @@ void EmbFeature::frames_show() {
     for (char& c : name)
         if (c == '/') c = '_';
     const std::string path = dir + "/" + name;
-    if (!fs_write(path, csv, &why)) return core_.notify("Cannot write " + path + ": " + why, 1);
-    core_.open_file(path);
+    if (!fs_write(path, csv, &why)) return status_.notify("Cannot write " + path + ": " + why, 1);
+    docs_.open_file(path);
 }
 
 // ---------------------------------------------------------------- macros
 
 void EmbFeature::macro_pick() {
     Doc* d = nullptr;
-    const std::shared_ptr<SerialTab> s = core_.serial_here(&d, true);
+    const std::shared_ptr<SerialTab> s = board_.serial_here(&d, true);
     if (!s || !d) return;
     EmbUi& ui = emb();
-    ui.read_conf(core_.build_root());
-    if (!ui.conf_why.empty()) return core_.notify(ui.conf_why, 1);
-    if (ui.macros.empty()) return core_.notify("No macros: .blit/serial.json's \"macros\" names them ({\"name\": \"status\", \"send\": \"AT+STATUS?\\r\\n\", \"key\": \"F2\"})", 1);
+    ui.read_conf(workspace_.build_root());
+    if (!ui.conf_why.empty()) return status_.notify(ui.conf_why, 1);
+    if (ui.macros.empty()) return status_.notify("No macros: .blit/serial.json's \"macros\" names them ({\"name\": \"status\", \"send\": \"AT+STATUS?\\r\\n\", \"key\": \"F2\"})", 1);
     std::vector<std::string> items;
     std::vector<EmbUi::Macro> list = ui.macros;
     const u64 id = d->id;
@@ -411,11 +411,11 @@ void EmbFeature::macro_pick() {
         if (!m.key.empty()) item += "  " + m.key;
         items.push_back(item);
     }
-    core_.choose("Send a macro", items, [this, id, list](int i) {
+    status_.choose("Send a macro", items, [this, id, list](int i) {
         if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
-        Doc* at = core_.find_doc(id);
+        Doc* at = docs_.find_doc(id);
         if (!at)
-            for (const auto& [h, tab] : core_.serial_tabs())
+            for (const auto& [h, tab] : board_.serial_tabs())
                 if (h->id == id) at = h;
         if (at) macro_send(*at, list[static_cast<size_t>(i)].name);
     });
@@ -431,7 +431,7 @@ void EmbFeature::macro_send(Doc& d, const std::string& name) {
         if (x.name == name) m = &x;
     if (!m) return;
     std::string bytes, why;
-    if (!macro_bytes(m->send, &bytes, &why)) return core_.notify("Macro " + m->name + ": " + why, 1);
+    if (!macro_bytes(m->send, &bytes, &why)) return status_.notify("Macro " + m->name + ": " + why, 1);
     if (m->every) {
         for (size_t i = 0; i < ui.periodic.size(); ++i)
             if (ui.periodic[i].doc == d.id && ui.periodic[i].name == m->name) {
@@ -443,23 +443,23 @@ void EmbFeature::macro_send(Doc& d, const std::string& name) {
         port->add_note("sending " + m->name + " every " + std::to_string(m->every) + " ms");
         return;
     }
-    if (!port->is_open()) return core_.notify(port->name() + " is not open", 1);
-    core_.term_send(d, bytes);
+    if (!port->is_open()) return status_.notify(port->name() + " is not open", 1);
+    terms_.term_send(d, bytes);
     port->add_note("sent " + m->name);
 }
 
 bool EmbFeature::macro_key(const SDL_KeyboardEvent& k) {
-    if (!core_.front_doc() || !core_.front_doc()->term) return false;
-    const std::shared_ptr<SerialTab> port = serial_of(*core_.front_doc());
+    if (!docs_.front_doc() || !docs_.front_doc()->term) return false;
+    const std::shared_ptr<SerialTab> port = serial_of(*docs_.front_doc());
     if (!port) return false;
     EmbUi& ui = emb();
-    ui.read_conf(core_.build_root());
+    ui.read_conf(workspace_.build_root());
     if (ui.macros.empty()) return false;
-    const std::string chord = lower_text(core_.chord_text(k.key, k.mod));
+    const std::string chord = lower_text(input_.chord_text(k.key, k.mod));
     for (const EmbUi::Macro& m : ui.macros)
         if (!m.key.empty() && lower_text(m.key) == chord) {
-            core_.key_taken();
-            macro_send(*core_.front_doc(), m.name);
+            panels_.key_taken();
+            macro_send(*docs_.front_doc(), m.name);
             return true;
         }
     return false;
@@ -471,24 +471,24 @@ void EmbFeature::cycles_start() {
     EmbUi& ui = emb();
     if (ui.counting) {
         ui.counting = false;
-        return core_.notify("Cycles are no longer counted at each stop");
+        return status_.notify("Cycles are no longer counted at each stop");
     }
-    if (!core_.board_stopped()) return core_.notify("Cycles are counted from a stop of a board's session: stop at the first line (a breakpoint), then count", 1);
-    const BuildTask* c = core_.debug_board_config();
+    if (!debug_.board_stopped()) return status_.notify("Cycles are counted from a stop of a board's session: stop at the first line (a breakpoint), then count", 1);
+    const BuildTask* c = build_.debug_board_config();
     ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
     const u64 gen = ++ui.cycles_gen;
     cycles_zero([this, gen](bool ok, std::string out) {
         if (!embui_ || embui_->cycles_gen != gen) return;
         if (!ok) {
             embui_->counting = false;
-            return core_.notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
+            return status_.notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
         }
         embui_->counting = true;
         embui_->cycles_said.clear();
-        core_.notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
+        status_.notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
     });
     if (ui.hz <= 0)  // (the core's clock: SystemCoreClock, as CMSIS keeps it)
-        core_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+        debug_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
             if (!embui_ || embui_->cycles_gen != gen || !ok) return;
             const size_t eq = out.find("= ");
             if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
@@ -500,13 +500,13 @@ void EmbFeature::cycles_start() {
 void EmbFeature::cycles_zero(std::function<void(bool, std::string)> done) {
     char cmd[256];
     // (gdb's memory map leaves the System Control Space out: it is let in.)
-    core_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
+    debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 0x01000000", static_cast<unsigned long long>(kDemcr));
-    core_.debugger_line(cmd, [](bool, std::string) {});
+    debug_.debugger_line(cmd, [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
-    core_.debugger_line(cmd, [](bool, std::string) {});
+    debug_.debugger_line(cmd, [](bool, std::string) {});
     std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 1", static_cast<unsigned long long>(kDwtCtrl));
-    core_.debugger_line(cmd, std::move(done));
+    debug_.debugger_line(cmd, std::move(done));
 }
 
 // Whether two paths of this machine name the same file: the debugger's is
@@ -525,8 +525,8 @@ static bool same_file(const std::string& a, const std::string& b) {
 // and the program goes on by itself; at the second the count is said
 // after that line, and the breakpoints go.
 void EmbFeature::cycles_measure(int which) {
-    Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() || d.term || d.hex) return core_.notify("Cycles are measured between two lines of a source file", 1);
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || d.term || d.hex) return status_.notify("Cycles are measured between two lines of a source file", 1);
     EmbUi& ui = emb();
     const Editor& ed = d.ed;
     const std::string path = full_path(ed.path);
@@ -534,7 +534,7 @@ void EmbFeature::cycles_measure(int which) {
     if (ui.measure_path != path) ui.measure_from = ui.measure_to = -1;
     ui.measure_path = path;
     if (which == 0) {
-        if (!ed.has_selection()) return core_.notify("Select the lines to measure first: from the first to the last", 1);
+        if (!ed.has_selection()) return status_.notify("Select the lines to measure first: from the first to the last", 1);
         const u64 lo = std::min(ed.cursor(), ed.anchor()), hi = std::max(ed.cursor(), ed.anchor());
         u64 last = ed.buf.line_of(hi);
         if (last > ed.buf.line_of(lo) && hi == ed.buf.line_start(last)) --last;  // (a selection of whole lines ends at the next one's start)
@@ -546,24 +546,24 @@ void EmbFeature::cycles_measure(int which) {
         ui.measure_to = cur;
     }
     if (ui.measure_from < 0 || ui.measure_to < 0)
-        return core_.notify(ui.measure_from < 0 ? "Measuring to line " + std::to_string(cur + 1) + ": now choose the line it is from (Measure cycles from this line)"
+        return status_.notify(ui.measure_from < 0 ? "Measuring to line " + std::to_string(cur + 1) + ": now choose the line it is from (Measure cycles from this line)"
                                           : "Measuring from line " + std::to_string(cur + 1) + ": now choose the line it is to (Measure cycles to this line)");
     if (ui.measure_from == ui.measure_to) {
         ui.measure_to = -1;
-        return core_.notify("The two lines are the same line: choose another to measure to", 1);
+        return status_.notify("The two lines are the same line: choose another to measure to", 1);
     }
-    core_.debug_temp_clear();
-    ui.temp_from = core_.debug_temp_break(static_cast<u32>(ui.measure_from));
-    ui.temp_to = core_.debug_temp_break(static_cast<u32>(ui.measure_to));
+    debug_.debug_temp_clear();
+    ui.temp_from = debug_.debug_temp_break(static_cast<u32>(ui.measure_from));
+    ui.temp_to = debug_.debug_temp_break(static_cast<u32>(ui.measure_to));
     ui.measure_phase = 1;
     ++ui.measure_gen;
-    const BuildTask* c = core_.debug_board_config();
+    const BuildTask* c = build_.debug_board_config();
     ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
     const std::string lines = "line " + std::to_string(ui.measure_from + 1) + " to line " + std::to_string(ui.measure_to + 1);
     std::string at;
     u32 l = 0;
-    if (core_.board_stopped() && core_.debug_stop_place(&at, &l) && same_file(at, path) && static_cast<i64>(l) == ui.measure_from + 1) return cycles_measure_begin();
-    core_.notify("Measuring cycles from " + lines + ": counted from the stop at the first (F5 on to it), said at the second");
+    if (debug_.board_stopped() && debug_.debug_stop_place(&at, &l) && same_file(at, path) && static_cast<i64>(l) == ui.measure_from + 1) return cycles_measure_begin();
+    status_.notify("Measuring cycles from " + lines + ": counted from the stop at the first (F5 on to it), said at the second");
 }
 
 // Stopped on the first line: the counter started, and the program on to the second.
@@ -575,19 +575,19 @@ void EmbFeature::cycles_measure_begin() {
     // back edge, and each stop there would add its halt and resume, some 35
     // to 45 cycles, to the count. Only the second line stops it now. The
     // user's own breakpoint there is left as it is.)
-    if (ui.temp_from) core_.debug_temp_drop(ui.measure_path, static_cast<u32>(ui.measure_from));
+    if (ui.temp_from) debug_.debug_temp_drop(ui.measure_path, static_cast<u32>(ui.measure_from));
     ui.measure_again = 0;
     cycles_zero([this, gen](bool ok, std::string out) {
         if (!embui_ || embui_->measure_gen != gen || embui_->measure_phase != 1) return;
         if (!ok) {
             cycles_measure_end();
-            return core_.notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
+            return status_.notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
         }
         embui_->measure_phase = 2;
-        core_.debug_command("continue");
+        debug_.debug_command("continue");
     });
     if (ui.hz <= 0)
-        core_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+        debug_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
             if (!embui_ || embui_->measure_gen != gen || !ok) return;
             const size_t eq = out.find("= ");
             if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
@@ -600,7 +600,7 @@ void EmbFeature::cycles_measure_end() {
     embui_->measure_phase = 0;
     embui_->measure_from = embui_->measure_to = -1;
     ++embui_->measure_gen;
-    core_.debug_temp_clear();
+    debug_.debug_temp_clear();
 }
 
 // A stop while measuring: on the first line, counting starts; on the
@@ -609,9 +609,9 @@ void EmbFeature::cycles_measure_stop() {
     EmbUi& ui = *embui_;
     std::string at;
     u32 line = 0;
-    if (!core_.debug_stop_place(&at, &line) || !same_file(at, ui.measure_path)) return;
+    if (!debug_.debug_stop_place(&at, &line) || !same_file(at, ui.measure_path)) return;
     // (Where blit's breakpoints are now: moved with the text, or by gdb to a line with code.)
-    if (const std::vector<u32> temp = core_.debug_temp_lines(ui.measure_path); ui.temp_from && ui.temp_to && temp.size() == 2) {
+    if (const std::vector<u32> temp = debug_.debug_temp_lines(ui.measure_path); ui.temp_from && ui.temp_to && temp.size() == 2) {
         const bool down = ui.measure_from < ui.measure_to;
         ui.measure_from = temp[down ? 0 : 1], ui.measure_to = temp[down ? 1 : 0];
     }
@@ -622,17 +622,17 @@ void EmbFeature::cycles_measure_stop() {
     // The core's halts do not count: DWT's counter stands still while it is.)
     if (ui.measure_phase == 2 && l == ui.measure_from) {
         ++ui.measure_again;
-        return core_.debug_command("continue");
+        return debug_.debug_command("continue");
     }
     if (ui.measure_phase != 2 || l != ui.measure_to) return;
     const u64 gen = ui.measure_gen;
     const i64 from = ui.measure_from, to = ui.measure_to;
     const std::string path = ui.measure_path;
     const u32 again = ui.measure_again;
-    core_.read_memory(kDwtCyccnt, 4, [this, gen, from, to, path, again](std::string bytes, u64) {
+    debug_.read_memory(kDwtCyccnt, 4, [this, gen, from, to, path, again](std::string bytes, u64) {
         if (!embui_ || embui_->measure_gen != gen) return;
         cycles_measure_end();
-        if (bytes.size() < 4) return core_.notify("DWT's cycle count could not be read", 1);
+        if (bytes.size() < 4) return status_.notify("DWT's cycle count could not be read", 1);
         u32 n = 0;
         for (int i = 3; i >= 0; --i) n = (n << 8) | static_cast<u8>(bytes[static_cast<size_t>(i)]);
         EmbUi& e = *embui_;
@@ -643,8 +643,8 @@ void EmbFeature::cycles_measure_stop() {
         // (Stops at the user's own breakpoint on the first line, while
         // counting: said, as each one's halt and resume is in the count.)
         const std::string stops = again ? ", with " + std::to_string(again) + (again == 1 ? " stop" : " stops") + " at your breakpoint on line " + std::to_string(from + 1) + " counted" : "";
-        core_.notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz) + stops);
-        core_.redraw();
+        status_.notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz) + stops);
+        status_.redraw();
     });
 }
 
@@ -652,16 +652,16 @@ void EmbFeature::cycles_measure_stop() {
 void EmbFeature::cycles_marks(FrameDesc& fd) {
     if (!embui_ || embui_->note_line < 0) return;
     EmbUi& ui = *embui_;
-    if (ui.note_font != core_.font().generation()) {
+    if (ui.note_font != frame_.font().generation()) {
         TextBox box;
         box.resize(static_cast<u32>(ui.note_text.size()), 1);
-        box.put(core_.font(), 0, 0, ui.note_text, kInkAccent);
+        box.put(frame_.font(), 0, 0, ui.note_text, kInkAccent);
         ui.note_cells = box.cells;
-        ui.note_font = core_.font().generation();
+        ui.note_font = frame_.font().generation();
     }
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
-        const Doc* d = core_.find_doc(g.doc);
+        const Doc* d = docs_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->term || d->hex) continue;
         const u64 line = static_cast<u64>(ui.note_line);
         if (line < g.top_line || line >= g.bottom() || line >= d->ed.buf.line_count() || full_path(d->ed.path) != ui.note_path) continue;
@@ -677,16 +677,16 @@ void EmbFeature::cycles_stopped() {
     if (embui_ && embui_->measure_phase) cycles_measure_stop();
     if (!embui_ || !embui_->counting) return;
     const u64 gen = embui_->cycles_gen;
-    core_.read_memory(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
+    debug_.read_memory(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
         if (!embui_ || embui_->cycles_gen != gen || !embui_->counting) return;
-        if (bytes.size() < 4) return core_.notify("DWT's cycle count could not be read", 1);
+        if (bytes.size() < 4) return status_.notify("DWT's cycle count could not be read", 1);
         u32 n = 0;
         for (int i = 3; i >= 0; --i) n = (n << 8) | static_cast<u8>(bytes[static_cast<size_t>(i)]);
         embui_->cycles_said = cycles_words(n, embui_->hz);
-        core_.notify("Since the last stop: " + embui_->cycles_said);
+        status_.notify("Since the last stop: " + embui_->cycles_said);
         char cmd[96];
         std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
-        core_.debugger_line(cmd, [](bool, std::string) {});
+        debug_.debugger_line(cmd, [](bool, std::string) {});
     });
 }
 
@@ -697,20 +697,20 @@ void EmbFeature::stopped(bool stopped) {
     }
     cycles_stopped();
     if (!embui_) return;
-    if (embui_->gpio_doc && core_.find_doc(embui_->gpio_doc)) gpio_show();
-    if (embui_->clock_doc && core_.find_doc(embui_->clock_doc)) clock_tree_show();
+    if (embui_->gpio_doc && docs_.find_doc(embui_->gpio_doc)) gpio_show();
+    if (embui_->clock_doc && docs_.find_doc(embui_->clock_doc)) clock_tree_show();
 }
 
 // ---------------------------------------------------------------- the DMA check
 
 void EmbFeature::dma_check() {
     EmbUi& ui = emb();
-    if (ui.dma_running) return core_.notify("The DMA buffers are being checked already");
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.board_config();
-    if (!c) c = core_.run_config();
-    const std::string root = core_.build_root();
-    if (root.empty() || is_remote(root)) return core_.notify("The DMA buffers are checked in a project on this machine: open its folder", 1);
+    if (ui.dma_running) return status_.notify("The DMA buffers are being checked already");
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.board_config();
+    if (!c) c = build_.run_config();
+    const std::string root = workspace_.build_root();
+    if (root.empty() || is_remote(root)) return status_.notify("The DMA buffers are checked in a project on this machine: open its folder", 1);
     std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
     if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
     if (elf.empty() || fs_kind(elf) != 1) {
@@ -721,9 +721,9 @@ void EmbFeature::dma_check() {
             if (const i64 m = mtime_of(f); m > when) when = m, best = f;
         elf = best;
     }
-    if (elf.empty()) return core_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
+    if (elf.empty()) return status_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
     const std::string chip = c ? lower_text(c->board.chip) : std::string();
-    if (!chip.empty() && !chip.starts_with("stm32h7")) core_.notify("The check knows an STM32H7's RAMs and DMAs; " + c->board.chip + " is read as one", 1);
+    if (!chip.empty() && !chip.starts_with("stm32h7")) status_.notify("The check knows an STM32H7's RAMs and DMAs; " + c->board.chip + " is read as one", 1);
     {
         std::lock_guard l(ui.dma_mu);
         ui.dma_done = false;
@@ -731,7 +731,7 @@ void EmbFeature::dma_check() {
         ui.dma_why.clear();
     }
     ui.dma_running = true;
-    core_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
+    status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
     std::shared_ptr<EmbUi> keep = embui_;
     ui.dma_th = std::jthread([keep, root, elf] {
         std::vector<DmaProblem> found;
@@ -810,17 +810,17 @@ std::map<std::string, std::string, std::less<>> ioc_rcc(const std::string& path)
 
 void EmbFeature::clock_tree_show() {
     EmbUi& ui = emb();
-    const std::string ioc = ioc_in(core_.build_root(), core_.front_doc());
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.board_config();
+    const std::string ioc = ioc_in(workspace_.build_root(), docs_.front_doc());
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.board_config();
     const std::string chip = c ? lower_text(c->board.chip) : std::string();
-    const bool live = core_.board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
-    if (ioc.empty() && !live) return core_.notify("No clock tree: no CubeMX project (.ioc) in the folder, and no STM32H7 board stopped to read RCC's registers from", 1);
+    const bool live = debug_.board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
+    if (ioc.empty() && !live) return status_.notify("No clock tree: no CubeMX project (.ioc) in the folder, and no STM32H7 board stopped to read RCC's registers from", 1);
     const std::map<std::string, std::string, std::less<>> rcc = ioc_rcc(ioc);
     const u64 gen = ++ui.clock_gen;
     auto fill = [this, ioc, rcc](const std::vector<std::string>& regs_lines, const std::string& regs_why) {
         EmbUi& u = emb();
-        Doc* d = core_.view_open(&u.clock_doc, "Clock tree");
+        Doc* d = panels_.view_open(&u.clock_doc, "Clock tree");
         if (!d) return;
         TabText t;
         u.clock_lines.clear();
@@ -838,13 +838,13 @@ void EmbFeature::clock_tree_show() {
             t.line("RCC's registers are read at each stop of an STM32H7 board's session", 4);
         }
         if (!t.text.empty()) t.text.pop_back();
-        core_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
+        panels_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
     };
     if (!live) return fill({}, {});
     // (RCC at 0x58024400: CR, CFGR, the domains' dividers, the PLLs' sources and dividers.)
     constexpr u64 kRcc = 0x58024400;
     const double hse = std::strtod(rcc.contains("HSE_VALUE") ? rcc.at("HSE_VALUE").c_str() : "0", nullptr);
-    core_.read_memory(kRcc, 0x38, [this, gen, fill, hse](std::string bytes, u64) {
+    debug_.read_memory(kRcc, 0x38, [this, gen, fill, hse](std::string bytes, u64) {
         if (!embui_ || embui_->clock_gen != gen) return;
         if (bytes.size() < 0x38) return fill({}, "RCC's registers could not be read");
         auto word = [&](size_t off) {
@@ -860,14 +860,14 @@ void EmbFeature::clock_tree_show() {
 
 void EmbFeature::gpio_show() {
     EmbUi& ui = emb();
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.board_config();
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.board_config();
     const std::string chip = c ? c->board.chip : std::string();
-    Doc* d = core_.view_open(&ui.gpio_doc, "GPIO");
+    Doc* d = panels_.view_open(&ui.gpio_doc, "GPIO");
     if (!d) return;
     auto show = [this](const std::string& why) {
         EmbUi& u = emb();
-        Doc* t = u.gpio_doc ? core_.find_doc(u.gpio_doc) : nullptr;
+        Doc* t = u.gpio_doc ? docs_.find_doc(u.gpio_doc) : nullptr;
         if (!t) return;
         TabText tt;
         tt.line(u.gpio_lines.empty() ? "GPIO" : "GPIO at the last stop \xC2\xB7 r reads again", 3);
@@ -875,9 +875,9 @@ void EmbFeature::gpio_show() {
         if (!why.empty()) tt.line(why, 4);
         if (!tt.text.empty()) tt.text.pop_back();
         const i64 at = static_cast<i64>(t->ed.buf.line_of(t->ed.cursor()));
-        core_.view_fill(t->id, std::move(tt.text), std::move(tt.off), std::move(tt.style), at, 0);
+        panels_.view_fill(t->id, std::move(tt.text), std::move(tt.off), std::move(tt.style), at, 0);
     };
-    if (!core_.board_stopped()) return show("No board is stopped: the pins are read at each stop (F5 starts a session)");
+    if (!debug_.board_stopped()) return show("No board is stopped: the pins are read at each stop (F5 starts a session)");
     if (!gpio_base(chip, 'A')) return show(chip.empty() ? "The board's chip is not known (its run configuration's chip): its GPIO's addresses are not" : "The GPIO's addresses of " + chip + " are not known");
     const u64 gen = ++ui.gpio_gen;
     auto ports = std::make_shared<std::vector<std::vector<std::string>>>(11);
@@ -886,7 +886,7 @@ void EmbFeature::gpio_show() {
     const char last = lower.starts_with("stm32h7") ? 'K' : 'I';
     for (char p = 'A'; p <= last; ++p) ++*pending;
     for (char p = 'A'; p <= last; ++p)
-        core_.read_memory(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
+        debug_.read_memory(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
             if (!embui_ || embui_->gpio_gen != gen) return;
             if (bytes.size() >= 0x28) {
                 auto word = [&](size_t off) {
@@ -911,14 +911,14 @@ void EmbFeature::gpio_show() {
 }
 
 bool EmbFeature::key(const SDL_KeyboardEvent& k) {
-    if (!embui_ || !core_.front_doc()) return false;
+    if (!embui_ || !docs_.front_doc()) return false;
     EmbUi& ui = *embui_;
-    const u64 id = core_.front_doc()->id;
+    const u64 id = docs_.front_doc()->id;
     if (id != ui.gpio_doc && id != ui.clock_doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (!core_.view_keys()) return false;
+    if (!panels_.view_keys()) return false;
     if (k.key != SDLK_R) return false;
-    core_.key_taken();
+    panels_.key_taken();
     if (id == ui.gpio_doc) gpio_show();
     else clock_tree_show();
     return true;
@@ -929,7 +929,7 @@ bool EmbFeature::key(const SDL_KeyboardEvent& k) {
 void EmbFeature::perms_check() {
     EmbUi& ui = emb();
 #ifndef __linux__
-    core_.notify("Probes and serial ports need no udev rules or groups here: that is Linux's");
+    status_.notify("Probes and serial ports need no udev rules or groups here: that is Linux's");
     (void)ui;
 #else
     std::vector<std::string> out;
@@ -1041,7 +1041,7 @@ void EmbFeature::perms_check() {
         r.remove_prefix(std::min(nl + 1, r.size()));
     }
     ui.perms = out;
-    Doc* d = core_.view_open(&ui.perms_doc, "Permissions");
+    Doc* d = panels_.view_open(&ui.perms_doc, "Permissions");
     if (!d) return;
     TabText t;
     for (const std::string& l : out) {
@@ -1049,7 +1049,7 @@ void EmbFeature::perms_check() {
         else t.line(l, l.find("not ") != std::string::npos || l.find("no udev") != std::string::npos ? 0 : l.starts_with("  (") ? 4 : 0);
     }
     if (!t.text.empty()) t.text.pop_back();
-    core_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
+    panels_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
 #endif
 }
 
@@ -1086,7 +1086,7 @@ u32 EmbFeature::cubemx_gutter(const Doc& d, u64 line) {
     if (line == ~0ull) return runs.empty() ? 0 : static_cast<u32>(d.ed.revision() * 2 + 1);
     const auto it = std::upper_bound(runs.begin(), runs.end(), line, [](u64 l, const auto& r) { return l < r.first; });
     if (it == runs.begin() || line > (it - 1)->second) return 0;
-    return (core_.font().glyph(0x2502) & (Font::kWide - 1)) | (kInkAdded << kCellInkShift);
+    return (frame_.font().glyph(0x2502) & (Font::kWide - 1)) | (kInkAdded << kCellInkShift);
 }
 
 // An edit of a file CubeMX generates, outside its USER CODE blocks: the
@@ -1109,14 +1109,14 @@ void EmbFeature::cubemx_edited(Doc& d, u64 start) {
         for (const auto& [a, b] : blocks)
             if (line >= a && line <= b) return;
         ui.warned.push_back(d.id);
-        core_.notify(base_name(d.ed.path) + " is CubeMX's: what is outside its USER CODE BEGIN and END lines goes when it generates the code again (\"Preview CubeMX's generation\" shows what would change)", 1);
+        status_.notify(base_name(d.ed.path) + " is CubeMX's: what is outside its USER CODE BEGIN and END lines goes when it generates the code again (\"Preview CubeMX's generation\" shows what would change)", 1);
     }
 }
 
 void EmbFeature::cubemx_preview() {
-    const std::string root = core_.build_root();
-    const std::string ioc = ioc_in(root, core_.front_doc());
-    if (ioc.empty()) return core_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
+    const std::string root = workspace_.build_root();
+    const std::string ioc = ioc_in(root, docs_.front_doc());
+    if (ioc.empty()) return status_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
     const std::string exe = [] {
         if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return std::string(e);
         return std::string();
@@ -1141,15 +1141,15 @@ void EmbFeature::cubemx_preview() {
     const std::string copy = dir + "/" + name + "/" + name + ".ioc";
     (void)fs_mkdirs(dir + "/" + name, &why);  // (what is made in it says if this failed)
     std::string text;
-    if (!fs_read(ioc, &text, 16u << 20) || !fs_write(copy, text, &why)) return core_.notify("Cannot copy " + ioc + " to " + copy, 1);
+    if (!fs_read(ioc, &text, 16u << 20) || !fs_write(copy, text, &why)) return status_.notify("Cannot copy " + ioc + " to " + copy, 1);
     const std::string script = dir + "/generate.txt";
-    if (!fs_write(script, "config load " + copy + "\nproject generate\nexit\n", &why)) return core_.notify("Cannot write CubeMX's script: " + why, 1);
+    if (!fs_write(script, "config load " + copy + "\nproject generate\nexit\n", &why)) return status_.notify("Cannot write CubeMX's script: " + why, 1);
     // (The generated files the project has: their USER CODE kept by CubeMX
     // only in its own copy, so the project's are copied in first, as CubeMX would find them.)
     const std::string cmd = "for d in Core Inc Src; do [ -d " + sh_word(proj) + "/$d ] && cp -R " + sh_word(proj) + "/$d " + sh_word(dir + "/" + name) + "/; done; " + sh_word(program) +
                             " -q " + sh_word(script) + " && diff -ru -x Drivers -x Middlewares -x '*.ioc' -x '.*' -x build -x Debug -x Release " + sh_word(proj) + " " +
                             sh_word(dir + "/" + name) + " | grep -v '^Only in " + proj + "'; echo 'Generated into " + dir + "/" + name + ": what differs is above'";
-    core_.run_command(proj, cmd, "CubeMX: preview the generation");
+    tasks_.run_command(proj, cmd, "CubeMX: preview the generation");
 }
 
 // ---------------------------------------------------------------- linker scripts
@@ -1172,7 +1172,7 @@ std::string word_at(const Doc& d, u64 off, u64* start = nullptr) {
 }  // namespace
 
 bool EmbFeature::ldscript_outline() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     if (!is_ldscript(d)) return false;
     std::vector<LspSymbol> list;
     const std::vector<LdItem> items = ldscript_items(d.ed.buf.text(0, d.ed.buf.size()));
@@ -1199,24 +1199,24 @@ bool EmbFeature::ldscript_outline() {
         y.offset = it.offset;
         list.push_back(std::move(y));
     }
-    if (list.empty()) return (core_.outline_docked() ? core_.outline_show({}, ~0ull) : core_.notify("No MEMORY or SECTIONS here")), true;
-    core_.outline_show(std::move(list), ~0ull);
+    if (list.empty()) return (code_.outline_docked() ? code_.outline_show({}, ~0ull) : status_.notify("No MEMORY or SECTIONS here")), true;
+    code_.outline_show(std::move(list), ~0ull);
     return true;
 }
 
 bool EmbFeature::ldscript_definition() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     if (!is_ldscript(d)) return false;
     const std::string w = word_at(d, d.ed.cursor());
     if (w.empty()) return false;
     for (const LdItem& it : ldscript_items(d.ed.buf.text(0, d.ed.buf.size())))
         if (it.name == w) {
-            core_.jump_record();
+            input_.jump_record();
             d.ed.move_to(it.offset, false);
-            core_.cursor_shown_jump();
+            layout_.cursor_shown_jump();
             return true;
         }
-    core_.notify(w + " is not defined in this script", 1);
+    status_.notify(w + " is not defined in this script", 1);
     return true;
 }
 
@@ -1238,7 +1238,7 @@ static std::vector<SizeRegion> map_regions(const std::string& root, const BuildT
 }
 
 std::vector<std::string> EmbFeature::ldscript_hover(u64 off) {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     if (!is_ldscript(d)) return {};
     const std::string w = word_at(d, off);
     if (w.empty()) return {};
@@ -1258,9 +1258,9 @@ std::vector<std::string> EmbFeature::ldscript_hover(u64 off) {
         } else {
             said.push_back("origin " + it->origin + ", length " + it->length);
         }
-        const BuildTask* c = core_.debug_board_config();
-        if (!c) c = core_.board_config();
-        for (const SizeRegion& r : map_regions(core_.build_root(), c))
+        const BuildTask* c = build_.debug_board_config();
+        if (!c) c = build_.board_config();
+        for (const SizeRegion& r : map_regions(workspace_.build_root(), c))
             if (r.name == it->name && r.length) {
                 char b[160];
                 std::snprintf(b, sizeof b, "used %s of %s (%.1f%%) by the newest map; %s free", size_words(r.used).c_str(), size_words(r.length).c_str(),
@@ -1284,7 +1284,7 @@ std::vector<std::string> EmbFeature::ldscript_hover(u64 off) {
 // Completion in a linker script: the regions, sections and symbols it
 // defines (what each is, as detail), then GNU ld's commands and functions.
 void EmbFeature::ldscript_completions(std::vector<CompletionItem>* out) {
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     if (!is_ldscript(d)) return;
     std::vector<std::string> seen;
     auto add = [&](const std::string& label, const std::string& detail, u8 kind) {
@@ -1316,13 +1316,13 @@ std::string EmbFeature::dump(const std::string& what) {
         if (!embui_) return "none";
         const EmbUi& e = *embui_;
         std::string out = "phase " + std::to_string(e.measure_phase) + " from " + std::to_string(e.measure_from + 1) + " to " + std::to_string(e.measure_to + 1) + " | breaks";
-        for (const u32 l : core_.debug_temp_lines(e.measure_path)) out += " " + std::to_string(l + 1);
+        for (const u32 l : debug_.debug_temp_lines(e.measure_path)) out += " " + std::to_string(l + 1);
         if (e.note_line >= 0) out += " | note " + std::to_string(e.note_line + 1) + ": " + e.note_text;
         return out;
     }
     if (what == "cycles") return !embui_ ? "none" : std::string(embui_->counting ? "counting" : "off") + (embui_->cycles_said.empty() ? "" : " | " + embui_->cycles_said);
     auto tab = [this](u64 id) {
-        Doc* d = id ? core_.find_doc(id) : nullptr;
+        Doc* d = id ? docs_.find_doc(id) : nullptr;
         if (!d) return std::string("no tab");
         std::string out = d->ed.buf.text(0, d->ed.buf.size());
         for (char& c : out)
@@ -1333,7 +1333,7 @@ std::string EmbFeature::dump(const std::string& what) {
     if (what == "clock") return tab(embui_ ? embui_->clock_doc : 0);
     if (what == "perms") return tab(embui_ ? embui_->perms_doc : 0);
     if (what == "frames") {
-        const std::shared_ptr<SerialTab> s = core_.serial_here(nullptr, false);
+        const std::shared_ptr<SerialTab> s = board_.serial_here(nullptr, false);
         const std::shared_ptr<StreamFrames> f = s ? s->frames() : nullptr;
         if (!f) return "no frames";
         std::lock_guard l(f->mu);
@@ -1343,14 +1343,14 @@ std::string EmbFeature::dump(const std::string& what) {
     }
     if (what == "blocks") {
         std::string out;
-        if (core_.front_doc())
-            for (const auto& [a, b] : emb().blocks_for(*core_.front_doc())) out += std::to_string(a + 1) + "-" + std::to_string(b + 1) + " ";
+        if (docs_.front_doc())
+            for (const auto& [a, b] : emb().blocks_for(*docs_.front_doc())) out += std::to_string(a + 1) + "-" + std::to_string(b + 1) + " ";
         return out.empty() ? "none" : out;
     }
     if (what == "hover") {
         std::string out;
-        if (core_.front_doc())
-            for (const std::string& l : ldscript_hover(core_.front_doc()->ed.cursor())) out += (out.empty() ? "" : " | ") + l;
+        if (docs_.front_doc())
+            for (const std::string& l : ldscript_hover(docs_.front_doc()->ed.cursor())) out += (out.empty() ? "" : " | ") + l;
         return out.empty() ? "none" : out;
     }
     return "embdump: dma, cycles, gpio, clock, perms, frames, blocks, hover";

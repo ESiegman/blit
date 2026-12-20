@@ -2,19 +2,25 @@
 // One blit takes the files (appinstance.cpp, over instance.hpp): those a
 // later `blit` hands over, EDITOR's in a terminal on another machine, a
 // notification clicked, and `blit` on the PATH: a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <mutex>
 #include <memory>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
 #include "instance.hpp"
+#include "layoutaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class InstanceFeature {
 public:
-    explicit InstanceFeature(AppCore& core) : core_(core) {}
+    InstanceFeature(BufferAccess& docs, Status& status, Workspace& workspace, LayoutAccess& layout, SessionAccess& session, ViewAccess& views)
+        : docs_(docs), status_(status), workspace_(workspace), layout_(layout), session_(session), views_(views) {}
     void start();         // listening for a later `blit` (a window's blit, or the tests' socket)
     void stop();          // and no longer: those waiting on their tabs are told
     void remote_edits();  // EDITOR on another machine's, and a notification clicked, taken in
@@ -25,7 +31,12 @@ public:
     void install_command();  // `blit` on the PATH: a link to this program
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    LayoutAccess& layout_;
+    SessionAccess& session_;
+    ViewAccess& views_;
     std::mutex mu_;
     std::vector<InstanceAsk> in_;     // handed over, not opened yet (under mu_)
     std::vector<InstanceAsk> waits_;  // opened; their askers wait for the tabs to close

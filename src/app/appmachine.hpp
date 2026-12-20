@@ -1,10 +1,17 @@
 #pragma once
-// The Machine tab: this machine's (or a host's) CPU, memory, swap, free
-// space and busiest processes, and each GPU's, looked at once a second
-// while it is on show: a feature of its own, through AppCore.
+// The Machine tab: this machine's (or a host's) CPU, memory, swap, free space
+// and busiest processes, and each GPU's, looked at once a second while it is
+// on show: a feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -15,7 +22,9 @@ struct Theme;
 
 class MachineFeature {
 public:
-    explicit MachineFeature(AppCore& core) : core_(core) {}
+    MachineFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PerfAccess& perf,
+                   LayoutAccess& layout, SessionAccess& session)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), perf_(perf), layout_(layout), session_(session) {}
     void choose();
     bool busy() const;
     void done();
@@ -29,7 +38,14 @@ public:
 private:
     struct MachineUi;
     void open(const std::string& host);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    PerfAccess& perf_;
+    LayoutAccess& layout_;
+    SessionAccess& session_;
     std::shared_ptr<MachineUi> state_;
     std::string killed_;  // (the tests: the last K's pid and signal)
 };

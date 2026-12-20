@@ -10,7 +10,8 @@ namespace blit {
 
 class TrustZoneFeature {
 public:
-    TrustZoneFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build) : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    TrustZoneFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+        : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
     void check_show();  // a TrustZone project's secure and non-secure images checked against each other
 
 private:

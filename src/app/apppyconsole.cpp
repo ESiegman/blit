@@ -51,17 +51,17 @@ static void console_tmp(const std::string& root, std::string* here, std::string*
 // `there`), and `done` given its text once it is written (`here`, as blit
 // reads it), or "" after 20 seconds.
 void PyConsoleFeature::ask(const std::string& code, const std::string& here, std::function<void(std::string)> done) {
-    const std::string* root = core_.open_folder();
-    const std::string dir = root ? *root : core_.default_workdir();
+    const std::string* root = workspace_.open_folder();
+    const std::string dir = root ? *root : workspace_.default_workdir();
     std::string tmp_here, tmp_there;
     console_tmp(dir, &tmp_here, &tmp_there);
     // (blit's helper there: the functions the line calls.)
     std::string err;
     const std::string helper = "/blit-console-" + std::to_string(::getpid()) + ".py";
-    if (!fs_write(tmp_here + helper, std::string(kPyVarsWriter) + kPyTableWriter, &err)) return core_.notify("Cannot write blit's helper for the console: " + err, 1);
+    if (!fs_write(tmp_here + helper, std::string(kPyVarsWriter) + kPyTableWriter, &err)) return status_.notify("Cannot write blit's helper for the console: " + err, 1);
     std::remove(here.c_str());
-    core_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read()); " + code);
-    core_.job([here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
+    python_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read()); " + code);
+    tasks_.job([here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
         std::string text;
         for (int i = 0; i < 200 && !stop.stop_requested(); ++i) {
             if (fs_kind(here) == 1 && fs_read(here, &text, 256u << 20)) break;
@@ -72,40 +72,40 @@ void PyConsoleFeature::ask(const std::string& code, const std::string& here, std
 }
 
 void PyConsoleFeature::vars() {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::string tmp_here, tmp_there;
-    console_tmp(root ? *root : core_.default_workdir(), &tmp_here, &tmp_there);
+    console_tmp(root ? *root : workspace_.default_workdir(), &tmp_here, &tmp_there);
     static u32 count = 0;
     const std::string name = "/blit-console-vars-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
-    core_.notify("Asking the Python console for its variables\xE2\x80\xA6");
+    status_.notify("Asking the Python console for its variables\xE2\x80\xA6");
     ask("_blit_vars(vars(__import__('__main__')), " + py_lit(tmp_there + name) + ")", tmp_here + name, [this](std::string csv) {
-        core_.unnotify("Asking the Python console for its variables\xE2\x80\xA6");
-        if (csv.empty()) return core_.notify("The Python console did not answer (busy running something?)", 1);
+        status_.unnotify("Asking the Python console for its variables\xE2\x80\xA6");
+        if (csv.empty()) return status_.notify("The Python console did not answer (busy running something?)", 1);
         size_t n = 0;
         for (const char c : csv) n += c == '\n';
         const std::string title = "Variables: Python console (" + std::to_string(n ? n - 1 : 0) + ")";
         auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
         };
-        core_.open_table(title, std::move(make), [this](const std::string& var) { value(var); });
+        views_.open_table(title, std::move(make), [this](const std::string& var) { value(var); });
     });
 }
 
 // A name of the console's as a table (Enter on a row of its variables).
 void PyConsoleFeature::value(const std::string& var) {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::string tmp_here, tmp_there;
-    console_tmp(root ? *root : core_.default_workdir(), &tmp_here, &tmp_there);
+    console_tmp(root ? *root : workspace_.default_workdir(), &tmp_here, &tmp_there);
     static u32 count = 0;
     const std::string name = "/blit-console-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     const std::string there = py_lit(tmp_there + name);
-    core_.notify("Working out " + var + "\xE2\x80\xA6");
+    status_.notify("Working out " + var + "\xE2\x80\xA6");
     ask("_blit_table(vars(__import__('__main__'))[" + py_lit(var) + "], " + there + " + '.part'); __import__('os').replace(" + there + " + '.part', " + there + ")",
                    tmp_here + name, [this, var, path = tmp_here + name](std::string csv) {
-                       core_.unnotify("Working out " + var + "\xE2\x80\xA6");
-                       if (csv.empty()) return core_.notify(var + ": not shown as a table (the console says why)", 1);
-                       if (!core_.open_file(path)) return;
-                       core_.retitle_front("Value: " + var);
+                       status_.unnotify("Working out " + var + "\xE2\x80\xA6");
+                       if (csv.empty()) return status_.notify(var + ": not shown as a table (the console says why)", 1);
+                       if (!docs_.open_file(path)) return;
+                       panels_.retitle_front("Value: " + var);
                    });
 }
 

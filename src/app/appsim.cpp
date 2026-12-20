@@ -203,7 +203,7 @@ void SimFeature::sync() {
     if (!simui_) return;
     for (auto& [term, l] : std::exchange(simui_->ended, {})) {
         TermLines lines;
-        if (const Doc* d = core_.find_doc(term); d && d->term) core_.term_lines(*d, &lines);
+        if (const Doc* d = docs_.find_doc(term); d && d->term) panels_.term_lines(*d, &lines);
         l.said = sim_dumps_said(lines.text);
         simui_->ask(std::move(l));
     }
@@ -214,16 +214,16 @@ void SimFeature::sync() {
     }
     for (Found& f : found) {
         if (!f.coverage.empty()) {  // (the run's coverage: in the sources' gutters)
-            const std::string root = core_.build_root();
-            const size_t n = core_.test_take_coverage(std::move(f.coverage), root.empty() ? f.dir : root);
-            core_.notify("Coverage of " + std::to_string(n) + (n == 1 ? " file" : " files") + " from " + f.cov_from, 0);
+            const std::string root = workspace_.build_root();
+            const size_t n = tests_.test_take_coverage(std::move(f.coverage), root.empty() ? f.dir : root);
+            status_.notify("Coverage of " + std::to_string(n) + (n == 1 ? " file" : " files") + " from " + f.cov_from, 0);
         }
         if (f.path.empty()) {
-            if (f.chord) core_.notify("No waves (.vcd or .fst) in " + f.dir);
+            if (f.chord) status_.notify("No waves (.vcd or .fst) in " + f.dir);
             continue;
         }
         if (!f.chord) simui_->last = f.path;
-        core_.show_waves(f.path, f.chord, !f.chord);
+        panels_.show_waves(f.path, f.chord, !f.chord);
     }
 }
 
@@ -232,11 +232,11 @@ void SimFeature::sync() {
 void SimFeature::last_waves() {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     if (!simui_->last.empty()) {
-        core_.show_waves(simui_->last, true, false);
+        panels_.show_waves(simui_->last, true, false);
         return;
     }
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("Open a folder first");
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("Open a folder first");
     Seek l;
     l.dir = root;
     l.chord = true;
@@ -249,11 +249,11 @@ void SimFeature::on_save_toggle() {
     SimUi& u = *simui_;
     if (u.on_save) {
         u.on_save = false;
-        return core_.notify("No longer rerunning the simulation on each save");
+        return status_.notify("No longer rerunning the simulation on each save");
     }
-    if (u.last_cmd.empty()) return core_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
+    if (u.last_cmd.empty()) return status_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
     u.on_save = true;
-    core_.notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
+    status_.notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
 }
 
 // A file saved: a Verilog source, with rerunning on: the last run's waves
@@ -262,14 +262,14 @@ void SimFeature::saved(const std::string& path) {
     if (!simui_ || !simui_->on_save || simui_->last_cmd.empty()) return;
     if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"))) return;
     SimUi& u = *simui_;
-    for (WaveView* v : core_.wave_views(false))
+    for (WaveView* v : hdl_tools_.wave_views(false))
         if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
     ++u.reruns;
     BuildTask t;
     t.name = "Simulation (rerun on save)";
     t.cmd = u.last_cmd;
     t.kind = "simulation";
-    core_.run_task(u.last_dir, u.last_cmd, t);
+    build_.run_task(u.last_dir, u.last_cmd, t);
 }
 
 bool SimFeature::busy() const {

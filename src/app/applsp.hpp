@@ -1,16 +1,16 @@
 #pragma once
-// The language servers' part of the editor (applsp.cpp): a server started
-// for each file with text one could have, and what it offers: completion
-// (with the open files' words and one's snippets where none completes, a
-// notebook's kernel's and the plugins'), the hover, signature help,
-// squiggles and the cursor line's problems, inlay hints and the
-// servers' colours, the uses of the name at the cursor, go to definition
-// and back, references, implementations and the rest, the outline and the
-// project's symbols, call and type hierarchies, rename, formatting, code
-// actions, code lenses, document links, the servers' own commands, their
-// logs and restarts, and the files they watch. A feature of its own,
-// through AppCore. (The client itself, Lsp, stays App's: it lets go of the
-// documents' text before they go.)
+// The language servers' part of the editor (applsp.cpp): a server started for
+// each file with text one could have, and what it offers: completion (with the
+// open files' words and one's snippets where none completes, a notebook's
+// kernel's and the plugins'), the hover, signature help, squiggles and the
+// cursor line's problems, inlay hints and the servers' colours, the uses of
+// the name at the cursor, go to definition and back, references,
+// implementations and the rest, the outline and the project's symbols, call
+// and type hierarchies, rename, formatting, code actions, code lenses,
+// document links, the servers' own commands, their logs and restarts, and the
+// files they watch. A feature of its own, through the parts of AppCore it
+// takes. (The client itself, Lsp, stays App's: it lets go of the documents'
+// text before they go.)
 #include <functional>
 #include <memory>
 #include <string>
@@ -21,7 +21,24 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "debugaccess.hpp"
+#include "docsaccess.hpp"
+#include "frameaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "notebookaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
+#include "scriptaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -42,7 +59,9 @@ struct SyntaxStructure;
 
 class LspFeature {
 public:
-    explicit LspFeature(AppCore& core);
+    LspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug, BoardAccess& board,
+               HdlAccess& hdl_tools, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
+               TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session);
     ~LspFeature();
     LspFeature(const LspFeature&) = delete;
     LspFeature& operator=(const LspFeature&) = delete;
@@ -53,7 +72,7 @@ public:
     u64 marks_gen() const { return lsp_marks_gen_; }
 
     enum : u32 { kPopCompletion = 1, kPopHover = 2, kPopSignature = 4, kPopAll = 7 };
-    // The popups' kinds as floats are drawn (App's kFx: AppCore::float_popup).
+    // The popups' kinds as floats are drawn (App's kFx: FrameAccess::float_popup).
     enum : int { kFxCompletion = 0, kFxDoc = 1, kFxHover = 2, kFxSignature = 3 };
     void start_lsp();
     void stop_lsp(bool keep_server = false);  // keep_server: the next file may be one for it too
@@ -226,8 +245,25 @@ public:
     struct FilesUi;
 
 private:
-    AppCore& core_;
-    Lsp* lsp_;  // (App's: core_.lsp_client())
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    DebugAccess& debug_;
+    BoardAccess& board_;
+    HdlAccess& hdl_tools_;
+    LspAccess& code_;
+    PythonAccess& python_;
+    NotebookAccess& notebooks_;
+    ScriptAccess& scripts_;
+    DocsAccess& pages_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
+    Lsp* lsp_;  // (App's: code_.lsp_client())
     std::unique_ptr<Assist> assist_;  // popups and squiggles
     Doc* lsp_doc_ = nullptr;
     u64 lsp_marks_gen_ = 0;

@@ -1,18 +1,23 @@
 #pragma once
-// "Show the ILA" and "Show the VIO probes" (appila.cpp): a feature of its
-// own, through AppCore.
+// "Show the ILA" and "Show the VIO probes" (appila.cpp): a feature of its own,
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "hdlaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class IlaFeature {
 public:
-    explicit IlaFeature(AppCore& core) : core_(core) {}
+    IlaFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools) {}
     void show(bool vio = false);
     int wait_ms() const;
     void tick();
@@ -28,7 +33,11 @@ private:
     void program();
     void fill(i64 line);
     bool doc(const Doc& d) const;
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    HdlAccess& hdl_tools_;
     std::shared_ptr<IlaUi> ui_;
 };
 

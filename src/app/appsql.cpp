@@ -114,8 +114,8 @@ std::string TableFeature::sql_buffer_db(const Doc& d) {
 // tab is in front (or the one `db` names), beside it.
 void TableFeature::sql_buffer_open(const std::string& db_given) {
     std::string db = db_given;
-    if (db.empty() && core_.front_doc() && core_.front_doc()->table && TableTabs::is_db_path(core_.front_doc()->ed.path)) db = core_.front_doc()->ed.path;
-    if (db.empty()) return core_.notify("No database's tab in front (a SQLite file opened as its tables)", 1);
+    if (db.empty() && docs_.front_doc() && docs_.front_doc()->table && TableTabs::is_db_path(docs_.front_doc()->ed.path)) db = docs_.front_doc()->ed.path;
+    if (db.empty()) return status_.notify("No database's tab in front (a SQLite file opened as its tables)", 1);
     std::string safe = db.substr(db.find_last_of('/') + 1);
     for (char& c : safe)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') c = '_';
@@ -127,31 +127,31 @@ void TableFeature::sql_buffer_open(const std::string& db_given) {
                                  "\n-- " + std::string(kPrimaryMod == SDL_KMOD_GUI ? "Cmd" : "Ctrl") +
                                  "+Enter runs the statement the cursor is in; its rows open in the database's table tab. Nothing is written to it.\n\n"
                                  "SELECT name, type FROM sqlite_schema ORDER BY name;\n";
-        if (!fs_mkdirs(dir, &err) || !fs_write(path, text, &err)) return core_.notify("Could not make the query buffer: " + err, 1);
+        if (!fs_mkdirs(dir, &err) || !fs_write(path, text, &err)) return status_.notify("Could not make the query buffer: " + err, 1);
     }
-    core_.keys_to_split_beside();  // (beside the table: a split to its right, made if there is none)
-    core_.open_file(path);
+    input_.keys_to_split_beside();  // (beside the table: a split to its right, made if there is none)
+    docs_.open_file(path);
     // (the cursor on its last statement)
-    if (Doc* d = core_.front_doc(); d && d->ed.path == path) {
+    if (Doc* d = docs_.front_doc(); d && d->ed.path == path) {
         const u64 n = d->ed.buf.line_count();
         d->ed.move_to(d->ed.buf.line_start(n > 1 && d->ed.buf.line_start(n - 1) == d->ed.buf.size() ? n - 2 : n - 1), false);
-        core_.cursor_shown();
+        docs_.cursor_shown();
     }
 }
 
 // Cmd+Enter in a query buffer: its statement at the cursor, run.
 bool TableFeature::sql_key(const SDL_KeyboardEvent& k) {
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT)) || !(k.mod & kPrimaryMod)) return false;
-    if (!core_.front_doc()) return false;
-    const std::string db = sql_buffer_db(*core_.front_doc());
+    if (!docs_.front_doc()) return false;
+    const std::string db = sql_buffer_db(*docs_.front_doc());
     if (db.empty()) return false;
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string sql = sql_statement_at(text, d.ed.cursor());
-    core_.key_taken();
-    if (sql.empty()) return core_.notify("No statement at the cursor"), true;
+    panels_.key_taken();
+    if (sql.empty()) return status_.notify("No statement at the cursor"), true;
     query(db, sql);
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 

@@ -197,17 +197,17 @@ void MachineFeature::choose() {
         std::string h, there;
         if (is_remote(path) && split_remote(path, &h, &there) && !container_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
     };
-    if (const std::string* root = core_.open_folder()) add(*root);
-    core_.each_tab([&](Doc& d, bool) { add(d.ed.path); });
+    if (const std::string* root = workspace_.open_folder()) add(*root);
+    layout_.each_tab([&](Doc& d, bool) { add(d.ed.path); });
     if (hosts.empty()) return open({});
     std::string front;
-    if (core_.front_doc() && is_remote(core_.front_doc()->ed.path)) {
+    if (docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) {
         std::string there;
-        split_remote(core_.front_doc()->ed.path, &front, &there);
+        split_remote(docs_.front_doc()->ed.path, &front, &there);
     }
     std::vector<std::string> items = {machine_name({})};
     for (const std::string& h : hosts) items.push_back(h);
-    core_.choose("Which machine", items, [this, hosts](int k) {
+    status_.choose("Which machine", items, [this, hosts](int k) {
         if (k == 0) open({});
         else if (k > 0 && static_cast<size_t>(k) <= hosts.size()) open(hosts[static_cast<size_t>(k) - 1]);
     }, front);
@@ -217,12 +217,12 @@ void MachineFeature::open(const std::string& host) {
     if (!state_) state_ = std::make_shared<MachineUi>();
     std::shared_ptr<MachineUi> ui = state_;
     u64& id = ui->tabs[host];
-    const bool had = id && core_.find_doc(id);
-    Doc* d = core_.view_open(&id, ("Machine: " + machine_name(host)).c_str());
+    const bool had = id && docs_.find_doc(id);
+    Doc* d = panels_.view_open(&id, ("Machine: " + machine_name(host)).c_str());
     if (had && d->machine) return;
     auto t = std::make_shared<MachineTab>();
     t->host = host, t->title = "Machine: " + machine_name(host);
-    if (const std::string* root = core_.open_folder(); root && host.empty() && !is_remote(*root)) t->root = *root;
+    if (const std::string* root = workspace_.open_folder(); root && host.empty() && !is_remote(*root)) t->root = *root;
     d->machine = t;
     ui->first.insert(d->id);
     fill(*d);
@@ -270,7 +270,7 @@ void MachineFeature::open(const std::string& host) {
 
 bool MachineFeature::busy() const {
     if (!state_) return false;
-    std::erase_if(state_->first, [this](u64 doc) { return !core_.find_doc(doc); });
+    std::erase_if(state_->first, [this](u64 doc) { return !docs_.find_doc(doc); });
     return !state_->first.empty();
 }
 
@@ -284,11 +284,11 @@ void MachineFeature::done() {
     }
     for (MachineUi::Came& c : came) {
         if (c.killed) {
-            if (!c.why.empty()) core_.notify(c.why, 1);
+            if (!c.why.empty()) status_.notify(c.why, 1);
             continue;
         }
         ui.first.erase(c.doc);
-        Doc* d = core_.find_doc(c.doc);
+        Doc* d = docs_.find_doc(c.doc);
         if (!d || !d->machine) continue;
         MachineTab& t = *d->machine;
         t.why = c.why;
@@ -345,7 +345,7 @@ void MachineFeature::fill(Doc& d) {
     const MachineSample& s = t.last;
     if (!t.have) {
         put(t.title + "  \xC2\xB7 " + (t.why.empty() ? std::string("looking\xE2\x80\xA6") : t.why), t.why.empty() ? 4 : 3);
-        core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
+        panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
         return;
     }
     char load[64];
@@ -384,7 +384,7 @@ void MachineFeature::fill(Doc& d) {
     // The GPUs, each a line of figures and its busy over time, then the processes on them.
     if (!t.gpus.empty()) {
         put("", 0);
-        const std::string chosen = core_.gpu_devices_chosen();
+        const std::string chosen = perf_.gpu_devices_chosen();
         put(std::string("GPUs") + (t.gpu_from == "sysfs" ? "  \xC2\xB7 the driver's files (amd-smi is not there): busy and VRAM only" : "  \xC2\xB7 amd-smi") +
                 (chosen.empty() ? std::string("  \xC2\xB7 Enter on one: the project's runs see it alone") : "  \xC2\xB7 the project's runs see GPU " + chosen + " (Enter on it again: all)"),
             3);
@@ -435,17 +435,17 @@ void MachineFeature::fill(Doc& d) {
     procs("By memory", s.by_mem);
     put("", 0);
     put("K ends the process on the line (SIGTERM), 9K kills it (SIGKILL), each asked first", 4);
-    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), -1, 0);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
 bool MachineFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->machine || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     MachineTab& t = *d->machine;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     if (!shift && k.key >= SDLK_0 && k.key <= SDLK_9) {
         t.count = t.count * 10 + static_cast<u32>(k.key - SDLK_0);
-        core_.key_taken();
+        panels_.key_taken();
         return true;
     }
     if (!shift && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER)) {
@@ -454,11 +454,11 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
         const std::string l = d->ed.buf.text(d->ed.buf.line_start(line), d->ed.line_end(line) - d->ed.buf.line_start(line));
         if (!l.starts_with("GPU ") || l.size() < 5 || !std::isdigit(static_cast<unsigned char>(l[4]))) return false;
-        const std::string root = core_.gpu_choice_root();
-        if (root.empty()) return core_.notify("No folder open: the GPU is chosen for a project's runs"), core_.key_taken(), true;
+        const std::string root = perf_.gpu_choice_root();
+        if (root.empty()) return status_.notify("No folder open: the GPU is chosen for a project's runs"), panels_.key_taken(), true;
         const std::string gpu = std::to_string(std::atoi(l.c_str() + 4));
-        core_.gpu_devices_set(root, core_.gpu_devices_chosen() == gpu ? std::string() : gpu);
-        core_.key_taken();
+        perf_.gpu_devices_set(root, perf_.gpu_devices_chosen() == gpu ? std::string() : gpu);
+        panels_.key_taken();
         return true;
     }
     if (!(shift && k.key == SDLK_K)) {
@@ -467,18 +467,18 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
     }
     const int sig = t.count == 9 ? SIGKILL : SIGTERM;
     t.count = 0;
-    core_.key_taken();
+    panels_.key_taken();
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
-    if (line >= t.lines.size() || !t.lines[line].pid) return core_.notify("No process on this line"), true;
+    if (line >= t.lines.size() || !t.lines[line].pid) return status_.notify("No process on this line"), true;
     const MachineTab::Row row = t.lines[line];
     std::string name = row.command.substr(0, 60);
-    if (!core_.confirm(std::string(sig == SIGKILL ? "Kill" : "End") + " process " + std::to_string(row.pid) + " (" + name + ") on " + machine_name(t.host) + (sig == SIGKILL ? " with SIGKILL?" : "?"),
+    if (!status_.confirm(std::string(sig == SIGKILL ? "Kill" : "End") + " process " + std::to_string(row.pid) + " (" + name + ") on " + machine_name(t.host) + (sig == SIGKILL ? " with SIGKILL?" : "?"),
                  sig == SIGKILL ? "Kill" : "End"))
         return true;
     killed_ = std::to_string(row.pid) + (sig == SIGKILL ? " KILL" : " TERM");
     if (t.host.empty()) {
-        if (::kill(row.pid, sig) != 0) core_.notify("Process " + std::to_string(row.pid) + ": " + std::strerror(errno), 1);
-        else core_.notify((sig == SIGKILL ? "Killed " : "Ended ") + std::to_string(row.pid));
+        if (::kill(row.pid, sig) != 0) status_.notify("Process " + std::to_string(row.pid) + ": " + std::strerror(errno), 1);
+        else status_.notify((sig == SIGKILL ? "Killed " : "Ended ") + std::to_string(row.pid));
         return true;
     }
     std::shared_ptr<MachineUi> ui = state_;
@@ -499,8 +499,8 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
 // (each frame: whether each Machine tab is on show, the window too)
 void MachineFeature::shown() {
     if (!state_) return;
-    const bool window = core_.window_shown();
-    core_.each_tab([&](Doc& d, bool in_front) {
+    const bool window = session_.window_shown();
+    layout_.each_tab([&](Doc& d, bool in_front) {
         if (!d.machine) return;
         const bool on = window && in_front;
         if (on && !d.machine->on_show.exchange(on)) d.machine->cv.notify_all();
@@ -510,7 +510,7 @@ void MachineFeature::shown() {
 
 // (The tests: the Machine tab in front, in figures they can check.)
 std::string MachineFeature::dump(const std::string& arg) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (arg.starts_with("go:")) {  // (the cursor on the first line of that process)
         if (!d || !d->machine) return "no machine tab";
         const i32 pid = std::atoi(arg.c_str() + 3);
@@ -565,9 +565,9 @@ std::string MachineFeature::dump(const std::string& arg) {
 // more: n more times than it has now.)
 void MachineFeature::wait(u64 n, bool more) {
     if (more)
-        if (Doc* d = core_.front_doc(); d && d->machine) n += d->machine->looks;
-    core_.settle_until([&] {
-        Doc* d = core_.front_doc();
+        if (Doc* d = docs_.front_doc(); d && d->machine) n += d->machine->looks;
+    tasks_.settle_until([&] {
+        Doc* d = docs_.front_doc();
         return !d || !d->machine || d->machine->looks >= n || !d->machine->why.empty();
     }, 15'000);
 }
@@ -584,7 +584,7 @@ void MachineFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const
     const float* bad = theme.palette[kInkDiagnostic];
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         const TextView& v = fd.views[vi];
-        Doc* d = core_.find_doc(v.grid.doc);
+        Doc* d = docs_.find_doc(v.grid.doc);
         if (!d || !d->machine || d->machine->meters.empty()) continue;
         const MachineTab& t = *d->machine;
         const Font& f = v.font ? *v.font : font;

@@ -1,15 +1,15 @@
 #pragma once
-// What plugins add to the window, and plugins taken out and run again
-// while blit runs (appplugin.cpp): loading a plugin's folder, its teardown,
-// reload and unload (:PlugReload, :PlugUnload, :PlugLoad); its panels (a
-// tab of the side panel, or a tool window of the right strip), toolbar
-// buttons, status items and keys of the command menu; its completion and
-// hover sources, its documents, what it shows beside files in the tree;
-// and the right-click menus (one at a time, over everything), the
-// editor's with the plugins' items. A feature of its own, through AppCore.
-// (The scripts' state, ScriptUi, stays App's: the Lua engine, applua.cpp,
-// and the API scripts call, luaapi.cpp, fill it; it is lent here as
-// AppCore::script_ui.)
+// What plugins add to the window, and plugins taken out and run again while
+// blit runs (appplugin.cpp): loading a plugin's folder, its teardown, reload
+// and unload (:PlugReload, :PlugUnload, :PlugLoad); its panels (a tab of the
+// side panel, or a tool window of the right strip), toolbar buttons, status
+// items and keys of the command menu; its completion and hover sources, its
+// documents, what it shows beside files in the tree; and the right-click menus
+// (one at a time, over everything), the editor's with the plugins' items. A
+// feature of its own, through the parts of AppCore it takes. (The scripts'
+// state, ScriptUi, stays App's: the Lua engine, applua.cpp, and the API
+// scripts call, luaapi.cpp, fill it; it is lent here as
+// ScriptAccess::script_ui.)
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,7 +18,17 @@
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "testaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -28,7 +38,8 @@ struct ScriptUi;
 
 class PluginsFeature {
 public:
-    explicit PluginsFeature(AppCore& core);
+    PluginsFeature(BufferAccess& docs, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, LspAccess& code,
+                   ScriptAccess& scripts, TestAccess& tests, FrameAccess& frame, LayoutAccess& layout, InputAccess& input);
     ~PluginsFeature();
     PluginsFeature(const PluginsFeature&) = delete;
     PluginsFeature& operator=(const PluginsFeature&) = delete;
@@ -113,8 +124,18 @@ public:
     void context_text_clear() { context_text_ = false; }
 
 private:
-    AppCore& core_;
-    ScriptUi* script_ui() const { return core_.script_ui(); }
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    LspAccess& code_;
+    ScriptAccess& scripts_;
+    TestAccess& tests_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ScriptUi* script_ui() const { return scripts_.script_ui(); }
     bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's
 
     struct ContextMenu;

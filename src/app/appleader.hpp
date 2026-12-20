@@ -1,16 +1,23 @@
 #pragma once
-// The command menu (appleader.cpp): a key (editor.leader, \ unless set)
-// that opens a card of every command by mnemonic, a group of more keys or
-// what a key does under each, typed or clicked; and what can follow Vim's
-// own prefixes (g, z, [, ], Ctrl-W, gr, the operators) once they have
-// waited a moment. A feature of its own, through AppCore.
+// The command menu (appleader.cpp): a key (editor.leader, \ unless set) that
+// opens a card of every command by mnemonic, a group of more keys or what a
+// key does under each, typed or clicked; and what can follow Vim's own
+// prefixes (g, z, [, ], Ctrl-W, gr, the operators) once they have waited a
+// moment. A feature of its own, through the parts of AppCore it takes.
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -18,7 +25,8 @@ struct FrameDesc;
 
 class LeaderFeature {
 public:
-    explicit LeaderFeature(AppCore& core);
+    LeaderFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ScriptAccess& scripts, FrameAccess& frame,
+                  LayoutAccess& layout, InputAccess& input);
     ~LeaderFeature();
     LeaderFeature(const LeaderFeature&) = delete;
     LeaderFeature& operator=(const LeaderFeature&) = delete;
@@ -70,7 +78,21 @@ private:
     void take(const std::string& key);
     Ui& menu();
 
-    AppCore& core_;
+    BufferAccess& docs_;
+
+    PanelHost& panels_;
+
+    Status& status_;
+
+    Workspace& workspace_;
+
+    ScriptAccess& scripts_;
+
+    FrameAccess& frame_;
+
+    LayoutAccess& layout_;
+
+    InputAccess& input_;
     std::unique_ptr<Ui> menu_;
 };
 

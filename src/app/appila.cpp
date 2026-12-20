@@ -77,8 +77,8 @@ constexpr const char* kSettings[] = {"Samples", "Windows", "Trigger at", "Wait (
 
 // "Show the ILA": the tab, the session, and the ILA read.
 void IlaFeature::show(bool vio) {
-    const std::string* root = core_.open_folder();
-    if (!root) return core_.notify("Open a folder first", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root) return status_.notify("Open a folder first", 1);
     if (!ui_) ui_ = std::make_shared<IlaUi>();
     IlaUi& u = *ui_;
     if (u.root != *root) {
@@ -114,11 +114,11 @@ void IlaFeature::show(bool vio) {
     std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
     for (const FsEntry& e : kept)
         if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(ila + "/" + e.name, std::string());
-    Doc* d = core_.view_open(&u.doc, "ILA");
+    Doc* d = panels_.view_open(&u.doc, "ILA");
     d->no_numbers = true;
     fill(-1);
-    if (!core_.tcl_vivado()) return;
-    core_.show_doc(u.doc);  // (the ILA tab in front again, with the keyboard)
+    if (!hdl_tools_.tcl_vivado()) return;
+    docs_.show_doc(u.doc);  // (the ILA tab in front again, with the keyboard)
     read(true);
 }
 
@@ -128,7 +128,7 @@ void IlaFeature::read(bool connect) {
     IlaUi& u = *ui_;
     u.busy = IlaUi::kReading;
     fill(-1);
-    core_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this](const TclEvent& e) {
+    hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
         v.busy = IlaUi::kIdle;
@@ -149,9 +149,9 @@ void IlaFeature::read(bool connect) {
 // A change sent to Vivado (a probe's condition, a setting), then the state read again.
 void IlaFeature::send_set(const std::string& tcl) {
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return core_.notify("Waiting for the trigger", 1);
+    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
     u.busy = IlaUi::kSetting;
-    core_.tcl_send("set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; " + tcl, [this](const TclEvent& e) {
+    hdl_tools_.tcl_send("set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; " + tcl, [this](const TclEvent& e) {
         if (!ui_) return;
         ui_->busy = IlaUi::kIdle;
         if (!e.ok) ui_->said = "Vivado: " + e.result, ui_->said_error = true;
@@ -162,8 +162,8 @@ void IlaFeature::send_set(const std::string& tcl) {
 // Armed (r), or captured at once (t): the capture written and opened.
 void IlaFeature::capture(bool now) {
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return core_.notify("Waiting for the trigger", 1);
-    if (!u.have || u.st.ila.empty()) return core_.notify("No ILA to capture with", 1);
+    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
+    if (!u.have || u.st.ila.empty()) return status_.notify("No ILA to capture with", 1);
     u32 n = 1;
     for (const auto& [path, when] : u.captures) {
         const std::string l = leaf(path);
@@ -173,7 +173,7 @@ void IlaFeature::capture(bool now) {
     std::snprintf(name, sizeof name, "capture-%03u.csv", n);
     const std::string path = project_state(u.root, "ila") + "/" + name;
     std::string err;
-    if (!fs_mkdirs(project_state(u.root, "ila"), &err)) return core_.notify(err, 1);
+    if (!fs_mkdirs(project_state(u.root, "ila"), &err)) return status_.notify(err, 1);
     u.busy = IlaUi::kWaiting;
     u.since_ns = now_ns();
     u.shown_s = 0;
@@ -183,7 +183,7 @@ void IlaFeature::capture(bool now) {
                             "$::blit_i; if {[catch {wait_on_hw_ila -timeout " + std::to_string(u.wait_minutes) + " $::blit_i} ::blit_e]} {error \"no trigger: $::blit_e\"}; "
                             "set ::blit_d [upload_hw_ila_data $::blit_i]; write_hw_ila_data -force -csv_file " +
                             tcl_quote(there_of(path)) + " $::blit_d; set ::blit_d";
-    core_.tcl_send(cmd, [this, path](const TclEvent& e) {
+    hdl_tools_.tcl_send(cmd, [this, path](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
         v.busy = IlaUi::kIdle;
@@ -195,7 +195,7 @@ void IlaFeature::capture(bool now) {
         v.captures.insert(v.captures.begin(), {path, clock_now()});
         v.said = "Captured: " + leaf(path), v.said_error = false;
         fill(-1);
-        core_.show_waves(path, true, true);  // (an ILA capture's cursor goes to its trigger)
+        panels_.show_waves(path, true, true);  // (an ILA capture's cursor goes to its trigger)
     });
 }
 
@@ -203,11 +203,11 @@ void IlaFeature::capture(bool now) {
 // configuration memory: a power cycle brings back what the board's flash has).
 void IlaFeature::program() {
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return core_.notify("Waiting for the trigger", 1);
-    if (u.bit.empty()) return core_.notify("No bitstream (.bit) in the project", 1);
+    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
+    if (u.bit.empty()) return status_.notify("No bitstream (.bit) in the project", 1);
     u.busy = IlaUi::kProgramming;
     fill(-1);
-    core_.tcl_send("set ::blit_v [current_hw_device]; if {$::blit_v eq \"\"} {error {no FPGA: R connects to the board}}; set_property PROGRAM.FILE " + tcl_quote(there_of(u.bit)) + " $::blit_v; program_hw_devices $::blit_v; refresh_hw_device -quiet $::blit_v",
+    hdl_tools_.tcl_send("set ::blit_v [current_hw_device]; if {$::blit_v eq \"\"} {error {no FPGA: R connects to the board}}; set_property PROGRAM.FILE " + tcl_quote(there_of(u.bit)) + " $::blit_v; program_hw_devices $::blit_v; refresh_hw_device -quiet $::blit_v",
              [this](const TclEvent& e) {
                  if (!ui_) return;
                  IlaUi& v = *ui_;
@@ -220,7 +220,7 @@ void IlaFeature::program() {
 
 void IlaFeature::fill(i64 line) {
     IlaUi& u = *ui_;
-    Doc* d = core_.find_doc(u.doc);
+    Doc* d = docs_.find_doc(u.doc);
     if (!d) return;
     std::string text;
     std::vector<u32> off;
@@ -317,7 +317,7 @@ void IlaFeature::fill(i64 line) {
     // (A first fill: the cursor on the first probe.)
     if (line < 0 && !u.placed && u.to_vio && !s.vio.empty()) line = static_cast<i64>(u.first_vio), u.placed = true, u.to_vio = false;
     if (line < 0 && !u.placed && !u.to_vio && !s.probes.empty()) line = static_cast<i64>(u.first_probe), u.placed = true;
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 0);
     u.shown_s = u.busy == IlaUi::kWaiting ? static_cast<i64>((now_ns() - u.since_ns) / 1'000'000'000ull) : -1;
 }
 
@@ -334,22 +334,22 @@ int IlaFeature::wait_ms() const {
 void IlaFeature::tick() {
     if (wait_ms() != 0) return;
     fill(-1);
-    core_.redraw();
+    status_.redraw();
 }
 
 // Keys in the tab: on a probe Left, Right (h, l) and Enter; on a setting
 // Enter; on a capture Enter; anywhere r, t, p and R.
 bool IlaFeature::key(const SDL_KeyboardEvent& k) {
-    if (!core_.front_doc() || !doc(*core_.front_doc()) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
-    if (!core_.view_keys()) return false;
+    if (!docs_.front_doc() || !doc(*docs_.front_doc()) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (!panels_.view_keys()) return false;
     IlaUi& u = *ui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
     const IlaState& s = u.st;
     if (shift) {
         if (k.key != SDLK_R) return false;
-        core_.key_taken();
+        panels_.key_taken();
         read(true);
         return true;
     }
@@ -357,14 +357,14 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
         const IlaProbe& p = s.probes[line - u.first_probe];
         const int by = k.key == SDLK_LEFT || k.key == SDLK_H ? -1 : k.key == SDLK_RIGHT || k.key == SDLK_L ? 1 : 0;
         if ((by || enter) && p.compare.empty()) {
-            core_.key_taken();
-            core_.notify(p.name + " is a probe for data only, not the trigger", 1);
+            panels_.key_taken();
+            status_.notify(p.name + " is a probe for data only, not the trigger", 1);
             return true;
         }
         const std::string set = "set_property TRIGGER_COMPARE_VALUE ";
         const std::string of = " [get_hw_probes " + tcl_quote(p.name) + " -of_objects $::blit_i]";
         if (by) {
-            core_.key_taken();
+            panels_.key_taken();
             IlaCompare c = ila_compare_parse(p.compare, p.width);
             const bool was_value = c.op <= IlaOp::kGtEq;
             c.op = ila_op_step(c.op, p.width, by);
@@ -373,28 +373,28 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         }
         if (enter) {
-            core_.key_taken();
+            panels_.key_taken();
             const IlaCompare c = ila_compare_parse(p.compare, p.width);
-            core_.ask(p.name + (c.op <= IlaOp::kGtEq ? " " + ila_compare_shown(c).substr(0, ila_compare_shown(c).find(' ')) : std::string(" ==")), {},
+            status_.ask(p.name + (c.op <= IlaOp::kGtEq ? " " + ila_compare_shown(c).substr(0, ila_compare_shown(c).find(' ')) : std::string(" ==")), {},
                         [this, name = p.name, compare = p.compare, width = p.width, set, of](const std::string& v) {
                             if (!ui_) return;
                             IlaCompare typed = ila_compare_parse(compare, width);
                             std::string why;
-                            if (!ila_value_typed(v, &typed, &why)) return core_.notify(why, 1);
+                            if (!ila_value_typed(v, &typed, &why)) return status_.notify(why, 1);
                             send_set(set + ila_compare_text(typed) + of);
                         });
             return true;
         }
     }
     if (enter && line >= u.first_setting && line < u.first_setting + std::size(kSettings)) {
-        core_.key_taken();
+        panels_.key_taken();
         const size_t i = line - u.first_setting;
         const u32 now[] = {s.depth, s.windows, s.position, u.wait_minutes};
-        core_.ask(kSettings[i] + std::string(" (") + std::to_string(now[i]) + ")", {}, [this, i](const std::string& v) {
+        status_.ask(kSettings[i] + std::string(" (") + std::to_string(now[i]) + ")", {}, [this, i](const std::string& v) {
             if (!ui_) return;
             char* end = nullptr;
             const unsigned long n = std::strtoul(v.c_str(), &end, 10);
-            if (v.empty() || (end && *end)) return core_.notify("Not a number: " + v, 1);
+            if (v.empty() || (end && *end)) return status_.notify("Not a number: " + v, 1);
             if (i == 3) {
                 ui_->wait_minutes = static_cast<u32>(std::max(1ul, n));
                 return fill(-1);
@@ -413,7 +413,7 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
             if (row == line) break;
         }
         if (i < s.vio.size()) {
-            core_.key_taken();
+            panels_.key_taken();
             const VioProbe& p = s.vio[i];
             if (!p.output) {
                 read(false);
@@ -423,29 +423,29 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
             if (p.width == 1) {
                 const bool on = p.value == "1";
                 const std::string tcl = vio_set_tcl(p, on ? "0b0" : "0b1", &why);
-                if (tcl.empty()) return core_.notify(why, 1), true;
+                if (tcl.empty()) return status_.notify(why, 1), true;
                 send_set(tcl);
                 return true;
             }
-            core_.ask(p.name + " = (now " + vio_shown(p) + ")", {}, [this, p](const std::string& v) {
+            status_.ask(p.name + " = (now " + vio_shown(p) + ")", {}, [this, p](const std::string& v) {
                 if (!ui_) return;
                 std::string bad;
                 const std::string tcl = vio_set_tcl(p, v, &bad);
-                if (tcl.empty()) return core_.notify(bad, 1);
+                if (tcl.empty()) return status_.notify(bad, 1);
                 send_set(tcl);
             });
             return true;
         }
     }
     if (enter && line >= u.first_capture && line < u.first_capture + u.captures.size()) {
-        core_.key_taken();
-        core_.show_waves(u.captures[line - u.first_capture].first, true, false);
+        panels_.key_taken();
+        panels_.show_waves(u.captures[line - u.first_capture].first, true, false);
         return true;
     }
     switch (k.key) {
-        case SDLK_R: core_.key_taken(); capture(false); return true;
-        case SDLK_T: core_.key_taken(); capture(true); return true;
-        case SDLK_P: core_.key_taken(); program(); return true;
+        case SDLK_R: panels_.key_taken(); capture(false); return true;
+        case SDLK_T: panels_.key_taken(); capture(true); return true;
+        case SDLK_P: panels_.key_taken(); program(); return true;
         default: return false;
     }
 }
@@ -454,7 +454,7 @@ bool IlaFeature::busy() const { return ui_ && ui_->busy != IlaUi::kIdle; }
 
 std::string IlaFeature::dump() {
     if (!ui_) return "no ILA";
-    const Doc* d = core_.find_doc(ui_->doc);
+    const Doc* d = docs_.find_doc(ui_->doc);
     if (!d) return "no tab";
     std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
     for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");

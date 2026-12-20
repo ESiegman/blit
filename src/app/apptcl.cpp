@@ -143,7 +143,7 @@ void TclFeature::open() {
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     const TclUi& u = *tclui_;
     const bool running = u.session && !u.session->ended();
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::vector<std::string> names, notes;
     for (const TclTool& t : kTclTools) {
         names.emplace_back(t.name);
@@ -152,16 +152,16 @@ void TclFeature::open() {
             for (const char* dir : {"/tools/Xilinx", "/opt/Xilinx"}) here = here || fs_kind(dir) == 2;
         notes.push_back(running && u.tool == t.name ? (u.running_since() ? "running a command" : "running") : here ? "" : "not installed");
     }
-    core_.choose("Open a Tcl console", std::move(names), [this](int i) {
+    status_.choose("Open a Tcl console", std::move(names), [this](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kTclTools)) return;
         // (Another tool's session ends this one's: asked first where it is Vivado's, or busy.)
         const TclUi& v = *tclui_;
         if (v.session && !v.session->ended() && v.tool != kTclTools[i].name && (v.tool == "Vivado" || v.running_since()) &&
-            !core_.confirm("End the " + v.tool + " session" + (v.running_since() ? ", which is running a command," : "") + " to start " + std::string(kTclTools[i].name) + "'s? What it has open (a design, a checkpoint) is lost.", "End it"))
+            !status_.confirm("End the " + v.tool + " session" + (v.running_since() ? ", which is running a command," : "") + " to start " + std::string(kTclTools[i].name) + "'s? What it has open (a design, a checkpoint) is lost.", "End it"))
             return;
         start(static_cast<size_t>(i));
     });
-    core_.find_notes(std::move(notes));
+    hdl_tools_.find_notes(std::move(notes));
 }
 
 // "Open the routed checkpoint in the Tcl console": the build's routed
@@ -169,17 +169,17 @@ void TclFeature::open() {
 // project run's *_routed.dcp) opened in Vivado's session, for timing
 // closure at the console.
 void TclFeature::open_checkpoint() {
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     std::string dcp = root + "/build/post_route.dcp";
     if (is_remote(root) || fs_kind(dcp) != 1) {
         dcp.clear();
         if (!is_remote(root))
             for (const std::string& f : files_under(root, {"_routed.dcp"}, 4, 16)) dcp = f;
     }
-    if (dcp.empty()) return core_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
+    if (dcp.empty()) return status_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     const TclUi& u = *tclui_;
-    if (u.session && !u.session->ended() && u.tool != "Vivado" && u.running_since() && !core_.confirm("End the " + u.tool + " session, which is running a command, to start Vivado's?", "End it"))
+    if (u.session && !u.session->ended() && u.tool != "Vivado" && u.running_since() && !status_.confirm("End the " + u.tool + " session, which is running a command, to start Vivado's?", "End it"))
         return;
     start(0);  // (Vivado's: kept where it runs)
     const std::string rel = dcp.starts_with(root + "/") ? dcp.substr(root.size() + 1) : dcp;
@@ -192,7 +192,7 @@ void TclFeature::start(size_t which) {
     const TclTool& t = kTclTools[which];
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     TclUi& u = *tclui_;
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     if (u.session && (u.tool != t.name || u.dir != root || u.session->ended())) {
         u.session->stop();
         u.session.reset();
@@ -202,7 +202,7 @@ void TclFeature::start(size_t which) {
         std::string err;
         if (!u.session->start({"/bin/sh", "-c", tool_line(t)}, root, [] { post_wake(Wake::kTcl); }, &err)) {
             u.session.reset();
-            return core_.notify(err, 1);
+            return status_.notify(err, 1);
         }
         u.tool = std::string(t.name), u.program = std::string(t.program), u.dir = root;
         u.asked.clear();
@@ -222,10 +222,10 @@ void TclFeature::start(size_t which) {
 // Its tab: in the terminals' split (made, or brought back), unless moved elsewhere.
 void TclFeature::tab() {
     TclUi& u = *tclui_;
-    core_.dock_tab(&u.doc, "Tcl: " + u.tool);
+    layout_.dock_tab(&u.doc, "Tcl: " + u.tool);
     u.typing = true;
     fill(true);
-    core_.redraw();
+    status_.redraw();
 }
 
 // The tab's text made again: its lines, then the line typed on.
@@ -233,7 +233,7 @@ void TclFeature::fill(bool to_input) {
     if (!tclui_) return;
     TclUi& u = *tclui_;
     if (u.lines.size() > kMostLines) u.lines.erase(u.lines.begin(), u.lines.end() - kMostLines);
-    Doc* d = u.doc ? core_.find_doc(u.doc) : nullptr;
+    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
     std::string text;
@@ -259,13 +259,13 @@ void TclFeature::fill(bool to_input) {
     add(u.prompt, 3);
     add(u.input, 0);
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, u.prompt.size() + u.at);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, u.prompt.size() + u.at);
 }
 
 // The line typed on, again, alone.
 void TclFeature::show_line() {
     TclUi& u = *tclui_;
-    Doc* d = u.doc ? core_.find_doc(u.doc) : nullptr;
+    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     Editor& ed = d->ed;
     if (ed.buf.line_count() != u.lines.size() + 1) return fill(true);
@@ -275,8 +275,8 @@ void TclFeature::show_line() {
     ed.mark_saved();
     if (d->marks) d->marks->end = ed.buf.size();
     ed.move_to(start + u.at, false);
-    core_.tab_cursor_shown(d->id);
-    core_.redraw();
+    layout_.tab_cursor_shown(d->id);
+    status_.redraw();
 }
 
 // A command to the session; its answer goes in the tab (or, quiet, to `quiet` alone).
@@ -335,7 +335,7 @@ void TclFeature::reports_taken(const std::string& cmd, const std::string& output
     TclUi& u = *tclui_;
     bool timed = false;
     if (std::vector<TimingPath> paths = timing_paths(output); !paths.empty()) {
-        core_.timing_show(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir);
+        hdl_tools_.timing_show(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir);
         u.lines.push_back({"(its paths in the Timing tab)", 4, {}, {}});
         timed = true;
     }
@@ -350,7 +350,7 @@ void TclFeature::reports_taken(const std::string& cmd, const std::string& output
         std::string text;
         if (!timed && f.find("timing") != std::string::npos && fs_read(f, &text, 64u << 20))
             if (std::vector<TimingPath> paths = timing_paths(text); !paths.empty()) {
-                core_.timing_show(std::move(paths), rel, u.dir);
+                hdl_tools_.timing_show(std::move(paths), rel, u.dir);
                 timed = true;
                 u.lines.push_back({"wrote " + rel + " (its paths in the Timing tab)", 4, f, "file"});
                 continue;
@@ -444,7 +444,7 @@ void TclFeature::sync() {
             const std::string file = dir + "/" + name.substr(0, std::min(name.find(' '), name.size())) + "-" + std::to_string(++u.reports) + ".rpt";
             if (fs_mkdirs(dir, &err) && fs_write(file, e.output, &err)) {
                 // (in a split of the text's, not the console's: the console keeps the keyboard)
-                core_.open_file_aside(file, u.doc);
+                layout_.open_file_aside(file, u.doc);
                 u.lines.push_back({"(opened as a report)", 4, {}, {}});
             }
         }
@@ -456,21 +456,21 @@ void TclFeature::sync() {
 void TclFeature::object_go(const std::string& name, const std::string& kind) {
     TclUi& u = *tclui_;
     if (kind == "file") {  // (a report a command wrote)
-        core_.open_file(name.c_str());
+        docs_.open_file(name.c_str());
         return;
     }
     if (u.tool == "Vivado" && kind == "cells") {
         const std::string cell = "[lindex [get_cells -quiet " + tcl_quote(name) + "] 0]";
         send("list [get_property -quiet FILE_NAME " + cell + "] [get_property -quiet LINE_NUMBER " + cell + "]", [this, name](const TclEvent& e) {
             const std::vector<std::string> w = tcl_list(e.result);
-            if (!e.ok || w.size() < 2 || w[0].empty()) return core_.hdl_go_path(name);
+            if (!e.ok || w.size() < 2 || w[0].empty()) return hdl_tools_.hdl_go_path(name);
             std::string host, there;
             const std::string path = split_remote(tclui_->dir, &host, &there) ? tclui_->dir.substr(0, tclui_->dir.size() - there.size()) + w[0] : w[0];
-            core_.go_to(path, static_cast<u32>(std::max(1, std::atoi(w[1].c_str()))), 0);
+            docs_.go_to(path, static_cast<u32>(std::max(1, std::atoi(w[1].c_str()))), 0);
         });
         return;
     }
-    core_.hdl_go_path(name);
+    hdl_tools_.hdl_go_path(name);
 }
 
 // Tab: the command's name completed from the session's commands (asked once).
@@ -504,7 +504,7 @@ void TclFeature::complete() {
     for (const std::string& c : all)
         while (!c.starts_with(common)) common.pop_back();
     if (common.size() > part.size()) return take(common);
-    core_.choose("Complete", all, [all, take](int i) {
+    status_.choose("Complete", all, [all, take](int i) {
         if (i >= 0 && static_cast<size_t>(i) < all.size()) take(all[static_cast<size_t>(i)]);
     });
 }
@@ -515,19 +515,19 @@ bool TclFeature::is_tab(const Doc& d) const { return tclui_ && tclui_->doc && d.
 // object's line goes to it. The editor's shortcuts and Esc stay the
 // editor's; with Vim's keys, Esc leaves the line until i or a comes back.
 bool TclFeature::key(const SDL_KeyboardEvent& k) {
-    if (!core_.front_doc() || !is_tab(*core_.front_doc())) return false;
+    if (!docs_.front_doc() || !is_tab(*docs_.front_doc())) return false;
     TclUi& u = *tclui_;
-    const Editor& ed = core_.front_doc()->ed;
+    const Editor& ed = docs_.front_doc()->ed;
     const bool primary = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     if ((k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24)) return false;
     if (k.key == SDLK_ESCAPE) {
-        if (core_.config().modal) u.typing = false;
+        if (workspace_.config().modal) u.typing = false;
         return false;
     }
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
     if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (sent as one command)
-        std::string text = core_.clip_get();
+        std::string text = input_.clip_get();
         u.typing = true;
         u.input.insert(u.at, text);
         u.at += text.size();
@@ -540,7 +540,7 @@ bool TclFeature::key(const SDL_KeyboardEvent& k) {
         object_go(u.lines[line].object, u.lines[line].kind);
         return true;
     }
-    if (core_.config().modal && !u.typing) {
+    if (workspace_.config().modal && !u.typing) {
         if (!enter) return false;
         u.typing = true;
         show_line();
@@ -599,11 +599,11 @@ bool TclFeature::key(const SDL_KeyboardEvent& k) {
 }
 
 bool TclFeature::text(const char* text) {
-    if (!core_.front_doc() || !is_tab(*core_.front_doc())) return false;
+    if (!docs_.front_doc() || !is_tab(*docs_.front_doc())) return false;
     TclUi& u = *tclui_;
     const std::string_view t = text;
-    if (core_.config().modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !core_.vim_idle()) return false;
+    if (workspace_.config().modal && !u.typing) {
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !input_.vim_idle()) return false;
         u.typing = true;
         if (t == "I") u.at = 0;
         if (t == "A") u.at = u.input.size();
@@ -621,8 +621,8 @@ bool TclFeature::text(const char* text) {
 
 // "Send the lines to the Tcl console": those selected, or the cursor's line (the cursor then to the next), as one command.
 void TclFeature::send_lines() {
-    if (core_.front_doc()->term || is_tab(*core_.front_doc())) return;
-    std::string code = core_.front_selection(true);
+    if (docs_.front_doc()->term || is_tab(*docs_.front_doc())) return;
+    std::string code = docs_.front_selection(true);
     while (!code.empty() && (code.back() == '\n' || code.back() == ' ')) code.pop_back();
     if (code.empty()) return;
     if (!tclui_ || !tclui_->session || tclui_->session->ended()) {  // (none yet: which tool asked, and sent once it has started)
@@ -634,13 +634,13 @@ void TclFeature::send_lines() {
 }
 
 bool TclFeature::vivado() {
-    if (tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && tclui_->dir == core_.build_root()) return true;
-    core_.focus_kept([this] { start(0); });  // (kTclTools[0]: Vivado; the keyboard back where it was)
+    if (tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && tclui_->dir == workspace_.build_root()) return true;
+    layout_.focus_kept([this] { start(0); });  // (kTclTools[0]: Vivado; the keyboard back where it was)
     return tclui_ && tclui_->session && tclui_->tool == "Vivado";
 }
 
 void TclFeature::end() {
-    if (!tclui_ || !tclui_->session) return core_.notify("No Tcl session");
+    if (!tclui_ || !tclui_->session) return status_.notify("No Tcl session");
     tclui_->session->stop();
     tclui_->session.reset();
     tclui_->lines.push_back({"Ended", 4, {}, {}});
@@ -733,10 +733,10 @@ bool warm_asked(const std::string& spool) {
 // here; "always": one started, where the command or the Makefile names
 // vivado). False: the task runs as it is.
 bool TclFeature::warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env) {
-    if (core_.config().fpga_warm_build == "never" || is_remote(dir)) return false;
+    if (workspace_.config().fpga_warm_build == "never" || is_remote(dir)) return false;
     const bool running = vivado_running();
     if (!running) {
-        if (core_.config().fpga_warm_build != "always" || is_remote(core_.build_root())) return false;
+        if (workspace_.config().fpga_warm_build != "always" || is_remote(workspace_.build_root())) return false;
         std::string make;
         const bool names = command.find("vivado") != std::string::npos ||
                            ((command.starts_with("make") || command.find(" make") != std::string::npos) && fs_read(dir + "/Makefile", &make, 1 << 20) &&

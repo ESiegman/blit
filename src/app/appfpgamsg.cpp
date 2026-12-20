@@ -26,7 +26,7 @@ std::string rules_path(const std::string& root) { return root + "/.blit/messages
 // The build's problems as the project's rules leave them: those hidden
 // taken out, and counted.
 u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return 0;
     std::string text;
     if (!fs_read(rules_path(*root), &text, 1 << 20)) return 0;
@@ -40,12 +40,12 @@ u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
 // The problem picked in the Problems tab, else the build's first at the
 // cursor's line in the file in front: its code. Null for none.
 const BuildProblem* FpgaMsgFeature::problem_here() {
-    const std::vector<BuildProblem>& bp = core_.build_problems();
-    const size_t i = core_.panel_problem();
+    const std::vector<BuildProblem>& bp = build_.build_problems();
+    const size_t i = panels_.panel_problem();
     if (i < bp.size() && !bp[i].code.empty()) return &bp[i];
-    if (!core_.front_doc()) return nullptr;
-    const std::string path = full_path(core_.front_doc()->ed.path);
-    const u32 line = static_cast<u32>(core_.front_cursor_line()) + 1;
+    if (!docs_.front_doc()) return nullptr;
+    const std::string path = full_path(docs_.front_doc()->ed.path);
+    const u32 line = static_cast<u32>(docs_.front_cursor_line()) + 1;
     for (const BuildProblem& p : bp)
         if (p.path == path && p.line == line && !p.code.empty()) return &p;
     return nullptr;
@@ -55,7 +55,7 @@ const BuildProblem* FpgaMsgFeature::problem_here() {
 // what it means; then every message the table has (all: those alone).
 void FpgaMsgFeature::explain(bool all) {
     const BuildProblem* p = all ? nullptr : problem_here();
-    if (!all && !p) return core_.notify("No Vivado message picked: pick one in the Problems tab, or put the cursor on its line", 1);
+    if (!all && !p) return status_.notify("No Vivado message picked: pick one in the Problems tab, or put the cursor on its line", 1);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -89,43 +89,43 @@ void FpgaMsgFeature::explain(bool all) {
         add(std::string("[") + m.id + "] " + m.says + "\n", 1);
         add(wrap(m.why) + "\n\n", 0);
     }
-    Doc* d = core_.view_open(&msg_tab_, "Vivado's messages");
+    Doc* d = panels_.view_open(&msg_tab_, "Vivado's messages");
     d->title = p ? "[" + p->code + "]" : std::string("Vivado's messages");
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 // "Hide the picked Vivado message in the project": its ID added to the
 // project's rules (made, if there are none).
 void FpgaMsgFeature::hide_picked() {
     const BuildProblem* p = problem_here();
-    if (!p) return core_.notify("No message picked: pick one in the Problems tab", 1);
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Hiding messages needs a working folder on this machine", 1);
+    if (!p) return status_.notify("No message picked: pick one in the Problems tab", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Hiding messages needs a working folder on this machine", 1);
     const std::string path = rules_path(*root), code = p->code;
     std::string text, err;
     fs_read(path, &text, 1 << 20);
-    if (std::ranges::any_of(message_rules(text), [&](const MessageRule& r) { return r.id == code && r.words.empty(); })) return core_.notify(code + " is hidden already");
+    if (std::ranges::any_of(message_rules(text), [&](const MessageRule& r) { return r.id == code && r.words.empty(); })) return status_.notify(code + " is hidden already");
     if (text.empty()) text = "# Messages hidden from this project's builds' problems: an ID a line, or an ID: words its message has.\n";
     if (!text.ends_with('\n')) text += '\n';
     text += code + "\n";
-    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, text, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-    core_.notify("Hidden from the next run on: " + code + " (.blit/messages.txt)");
+    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, text, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+    status_.notify("Hidden from the next run on: " + code + " (.blit/messages.txt)");
 }
 
 // "Write the hidden messages for Vivado": the rules as set_msg_config, in
 // .blit/msg_config.tcl (for the build's script to source), and sent to the
 // Tcl console's Vivado where one runs.
 void FpgaMsgFeature::rules_tcl() {
-    const std::string* root = core_.open_folder();
-    if (!root || is_remote(*root)) return core_.notify("Needs a working folder on this machine", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root || is_remote(*root)) return status_.notify("Needs a working folder on this machine", 1);
     std::string text, err;
     fs_read(rules_path(*root), &text, 1 << 20);
     const std::vector<MessageRule> rules = message_rules(text);
-    if (rules.empty()) return core_.notify("The project hides no messages (.blit/messages.txt)", 1);
+    if (rules.empty()) return status_.notify("The project hides no messages (.blit/messages.txt)", 1);
     const std::string tcl = message_rules_tcl(rules), out = *root + "/.blit/msg_config.tcl";
-    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(out, tcl, &err)) return core_.notify("Could not write " + out + ": " + err, 1);
-    if (core_.tcl_vivado_running()) core_.tcl_send(tcl, [](const TclEvent&) {});
-    core_.notify("Written: .blit/msg_config.tcl (source it at the start of build.tcl)" + std::string(core_.tcl_vivado_running() ? ", and sent to the Tcl console's Vivado" : ""));
+    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
+    if (hdl_tools_.tcl_vivado_running()) hdl_tools_.tcl_send(tcl, [](const TclEvent&) {});
+    status_.notify("Written: .blit/msg_config.tcl (source it at the start of build.tcl)" + std::string(hdl_tools_.tcl_vivado_running() ? ", and sent to the Tcl console's Vivado" : ""));
 }
 
 }  // namespace blit

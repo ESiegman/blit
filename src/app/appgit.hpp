@@ -1,10 +1,11 @@
 #pragma once
-// Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it
-// and runs its actions), the marks in the line numbers for lines changed
-// since the last commit and what a click on one offers, blame, diff tabs
-// whose hunks and lines can be staged, an interactive rebase's to-do and
-// the merge tool (appgit.cpp): a feature of its own, through AppCore. (git
-// itself, git.hpp, is App's: the documents' changed lines are asked of it.)
+// Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it and
+// runs its actions), the marks in the line numbers for lines changed since the
+// last commit and what a click on one offers, blame, diff tabs whose hunks and
+// lines can be staged, an interactive rebase's to-do and the merge tool
+// (appgit.cpp): a feature of its own, through the parts of AppCore it takes.
+// (git itself, git.hpp, is App's: the documents' changed lines are asked of
+// it.)
 #include <functional>
 #include <map>
 #include <memory>
@@ -14,8 +15,22 @@
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "forgeaccess.hpp"
 #include "frame.hpp"
+#include "frameaccess.hpp"
+#include "gitaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -27,7 +42,9 @@ struct TextBox;
 
 class GitFeature {
 public:
-    explicit GitFeature(AppCore& core);
+    GitFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
+               ForgeAccess& forge, LspAccess& code, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+               SessionAccess& session, ViewAccess& views);
     ~GitFeature();
     GitFeature(const GitFeature&) = delete;
     GitFeature& operator=(const GitFeature&) = delete;
@@ -178,7 +195,7 @@ private:
         int waiting = 0, got = 0;
     };
 
-    const Config& cfg() const { return core_.config(); }
+    const Config& cfg() const { return workspace_.config(); }
     bool blame_shown(const Doc& d) const;
     // A picture's diff (a changed PNG, an EXR): its two versions compared in
     // the inspector (inspect.hpp) rather than as text: the one at the commit
@@ -209,7 +226,35 @@ private:
     void compare(const std::string& rev, const std::string& rel);
     void blame_then(Doc& d);
 
-    AppCore& core_;
+    BufferAccess& docs_;
+
+    PanelHost& panels_;
+
+    TaskRunner& tasks_;
+
+    Status& status_;
+
+    Workspace& workspace_;
+
+    BuildAccess& build_;
+
+    GitAccess& repo_;
+
+    ForgeAccess& forge_;
+
+    LspAccess& code_;
+
+    PerfAccess& perf_;
+
+    FrameAccess& frame_;
+
+    LayoutAccess& layout_;
+
+    InputAccess& input_;
+
+    SessionAccess& session_;
+
+    ViewAccess& views_;
     Git& git_;
     u64 gen_ = 1;      // counts up whenever what the Git tab shows may have changed
     u64 due_ns_ = 0;   // when to look again whether a blame is wanted (0: no need)

@@ -20,7 +20,8 @@ struct PrintedPort;  // (forward.hpp)
 
 class ForwardFeature {
 public:
-    ForwardFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
+    ForwardFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
     void ports_open();
     bool ports_key(const SDL_KeyboardEvent& k);
     void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)

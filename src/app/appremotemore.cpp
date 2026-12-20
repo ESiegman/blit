@@ -71,21 +71,21 @@ static std::vector<std::string> room_warnings(const std::string& host, std::stri
 // does), the project's folder there and home; said on the bottom line, as
 // a warning, only when something is low.
 void RemoteFeature::room_check(const std::string& host) {
-    std::string root = core_.build_root(), h, there;
+    std::string root = workspace_.build_root(), h, there;
     if (!split_remote(root, &h, &there) || h != host) root = remote_prefix(host) + "/";
     const char* fake = SDL_getenv("BLIT_FAKE_DF");  // (the tests': what df says, as a file here)
     // (A thread of its own, not an errand: nothing waits for it, and what
     // else is asked of the machine as it connects is not held up by it.)
-    core_.copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
+    session_.copy_thread([this, root, host, fake_df = std::string(fake ? fake : "")](std::stop_token stop) {
         std::string df, quota;
         if (!fake_df.empty()) fs_read(fake_df, &df);
         else fs_run(root, "df -Pk . \"$HOME\" /tmp 2>/dev/null", &df, 15000);
         if (fake_df.empty()) fs_run(root, "command -v quota >/dev/null 2>&1 && quota -w 2>/dev/null", &quota, 15000);
         std::vector<std::string> said = room_warnings(host, df, quota);
         if (said.empty() || stop.stop_requested()) return;
-        core_.main_queue().post([this, said = std::move(said)] {
+        tasks_.main_queue().post([this, said = std::move(said)] {
             for (const std::string& s : said) {
-                core_.notify(s, 1);
+                status_.notify(s, 1);
                 room_said_.push_back(s);
             }
         });
@@ -100,14 +100,14 @@ void RemoteFeature::room_check(const std::string& host) {
 // waits in the queue meanwhile; the allocation ends with that shell.
 void RemoteFeature::salloc() {
     static std::string last;
-    if (last.empty()) last = core_.config().slurm_salloc;
-    const std::string root = core_.build_root();
+    if (last.empty()) last = workspace_.config().slurm_salloc;
+    const std::string root = workspace_.build_root();
     std::string host, there;
     const bool remote = split_remote(root, &host, &there);
-    core_.ask(std::string("salloc options") + (remote ? " on " + host : std::string()), last, [this, root](const std::string& typed) {
+    status_.ask(std::string("salloc options") + (remote ? " on " + host : std::string()), last, [this, root](const std::string& typed) {
         last = typed;
         const std::string cmd = "salloc " + typed + " srun --pty \"${SHELL:-/bin/sh}\" -l";
-        core_.term_open(root, cmd, "salloc");
+        terms_.term_open(root, cmd, "salloc");
     });
 }
 
@@ -116,7 +116,7 @@ void RemoteFeature::salloc() {
 // A file or folder dropped from this machine onto the side panel's tree,
 // over a folder on another machine (or a file in it): copied there.
 bool RemoteFeature::drop(const std::string& file, float x, float y) {
-    const std::string dir = core_.panel_folder_at(x, y);
+    const std::string dir = layout_.panel_folder_at(x, y);
     if (dir.empty() || !is_remote(dir) || is_remote(file)) return false;
     upload(file, dir);
     return true;
@@ -126,8 +126,8 @@ bool RemoteFeature::drop(const std::string& file, float x, float y) {
 // another machine, on a thread; said when done, and the tree read again.
 void RemoteFeature::upload(const std::string& from, const std::string& dir) {
     ++copies_;
-    core_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
-    core_.copy_thread([this, from, dir](std::stop_token stop) {
+    status_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
+    session_.copy_thread([this, from, dir](std::stop_token stop) {
         std::string why;
         size_t files = 0;
         bool ok = true;
@@ -162,18 +162,18 @@ void RemoteFeature::upload(const std::string& from, const std::string& dir) {
 // front), copied into a folder here (Downloads, or as typed).
 void RemoteFeature::download() {
     std::string from;
-    from = core_.panel_chosen();
-    if (from.empty() || !is_remote(from)) from = core_.front_doc()->ed.path;
-    if (from.empty() || !is_remote(from)) return core_.notify("Choose a file or folder on another machine in the tree, or open one");
+    from = layout_.panel_chosen();
+    if (from.empty() || !is_remote(from)) from = docs_.front_doc()->ed.path;
+    if (from.empty() || !is_remote(from)) return status_.notify("Choose a file or folder on another machine in the tree, or open one");
     const char* home = SDL_getenv("HOME");
     const std::string h = home && *home ? home : "/tmp";
     const std::string dest = fs_kind(h + "/Downloads") == 2 ? h + "/Downloads" : h;
-    core_.ask("Download " + name_of(from) + " into", dest, [this, from](const std::string& typed) {
+    status_.ask("Download " + name_of(from) + " into", dest, [this, from](const std::string& typed) {
         if (typed.empty()) return;
         std::string to = typed;
         if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
         ++copies_;
-        core_.copy_thread([this, from, to](std::stop_token stop) {
+        session_.copy_thread([this, from, to](std::stop_token stop) {
             std::string why;
             size_t files = 0;
             bool ok = true;

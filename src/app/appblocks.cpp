@@ -30,10 +30,10 @@ std::string place_link(const HdlPlace& p, const std::string& root) {
 
 void HdlFeature::hdl_blocks_show(const std::string& want) {
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return core_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::string module = want;
-    if (module.empty() && core_.front_doc()) {  // (the module the cursor is in, else the top)
-        const Editor& ed = core_.front_doc()->ed;
+    if (module.empty() && docs_.front_doc()) {  // (the module the cursor is in, else the top)
+        const Editor& ed = docs_.front_doc()->ed;
         const std::string here = full_path(ed.path);
         const u32 line = static_cast<u32>(ed.buf.line_of(ed.cursor())) + 1;
         u32 best = 0;
@@ -42,9 +42,9 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
     }
     if (module.empty() && !ix->tops.empty()) module = ix->tops.front();
     const HdlBlocks b = hdl_blocks(*ix, module);
-    if (!b.why.empty()) return core_.notify("Block diagram: " + b.why, 1);
-    if (b.boxes.size() < 2) return core_.notify(module + " has no instances to draw", 1);
-    const std::string* rootp = core_.open_folder();
+    if (!b.why.empty()) return status_.notify("Block diagram: " + b.why, 1);
+    if (b.boxes.size() < 2) return status_.notify(module + " has no instances to draw", 1);
+    const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : std::string();
     static const char* const kNames[] = {"red", "blue", "green", "orange", "purple", "teal", "pink", "brown"};
     std::string md = "# Block diagram: " + md_esc(module) + "\n\nOne box per instance, from the sources (not elaborated). Ports sharing a prefix are one bundle, drawn thick, with its protocol and width; "
@@ -73,24 +73,24 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
         md += "- " + md_esc(from) + " \xE2\x86\x92 " + md_esc(to) + ": **" + md_esc(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_esc(e.protocol) + ")") + ", " +
               (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(e.at, root) + "\n";
     }
-    const std::string dir = project_state(root.empty() ? parent_of(full_path(core_.front_doc()->ed.path)) : root, "hdl");
+    const std::string dir = project_state(root.empty() ? parent_of(full_path(docs_.front_doc()->ed.path)) : root, "hdl");
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
     const std::string path = dir + "/block-" + module + ".md";
-    if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-    if (!core_.open_report(path, nullptr)) return;
+    if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+    if (!panels_.open_report(path, nullptr)) return;
 }
 
 // "Show the clock domains and their crossings" (cdc.hpp): the design
 // elaborated and flattened by yosys, its flip-flops by clock, each crossing
 // with the synchronizer recognized there (or flagged), the resets.
 void HdlFeature::hdl_cdc_show() {
-    core_.notify("Reading the design with yosys\xE2\x80\xA6");
+    status_.notify("Reading the design with yosys\xE2\x80\xA6");
     hdl_flat_netlist([this](std::shared_ptr<const Netlist> nl, const std::string& why, const std::string& root) {
-        core_.unnotify("Reading the design with yosys\xE2\x80\xA6");
-        if (!nl) return core_.notify("Clock domains: " + why, 1);
+        status_.unnotify("Reading the design with yosys\xE2\x80\xA6");
+        if (!nl) return status_.notify("Clock domains: " + why, 1);
         const CdcReport r = cdc_report(*nl);
-        if (!r.why.empty()) return core_.notify("Clock domains: " + r.why, 1);
+        if (!r.why.empty()) return status_.notify("Clock domains: " + r.why, 1);
         auto link = [&](const std::string& file, u32 line) {
             if (file.empty()) return std::string();
             const std::string full = file.starts_with("/") ? file : root + "/" + file;
@@ -121,11 +121,11 @@ void HdlFeature::hdl_cdc_show() {
         }
         const std::string dir = project_state(root, "hdl");
         std::string err;
-        if (!fs_mkdirs(dir, &err)) return core_.notify("Could not make " + dir + ": " + err, 1);
+        if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
         const std::string path = dir + "/clock-domains.md";
-        if (!fs_write(path, md, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-        if (!core_.open_report(path, nullptr)) return;
-        core_.notify(std::to_string(r.domains.size()) + (r.domains.size() == 1 ? " clock domain, " : " clock domains, ") + std::to_string(r.crossings.size()) + (r.crossings.size() == 1 ? " crossing" : " crossings") +
+        if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+        if (!panels_.open_report(path, nullptr)) return;
+        status_.notify(std::to_string(r.domains.size()) + (r.domains.size() == 1 ? " clock domain, " : " clock domains, ") + std::to_string(r.crossings.size()) + (r.crossings.size() == 1 ? " crossing" : " crossings") +
                    (flagged ? ", " + std::to_string(flagged) + " with no synchronizer recognized" : ""));
     });
 }

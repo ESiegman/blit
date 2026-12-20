@@ -64,10 +64,10 @@ std::string flat_script(bool slang, const std::vector<std::string>& files, const
 }  // namespace
 
 void HdlFeature::hdl_drivers(const std::string& module, const std::string& name) {
-    if (core_.config().hdl_drivers != "design") return hdl_drivers_text(module, name);
+    if (workspace_.config().hdl_drivers != "design") return hdl_drivers_text(module, name);
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     const auto mit = ix ? ix->modules.find(module) : decltype(ix->modules.end()){};
-    if (!ix || mit == ix->modules.end()) return core_.notify("No module " + module + " in the sources", 1);
+    if (!ix || mit == ix->modules.end()) return status_.notify("No module " + module + " in the sources", 1);
     const auto sit = mit->second.signals.find(name);
     if (sit == mit->second.signals.end()) return hdl_drivers_text(module, name);  // (an instance's name: its lines)
     HdlSources src;
@@ -89,7 +89,7 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
     // (Where the signal is declared, as yosys's src names it: from where it runs.)
     std::string decl = sit->second.file;
     if (std::string h, t; split_remote(decl, &h, &t)) decl = t;
-    core_.notify("Following " + name + " through the design with yosys\xE2\x80\xA6");
+    status_.notify("Following " + name + " through the design with yosys\xE2\x80\xA6");
     ++keep->busy;
     keep->threads.emplace_back([keep, module, name, decl, line = sit->second.line, col = sit->second.col, host, root, show_root = src.root, files, incdirs,
                                 defines = src.defines, top = src.top](std::stop_token stop) {
@@ -182,12 +182,12 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
 void HdlFeature::hdl_flat_netlist(std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then) {
     HdlSources src;
     if (!hdl_sources(&src)) return;
-    if (is_remote(src.root)) return core_.notify("This reads the design with yosys on this machine: a folder here", 1);
+    if (is_remote(src.root)) return status_.notify("This reads the design with yosys on this machine: a folder here", 1);
     if (!src.listed) {
         const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
         src.top = ix && ix->tops.size() == 1 ? ix->tops.front() : std::string();
     }
-    core_.job([src, then](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([src, then](std::stop_token stop) -> std::function<void()> {
         auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
             EngineSpec spec;
             spec.argv = argv;
@@ -299,7 +299,7 @@ void HdlFeature::hdl_net_done() {
             d.file = file, d.line = row.line, d.col = row.col;
             more.push_back(std::move(d));
         }
-        if (!r.said.empty()) core_.notify(r.name + ": " + r.said, 1);
+        if (!r.said.empty()) status_.notify(r.name + ": " + r.said, 1);
         hdl_drivers_text(r.module, r.name, {}, &more);
     }
 }

@@ -109,12 +109,12 @@ bool MatlabFeature::console_doc(const Doc& d) const { return matlabui_ && matlab
 void MatlabFeature::console() {
     MatlabUi& u = ui();
     read_history(u);
-    const bool made = !u.doc || !core_.find_doc(u.doc);
-    core_.dock_tab(&u.doc, "MATLAB");
+    const bool made = !u.doc || !docs_.find_doc(u.doc);
+    layout_.dock_tab(&u.doc, "MATLAB");
     if (made) {
         const std::string program = matlab_program();
         std::string host, there;
-        if (split_remote(core_.build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
+        if (split_remote(workspace_.build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
             u.lines.push_back({"MATLAB on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
         } else if (program.empty()) {
             u.lines.push_back({"No MATLAB on this machine (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
@@ -129,8 +129,8 @@ void MatlabFeature::console() {
     u.typing = true;
     console_fill(true);
     // (Started now, if it is not running: it is ready sooner.)
-    if (!u.interactive && u.waiting.empty() && u.running.empty() && (!matlab_program().empty() || is_remote(core_.build_root()))) eval("", {});
-    core_.redraw();
+    if (!u.interactive && u.waiting.empty() && u.running.empty() && (!matlab_program().empty() || is_remote(workspace_.build_root()))) eval("", {});
+    status_.redraw();
 }
 
 // The tab's text made again: its lines, then the prompt and the line typed on.
@@ -138,7 +138,7 @@ void MatlabFeature::console_fill(bool to_input) {
     if (!matlabui_) return;
     MatlabUi& u = *matlabui_;
     if (u.lines.size() > kMostLines) u.lines.erase(u.lines.begin(), u.lines.end() - static_cast<std::ptrdiff_t>(kMostLines));
-    Doc* d = u.doc ? core_.find_doc(u.doc) : nullptr;
+    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
     std::string text;
@@ -157,13 +157,13 @@ void MatlabFeature::console_fill(bool to_input) {
     add(prompt, 3);
     add(u.input, 0);
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, prompt.size() + u.cur);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, prompt.size() + u.cur);
 }
 
 // The line typed on, again, alone.
 void MatlabFeature::console_line() {
     MatlabUi& u = ui();
-    Doc* d = u.doc ? core_.find_doc(u.doc) : nullptr;
+    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     Editor& ed = d->ed;
     const size_t prompt = u.debugging ? 4 : 3;
@@ -174,8 +174,8 @@ void MatlabFeature::console_line() {
     ed.mark_saved();
     if (d->marks) d->marks->end = ed.buf.size();
     ed.move_to(start + u.cur, false);
-    core_.tab_cursor_shown(d->id);
-    core_.redraw();
+    layout_.tab_cursor_shown(d->id);
+    status_.redraw();
 }
 
 // (Its prompt changed: >> or K>>.)
@@ -252,7 +252,7 @@ void MatlabFeature::console_enter(const std::string& typed) {
             std::string all, err;
             for (const std::string& h : u.history)
                 if (h.find('\n') == std::string::npos) all += h + "\n";
-            if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) core_.notify("MATLAB's command history is not kept: " + err, 1);
+            if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) status_.notify("MATLAB's command history is not kept: " + err, 1);
         }
     }
     u.hist = u.history.size();
@@ -263,9 +263,9 @@ void MatlabFeature::console_enter(const std::string& typed) {
 // a figure's line shows it. The editor's shortcuts and Esc stay the
 // editor's; with Vim's keys, Esc leaves the line until i or a comes back.
 bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
-    if (!core_.front_doc() || !console_doc(*core_.front_doc())) return false;
+    if (!docs_.front_doc() || !console_doc(*docs_.front_doc())) return false;
     MatlabUi& u = *matlabui_;
-    const Editor& ed = core_.front_doc()->ed;
+    const Editor& ed = docs_.front_doc()->ed;
     const bool primary = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     if ((k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24)) return false;
     // Ctrl+C: what runs interrupted (a selection is copied, as anywhere).
@@ -274,13 +274,13 @@ bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_ESCAPE) {
-        if (core_.config().modal) u.typing = false;
+        if (workspace_.config().modal) u.typing = false;
         return false;
     }
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
     if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (run as one)
-        std::string text = core_.clip_get();
+        std::string text = input_.clip_get();
         u.typing = true;
         u.input.insert(u.cur, text);
         u.cur += text.size();
@@ -292,10 +292,10 @@ bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
     const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
     if (enter && !on_line && line < u.lines.size() && !u.lines[line].link.empty()) {
         const std::string link = u.lines[line].link;
-        if (link.ends_with(".png")) core_.open_file(link.c_str());
+        if (link.ends_with(".png")) docs_.open_file(link.c_str());
         return true;
     }
-    if (core_.config().modal && !u.typing) {
+    if (workspace_.config().modal && !u.typing) {
         if (!enter) return false;
         u.typing = true;
         console_line();
@@ -373,11 +373,11 @@ bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
 }
 
 bool MatlabFeature::console_text(const char* text) {
-    if (!core_.front_doc() || !console_doc(*core_.front_doc())) return false;
+    if (!docs_.front_doc() || !console_doc(*docs_.front_doc())) return false;
     MatlabUi& u = *matlabui_;
     const std::string_view t = text;
-    if (core_.config().modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !core_.vim_idle()) return false;
+    if (workspace_.config().modal && !u.typing) {
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !input_.vim_idle()) return false;
         u.typing = true;
         if (t == "I") u.cur = 0;
         if (t == "A") u.cur = u.input.size();
@@ -397,23 +397,23 @@ bool MatlabFeature::console_text(const char* text) {
 // "Run the lines in MATLAB": those selected, or the cursor's line (the
 // cursor then to the next), in the command window, as one command.
 void MatlabFeature::send_lines() {
-    Editor& ed = core_.front_doc()->ed;
-    if (core_.front_doc()->term || console_doc(*core_.front_doc())) return;
+    Editor& ed = docs_.front_doc()->ed;
+    if (docs_.front_doc()->term || console_doc(*docs_.front_doc())) return;
     u64 lo = ed.sel_min(), hi = ed.sel_max();
-    const bool chosen = core_.config().modal ? core_.vim_selected(&lo, &hi) : ed.has_selection();
+    const bool chosen = workspace_.config().modal ? input_.vim_selected(&lo, &hi) : ed.has_selection();
     if (!chosen) {
         const u64 line = ed.buf.line_of(ed.cursor());
         lo = ed.buf.line_start(line), hi = ed.line_end(line);
         if (line + 1 < ed.buf.line_count()) {
             ed.move_to(ed.buf.line_start(line + 1), false);
-            core_.cursor_shown();
+            docs_.cursor_shown();
         }
     }
     const std::string code = trimmed_line(ed.buf.text(lo, hi - lo));
     if (code.empty()) return;
-    Pane* const keep = core_.keys_split();
+    Pane* const keep = input_.keys_split();
     console();
-    core_.keys_back(keep);
+    input_.keys_back(keep);
     command(code);
 }
 
@@ -439,10 +439,10 @@ void MatlabFeature::stopped() {
         console_said("Stopped in " + m.where + ": dbstep, dbcont, dbquit; dbup and dbdown choose the frame commands run in", 4,
                             std::string(f["file"].str()) + ":" + std::to_string(f["line"].integer()));
         if (const std::string file = here(std::string(f["file"].str())); !file.empty() && fs_kind(file) == 1) {
-            Pane* const keep = core_.keys_split();
+            Pane* const keep = input_.keys_split();
             main_pane();
-            core_.go_to(file, static_cast<u32>(std::max<i64>(1, f["line"].integer())), 0);
-            if (m.doc && core_.tab_split(m.doc) == keep) core_.keys_back(keep);  // (the keyboard back on the command window, where it was)
+            docs_.go_to(file, static_cast<u32>(std::max<i64>(1, f["line"].integer())), 0);
+            if (m.doc && layout_.tab_split(m.doc) == keep) input_.keys_back(keep);  // (the keyboard back on the command window, where it was)
         }
     });
 }
@@ -451,7 +451,7 @@ void MatlabFeature::stopped() {
 // the workspace): beside the command window, not in its split.
 void MatlabFeature::main_pane() {
     MatlabUi& u = ui();
-    core_.keys_to_main(u.doc && core_.front_doc() && console_doc(*core_.front_doc()));
+    input_.keys_to_main(u.doc && docs_.front_doc() && console_doc(*docs_.front_doc()));
 }
 
 // ---------------------------------------------------------------- the workspace
@@ -461,7 +461,7 @@ void MatlabFeature::workspace() {
     u.vars_asked = true;
     question("vars", {}, [this](const std::string& json, const std::string& why) {
         ui().vars_asked = false;
-        if (!why.empty()) return core_.notify("MATLAB's workspace: " + why, 1);
+        if (!why.empty()) return status_.notify("MATLAB's workspace: " + why, 1);
         workspace_shown(json);
     });
 }
@@ -469,7 +469,7 @@ void MatlabFeature::workspace() {
 void MatlabFeature::workspace_shown(const std::string& json) {
     MatlabUi& u = ui();
     json::Doc doc;
-    if (!doc.parse(json)) return core_.notify("MATLAB's workspace: not read", 1);
+    if (!doc.parse(json)) return status_.notify("MATLAB's workspace: not read", 1);
     json::Value rows = doc.root();
     std::string csv = "Name,Size,Class,Min,Max,Mean,Value\n";
     u.sizes.clear();
@@ -489,13 +489,13 @@ void MatlabFeature::workspace_shown(const std::string& json) {
         return CsvSource::from_bytes(csv, "workspace.csv", stop, {}, why);
     };
     auto enter = [this](const std::string& var) { value(var); };
-    Doc* there = u.vars_doc ? core_.find_doc(u.vars_doc) : nullptr;
-    if (there && there->table) return core_.open_table_in(there->id, name, std::move(make), std::move(enter));
-    Pane* const keep = core_.keys_split();
+    Doc* there = u.vars_doc ? docs_.find_doc(u.vars_doc) : nullptr;
+    if (there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter));
+    Pane* const keep = input_.keys_split();
     main_pane();
-    core_.open_table(name, std::move(make), std::move(enter));
-    u.vars_doc = core_.front_doc()->id;
-    if (keep != core_.keys_split()) core_.keys_back(keep);
+    views_.open_table(name, std::move(make), std::move(enter));
+    u.vars_doc = docs_.front_doc()->id;
+    if (keep != input_.keys_split()) input_.keys_back(keep);
 }
 
 // A variable opened: written by MATLAB as a MAT-file of it (an N-D array's
@@ -507,17 +507,17 @@ void MatlabFeature::value(const std::string& name, const std::string& slice) {
     if (slice.empty() && std::ranges::count(size, 'x') >= 2) {
         std::string typed = ":,:";
         for (size_t k = 2; k <= static_cast<size_t>(std::ranges::count(size, 'x')); ++k) typed += ",1";
-        return core_.ask("Slice of " + name + " (" + size + "), as MATLAB indexes it", typed, [this, name](const std::string& s) {
+        return status_.ask("Slice of " + name + " (" + size + "), as MATLAB indexes it", typed, [this, name](const std::string& s) {
             if (!trimmed_line(s).empty()) value(name, trimmed_line(s));
         });
     }
-    core_.notify("Asking MATLAB for " + name + (slice.empty() ? "" : "(" + slice + ")") + "\xE2\x80\xA6");
+    status_.notify("Asking MATLAB for " + name + (slice.empty() ? "" : "(" + slice + ")") + "\xE2\x80\xA6");
     question("value", {name, slice}, [this, name, slice](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("MATLAB could not give it: " + why, 1);
+        if (!why.empty()) return status_.notify("MATLAB could not give it: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         const std::string path = here(std::string(doc.root()["path"].str())), dims(doc.root()["size"].str()), cls(doc.root()["class"].str());
-        if (path.empty()) return core_.notify("MATLAB could not give it", 1);
+        if (path.empty()) return status_.notify("MATLAB could not give it", 1);
         // (The variable itself, opened: its rows and columns, or a struct's fields and a cell's cells as a tree, Enter going in and Backspace out.)
         auto make = [path](std::stop_token, std::function<void()>, std::string* reason) -> std::unique_ptr<TableSource> {
             std::string bytes;
@@ -529,7 +529,7 @@ void MatlabFeature::value(const std::string& name, const std::string& slice) {
             if (list->rows() == 1) into = list->open_row(0, &where);
             return std::make_unique<SharedSource>(into ? into : list);
         };
-        core_.open_table(name + (slice.empty() ? "" : "(" + slice + ")") + " " + dims + " " + cls, std::move(make), {});
+        views_.open_table(name + (slice.empty() ? "" : "(" + slice + ")") + " " + dims + " " + cls, std::move(make), {});
     });
 }
 
@@ -537,11 +537,11 @@ void MatlabFeature::value(const std::string& name, const std::string& slice) {
 
 void MatlabFeature::path() {
     question("path", {}, [this](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("MATLAB's path: " + why, 1);
+        if (!why.empty()) return status_.notify("MATLAB's path: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         MatlabUi& u = ui();
-        const std::string root = core_.build_root(), mroot = u.program.size() > 11 ? u.program.substr(0, u.program.size() - 11) : std::string();
+        const std::string root = workspace_.build_root(), mroot = u.program.size() > 11 ? u.program.substr(0, u.program.size() - 11) : std::string();
         std::vector<std::string> initial;
         for (const json::Value p : doc.root()["initial"]) initial.emplace_back(p.str());
         std::string csv = "Folder,Whose\n";
@@ -560,30 +560,30 @@ void MatlabFeature::path() {
             return CsvSource::from_bytes(csv, "path.csv", stop, {}, reason);
         };
         auto enter = [this](const std::string& folder) {
-            core_.choose(folder, {"Remove it from the path (rmpath)", "Move it to the top (addpath)", "Save the path in the project's startup.m"}, [this, folder](int i) {
+            status_.choose(folder, {"Remove it from the path (rmpath)", "Move it to the top (addpath)", "Save the path in the project's startup.m"}, [this, folder](int i) {
                 if (i == 0) command("rmpath(" + matlab_quote(folder) + ")");
                 if (i == 1) command("addpath(" + matlab_quote(folder) + ")");
                 if (i == 2) return path_save();
                 if (i == 0 || i == 1) path();
             });
         };
-        Doc* there = u.path_doc ? core_.find_doc(u.path_doc) : nullptr;
+        Doc* there = u.path_doc ? docs_.find_doc(u.path_doc) : nullptr;
         const std::string name = "MATLAB path (" + std::to_string(n) + ")";
-        if (there && there->table) return core_.open_table_in(there->id, name, std::move(make), std::move(enter));
-        core_.open_table(name, std::move(make), std::move(enter));
-        u.path_doc = core_.front_doc()->id;
+        if (there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter));
+        views_.open_table(name, std::move(make), std::move(enter));
+        u.path_doc = docs_.front_doc()->id;
     });
 }
 
 void MatlabFeature::path_add() {
-    const std::string root = core_.build_root();
-    core_.ask("Folder to add to MATLAB's path (addpath)", root.empty() ? core_.default_workdir() + "/" : root + "/", [this](const std::string& typed) {
+    const std::string root = workspace_.build_root();
+    status_.ask("Folder to add to MATLAB's path (addpath)", root.empty() ? workspace_.default_workdir() + "/" : root + "/", [this](const std::string& typed) {
         std::string f = trimmed_line(typed);
         while (f.size() > 1 && f.ends_with('/')) f.pop_back();
         if (f.empty()) return;
-        if (fs_kind(f) != 2) return core_.notify("No such folder: " + f, 1);
+        if (fs_kind(f) != 2) return status_.notify("No such folder: " + f, 1);
         command("addpath(" + matlab_quote(there(f)) + ")");
-        if (matlabui_ && matlabui_->path_doc && core_.tab_open(matlabui_->path_doc)) path();
+        if (matlabui_ && matlabui_->path_doc && panels_.tab_open(matlabui_->path_doc)) path();
     });
 }
 
@@ -592,10 +592,10 @@ void MatlabFeature::path_add() {
 // MATLAB runs when it starts in the project's folder, as blit's does),
 // between blit's lines, in place of what blit wrote there before.
 void MatlabFeature::path_save() {
-    const std::string root_here = core_.build_root();
-    if (root_here.empty()) return core_.notify("No project folder here to keep MATLAB's path for", 1);
+    const std::string root_here = workspace_.build_root();
+    if (root_here.empty()) return status_.notify("No project folder here to keep MATLAB's path for", 1);
     question("path", {}, [this, root_here, root = there(root_here)](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("MATLAB's path: " + why, 1);
+        if (!why.empty()) return status_.notify("MATLAB's path: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         std::vector<std::string> now, initial;
@@ -619,19 +619,19 @@ void MatlabFeature::path_save() {
         const size_t a = text.find("% blit: the path"), b = a == std::string::npos ? a : text.find("% blit: end\n", a);
         if (a != std::string::npos && b != std::string::npos) text.replace(a, b + 12 - a, block);
         else text += (text.empty() || text.ends_with('\n') ? "" : "\n") + block;
-        if (!fs_write(file, text, &err)) return core_.notify("startup.m not written: " + err, 1);
-        core_.notify("The path saved in startup.m (" + std::to_string(n) + " change" + (n == 1 ? "" : "s") + " from MATLAB's own)");
+        if (!fs_write(file, text, &err)) return status_.notify("startup.m not written: " + err, 1);
+        status_.notify("The path saved in startup.m (" + std::to_string(n) + " change" + (n == 1 ? "" : "s") + " from MATLAB's own)");
     });
 }
 
 // The project's functions that shadow another of the same name on the
 // path (a toolbox's, a built-in): which -all of each .m's name.
 void MatlabFeature::shadows() {
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("No project folder here to look in", 1);
-    core_.notify("Asking MATLAB which of the project's functions shadow others\xE2\x80\xA6");
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("No project folder here to look in", 1);
+    status_.notify("Asking MATLAB which of the project's functions shadow others\xE2\x80\xA6");
     question("shadows", {there(root)}, [this](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("Shadowing: " + why, 1);
+        if (!why.empty()) return status_.notify("Shadowing: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         std::string csv = "File,Name,Shadows\n";
@@ -647,18 +647,18 @@ void MatlabFeature::shadows() {
         if (doc.root().is_object()) each(doc.root());
         else
             for (const json::Value r : doc.root()) each(r);
-        if (n == 0) return core_.notify("None of the project's functions shadows another");
-        core_.notify(std::to_string(n) + " of the project's functions shadow" + (n == 1 ? "s" : "") + " another of the same name", 1);
+        if (n == 0) return status_.notify("None of the project's functions shadows another");
+        status_.notify(std::to_string(n) + " of the project's functions shadow" + (n == 1 ? "s" : "") + " another of the same name", 1);
         auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* reason) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(csv, "shadows.csv", stop, {}, reason);
         };
         MatlabUi& u = ui();
-        Doc* there = u.shadow_doc ? core_.find_doc(u.shadow_doc) : nullptr;
+        Doc* there = u.shadow_doc ? docs_.find_doc(u.shadow_doc) : nullptr;
         const std::string name = "Shadowing (" + std::to_string(n) + ")";
-        auto enter = [this](const std::string& file) { core_.open_file(here(file).c_str()); };
-        if (there && there->table) return core_.open_table_in(there->id, name, std::move(make), std::move(enter));
-        core_.open_table(name, std::move(make), std::move(enter));
-        u.shadow_doc = core_.front_doc()->id;
+        auto enter = [this](const std::string& file) { docs_.open_file(here(file).c_str()); };
+        if (there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter));
+        views_.open_table(name, std::move(make), std::move(enter));
+        u.shadow_doc = docs_.front_doc()->id;
     });
 }
 
@@ -671,7 +671,7 @@ void MatlabFeature::stop_on(int what) {
     const char* cond = what == 0 ? "error" : what == 1 ? "warning" : "naninf";
     const char* named = what == 0 ? "an error" : what == 1 ? "a warning" : "NaN or Inf";
     raw(std::string(on ? "dbstop" : "dbclear") + " if " + cond, {});
-    core_.notify(std::string("MATLAB ") + (on ? "stops" : "no longer stops") + " at " + named + " (dbstop if " + cond + ")");
+    status_.notify(std::string("MATLAB ") + (on ? "stops" : "no longer stops") + " at " + named + " (dbstop if " + cond + ")");
 }
 
 // The MATLABs installed here, to choose the project's from: pinned in its
@@ -680,13 +680,13 @@ void MatlabFeature::release_pick() {
     const char* path = SDL_getenv("PATH");
     const char* home = SDL_getenv("HOME");
     const std::vector<MatlabInstall> all = matlab_installs(path ? path : "", home ? home : "");
-    if (all.empty()) return core_.notify("No MATLAB found (on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB, ~/MATLAB)", 1);
+    if (all.empty()) return status_.notify("No MATLAB found (on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB, ~/MATLAB)", 1);
     std::vector<std::string> items;
     const std::string pinned = matlab_pinned();
     for (const MatlabInstall& m : all)
         items.push_back(m.release + "  " + m.root + (m.on_path ? "  (the PATH's)" : "") + (m.release == pinned || m.root == pinned ? "  (pinned)" : ""));
     items.push_back("Unpin: the PATH's, else the newest");
-    core_.choose("MATLAB for the project", std::move(items), [this, all](int i) {
+    status_.choose("MATLAB for the project", std::move(items), [this, all](int i) {
         if (i < 0) return;
         const bool unpin = static_cast<size_t>(i) >= all.size();
         // (A release's name where it has one that is only its: else its folder.)
@@ -695,7 +695,7 @@ void MatlabFeature::release_pick() {
             const MatlabInstall& m = all[static_cast<size_t>(i)];
             pin = m.release != "MATLAB" && std::ranges::count_if(all, [&](const MatlabInstall& o) { return o.release == m.release; }) == 1 ? m.release : m.root;
         }
-        const std::string root = core_.build_root();
+        const std::string root = workspace_.build_root();
         if (!root.empty() && !is_remote(root)) {
             std::string text, err;
             const std::string file = root + "/.blit/init.lua";
@@ -710,11 +710,11 @@ void MatlabFeature::release_pick() {
             }
             if (!unpin) kept += "blit.opt.matlab.release = \"" + pin + "\"\n";
             (void)fs_mkdirs(root + "/.blit", &err);  // (what is made in it says if this failed)
-            if (!fs_write(file, kept, &err)) core_.notify(".blit/init.lua not written: " + err, 1);
+            if (!fs_write(file, kept, &err)) status_.notify(".blit/init.lua not written: " + err, 1);
         }
-        core_.matlab_release_set(pin);
+        matlab_.matlab_release_set(pin);
         tick();
-        core_.notify(unpin ? std::string("MATLAB unpinned: the PATH's, else the newest") : "MATLAB " + pin + " for the project (in .blit/init.lua)");
+        status_.notify(unpin ? std::string("MATLAB unpinned: the PATH's, else the newest") : "MATLAB " + pin + " for the project (in .blit/init.lua)");
     });
 }
 
@@ -738,7 +738,7 @@ void MatlabFeature::figure_asked(long pid) {
     u.figures_asked = true;
     question("figures", {}, [this](const std::string&, const std::string& why) {
         ui().figures_asked = false;
-        if (!why.empty() && why != "interrupted") core_.notify("MATLAB did not draw the figure again: " + why, 1);
+        if (!why.empty() && why != "interrupted") status_.notify("MATLAB did not draw the figure again: " + why, 1);
     });
 }
 
@@ -748,7 +748,7 @@ void MatlabFeature::figure_asked(long pid) {
 void MatlabFeature::export_figure() {
     std::string name, path, title;
     long pid = 0;
-    if (!core_.plots_current(&name, &pid, &path, &title)) return core_.notify("No figure in the Plots tab", 1);
+    if (!matlab_.plots_current(&name, &pid, &path, &title)) return status_.notify("No figure in the Plots tab", 1);
     struct Preset {
         const char* label;
         const char* fmt;
@@ -764,29 +764,29 @@ void MatlabFeature::export_figure() {
     };
     const bool ours = matlabui_ && pid > 0 && pid == matlabui_->pid && matlabui_->ready;
     if (!ours) {
-        const std::string root = core_.build_root();
-        return core_.ask("Save the figure's picture as", (root.empty() ? core_.default_workdir() : root) + "/" + (title.empty() ? std::string("figure") : title) + ".png",
+        const std::string root = workspace_.build_root();
+        return status_.ask("Save the figure's picture as", (root.empty() ? workspace_.default_workdir() : root) + "/" + (title.empty() ? std::string("figure") : title) + ".png",
                            [this, path](const std::string& to) {
                                std::string bytes, err;
-                               if (!fs_read(path, &bytes, 256u << 20) || !fs_write(trimmed_line(to), bytes, &err)) return core_.notify("Not saved: " + err, 1);
-                               core_.notify("Saved " + trimmed_line(to));
+                               if (!fs_read(path, &bytes, 256u << 20) || !fs_write(trimmed_line(to), bytes, &err)) return status_.notify("Not saved: " + err, 1);
+                               status_.notify("Saved " + trimmed_line(to));
                            });
     }
     std::vector<std::string> items;
     for (const Preset& p : kPresets) items.emplace_back(p.label);
-    core_.choose("Export the figure (MATLAB draws it)", std::move(items), [this, name, title](int i) {
+    status_.choose("Export the figure (MATLAB draws it)", std::move(items), [this, name, title](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kPresets)) return;
         const Preset p = kPresets[static_cast<size_t>(i)];
         std::string base = title.empty() ? std::string("figure") : title;
         for (char& c : base)
             if (c == '/' || c == ':' || c == '\\') c = '_';
-        const std::string root = core_.build_root();
-        core_.ask(std::string("Export as ") + p.fmt, (root.empty() ? core_.default_workdir() : root) + "/" + base + "." + p.fmt, [this, name, p](const std::string& to) {
+        const std::string root = workspace_.build_root();
+        status_.ask(std::string("Export as ") + p.fmt, (root.empty() ? workspace_.default_workdir() : root) + "/" + base + "." + p.fmt, [this, name, p](const std::string& to) {
             const std::string file = trimmed_line(to);
             if (file.empty()) return;
             question("export", {name, there(file), p.fmt, std::to_string(p.w), std::to_string(p.h), std::to_string(p.dpi)}, [this, file](const std::string&, const std::string& why) {
-                if (!why.empty()) return core_.notify("Not exported: " + why, 1);
-                core_.notify("Exported " + file);
+                if (!why.empty()) return status_.notify("Not exported: " + why, 1);
+                status_.notify("Exported " + file);
             });
         });
     });
@@ -798,20 +798,20 @@ void MatlabFeature::export_figure() {
 // text) run and written by MATLAB's publish, as HTML or PDF, into its
 // folder's html/ (publish's own place); a PDF opened.
 void MatlabFeature::publish(const std::string& format) {
-    const Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() || !d.ed.path.ends_with(".m")) return core_.notify("Publish: a MATLAB script (.m) here, saved", 1);
-    if (d.ed.modified()) return core_.notify("Save the script first: MATLAB publishes the file", 1);
-    if (std::string host, there; split_remote(d.ed.path, &host, &there) && !split_remote(core_.build_root(), &host, &there))
-        return core_.notify("Publish: the script is on another machine, and blit's MATLAB runs on this one (open its project there)", 1);
+    const Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || !d.ed.path.ends_with(".m")) return status_.notify("Publish: a MATLAB script (.m) here, saved", 1);
+    if (d.ed.modified()) return status_.notify("Save the script first: MATLAB publishes the file", 1);
+    if (std::string host, there; split_remote(d.ed.path, &host, &there) && !split_remote(workspace_.build_root(), &host, &there))
+        return status_.notify("Publish: the script is on another machine, and blit's MATLAB runs on this one (open its project there)", 1);
     const std::string file = there(full_path(d.ed.path)), out = parent_of(file) + "/html";
-    core_.notify("MATLAB publishes " + file.substr(file.rfind('/') + 1) + " as " + (format == "pdf" ? "PDF" : "HTML") + "\xE2\x80\xA6");
+    status_.notify("MATLAB publishes " + file.substr(file.rfind('/') + 1) + " as " + (format == "pdf" ? "PDF" : "HTML") + "\xE2\x80\xA6");
     question("publish", {file, format, out}, [this, format](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("Not published: " + why, 1);
+        if (!why.empty()) return status_.notify("Not published: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         const std::string path(doc.root()["path"].str());
-        core_.notify("Published: " + path);
-        if (format == "pdf") core_.open_file(here(path).c_str());  // (blit's own view of it; the HTML's for a browser, said where)
+        status_.notify("Published: " + path);
+        if (format == "pdf") docs_.open_file(here(path).c_str());  // (blit's own view of it; the HTML's for a browser, said where)
     });
 }
 
@@ -820,16 +820,16 @@ void MatlabFeature::publish(const std::string& format) {
 // text as % comments (publish's markup), and the outputs it was saved with
 // (their text) as comments after.
 void MatlabFeature::import_mlx() {
-    const Doc& d = *core_.front_doc();
-    if (!d.mlx || d.ed.path.empty()) return core_.notify("Import: a live script (.mlx) here", 1);
+    const Doc& d = *docs_.front_doc();
+    if (!d.mlx || d.ed.path.empty()) return status_.notify("Import: a live script (.mlx) here", 1);
     const std::string from = full_path(d.ed.path), to = from.substr(0, from.size() - 4) + ".m";
-    if (fs_kind(to) != 0) return core_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
+    if (fs_kind(to) != 0) return status_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
     std::string bytes, script, why, err;
-    if (!fs_read(from, &bytes, 256u << 20)) return core_.notify("Not read: " + from, 1);
-    if (!mlx_import(std::move(bytes), &script, &why)) return core_.notify("Not imported: " + why, 1);
-    if (!fs_write(to, script, &err)) return core_.notify("Not written: " + err, 1);
-    core_.open_file(to.c_str());
-    core_.notify("Imported as " + to.substr(to.rfind('/') + 1));
+    if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1);
+    if (!mlx_import(std::move(bytes), &script, &why)) return status_.notify("Not imported: " + why, 1);
+    if (!fs_write(to, script, &err)) return status_.notify("Not written: " + err, 1);
+    docs_.open_file(to.c_str());
+    status_.notify("Imported as " + to.substr(to.rfind('/') + 1));
 }
 
 // "Save the live script as plain text (.m)…": the .mlx in front written as
@@ -838,20 +838,20 @@ void MatlabFeature::import_mlx() {
 // shadow it on MATLAB's path), and opened, to edit as text. MATLAB opens
 // it in the Live Editor.
 void MatlabFeature::mlx_live() {
-    const Doc& d = *core_.front_doc();
-    if (!d.mlx || d.ed.path.empty()) return core_.notify("Save as plain text: a live script (.mlx) here", 1);
+    const Doc& d = *docs_.front_doc();
+    if (!d.mlx || d.ed.path.empty()) return status_.notify("Save as plain text: a live script (.mlx) here", 1);
     const std::string from = full_path(d.ed.path);
-    core_.ask("Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) {
+    status_.ask("Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) {
         if (typed.empty()) return;
         std::string to = full_path(typed);
         if (!to.ends_with(".m")) to += ".m";
-        if (fs_kind(to) != 0) return core_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
+        if (fs_kind(to) != 0) return status_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
         std::string bytes, script, why, err;
-        if (!fs_read(from, &bytes, 256u << 20)) return core_.notify("Not read: " + from, 1);
-        if (!mlx_live_m(std::move(bytes), &script, &why)) return core_.notify("Not saved: " + why, 1);
-        if (!fs_write(to, script, &err)) return core_.notify("Not written: " + err, 1);
-        core_.open_file(to.c_str());
-        core_.notify("Saved as " + to.substr(to.rfind('/') + 1) + ", a plain-text live script (MATLAB R2025a or later opens it in the Live Editor)");
+        if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1);
+        if (!mlx_live_m(std::move(bytes), &script, &why)) return status_.notify("Not saved: " + why, 1);
+        if (!fs_write(to, script, &err)) return status_.notify("Not written: " + err, 1);
+        docs_.open_file(to.c_str());
+        status_.notify("Saved as " + to.substr(to.rfind('/') + 1) + ", a plain-text live script (MATLAB R2025a or later opens it in the Live Editor)");
     });
 }
 
@@ -865,7 +865,7 @@ void MatlabFeature::mlx_live() {
 // has one). The code is run in the command window, as typed there.
 void MatlabFeature::viewer(int what) {
     question("vars", {}, [this, what](const std::string& json, const std::string& why) {
-        if (!why.empty()) return core_.notify("MATLAB's workspace: " + why, 1);
+        if (!why.empty()) return status_.notify("MATLAB's workspace: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
         static constexpr std::string_view kLti[] = {"tf", "ss", "zpk", "frd", "pid", "pidstd", "genss", "uss", "idtf", "idss", "idpoly"};
@@ -881,8 +881,8 @@ void MatlabFeature::viewer(int what) {
         if (doc.root().is_object()) each(doc.root());
         else
             for (const json::Value r : doc.root()) each(r);
-        if (names.empty()) return core_.notify(what == 0 ? "No system (tf, ss, zpk, frd) in MATLAB's workspace" : "No filter or signal in MATLAB's workspace", 1);
-        core_.choose(what == 0 ? "Plot the system's responses" : "Plot the filter's response or the signal's spectrum", std::move(items), [this, names, what](int i) {
+        if (names.empty()) return status_.notify(what == 0 ? "No system (tf, ss, zpk, frd) in MATLAB's workspace" : "No filter or signal in MATLAB's workspace", 1);
+        status_.choose(what == 0 ? "Plot the system's responses" : "Plot the filter's response or the signal's spectrum", std::move(items), [this, names, what](int i) {
             if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
             const std::string& v = names[static_cast<size_t>(i)];
             const std::string q = matlab_quote(v);
@@ -899,9 +899,9 @@ void MatlabFeature::viewer(int what) {
                        "  if exist('fs', 'var'), pspectrum(blit_v_, fs); elseif exist('Fs', 'var'), pspectrum(blit_v_, Fs); else, pspectrum(blit_v_); end\n"
                        "else, close(gcf); error('%s is neither a filter nor a signal (a vector)', " + q + "); end\nclear blit_v_";
             }
-            Pane* const keep = core_.keys_split();
+            Pane* const keep = input_.keys_split();
             console();
-            core_.keys_back(keep);
+            input_.keys_back(keep);
             command(code);
         });
     });
@@ -951,9 +951,9 @@ void MatlabFeature::test_diff_show(const std::string& name, const std::string& m
     for (char& c : file)
         if (c == '/' || c == '\\' || c == ':') c = '_';
     file = dir + "/" + file + ".txt";
-    if (!fs_mkdirs(dir, &err) || !fs_write(file, text, &err)) return core_.notify("Not shown: " + err, 1);
-    core_.open_file(file.c_str());
-    if (core_.front_doc()) core_.front_doc()->read_only = true;
+    if (!fs_mkdirs(dir, &err) || !fs_write(file, text, &err)) return status_.notify("Not shown: " + err, 1);
+    docs_.open_file(file.c_str());
+    if (docs_.front_doc()) docs_.front_doc()->read_only = true;
 }
 
 }  // namespace blit

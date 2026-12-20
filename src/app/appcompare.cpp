@@ -88,12 +88,12 @@ std::string trimmed_dir(std::string p) {
 
 // "Compare two folders…": the first folder, then the second.
 void FolderCompareFeature::ask() {
-    const std::string* root = core_.open_folder();
-    core_.ask_folder("Compare the folder", root ? *root + "/" : std::string(), [this](const std::string& a) {
+    const std::string* root = workspace_.open_folder();
+    status_.ask_folder("Compare the folder", root ? *root + "/" : std::string(), [this](const std::string& a) {
         if (a.empty()) return;
         const std::string first = is_remote(a) ? a : full_path(a);
         const size_t slash = trimmed_dir(first).find_last_of('/');
-        core_.ask_folder("with the folder", slash == std::string::npos ? std::string() : first.substr(0, slash + 1), [this, first](const std::string& b) {
+        status_.ask_folder("with the folder", slash == std::string::npos ? std::string() : first.substr(0, slash + 1), [this, first](const std::string& b) {
             if (b.empty()) return;
             compare(first, is_remote(b) ? b : full_path(b));
         });
@@ -105,27 +105,27 @@ u64 FolderCompareFeature::compare(const std::string& a_in, const std::string& b_
     std::string ha, hb, ta = a, tb = b;
     split_remote(a, &ha, &ta);
     split_remote(b, &hb, &tb);
-    if (ha != hb) return core_.notify("Both folders have to be on the same machine", 1), 0;
+    if (ha != hb) return status_.notify("Both folders have to be on the same machine", 1), 0;
     const std::string title = leaf_of(a) + " \xE2\x87\x84 " + leaf_of(b) + " (folders)";
     u64 id = 0;
     for (const auto& [doc, fc] : cmps_)
-        if (fc->a == a && fc->b == b && core_.tab_open(doc)) id = doc;
-    Doc* d = core_.view_open(&id, title.c_str());
+        if (fc->a == a && fc->b == b && panels_.tab_open(doc)) id = doc;
+    Doc* d = panels_.view_open(&id, title.c_str());
     auto& fc = cmps_[id];
     if (!fc) fc = std::make_shared<FolderCompare>();
     fc->a = a, fc->b = b, fc->running = true;
     fill(*d);
-    std::erase_if(cmps_, [this](const auto& e) { return !core_.find_doc(e.first); });
-    core_.host_run(ha, {"diff", "-rq", "-x", ".git", ta, tb}, std::string(), [this, id, ta, tb](int code, const std::string& out, const std::string& err) {
+    std::erase_if(cmps_, [this](const auto& e) { return !docs_.find_doc(e.first); });
+    tasks_.host_run(ha, {"diff", "-rq", "-x", ".git", ta, tb}, std::string(), [this, id, ta, tb](int code, const std::string& out, const std::string& err) {
         const auto it = cmps_.find(id);
-        Doc* tab = core_.find_doc(id);
+        Doc* tab = docs_.find_doc(id);
         if (it == cmps_.end() || !tab) return;
         FolderCompare& got = *it->second;
         got.running = false;
         got.why = code > 1 && out.empty() ? (err.empty() ? std::string("diff failed") : err) : std::string();
         got.rows = folder_rows(out, ta, tb);
         fill(*tab);
-        core_.redraw();
+        status_.redraw();
     });
     return id;
 }
@@ -167,15 +167,15 @@ void FolderCompareFeature::fill(Doc& d) {
     i64 first = -1;
     for (size_t l = 0; l < fc.row_of_line.size() && first < 0; ++l)
         if (fc.row_of_line[l] >= 0) first = static_cast<i64>(l);
-    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), d.ed.cursor() == 0 ? first : -1, 2);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), d.ed.cursor() == 0 ? first : -1, 2);
 }
 
 bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
-    const auto it = cmps_.find(core_.front_doc()->id);
+    const auto it = cmps_.find(docs_.front_doc()->id);
     if (it == cmps_.end()) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
     const std::shared_ptr<FolderCompare> fc = it->second;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const i64 row = line < fc->row_of_line.size() ? fc->row_of_line[line] : -1;
     switch (k.key) {
         case SDLK_RETURN:
@@ -183,14 +183,14 @@ bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
             if (row < 0) return true;
             const FolderCompare::Row& r = fc->rows[static_cast<size_t>(row)];
             const std::string pa = fc->a + "/" + r.rel, pb = fc->b + "/" + r.rel;
-            if (r.kind == 0) core_.hexdiff_files(pa, pb, "A/" + r.rel, "B/" + r.rel);
-            else if (r.kind == 1) core_.open_file(pa.c_str());
-            else if (r.kind == 2) core_.open_file(pb.c_str());
+            if (r.kind == 0) views_.hexdiff_files(pa, pb, "A/" + r.rel, "B/" + r.rel);
+            else if (r.kind == 1) docs_.open_file(pa.c_str());
+            else if (r.kind == 2) docs_.open_file(pb.c_str());
             return true;
         }
         case SDLK_R:
             compare(fc->a, fc->b);
-            core_.key_taken();
+            panels_.key_taken();
             return true;
         default: return false;
     }
@@ -198,7 +198,7 @@ bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
 
 // (The tests.) The folder compare in front: its rows, each "kind rel".
 std::string FolderCompareFeature::dump() {
-    const auto it = cmps_.find(core_.front_doc()->id);
+    const auto it = cmps_.find(docs_.front_doc()->id);
     if (it == cmps_.end()) return "no folder compare";
     static const char* const kKind[] = {"differ", "a-only", "b-only", "kind"};
     std::string out = it->second->running ? "running" : "";

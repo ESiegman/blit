@@ -332,25 +332,25 @@ std::string docs_man_text(std::string_view text) {
 // when there is none.
 Doc* DocsFeature::tab(bool make) {
     Doc* found = nullptr;
-    core_.each_tab([&](Doc& t, bool) {
+    layout_.each_tab([&](Doc& t, bool) {
         if (!found && t.docs) found = &t;
     });
     if (found) {
-        if (make) core_.tab_revealed(found->id);  // (in front of its split, the keyboard staying where it is)
+        if (make) layout_.tab_revealed(found->id);  // (in front of its split, the keyboard staying where it is)
         return found;
     }
     if (!make) return nullptr;
-    Pane* const editing = core_.keys_split();
-    Pane* into = core_.split_beside(editing);
+    Pane* const editing = input_.keys_split();
+    Pane* into = layout_.split_beside(editing);
     if (!into) into = editing;
-    core_.split_lend(into);
-    Doc* d = core_.new_doc();
+    layout_.split_lend(into);
+    Doc* d = docs_.new_doc();
     d->title = "Docs";
     d->read_only = true;
     d->wrap_choice = 1;
     d->docs = std::make_shared<DocsTab>();
-    core_.tab_revealed(d->id);
-    core_.split_lend(editing);
+    layout_.tab_revealed(d->id);
+    layout_.split_lend(editing);
     return d;
 }
 
@@ -364,8 +364,8 @@ void DocsFeature::show(Doc& d) {
     d.ed.mark_saved();
     d.ed.move_to(std::min<u64>(p.cursor, d.ed.buf.size()), false);
     d.title = "Docs: " + p.title;
-    core_.page_language(d, "markdown");
-    core_.redraw();
+    pages_.page_language(d, "markdown");
+    status_.redraw();
 }
 
 // A page opened in the Docs tab, after the one shown (those after it go, as
@@ -380,7 +380,7 @@ void DocsFeature::open(const std::string& title, std::string markdown, const std
     t.pages.push_back({title, docs_markdown(markdown), 0, url});
     t.at = t.pages.size() - 1;
     show(*d);
-    if (Pane* where = core_.tab_split(d->id)) core_.keys_back(where);
+    if (Pane* where = layout_.tab_split(d->id)) input_.keys_back(where);
 }
 
 // A page of the Docs tab made again where it is open (a run's results,
@@ -404,11 +404,11 @@ void DocsFeature::replace(const std::string& title, std::string markdown) {
 
 // Ctrl-O and Ctrl-I in the Docs tab: the page before, the page after.
 bool DocsFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->docs) return false;
     // Enter on a link: a documentation page in the Docs tab; Shift+Enter: in the browser.
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
-        if (!core_.view_keys()) return false;
+        if (!panels_.view_keys()) return false;
         const Buffer& b = d->ed.buf;
         const u64 at = d->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
         const std::string text = b.text(start, d->ed.line_end(line) - start);
@@ -430,9 +430,9 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
         if (url.empty()) return false;
         const DocsTab& t = *d->docs;
         if (t.at < t.pages.size() && !t.pages[t.at].url.empty()) url = url_join(t.pages[t.at].url, url);
-        if (k.mod & SDL_KMOD_SHIFT) core_.open_url(url);
+        if (k.mod & SDL_KMOD_SHIFT) panels_.open_url(url);
         else this->url(url);
-        core_.key_taken();
+        panels_.key_taken();
         return true;
     }
     if (!(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) return false;
@@ -440,26 +440,26 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_O && k.key != SDLK_I && k.key != SDLK_TAB) return false;
     const bool back = k.key == SDLK_O;
     if (back ? t.at == 0 : t.at + 1 >= t.pages.size()) {
-        core_.notify(back ? "The first page" : "The last page");
+        status_.notify(back ? "The first page" : "The last page");
         return true;
     }
     t.pages[t.at].cursor = d->ed.cursor();
     t.at = back ? t.at - 1 : t.at + 1;
     show(*d);
-    core_.key_taken();
+    panels_.key_taken();
     return true;
 }
 
 // The hover shown, in the Docs tab (a second K or Cmd+I on the same place).
 void DocsFeature::from_hover(const std::string& word, const std::string& md) {
-    if (md.empty()) return core_.notify("Nothing to show: the language server says nothing here", 1);
+    if (md.empty()) return status_.notify("Nothing to show: the language server says nothing here", 1);
     open(word.empty() ? "hover" : word, md);
 }
 
 // K in the Docs tab: the man page named under the cursor ("printf(3)", or
 // the word alone).
 bool DocsFeature::k() {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->docs) return false;
     const Buffer& b = d->ed.buf;
     const u64 at = d->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
@@ -468,7 +468,7 @@ bool DocsFeature::k() {
     auto in_name = [](char c) { return word_char(c) || c == '.' || c == '-' || c == ':'; };
     while (w0 > 0 && in_name(text[w0 - 1])) --w0;
     while (w1 < text.size() && in_name(text[w1])) ++w1;
-    if (w1 == w0) return core_.notify("No name under the cursor", 1), true;
+    if (w1 == w0) return status_.notify("No name under the cursor", 1), true;
     std::string name = text.substr(w0, w1 - w0), section;
     if (w1 < text.size() && text[w1] == '(') {
         const size_t close = text.find(')', w1);
@@ -535,9 +535,9 @@ void DocsFeature::man_open(const std::string& spec, const std::string& sections)
     while (!name.empty() && name.back() == ' ') name.pop_back();
     if (name.empty()) return;
     std::string host;
-    const Doc* const front = core_.front_doc();
+    const Doc* const front = docs_.front_doc();
     std::string where = front && !front->docs ? front->ed.path : std::string();
-    if (where.empty() && core_.open_folder()) where = *core_.open_folder();
+    if (where.empty() && workspace_.open_folder()) where = *workspace_.open_folder();
     if (std::string h, t; split_remote(where, &h, &t)) host = h;
     else if (Doc* d = tab(false); d && !d->docs->pages.empty()) host = man_host_;  // (from the Docs tab: where its last page came from)
     man_host_ = host;
@@ -548,13 +548,13 @@ void DocsFeature::man_open(const std::string& spec, const std::string& sections)
     man_jobs_.push_back(job);
     // (set as wide as the Docs tab is, or will be: half the split in front, the text's room less its margin)
     int cols = 80;
-    Font* const font = core_.tab_looks().font;
-    Pane* const keys = core_.keys_split();
+    Font* const font = panels_.tab_looks().font;
+    Pane* const keys = input_.keys_split();
     if (font && keys) {
         Pane* in = keys;
         if (Doc* d = tab(false))
-            if (Pane* p = core_.tab_split(d->id)) in = p;
-        const SplitBox box = core_.split_box(in);
+            if (Pane* p = layout_.tab_split(d->id)) in = p;
+        const SplitBox box = layout_.split_box(in);
         const int px = box.x1 - box.x0;
         cols = std::clamp(px / std::max(1, font->cell_w()) / (in == keys && !tab(false) ? 2 : 1) - 8, 40, 120);
     }
@@ -619,14 +619,14 @@ std::string web_cache(const std::string& url) {
 // link, gx): a documentation page, or one fetched before, in the Docs tab;
 // anything else, or with Shift, the system's (the browser).
 void DocsFeature::open_link(const std::string& url, bool shift) {
-    if (!shift && core_.library_link(url)) return;  // (DOCID#page=N: the document library's)
+    if (!shift && pages_.library_link(url)) return;  // (DOCID#page=N: the document library's)
     if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
         const size_t host_at = url.find("://") + 3;
         std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
         for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (docs_host(host, core_.config().docs_hosts) || fs_kind(web_cache(url)) == 1) return this->url(url);
+        if (docs_host(host, workspace_.config().docs_hosts) || fs_kind(web_cache(url)) == 1) return this->url(url);
     }
-    core_.open_url(url);
+    panels_.open_url(url);
 }
 
 // A page in the Docs tab by its address: a file here (file://, or a path),
@@ -637,7 +637,7 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
     std::string url = url_in;
     if (url.starts_with("devdocs://")) {  // (a DevDocs set's page: devdocs://SLUG/PATH)
         const size_t slash = url.find('/', 10);
-        if (slash == std::string::npos || !core_.devdocs_open(url.substr(10, slash - 10), url.substr(slash + 1))) core_.notify("Not a DevDocs set downloaded: " + url, 1);
+        if (slash == std::string::npos || !pages_.devdocs_open(url.substr(10, slash - 10), url.substr(slash + 1))) status_.notify("Not a DevDocs set downloaded: " + url, 1);
         return;
     }
     std::string path;
@@ -646,12 +646,12 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
     path = path.substr(0, path.find('#'));
     if (!path.empty()) {
         std::string text;
-        if (!fs_read(path, &text, 64u << 20)) return core_.notify("Cannot read " + path, 1);
+        if (!fs_read(path, &text, 64u << 20)) return status_.notify("Cannot read " + path, 1);
         if (path.ends_with(".md") || path.ends_with(".markdown")) return open(path.substr(path.rfind('/') + 1), text, url);
         const HtmlDoc h = html_read(text, url);
         return open(h.title.empty() ? path.substr(path.rfind('/') + 1) : h.title, h.markdown, url);
     }
-    if (!url.starts_with("http://") && !url.starts_with("https://")) return core_.notify("Not an address: " + url, 1);
+    if (!url.starts_with("http://") && !url.starts_with("https://")) return status_.notify("Not an address: " + url, 1);
     const size_t host_at = url.find("://") + 3;
     std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
     for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -660,13 +660,13 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
         const HtmlDoc h = html_read(cached, url);
         return open(h.title.empty() ? host : h.title, h.markdown, url);
     }
-    if (!known_host && !docs_host(host, core_.config().docs_hosts)) return core_.notify(host + " is not a documentation host (docs.hosts in Settings)", 1);
+    if (!known_host && !docs_host(host, workspace_.config().docs_hosts)) return status_.notify(host + " is not a documentation host (docs.hosts in Settings)", 1);
     auto job = std::make_shared<ManJob>();
     job->title = job->name = host;
     job->what = "page";
     job->file = url;  // (the address, for its links)
     man_jobs_.push_back(job);
-    core_.notify("Fetching " + url + "\xE2\x80\xA6");
+    status_.notify("Fetching " + url + "\xE2\x80\xA6");
     net_log("documentation page", url);
     run(job, "o=$(curl -fsSL --max-time 30 -A blit " + sh_word(url) + " 2>&1) || { echo none; printf '%s\\n' \"$o\" | tail -n 1 >&2; exit 0; }; echo html; printf '%s\\n' \"$o\"");
 }
@@ -737,7 +737,7 @@ std::string inv_cache(const std::string& base) { return cache_dir() + "/docs/inv
 // kept in blit's cache); its entries are read when first asked.
 bool DocsFeature::sphinx_lookup(const std::string& name) {
     const std::string top = name.substr(0, name.find('.'));
-    const std::string base = sphinx_base(top, core_.config().docs_sphinx);
+    const std::string base = sphinx_base(top, workspace_.config().docs_sphinx);
     if (base.empty()) return false;
     std::string bytes;
     if (!fs_read(inv_cache(base), &bytes, 64u << 20)) {
@@ -746,7 +746,7 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
         job->what = "inventory";
         job->file = base;
         man_jobs_.push_back(job);
-        core_.notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
+        status_.notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
         // (written straight to the cache: it is zlib's bytes, not text)
         std::string err;
         (void)fs_mkdirs(cache_dir() + "/docs/inv", &err);  // (what is made in it says if this failed)
@@ -768,9 +768,9 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
 // front is on (the files in the folders man looks in), one chosen opened in
 // the Docs tab.
 void DocsFeature::search() {
-    const Doc* const front = core_.front_doc();
+    const Doc* const front = docs_.front_doc();
     std::string where = front && !front->docs ? front->ed.path : std::string();
-    if (where.empty() && core_.open_folder()) where = *core_.open_folder();
+    if (where.empty() && workspace_.open_folder()) where = *workspace_.open_folder();
     auto job = std::make_shared<ManJob>();
     job->title = job->name = "the documentation";
     job->what = "documentation";
@@ -781,14 +781,14 @@ void DocsFeature::search() {
     // the rows come when the pages have been listed.)
     auto choice = std::make_shared<Choice>();
     choice_ = choice;
-    core_.find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
+    input_.find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
         if (i < 0) return;
         const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
-        if (k < sets) core_.devdocs_open(choice->sets[k].first, choice->sets[k].second);
-        else if (k - sets < docsets) core_.docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
+        if (k < sets) pages_.devdocs_open(choice->sets[k].first, choice->sets[k].second);
+        else if (k - sets < docsets) pages_.docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
         else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
     });
-    core_.find_wait("Reading the man pages\xE2\x80\xA6");
+    input_.find_wait("Reading the man pages\xE2\x80\xA6");
     run(job, "p=$(manpath 2>/dev/null); [ -n \"$p\" ] || p=${MANPATH:-/usr/local/share/man:/usr/share/man}; echo index; "
              "for d in $(echo \"$p\" | tr ':' ' '); do for s in \"$d\"/man*; do [ -d \"$s\" ] && ls \"$s\"; done; done 2>/dev/null");
 }
@@ -797,11 +797,11 @@ void DocsFeature::search() {
 // Python, on the machine the file in front is on), in the Docs tab.
 void DocsFeature::pydoc_open(const std::string& name) {
     if (name.empty()) return;
-    const Doc* const front = core_.front_doc();
+    const Doc* const front = docs_.front_doc();
     std::string where = front && !front->docs ? front->ed.path : std::string();
-    if (where.empty() && core_.open_folder()) where = *core_.open_folder();
-    const std::string folder = where.empty() ? core_.default_workdir() : parent_of(where);
-    const std::optional<PyFound> py = core_.python_known(folder);
+    if (where.empty() && workspace_.open_folder()) where = *workspace_.open_folder();
+    const std::string folder = where.empty() ? workspace_.default_workdir() : parent_of(where);
+    const std::optional<PyFound> py = python_.python_known(folder);
     auto job = std::make_shared<ManJob>();
     job->title = job->name = name;
     job->what = "Python documentation";
@@ -842,12 +842,12 @@ static std::string matlab_help_block(std::string_view text) {
 // file of that name in the project); else MATLAB's `help NAME`, asked of the
 // MATLAB kept running (started for it if it is not yet). In the Docs tab.
 void DocsFeature::matlab_help(const std::string& name) {
-    const Doc* const front = core_.front_doc();
+    const Doc* const front = docs_.front_doc();
     const std::string where = front ? front->ed.path : std::string();
     if (!is_remote(where)) {
         std::vector<std::string> dirs;
         if (!where.empty()) dirs.push_back(parent_of(full_path(where)));
-        if (const std::string* root = core_.open_folder(); root && !is_remote(*root)) dirs.push_back(*root);
+        if (const std::string* root = workspace_.open_folder(); root && !is_remote(*root)) dirs.push_back(*root);
         for (const std::string& dir : dirs)
             for (const std::string& f : files_under(dir, {name + ".m"}, 6, 64)) {
                 if (f.substr(f.rfind('/') + 1) != name + ".m") continue;
@@ -859,10 +859,10 @@ void DocsFeature::matlab_help(const std::string& name) {
                 return;
             }
     }
-    if (matlab_program().empty()) return core_.notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
-    core_.notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
+    if (matlab_program().empty()) return status_.notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
+    status_.notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
     auto said = std::make_shared<std::string>();
-    core_.matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
+    matlab_.matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
         if (e.kind == MatlabSaid::kText) *said += e.text;
         if (e.kind != MatlabSaid::kEnd) return;
         // (Its links, <a href="matlab:...">x</a>, as their text.)
@@ -883,7 +883,7 @@ void DocsFeature::matlab_help(const std::string& name) {
             at = end + 4;
         }
         if (e.status != 0 || text.find_first_not_of(" \n") == std::string::npos || text.find(name + " not found") != std::string::npos)
-            return core_.notify("MATLAB has no help for " + name, 1);
+            return status_.notify("MATLAB has no help for " + name, 1);
         open(name, docs_man_text(text));
     });
 }
@@ -893,8 +893,8 @@ void DocsFeature::matlab_help(const std::string& name) {
 // and 2, a shell's and a Makefile's in 1 and 8, Python's (its dotted name)
 // with pydoc, MATLAB's with its help. False for a language none of these is for.
 bool DocsFeature::lookup(u64 off) {
-    Doc& d = *core_.front_doc();
-    const std::string lang = core_.doc_language(d);
+    Doc& d = *docs_.front_doc();
+    const std::string lang = docs_.doc_language(d);
     const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
     const bool sh = lang == "bash" || lang == "sh" || lang == "zsh" || lang == "make" || lang == "fish";
     const bool py = lang == "python";
@@ -909,23 +909,23 @@ bool DocsFeature::lookup(u64 off) {
     while (w1 < text.size() && part(text[w1])) ++w1;
     std::string word = text.substr(w0, w1 - w0);
     while (!word.empty() && word.back() == '.') word.pop_back();
-    if (word.empty()) return core_.notify("No name under the cursor", 1), true;
+    if (word.empty()) return status_.notify("No name under the cursor", 1), true;
     if (ml) return matlab_help(word), true;
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();
-        if (core_.devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || core_.docset_lookup(word)) return true;
+        if (pages_.devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || pages_.docset_lookup(word)) return true;
         const size_t scope = word.rfind("::");
         // (A keyword or a built-in type has no man page: said so, not looked for.)
         static constexpr std::string_view kWords[] = {"int", "double", "float", "char", "bool", "void", "long", "short", "unsigned", "signed", "auto", "const", "constexpr", "static", "struct",
                                                        "class", "enum", "union", "return", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "namespace", "template",
                                                        "typename", "using", "public", "private", "protected", "virtual", "override", "inline", "nullptr", "true", "false", "this", "new", "delete"};
-        if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return core_.notify(word + " is a keyword of the language: no documentation of its own", 1), true;
+        if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return status_.notify(word + " is a keyword of the language: no documentation of its own", 1), true;
         return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
     }
-    if (py && core_.nb_help_value(d, word)) {  // (a notebook's kernel: the value the name has there)
+    if (py && pages_.nb_help_value(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
-    } else if (py && core_.docset_lookup(word)) {
+    } else if (py && pages_.docset_lookup(word)) {
     } else if (py) pydoc_open(word);
     else man_open(word, c ? "3 2" : "1 8");
     return true;
@@ -952,15 +952,15 @@ void DocsFeature::man_done() {
             if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
         }
         if (j->what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
-            core_.unnotify("Fetching " + j->file + "objects.inv\xE2\x80\xA6");
-            if (j->kind != "inv") core_.notify("Cannot fetch " + j->file + "objects.inv", 1);
+            status_.unnotify("Fetching " + j->file + "objects.inv\xE2\x80\xA6");
+            if (j->kind != "inv") status_.notify("Cannot fetch " + j->file + "objects.inv", 1);
             if (j->kind != "inv" || !sphinx_lookup(j->name)) pydoc_open(j->name);
             continue;
         }
         if (j->what == "page") {  // (a web page fetched: kept in the cache, read)
-            core_.unnotify("Fetching " + j->file + "\xE2\x80\xA6");
+            status_.unnotify("Fetching " + j->file + "\xE2\x80\xA6");
             if (j->kind != "html") {
-                core_.notify("Cannot fetch " + j->file + (j->why.empty() ? std::string() : ": " + j->why), 1);
+                status_.notify("Cannot fetch " + j->file + (j->why.empty() ? std::string() : ": " + j->why), 1);
                 continue;
             }
             std::string err;
@@ -994,7 +994,7 @@ void DocsFeature::man_done() {
             // sections (3ssl, 3pm) after those; names that do not start
             // with a letter, 4ccconv(1) and @TSET@(1), last. In each,
             // as the alphabet has them.)
-            const std::string lang = core_.front_doc() ? core_.doc_language(*core_.front_doc()) : std::string();
+            const std::string lang = docs_.front_doc() ? docs_.doc_language(*docs_.front_doc()) : std::string();
             const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
             const std::string_view order = c ? "321" : "18";
             auto rank = [&](const std::string& n) {
@@ -1009,36 +1009,36 @@ void DocsFeature::man_done() {
             // docsets': each set installed by choice, for this work.)
             std::vector<std::string> items;
             std::vector<std::pair<std::string, std::string>> sets;
-            core_.devdocs_entries(&items, &sets);
+            pages_.devdocs_entries(&items, &sets);
             std::vector<std::pair<size_t, std::string>> docsets;
-            core_.docset_entries(&items, &docsets);
+            pages_.docset_entries(&items, &docsets);
             items.insert(items.end(), names.begin(), names.end());
-            const bool listing = core_.find_waiting("Documentation");
+            const bool listing = input_.find_waiting("Documentation");
             if (items.empty()) {
-                if (listing) core_.find_close(false);
-                core_.notify("No man pages" + where, 1);
+                if (listing) input_.find_close(false);
+                status_.notify("No man pages" + where, 1);
                 continue;
             }
             if (!listing) continue;  // (the list was closed meanwhile: not opened again)
             if (choice_) *choice_ = Choice{std::move(names), std::move(sets), std::move(docsets)};
-            core_.find_set_items(std::move(items));
+            status_.find_set_items(std::move(items));
             continue;
         }
-        if (j->what == "documentation" && core_.find_waiting("Documentation")) core_.find_close(false);  // (the pages could not be listed: the list waiting for them goes)
+        if (j->what == "documentation" && input_.find_waiting("Documentation")) input_.find_close(false);  // (the pages could not be listed: the list waiting for them goes)
         const std::string no = "No " + j->what + " for " + j->title + where;
-        if (!j->why.empty()) core_.notify(no + ": " + j->why, 1);
+        if (!j->why.empty()) status_.notify(no + ": " + j->why, 1);
         else if (j->kind == "md" && j->text.find_first_not_of(" \n") != std::string::npos) open(j->title, j->text);
         else if (j->kind == "text" && j->text.find_first_not_of(" \n") != std::string::npos) open(j->title, docs_man_text(j->text));
-        else if (j->kind == "none" || j->kind.empty()) core_.notify(no, 1);
-        else core_.notify(no + " (it said nothing)", 1);
+        else if (j->kind == "none" || j->kind.empty()) status_.notify(no, 1);
+        else status_.notify(no + " (it said nothing)", 1);
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 // gO in Markdown with no outline of a server's: its headings, each as deep as its #s.
 bool DocsFeature::markdown_outline() {
-    Doc& d = *core_.front_doc();
-    const std::string lang = core_.front_language();
+    Doc& d = *docs_.front_doc();
+    const std::string lang = docs_.front_language();
     if (lang != "markdown") return false;
     std::vector<LspSymbol> list;
     const Buffer& b = d.ed.buf;
@@ -1059,8 +1059,8 @@ bool DocsFeature::markdown_outline() {
         y.offset = s + n + 1;
         list.push_back(std::move(y));
     }
-    if (list.empty()) return (core_.outline_docked() ? core_.outline_show({}, ~0ull) : core_.notify("No headings here")), true;
-    core_.outline_show(std::move(list), ~0ull);
+    if (list.empty()) return (code_.outline_docked() ? code_.outline_show({}, ~0ull) : status_.notify("No headings here")), true;
+    code_.outline_show(std::move(list), ~0ull);
     return true;
 }
 

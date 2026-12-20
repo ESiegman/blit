@@ -192,17 +192,17 @@ ProjFeature::ProjUi& ProjFeature::ui() {
 // "Show the values beside the function (projection boxes)": on for the
 // function at the cursor, off if it is on for it already.
 void ProjFeature::toggle() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     ProjUi& p = ui();
-    if (d.ed.path.empty() || !d.ed.path.ends_with(".py") || d.nb) return core_.notify("Projection boxes: a function in a Python file");
-    if (is_remote(d.ed.path)) return core_.notify("Projection boxes run a Python file on this machine");
+    if (d.ed.path.empty() || !d.ed.path.ends_with(".py") || d.nb) return status_.notify("Projection boxes: a function in a Python file");
+    if (is_remote(d.ed.path)) return status_.notify("Projection boxes run a Python file on this machine");
     u64 def = 0, last = 0;
     std::string name;
-    if (!function_at(d, d.ed.buf.line_of(d.ed.cursor()), &def, &name, &last)) return core_.notify("Put the cursor in a function (def)");
+    if (!function_at(d, d.ed.buf.line_of(d.ed.cursor()), &def, &name, &last)) return status_.notify("Put the cursor in a function (def)");
     if (p.doc == d.id && p.func == name) {
         proj_ = nullptr;
-        core_.redraw();
-        return core_.notify("Projection boxes off");
+        status_.redraw();
+        return status_.notify("Projection boxes off");
     }
     // Its example: "# example: CALL" in it or just above it, else the project's examples.json.
     std::string example;
@@ -213,7 +213,7 @@ void ProjFeature::toggle() {
         if (std::regex_search(t, m, kEx)) example = trim(m[1]);
     }
     const std::string full = full_path(d.ed.path);
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     const std::string top = root && full.starts_with(*root + "/") ? *root : full.substr(0, full.rfind('/'));
     const std::string store = top + "/.blit/examples.json", key = full.substr(top.size() + 1) + ":" + name;
     if (example.empty()) {
@@ -225,11 +225,11 @@ void ProjFeature::toggle() {
         ProjUi& q = ui();
         q = ProjUi{};
         q.doc = id, q.func = name, q.def = def, q.example = ex, q.path = full;
-        core_.notify("Projection boxes on for " + name + ": " + ex + " (run as you pause typing, five seconds at most)");
+        status_.notify("Projection boxes on for " + name + ": " + ex + " (run as you pause typing, five seconds at most)");
         run();
     };
     if (!example.empty()) return start(example);
-    core_.ask("An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
+    status_.ask("An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
         if (trim(ex).empty()) return;
         std::string text, err;
         fs_read(store, &text);
@@ -251,7 +251,7 @@ void ProjFeature::toggle() {
 void ProjFeature::run() {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = core_.find_doc(p.doc);
+    Doc* d = docs_.find_doc(p.doc);
     if (!d) {
         proj_ = nullptr;
         return;
@@ -261,11 +261,11 @@ void ProjFeature::run() {
     p.rev = d->ed.revision();
     const std::string text = d->ed.buf.text(0, d->ed.buf.size());
     const std::string dir = p.path.substr(0, p.path.rfind('/'));
-    std::string python = core_.python_for(dir);
+    std::string python = python_.python_for(dir);
     if (python.empty()) python = "python3";
     std::error_code ec;
     const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-    core_.job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
         std::string err, out;
         if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
             out = "{\"error\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}";
@@ -300,8 +300,8 @@ void ProjFeature::run() {
                 }
             }
             ++q.gen;
-            core_.redraw();
-            if (Doc* now = core_.find_doc(q.doc); now && now->ed.revision() != q.rev) q.seen_ns = 0;  // (changed while it ran: again after a pause)
+            status_.redraw();
+            if (Doc* now = docs_.find_doc(q.doc); now && now->ed.revision() != q.rev) q.seen_ns = 0;  // (changed while it ran: again after a pause)
         };
     });
 }
@@ -310,7 +310,7 @@ void ProjFeature::run() {
 void ProjFeature::tick() {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = core_.find_doc(p.doc);
+    Doc* d = docs_.find_doc(p.doc);
     if (!d) {
         proj_ = nullptr;
         return;
@@ -331,15 +331,15 @@ int ProjFeature::wait_ms() const {
 void ProjFeature::marks(FrameDesc& fd) {
     if (!proj_) return;
     ProjUi& p = *proj_;
-    Doc* d = core_.find_doc(p.doc);
+    Doc* d = docs_.find_doc(p.doc);
     if (!d) return;
-    if (p.noted_gen != p.gen || p.noted_font != core_.font().generation()) {
+    if (p.noted_gen != p.gen || p.noted_font != frame_.font().generation()) {
         p.noted_gen = p.gen;
-        p.noted_font = core_.font().generation();
+        p.noted_font = frame_.font().generation();
         p.notes.clear();
         p.cells.clear();
         p.texts.clear();
-        Font& font = core_.font();
+        Font& font = frame_.font();
         auto add = [&](u64 line, const std::string& said, Ink ink) {
             if (line >= d->ed.buf.line_count()) return;
             TextBox box;
@@ -370,9 +370,9 @@ void ProjFeature::marks(FrameDesc& fd) {
 // For the tests: the values shown, once the run under way has ended.
 std::string ProjFeature::dump() {
     if (!proj_) return "off";
-    core_.settle_until([&] { return !proj_ || (!proj_->running && proj_->seen_rev == proj_->rev) || wait_ms() == 0; }, 10'000);
+    tasks_.settle_until([&] { return !proj_ || (!proj_->running && proj_->seen_rev == proj_->rev) || wait_ms() == 0; }, 10'000);
     if (proj_ && wait_ms() == 0) tick();
-    core_.settle_until([&] { return !proj_ || !proj_->running; }, 10'000);
+    tasks_.settle_until([&] { return !proj_ || !proj_->running; }, 10'000);
     if (!proj_) return "off";
     std::string out;
     std::map<u64, std::string> by;

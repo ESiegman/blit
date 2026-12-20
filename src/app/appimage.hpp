@@ -1,19 +1,28 @@
 #pragma once
-// Pictures (appimage.cpp): the store (picturestore.hpp) that reads image
-// files and puts them on the GPU, made when one is first asked for, and the
-// image tabs (imagetabs.hpp) it shows them in: an image file's tab, a
-// picture read as data (the inspector), a remote kernel's array, two
-// pictures compared, an SVG's picture beside its text; the keys, the wheel,
-// a pinch and the mouse given to them. The Markdown preview, notebooks and
-// the features' own pictures (a schematic, a placed design, a live figure)
-// are drawn from the same store. A feature of its own, through AppCore.
+// Pictures (appimage.cpp): the store (picturestore.hpp) that reads image files
+// and puts them on the GPU, made when one is first asked for, and the image
+// tabs (imagetabs.hpp) it shows them in: an image file's tab, a picture read
+// as data (the inspector), a remote kernel's array, two pictures compared, an
+// SVG's picture beside its text; the keys, the wheel, a pinch and the mouse
+// given to them. The Markdown preview, notebooks and the features' own
+// pictures (a schematic, a placed design, a live figure) are drawn from the
+// same store. A feature of its own, through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <string>
 
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -21,7 +30,8 @@ struct FrameDesc;
 
 class ImagesFeature {
 public:
-    explicit ImagesFeature(AppCore& core);
+    ImagesFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools,
+                  FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
     ~ImagesFeature();
     ImagesFeature(const ImagesFeature&) = delete;
     ImagesFeature& operator=(const ImagesFeature&) = delete;
@@ -83,7 +93,25 @@ private:
     Doc* hit(int px, int py, Pane** split);  // the image tab in front of its split under a point (null: none)
     void tab_open(const std::string& full, std::shared_ptr<ImageView> view);
 
-    AppCore& core_;
+    BufferAccess& docs_;
+
+    PanelHost& panels_;
+
+    TaskRunner& tasks_;
+
+    Status& status_;
+
+    Workspace& workspace_;
+
+    HdlAccess& hdl_tools_;
+
+    FrameAccess& frame_;
+
+    LayoutAccess& layout_;
+
+    InputAccess& input_;
+
+    ViewAccess& views_;
     std::shared_ptr<Pictures> pictures_;
 };
 

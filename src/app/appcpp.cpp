@@ -33,8 +33,8 @@ namespace blit {
 // "Read the optimisation remarks…": the file in front, if it is one; else a
 // folder chosen (the build folder to begin with), every .opt.yaml in it.
 void CppDepthFeature::remarks_pick() {
-    if (const Doc* d = core_.front_doc(); d && d->ed.path.ends_with(".opt.yaml")) return remarks_open(d->ed.path);
-    core_.ask_folder("Optimisation remarks in", core_.build_root().empty() ? std::string() : core_.build_root() + "/", [this](const std::string& path) {
+    if (const Doc* d = docs_.front_doc(); d && d->ed.path.ends_with(".opt.yaml")) return remarks_open(d->ed.path);
+    status_.ask_folder("Optimisation remarks in", workspace_.build_root().empty() ? std::string() : workspace_.build_root() + "/", [this](const std::string& path) {
         if (!path.empty()) remarks_open(path);
     });
 }
@@ -43,11 +43,11 @@ void CppDepthFeature::remarks_pick() {
 // not done, as problems (Builds::build_read); and every remark, as a table
 // of them by pass (a TSV in blit's cache, whose Place column Enter goes to).
 void CppDepthFeature::remarks_open(const std::string& given) {
-    if (is_remote(given)) return core_.notify("Optimisation remarks are read from this machine");
+    if (is_remote(given)) return status_.notify("Optimisation remarks are read from this machine");
     std::string path = full_path(given);
     while (path.size() > 1 && path.back() == '/') path.pop_back();
-    core_.build_read(path);
-    core_.job([this, path](std::stop_token stop) -> std::function<void()> {
+    build_.build_read(path);
+    tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
         const std::vector<std::string> files = fs_kind(path) == 2 ? files_under(path, {".opt.yaml"}, 8, 5000) : std::vector<std::string>{path};
         std::vector<std::pair<std::string, Remark>> all;
         for (const std::string& f : files) {
@@ -71,15 +71,15 @@ void CppDepthFeature::remarks_open(const std::string& given) {
                 all.emplace_back(target, std::move(r));
             }
         }
-        if (all.empty()) return [this, path] { core_.notify("No optimisation remarks in " + path + " (-fsave-optimization-record writes them)", 1); };
+        if (all.empty()) return [this, path] { status_.notify("No optimisation remarks in " + path + " (-fsave-optimization-record writes them)", 1); };
         const std::string base = path.substr(path.find_last_of('/') + 1);
         const std::string tsv = cache_dir() + "/remarks/" + base + " remarks.tsv";
         std::string err;
-        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [this, err] { core_.notify("Cannot write the remarks' table: " + err, 1); };
+        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
         auto kept = std::make_shared<const std::vector<std::pair<std::string, Remark>>>(std::move(all));
         return [this, tsv, kept] {
-            core_.remarks_kept(kept);  // (the Inspector's: what the optimiser did with the symbol)
-            core_.open_table_file(tsv);
+            perf_.remarks_kept(kept);  // (the Inspector's: what the optimiser did with the symbol)
+            views_.open_table_file(tsv);
         };
     });
 }
@@ -87,8 +87,8 @@ void CppDepthFeature::remarks_open(const std::string& given) {
 // ---------------------------------------------------------------- coverage from a file
 
 void CppDepthFeature::coverage_pick() {
-    const std::string root = core_.build_root();
-    core_.ask_file("Coverage (lcov, Cobertura, gcov's, coverage.py's)", root.empty() ? std::string() : root + "/", [this](const std::string& path) {
+    const std::string root = workspace_.build_root();
+    status_.ask_file("Coverage (lcov, Cobertura, gcov's, coverage.py's)", root.empty() ? std::string() : root + "/", [this](const std::string& path) {
         if (!path.empty()) coverage_open(path);
     });
 }
@@ -97,11 +97,11 @@ void CppDepthFeature::coverage_pick() {
 // with coverage is: the project's own files of it.
 void CppDepthFeature::coverage_open(const std::string& given) {
     const std::string path = is_remote(given) ? given : full_path(given);
-    std::string root = core_.build_root();
+    std::string root = workspace_.build_root();
     if (root.empty()) root = parent_of(path);
-    core_.job([this, path, root](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, path, root](std::stop_token stop) -> std::function<void()> {
         std::string text, why, kind;
-        if (!fs_read_whole(path, &text, &why, 512ull << 20, stop)) return [this, path, why] { core_.notify("Cannot read " + path + ": " + why, 1); };
+        if (!fs_read_whole(path, &text, &why, 512ull << 20, stop)) return [this, path, why] { status_.notify("Cannot read " + path + ": " + why, 1); };
         std::string host, there;
         const bool remote = split_remote(path, &host, &there);
         std::vector<std::pair<std::string, FileCoverage>> files = parse_coverage_file(text, parent_of(remote ? there : path), &kind);
@@ -109,13 +109,13 @@ void CppDepthFeature::coverage_open(const std::string& given) {
             for (auto& [p, c] : files)
                 if (p.starts_with('/')) p = remote_path(host, p);
         const std::string name = path.substr(path.find_last_of('/') + 1);
-        if (kind.empty()) return [this, name] { core_.notify(name + " is not coverage blit reads (lcov, Cobertura's XML, gcov's JSON or text, coverage.py's JSON)", 1); };
+        if (kind.empty()) return [this, name] { status_.notify(name + " is not coverage blit reads (lcov, Cobertura's XML, gcov's JSON or text, coverage.py's JSON)", 1); };
         return [this, files = std::move(files), root, name, kind] mutable {
             size_t hit = 0, all = 0;
             for (const auto& [p, c] : files)
                 if (p.starts_with(root + "/")) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
-            const size_t n = core_.test_take_coverage(std::move(files), root);
-            core_.notify(n ? name + " (" + kind + "): " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) +
+            const size_t n = tests_.test_take_coverage(std::move(files), root);
+            status_.notify(n ? name + " (" + kind + "): " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) +
                              "% of the lines in " + std::to_string(n) + (n == 1 ? " file" : " files")
                        : name + " (" + kind + ") has no coverage of " + root);
         };
@@ -126,7 +126,7 @@ void CppDepthFeature::coverage_open(const std::string& given) {
 
 // "Read the build's times…": a build folder (the project's, to begin with).
 void CppDepthFeature::build_times_pick() {
-    core_.ask_folder("The build's times in", core_.build_root().empty() ? std::string() : core_.build_root() + "/", [this](const std::string& path) {
+    status_.ask_folder("The build's times in", workspace_.build_root().empty() ? std::string() : workspace_.build_root() + "/", [this](const std::string& path) {
         if (!path.empty()) build_times_open(path);
     });
 }
@@ -137,11 +137,11 @@ void CppDepthFeature::build_times_pick() {
 // header, instantiating what, the optimiser's passes) as the flame graph;
 // and ninja's steps (its .ninja_log), on lanes as they ran at once.
 void CppDepthFeature::build_times_open(const std::string& given) {
-    if (is_remote(given)) return core_.notify("A build's times are read from this machine");
+    if (is_remote(given)) return status_.notify("A build's times are read from this machine");
     std::string dir = full_path(given);
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    core_.notify("Reading the build's times\xE2\x80\xA6");
-    core_.job([this, dir](std::stop_token stop) -> std::function<void()> {
+    status_.notify("Reading the build's times\xE2\x80\xA6");
+    tasks_.job([this, dir](std::stop_token stop) -> std::function<void()> {
         std::vector<std::shared_ptr<Profile>> made;
         auto traces = std::make_shared<Profile>();
         u64 files = 0;
@@ -172,9 +172,9 @@ void CppDepthFeature::build_times_open(const std::string& given) {
             }
         }
         if (made.empty())
-            return [this, dir] { core_.notify("No build times in " + dir.substr(dir.find_last_of('/') + 1) + ": build with Clang's -ftime-trace, or with ninja"); };
+            return [this, dir] { status_.notify("No build times in " + dir.substr(dir.find_last_of('/') + 1) + ": build with Clang's -ftime-trace, or with ninja"); };
         return [this, made] {
-            for (const std::shared_ptr<Profile>& p : made) core_.take_profile(p);
+            for (const std::shared_ptr<Profile>& p : made) perf_.take_profile(p);
         };
     });
 }
@@ -185,7 +185,7 @@ void CppDepthFeature::build_times_open(const std::string& given) {
 // (listening, as its client does) captured for the seconds asked, kept in
 // blit's cache (for Tracy's own window too), and its zones as a profile.
 void CppDepthFeature::tracy_capture_ask() {
-    core_.ask("Seconds to capture with Tracy (the program running here)", "10", [this](const std::string& said) {
+    status_.ask("Seconds to capture with Tracy (the program running here)", "10", [this](const std::string& said) {
         const int seconds = std::atoi(said.c_str());
         if (seconds > 0) tracy_capture(seconds);
     });
@@ -201,18 +201,18 @@ void CppDepthFeature::tracy_capture(int seconds) {
     ::localtime_r(&now, &local);
     std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
     const std::string file = folder + "/capture-" + when + ".tracy";
-    core_.notify("Capturing with Tracy for " + std::to_string(seconds) + " s\xE2\x80\xA6");
-    core_.job([this, file, folder, seconds](std::stop_token) -> std::function<void()> {
+    status_.notify("Capturing with Tracy for " + std::to_string(seconds) + " s\xE2\x80\xA6");
+    tasks_.job([this, file, folder, seconds](std::stop_token) -> std::function<void()> {
         std::string out;
         const std::string cmd = "tracy-capture -o " + sh_word(file) + " -f -a 127.0.0.1 -s " + std::to_string(seconds) + " >/dev/null 2>&1; [ -s " + sh_word(file) +
                                 " ] && tracy-csvexport -u " + sh_word(file);
         if (!fs_run(folder, cmd, &out, (seconds + 60) * 1000) || out.empty())
-            return [this] { core_.notify("Tracy captured nothing: is tracy-capture installed, and the program (built with TRACY_ENABLE) running here?"); };
+            return [this] { status_.notify("Tracy captured nothing: is tracy-capture installed, and the program (built with TRACY_ENABLE) running here?"); };
         auto p = std::make_shared<Profile>();
         std::string why;
-        if (!parse_tracy_csv(out, p.get(), &why)) return [this, why] { core_.notify("Tracy's capture: " + why); };
+        if (!parse_tracy_csv(out, p.get(), &why)) return [this, why] { status_.notify("Tracy's capture: " + why); };
         p->program = file.substr(file.find_last_of('/') + 1);
-        return [this, p] { core_.take_profile(p); };
+        return [this, p] { perf_.take_profile(p); };
     });
 }
 
@@ -234,7 +234,7 @@ void CppDepthFeature::crash_pick() {
         const size_t dash = e.name.find("-20");
         reports.emplace_back(dash == std::string::npos ? e.name : e.name.substr(dash + 1) + " " + e.name.substr(0, dash), e.name);
     }
-    if (reports.empty()) return core_.notify("No crash reports in " + dir);
+    if (reports.empty()) return status_.notify("No crash reports in " + dir);
     std::ranges::sort(reports, std::greater<>());
     std::vector<std::string> items;
     std::vector<std::string> paths;
@@ -244,12 +244,12 @@ void CppDepthFeature::crash_pick() {
         items.push_back(dash == std::string::npos ? name : name.substr(0, dash) + "  " + name.substr(dash + 1, name.size() - dash - 5));
         paths.push_back(dir + "/" + name);
     }
-    core_.choose("Crash report", std::move(items), [this, paths](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < paths.size()) core_.build_read(paths[static_cast<size_t>(i)]);
+    status_.choose("Crash report", std::move(items), [this, paths](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < paths.size()) build_.build_read(paths[static_cast<size_t>(i)]);
     });
 #else
     // (coredumpctl asked on a worker: through a login shell, up to 10 s.)
-    core_.job([this, dir = core_.default_workdir()](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, dir = workspace_.default_workdir()](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(dir, "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) && !out.empty();
         return [this, ok, out = std::move(out)] { crash_cores(ok, out); };
@@ -259,9 +259,9 @@ void CppDepthFeature::crash_pick() {
 
 #if !defined(__APPLE__)
 void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
-    if (!listed) return core_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+    if (!listed) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
     json::Doc doc;
-    if (!doc.parse(out) || !doc.root().is_array()) return core_.notify("coredumpctl said what blit cannot read");
+    if (!doc.parse(out) || !doc.root().is_array()) return status_.notify("coredumpctl said what blit cannot read");
     struct Core {
         i64 pid = 0;
         std::string exe;
@@ -270,7 +270,7 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     std::vector<Core> cores;
     for (const json::Value c : doc.root())
         if (c["corefile"].str() == "present") cores.push_back({c["pid"].integer(), std::string(c["exe"].str()), static_cast<u64>(c["time"].integer())});
-    if (cores.empty()) return core_.notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
+    if (cores.empty()) return status_.notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
     std::ranges::sort(cores, [](const Core& a, const Core& b) { return a.time > b.time; });
     if (cores.size() > 200) cores.resize(200);
     std::vector<std::string> items;
@@ -282,20 +282,20 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
         std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
         items.push_back(c.exe.substr(c.exe.find_last_of('/') + 1) + "  " + when + "  pid " + std::to_string(c.pid));
     }
-    core_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
+    status_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
         if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
         const Core c = cores[static_cast<size_t>(i)];
         const std::string folder = cache_dir() + "/cores";
         std::string err;
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
         const std::string core = folder + "/core." + std::to_string(c.pid);
-        core_.notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-        core_.job([this, dir = core_.default_workdir(), c, core](std::stop_token) -> std::function<void()> {
+        status_.notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
+        tasks_.job([this, dir = workspace_.default_workdir(), c, core](std::stop_token) -> std::function<void()> {
             std::string said;
             const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(c.pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
                             said.starts_with("ok");
-            if (!ok) return [this] { core_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-            return [this, c, core] { core_.debug_core(c.exe, core); };
+            if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
+            return [this, c, core] { debug_.debug_core(c.exe, core); };
         });
     });
 }
@@ -344,21 +344,21 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
     if (is_remote(dir)) return;
     const std::string program = run_program(cmd);
     if (program.empty()) return;
-    core_.job([this, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
         // (The system writes the core as the program dies: a moment for it.)
         for (int tries = 0; tries < 10; ++tries) {
 #if defined(__APPLE__)
             for (const FsEntry& e : fs_list("/cores"))
                 if (!e.dir && e.name.starts_with("core.") && mtime_of("/cores/" + e.name) >= started_at)
                     return [this, program, how, core = "/cores/" + e.name] {
-                        core_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, core] { core_.debug_core(program, core); });
+                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, core] { debug_.debug_core(program, core); });
                     };
             const char* home = std::getenv("HOME");
             const std::string reports = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
             for (const FsEntry& e : fs_list(reports))
                 if (!e.dir && e.name.ends_with(".ips") && e.name.starts_with(program + "-") && mtime_of(reports + "/" + e.name) >= started_at)
                     return [this, program, how, path = reports + "/" + e.name] {
-                        core_.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [this, path] { core_.build_read(path); });
+                        status_.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [this, path] { build_.build_read(path); });
                     };
 #else
             std::string out;
@@ -373,18 +373,18 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
                     }
                     if (pid)
                         return [this, program, how, pid, exe] {
-                            core_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
+                            status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
                                 const std::string folder = cache_dir() + "/cores";
                                 std::string err;
                                 (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
                                 const std::string core = folder + "/core." + std::to_string(pid);
-                                core_.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-                                core_.job([this, dir = core_.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void()> {
+                                status_.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
+                                tasks_.job([this, dir = workspace_.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void()> {
                                     std::string said;
                                     const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
                                                     said.starts_with("ok");
-                                    if (!ok) return [this] { core_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-                                    return [this, exe, core] { core_.debug_core(exe, core); };
+                                    if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
+                                    return [this, exe, core] { debug_.debug_core(exe, core); };
                                 });
                             });
                         };
@@ -394,8 +394,8 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && (e.name == "core" || (e.name.starts_with("core.") && std::isdigit(static_cast<unsigned char>(e.name[5])))) && mtime_of(dir + "/" + e.name) >= started_at)
                     return [this, program, how, dir, core = dir + "/" + e.name] {
-                        core_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, dir, core] {
-                            core_.debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
+                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, dir, core] {
+                            debug_.debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
                         });
                     };
             std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -441,9 +441,9 @@ std::string preset_path(std::string p) {
 // "Show vcpkg's state": what vcpkg.json asks for beside what each build
 // folder has installed, for each triplet, as a table.
 void CppDepthFeature::vcpkg_state_open(const std::string& given) {
-    if (given.empty()) return core_.notify("No folder open", 1);
+    if (given.empty()) return status_.notify("No folder open", 1);
     const std::string root = is_remote(given) ? given : full_path(given);
-    core_.job([this, root](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, root](std::stop_token) -> std::function<void()> {
         std::string manifest;
         const bool has = fs_read(root + "/vcpkg.json", &manifest);
         std::vector<VcpkgInstalled> installed;
@@ -453,20 +453,20 @@ void CppDepthFeature::vcpkg_state_open(const std::string& given) {
             for (VcpkgInstalled& i : vcpkg_status(text))
                 if (std::ranges::none_of(installed, [&](const VcpkgInstalled& o) { return o.port == i.port && o.triplet == i.triplet; })) installed.push_back(std::move(i));
         }
-        if (!has && installed.empty()) return [this, root] { core_.notify("No vcpkg here: no vcpkg.json in " + root + ", nothing installed in its build folders", 1); };
+        if (!has && installed.empty()) return [this, root] { status_.notify("No vcpkg here: no vcpkg.json in " + root + ", nothing installed in its build folders", 1); };
         const std::string base = root.substr(root.find_last_of('/') + 1);
         const std::string tsv = cache_dir() + "/vcpkg/" + base + " vcpkg.tsv";
         std::string err;
-        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, vcpkg_state_tsv(manifest, installed), &err)) return [this, err] { core_.notify("Cannot write vcpkg's table: " + err, 1); };
-        return [this, tsv] { core_.open_table_file(tsv); };
+        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, vcpkg_state_tsv(manifest, installed), &err)) return [this, err] { status_.notify("Cannot write vcpkg's table: " + err, 1); };
+        return [this, tsv] { views_.open_table_file(tsv); };
     });
 }
 
 // "Chain-load a preset's toolchain through vcpkg…": the configure presets
 // with a toolchain of their own (a cross one), one chosen.
 void CppDepthFeature::vcpkg_chain_pick() {
-    const std::string root = core_.build_root();
-    if (root.empty()) return core_.notify("No folder open", 1);
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("No folder open", 1);
     std::vector<std::string> names, items;
     for (const std::string& n : cmake_preset_names(root)) {
         const std::string tc = cmake_preset_toolchain(root, n);
@@ -474,8 +474,8 @@ void CppDepthFeature::vcpkg_chain_pick() {
         names.push_back(n);
         items.push_back(n + "  \xC2\xB7 " + tc.substr(tc.find_last_of('/') + 1));
     }
-    if (names.empty()) return core_.notify("No preset here has a toolchain of its own to chain-load (toolchainFile)", 1);
-    core_.choose("Chain-load through vcpkg", std::move(items), [this, root, names](int i) {
+    if (names.empty()) return status_.notify("No preset here has a toolchain of its own to chain-load (toolchainFile)", 1);
+    status_.choose("Chain-load through vcpkg", std::move(items), [this, root, names](int i) {
         if (i >= 0 && static_cast<size_t>(i) < names.size()) vcpkg_chain(root, names[static_cast<size_t>(i)]);
     });
 }
@@ -486,20 +486,20 @@ void CppDepthFeature::vcpkg_chain_pick() {
 void CppDepthFeature::vcpkg_chain(const std::string& given, const std::string& preset) {
     const std::string root = is_remote(given) ? given : full_path(given);
     const std::string tc = preset_path(cmake_preset_toolchain(root, preset));
-    if (tc.empty()) return core_.notify("The preset " + preset + " has no toolchain file of its own", 1);
+    if (tc.empty()) return status_.notify("The preset " + preset + " has no toolchain file of its own", 1);
     std::string text, why;
-    if (!fs_read(tc, &text)) return core_.notify("Cannot read its toolchain, " + tc, 1);
+    if (!fs_read(tc, &text)) return status_.notify("Cannot read its toolchain, " + tc, 1);
     const std::string triplet = vcpkg_triplet_for(text, &why);
-    if (triplet.empty()) return core_.notify("Not chain-loaded: " + why, 1);
+    if (triplet.empty()) return status_.notify("Not chain-loaded: " + why, 1);
     const std::string file = root + "/CMakeUserPresets.json";
     std::string user;
     fs_read(file, &user);
     const std::string made = vcpkg_chain_preset(user, preset, tc, triplet, &why);
-    if (made.empty()) return core_.notify("Not chain-loaded: " + why, 1);
+    if (made.empty()) return status_.notify("Not chain-loaded: " + why, 1);
     std::string err;
-    if (!fs_write(file, made, &err)) return core_.notify("Cannot write " + file + ": " + err, 1);
-    core_.build_changed();  // (its Configure task)
-    core_.notify("The preset " + preset + "-vcpkg (in CMakeUserPresets.json) is " + preset + " with vcpkg's libraries for " + triplet +
+    if (!fs_write(file, made, &err)) return status_.notify("Cannot write " + file + ": " + err, 1);
+    build_.build_changed();  // (its Configure task)
+    status_.notify("The preset " + preset + "-vcpkg (in CMakeUserPresets.json) is " + preset + " with vcpkg's libraries for " + triplet +
            (std::getenv("VCPKG_ROOT") ? std::string() : ": VCPKG_ROOT says where vcpkg is, and is not set here"));
 }
 

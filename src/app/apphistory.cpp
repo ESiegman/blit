@@ -111,9 +111,9 @@ std::string HistoryFeature::folder(const Doc& d) const {
 
 bool HistoryFeature::wanted(const Doc& d) const {
     const char* own = own_dir();
-    if (!core_.windowed() && !(own && *own)) return false;
+    if (!workspace_.windowed() && !(own && *own)) return false;
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
-    return core_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || core_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
+    return workspace_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || python_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
 
 u64 HistoryFeature::written() const { return work_ ? work_->written.load(std::memory_order_acquire) : 0; }
@@ -149,7 +149,7 @@ void HistoryFeature::saved(Doc& d) {
 // After each frame: the file in front, typed in for a while since its last
 // version, kept as it is.
 void HistoryFeature::tick() {
-    Doc* const front = core_.front_doc();
+    Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& d = *front;
     if (!d.ed.modified() || d.hist_rev == d.ed.revision() || !wanted(d)) return;
@@ -220,17 +220,17 @@ std::string when_text(const HistoryEntry& e) {
 
 // "Show the file's local history".
 void HistoryFeature::show() {
-    Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() || d.read_only) return core_.notify("The tab in front is not a saved file: its local history is of a file's saves");
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || d.read_only) return status_.notify("The tab in front is not a saved file: its local history is of a file's saves");
     std::vector<HistoryEntry> entries = history_list(folder(d));
-    if (entries.empty()) return core_.notify("No local history of " + std::string(base_name(d.ed.path)));
+    if (entries.empty()) return status_.notify("No local history of " + std::string(base_name(d.ed.path)));
     auto v = std::make_shared<HistoryView>();
     v->source = d.id;
     v->entries = std::move(entries);
     view_ = v;
     std::vector<std::string> rows;
     for (const HistoryEntry& e : v->entries) rows.push_back(when_text(e));
-    core_.find_preview_item("Local history of " + std::string(base_name(d.ed.path)), std::move(rows), 0, [this](int i) { try_version(i); },
+    status_.find_preview_item("Local history of " + std::string(base_name(d.ed.path)), std::move(rows), 0, [this](int i) { try_version(i); },
                             [this](int i) { put_back(i); }, [this] { close_tab(); });
     try_version(0);
 }
@@ -239,7 +239,7 @@ void HistoryFeature::show() {
 void HistoryFeature::try_version(int i) {
     if (!view_ || i < 0 || static_cast<size_t>(i) >= view_->entries.size()) return;
     HistoryView& v = *view_;
-    Doc* src = core_.find_doc(v.source);
+    Doc* src = docs_.find_doc(v.source);
     if (!src) return;
     std::string was;
     if (!history_read(v.entries[static_cast<size_t>(i)].file, &was)) was.clear();
@@ -248,17 +248,17 @@ void HistoryFeature::try_version(int i) {
     std::vector<u8> style;
     i64 first = 0;
     diff_text(was, src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);
-    Doc* tab = v.tab ? core_.find_doc(v.tab) : nullptr;
+    Doc* tab = v.tab ? docs_.find_doc(v.tab) : nullptr;
     if (!tab) {
-        tab = core_.new_doc_after(v.source);
+        tab = layout_.new_doc_after(v.source);
         tab->title = "History: " + std::string(base_name(src->ed.path));
         tab->read_only = true;
         v.tab = tab->id;
     }
-    core_.view_fill(tab->id, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
-    core_.tab_revealed(v.tab);
-    core_.theme_pick();
-    core_.redraw();
+    panels_.view_fill(tab->id, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    layout_.tab_revealed(v.tab);
+    frame_.theme_pick();
+    status_.redraw();
 }
 
 // From the docked History (appright.cpp): a version's diff in the tab beside
@@ -288,9 +288,9 @@ void HistoryFeature::close_tab() {
     if (!view_) return;
     const HistoryView v = *view_;
     view_.reset();
-    if (v.tab) core_.close_tab(v.tab);
-    core_.tab_revealed(v.source);
-    core_.redraw();
+    if (v.tab) docs_.close_tab(v.tab);
+    layout_.tab_revealed(v.source);
+    status_.redraw();
 }
 
 // Enter: the version put back in the file, as one edit.
@@ -300,23 +300,23 @@ void HistoryFeature::put_back(int i) {
     std::string was;
     const bool read = history_read(view_->entries[static_cast<size_t>(i)].file, &was);
     close_tab();
-    Doc* d = core_.find_doc(source);
+    Doc* d = docs_.find_doc(source);
     if (!d || !read) return;
-    if (Pane* p = core_.tab_split(source); p != core_.keys_split()) core_.keys_back(p);
-    if (core_.config().modal) core_.vim_attach();
+    if (Pane* p = layout_.tab_split(source); p != input_.keys_split()) input_.keys_back(p);
+    if (workspace_.config().modal) docs_.vim_attach();
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     d->ed.replace(0, d->ed.buf.size(), was);
     d->ed.move_to(d->ed.buf.line_start(std::min<u64>(line, d->ed.buf.line_count() - 1)), false);
-    core_.cursor_shown();
-    core_.redraw();
+    docs_.cursor_shown();
+    status_.redraw();
 }
 
 // For the tests: the versions kept of the file in front (saved or typed,
 // newest first), once what is being written has been.
 std::string HistoryFeature::dump() {
-    core_.settle_until([&] { return !work_ || work_->idle(); }, 10'000);
+    tasks_.settle_until([&] { return !work_ || work_->idle(); }, 10'000);
     std::string out;
-    for (const HistoryEntry& e : history_list(folder(*core_.front_doc()))) out += e.saved ? "s" : "t";
+    for (const HistoryEntry& e : history_list(folder(*docs_.front_doc()))) out += e.saved ? "s" : "t";
     return out.empty() ? "none" : out;
 }
 

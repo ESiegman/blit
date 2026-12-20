@@ -10,7 +10,8 @@ namespace blit {
 
 class PyAsyncFeature {
 public:
-    PyAsyncFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    PyAsyncFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();  // a running Python program's asyncio tasks
 
 private:

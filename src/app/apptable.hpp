@@ -1,15 +1,24 @@
 #pragma once
-// Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its
-// own, read and ordered on workers, a database's tables, rows from
-// elsewhere; TensorBoard's logs as a table; rocprof-compute's workloads
-// compared; and a database's query buffer (appsql.cpp): a feature of its
-// own, through AppCore.
+// Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own,
+// read and ordered on workers, a database's tables, rows from elsewhere;
+// TensorBoard's logs as a table; rocprof-compute's workloads compared; and a
+// database's query buffer (appsql.cpp): a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <array>
 #include <memory>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "perfaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -19,7 +28,10 @@ struct TableView;
 
 class TableFeature {
 public:
-    explicit TableFeature(AppCore& core) : core_(core) {}
+    TableFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PerfAccess& perf, FrameAccess& frame,
+                 LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), perf_(perf), frame_(frame), layout_(layout),
+          input_(input), views_(views) {}
     void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
     void compute_compare_done();  // (Wake::kCompare)
     bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
@@ -54,7 +66,16 @@ private:
     void query(const std::string& db, const std::string& sql);
     std::vector<TableView*> views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     Doc* hit(int px, int py, Pane** split);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    PerfAccess& perf_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ViewAccess& views_;
     std::shared_ptr<Tables> tables_;
     std::shared_ptr<CompareUi> compare_;
 };

@@ -1,10 +1,14 @@
 #pragma once
 // "Open in the dev container" and "Rebuild the dev container"
-// (appcontainer.cpp): a feature of its own, through AppCore.
+// (appcontainer.cpp): a feature of its own, through the parts of AppCore it
+// takes.
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -23,12 +27,16 @@ struct ContainerPlan {
 
 class ContainerFeature {
 public:
-    explicit ContainerFeature(AppCore& core) : core_(core) {}
+    ContainerFeature(TaskRunner& tasks, Status& status, Workspace& workspace, SessionAccess& session)
+        : tasks_(tasks), status_(status), workspace_(workspace), session_(session) {}
     void open(bool anew);
 
 private:
     bool make_plan(const std::string& root, ContainerPlan* plan, std::string* err);
-    AppCore& core_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    SessionAccess& session_;
 };
 
 }  // namespace blit

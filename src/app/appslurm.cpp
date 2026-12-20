@@ -105,7 +105,7 @@ void SlurmFeature::jobs_start() {
     if (ui_) return;
     ui_ = std::make_shared<JobsUi>();
     JobsUi* u = ui_.get();
-    u->poll_ms = static_cast<int>(core_.config().slurm_poll * 1000);
+    u->poll_ms = static_cast<int>(workspace_.config().slurm_poll * 1000);
     u->watcher = std::jthread([u](std::stop_token stop) {
         std::unique_lock lock(u->mu);
         while (!stop.stop_requested()) {
@@ -197,14 +197,14 @@ void SlurmFeature::jobs_start() {
 
 // "Slurm: Submit the file as a job": sbatch on the file in front (saved), in its folder.
 void SlurmFeature::job_submit() {
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     const std::string path = d.ed.path;
-    if (path.empty() || d.term) return core_.notify("The tab has no file to submit");
-    if (d.ed.modified()) return core_.notify(base_name(path) + " has changes not saved: sbatch reads the file", kWarn);
+    if (path.empty() || d.term) return status_.notify("The tab has no file to submit");
+    if (d.ed.modified()) return status_.notify(base_name(path) + " has changes not saved: sbatch reads the file", kWarn);
     // (#SBATCH after the first command: sbatch takes no notice of it.)
     const std::string script = d.ed.buf.text(0, std::min<u64>(d.ed.buf.size(), 1u << 20));
     if (const std::vector<u32> late = slurm_late_directives(script); !late.empty())
-        core_.notify("#SBATCH on line " + std::to_string(late.front()) + " comes after the first command: sbatch takes no notice of it", kWarn);
+        status_.notify("#SBATCH on line " + std::to_string(late.front()) + " comes after the first command: sbatch takes no notice of it", kWarn);
     jobs_start();
     JobsUi* u = ui_.get();
     const std::string dir = parent_of(path);
@@ -246,11 +246,11 @@ void SlurmFeature::jobs_sync() {
         said.swap(ui_->said);
         if (ui_->gen != ui_->drawn) {
             ui_->drawn = ui_->gen;
-            core_.build_tab_changed();
+            build_.build_tab_changed();
         }
     }
-    for (const auto& [text, level] : said) core_.notify(text, level);
-    core_.redraw();
+    for (const auto& [text, level] : said) status_.notify(text, level);
+    status_.redraw();
 }
 
 bool SlurmFeature::jobs_busy() {
@@ -306,8 +306,8 @@ void SlurmFeature::job_follow(size_t i) {
         path = on_machine(j.dir, j.out);
         id = j.id;
     }
-    if (path.empty()) return core_.notify("Slurm has not said where job " + id + " writes its output");
-    if (!core_.open_file(path.c_str())) core_.notify("Job " + id + "'s log is not there yet: " + path, kWarn);
+    if (path.empty()) return status_.notify("Slurm has not said where job " + id + " writes its output");
+    if (!docs_.open_file(path.c_str())) status_.notify("Job " + id + "'s log is not there yet: " + path, kWarn);
 }
 
 void SlurmFeature::job_cancel(size_t i) {
@@ -317,10 +317,10 @@ void SlurmFeature::job_cancel(size_t i) {
         std::lock_guard lock(ui_->mu);
         if (i >= ui_->jobs.size()) return;
         const JobsUi::Job& j = ui_->jobs[ui_->jobs.size() - 1 - i];
-        if (!j.live) return core_.notify("Job " + j.id + " is not in the queue");
+        if (!j.live) return status_.notify("Job " + j.id + " is not in the queue");
         id = j.id, dir = j.dir;
     }
-    if (!core_.confirm("Cancel job " + id + "?", "Cancel it")) return;
+    if (!status_.confirm("Cancel job " + id + "?", "Cancel it")) return;
     JobsUi* u = ui_.get();
     {
         std::lock_guard lock(u->mu);
@@ -344,7 +344,7 @@ void SlurmFeature::job_cancel(size_t i) {
 // wave to its stderr, the job's log; that opened as a GPU dump a moment
 // later. Asked first: without the agent, SIGQUIT ends the program.
 void SlurmFeature::job_dump_waves() {
-    if (!ui_) return core_.notify("No batch job was submitted from here");
+    if (!ui_) return status_.notify("No batch job was submitted from here");
     struct Live {
         std::string id, dir, out, name;
     };
@@ -354,11 +354,11 @@ void SlurmFeature::job_dump_waves() {
         for (auto it = ui_->jobs.rbegin(); it != ui_->jobs.rend(); ++it)
             if (it->live && it->state == "RUNNING") live.push_back({it->id, it->dir, on_machine(it->dir, it->out), it->name});
     }
-    if (live.empty()) return core_.notify("No batch job is running");
+    if (live.empty()) return status_.notify("No batch job is running");
     auto go = [this, live](int k) {
         if (k < 0 || static_cast<size_t>(k) >= live.size()) return;
         const Live j = live[static_cast<size_t>(k)];
-        if (!core_.confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it")) return;
+        if (!status_.confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it")) return;
         JobsUi* u = ui_.get();
         {
             std::lock_guard lock(u->mu);
@@ -375,7 +375,7 @@ void SlurmFeature::job_dump_waves() {
             if (ok && !j.out.empty()) {
                 // (The agent's writing, and the file system's catching up on a cluster: a moment.)
                 for (int i = 0; i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                core_.main_queue().post([this, path = j.out] { core_.gpu_dump_open(path); });
+                tasks_.main_queue().post([this, path = j.out] { perf_.gpu_dump_open(path); });
             } else if (ok) {
                 std::lock_guard lock(u->mu);
                 u->said.emplace_back("Job " + j.id + " was sent SIGQUIT; Slurm has not said where its log is", kWarn);
@@ -387,7 +387,7 @@ void SlurmFeature::job_dump_waves() {
     if (live.size() == 1) return go(0);
     std::vector<std::string> items;
     for (const Live& l : live) items.push_back(l.id + "  " + l.name);
-    core_.choose("Dump the GPU's waves of", std::move(items), go);
+    status_.choose("Dump the GPU's waves of", std::move(items), go);
 }
 
 }  // namespace blit

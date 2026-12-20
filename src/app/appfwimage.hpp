@@ -1,17 +1,25 @@
 #pragma once
-// Firmware images: opened, compared, read back from the board,
-// disassembled; MCUboot's slots and signing; a heap trace's call sites not
-// freed (appfwimage.cpp, appmcuboot.cpp, appheaptrace.cpp): a feature of
-// its own, through AppCore.
+// Firmware images: opened, compared, read back from the board, disassembled;
+// MCUboot's slots and signing; a heap trace's call sites not freed
+// (appfwimage.cpp, appmcuboot.cpp, appheaptrace.cpp): a feature of its own,
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class FwImageFeature {
 public:
-    explicit FwImageFeature(AppCore& core) : core_(core) {}
+    FwImageFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                   DebugAccess& debug)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug) {}
     bool path(const std::string& path);
     bool open(const std::string& path);
     void done();
@@ -33,7 +41,13 @@ private:
     std::string mcuboot_key();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots_read(u64 a, u64 b, u64 size);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
     std::shared_ptr<FwUi> fwui_;
     std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
 };

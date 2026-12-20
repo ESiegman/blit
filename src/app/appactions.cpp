@@ -250,16 +250,16 @@ std::vector<BoardAction> actions_for(const Board& b) {
 }  // namespace
 
 void BoardActionsFeature::actions() {
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.board_config();
-    if (!c) return core_.notify("No run configuration has a board (.blit/run.json's \"board\")", 1);
-    const std::string root = core_.build_root();
-    if (root.empty() || is_remote(root)) return core_.notify("Board actions run where the board is plugged in: on this machine, for now", 1);
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.board_config();
+    if (!c) return status_.notify("No run configuration has a board (.blit/run.json's \"board\")", 1);
+    const std::string root = workspace_.build_root();
+    if (root.empty() || is_remote(root)) return status_.notify("Board actions run where the board is plugged in: on this machine, for now", 1);
     // (An ESP32's board with no port: the one port here it could be on.)
     BuildTask config = *c;
     if (flash_tool_for(config.board) == "esptool" || esp_chip(config.board.chip)) config.board.port = esp_port_here(chip_lower(config.board.chip), config.board.port);
     const std::vector<BoardAction> acts = actions_for(config.board);
-    if (acts.empty()) return core_.notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
+    if (acts.empty()) return status_.notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
     // What cannot be undone is not listed until the board's configuration
     // allows it; what erases the flash says so and is asked about first.
     std::vector<BoardAction> listed;
@@ -272,56 +272,56 @@ void BoardActionsFeature::actions() {
         listed.push_back(a);
         titles.push_back(a.title);
     }
-    core_.choose("Board actions (" + c->name + ")", titles, [this, listed, config](int i) {
+    status_.choose("Board actions (" + c->name + ")", titles, [this, listed, config](int i) {
         if (i < 0 || static_cast<size_t>(i) >= listed.size()) return;
         action(config, listed[static_cast<size_t>(i)]);
     });
     if (!held.empty()) {
         std::string list;
         for (size_t i = 0; i < held.size(); ++i) list += (i == 0 ? "" : i + 1 == held.size() ? " and " : ", ") + held[i];
-        core_.find_ask_footer("Not listed, as it cannot be undone: " + list + " (\"actions\": {\"irreversible\": true} on " + c->name + "'s board in .blit/run.json lists it)");
+        status_.find_ask_footer("Not listed, as it cannot be undone: " + list + " (\"actions\": {\"irreversible\": true} on " + c->name + "'s board in .blit/run.json lists it)");
     }
 }
 
 void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) {
     // (A board session's gdb server holds the probe: ended first, asked.)
-    if (core_.debug_board_holding(a.title.empty() ? std::string("then do it") : "then " + std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(a.title[0])))) + a.title.substr(1), false,
+    if (debug_.debug_board_holding(a.title.empty() ? std::string("then do it") : "then " + std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(a.title[0])))) + a.title.substr(1), false,
                             [this, config, a] { action(config, a); }))
         return;
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     // (What writes the chip, an erase, read-out protection: what blit
     // flashed last is no longer known to be there, and the next flash
     // writes the whole image. Asked first, and forgotten once it runs.)
     const bool writes = a.id != "reset" && a.id != "reset-ur" && a.id != "halt" && a.id != "resume" && a.id != "option-bytes" && a.id != "efuses";
     auto run = [this, root, writes](const BoardAction& act) {
-        if (writes) core_.flash_forget();
-        core_.run_command(root, act.command, act.title);
+        if (writes) board_.flash_forget();
+        tasks_.run_command(root, act.command, act.title);
     };
     if (a.irreversible) {
         if (!config.board.irreversible)
-            return core_.notify(a.title + " is refused: " + a.effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + config.name + "'s board in .blit/run.json", 1);
+            return status_.notify(a.title + " is refused: " + a.effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + config.name + "'s board in .blit/run.json", 1);
         if (a.id == "burn-efuse") return table(config, "efuses");
         // (Asked once, the effect in words; the safe answer first, the command under.)
-        core_.choose(a.title, {"Don't", a.effect + ". Do it."}, [a, run](int i) {
+        status_.choose(a.title, {"Don't", a.effect + ". Do it."}, [a, run](int i) {
             if (i == 1) run(a);
         });
-        if (!a.shown.empty()) core_.find_ask_footer("Runs: " + a.shown, true);
+        if (!a.shown.empty()) status_.find_ask_footer("Runs: " + a.shown, true);
         return;
     }
     if (!a.effect.empty()) {  // (undone only by erasing the flash: asked, its effect in words)
-        core_.choose(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
-            if (i == 1) core_.run_command(root, a.command, a.title);
+        status_.choose(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
+            if (i == 1) tasks_.run_command(root, a.command, a.title);
         });
-        if (!a.shown.empty()) core_.find_ask_footer("Runs: " + a.shown, true);
+        if (!a.shown.empty()) status_.find_ask_footer("Runs: " + a.shown, true);
         return;
     }
     if (a.erases) {  // (the flash's program and data go: asked, the safe answer first, the command under)
         const bool mass = a.id == "mass-erase";
-        core_.choose(mass ? "Mass erase: the whole flash goes, the program and any data or keys kept in it, and cannot be had back" : a.title,
+        status_.choose(mass ? "Mass erase: the whole flash goes, the program and any data or keys kept in it, and cannot be had back" : a.title,
                          {"Don't", mass ? "Erase all of it" : "Erase it"}, [a, run](int i) {
             if (i == 1) run(a);
         });
-        core_.find_ask_footer("Runs: " + a.shown, true);
+        status_.find_ask_footer("Runs: " + a.shown, true);
         return;
     }
     if (a.id == "option-bytes" || a.id == "efuses") return table(config, a.id);
@@ -330,7 +330,7 @@ void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) 
 
 // The option bytes or eFuses read on a worker into a tab.
 void BoardActionsFeature::table(const BuildTask& config, const std::string& kind) {
-    if (ui_ && ui_->busy) return core_.notify("The board is being read already");
+    if (ui_ && ui_->busy) return status_.notify("The board is being read already");
     auto ui = std::make_shared<ActionUi>();
     if (ui_) ui->doc = ui_->doc;
     ui_ = ui;
@@ -338,7 +338,7 @@ void BoardActionsFeature::table(const BuildTask& config, const std::string& kind
     ui->kind = kind;
     for (const BoardAction& a : actions_for(config.board))
         if (a.id == kind) ui->read_cmd = a.command;
-    core_.view_open(&ui->doc, kind == "efuses" ? "eFuses" : "Option bytes");
+    panels_.view_open(&ui->doc, kind == "efuses" ? "eFuses" : "Option bytes");
     table_read({});
 }
 
@@ -347,10 +347,10 @@ void BoardActionsFeature::table_read(const std::string& write) {
     ui.busy = true;
     ui.done = false;
     ui.after = write.empty() ? std::string() : write;
-    if (!write.empty()) core_.flash_forget();  // (an option byte or an eFuse written: read-out protection's change erases the flash)
+    if (!write.empty()) board_.flash_forget();  // (an option byte or an eFuse written: read-out protection's change erases the flash)
     table_fill(-1);
     std::shared_ptr<ActionUi> keep = ui_;
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     // (A write, then a read of all of them again if it went; the write's failure said as its own.)
     const std::string cmd = write.empty() ? ui.read_cmd : "{ " + write + "; } && { " + ui.read_cmd + "; }";
     if (ui.th.joinable()) ui.th.join();
@@ -379,10 +379,10 @@ void BoardActionsFeature::table_done() {
     if (rows.empty() || !ui.ok) {
         const std::string last = tool_error_line(ui.out);
         ui.why = (ui.after.empty() ? "Reading " : "Writing ") + std::string(ui.kind == "efuses" ? "the eFuses" : "the option bytes") + " failed" + (last.empty() ? std::string() : ": " + last);
-        core_.notify(ui.why, 1);
+        status_.notify(ui.why, 1);
     } else {
         ui.why.clear();
-        if (!ui.after.empty()) core_.notify(ui.kind == "efuses" ? "eFuse burnt" : "Option byte written");
+        if (!ui.after.empty()) status_.notify(ui.kind == "efuses" ? "eFuse burnt" : "Option byte written");
     }
     if (!rows.empty()) ui.rows = std::move(rows);
     table_fill(-1);
@@ -390,7 +390,7 @@ void BoardActionsFeature::table_done() {
 
 void BoardActionsFeature::table_fill(i64 at) {
     ActionUi& ui = *ui_;
-    if (!core_.tab_open(ui.doc)) return;
+    if (!panels_.tab_open(ui.doc)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -420,40 +420,40 @@ void BoardActionsFeature::table_fill(i64 at) {
         line(static_cast<int>(i));
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
-    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc)) return false;
+    if (!ui_ || !ui_->doc || !panels_.tab_in_front(ui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (!core_.view_keys()) return false;
+    if (!panels_.view_keys()) return false;
     ActionUi& ui = *ui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 at = core_.front_cursor_line();
+    const u64 at = docs_.front_cursor_line();
     const int row = at < ui.lines.size() ? ui.lines[at] : -1;
     if (k.key == SDLK_R && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (!ui.busy) table_read({});
         return true;
     }
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (row < 0 || ui.busy) return true;
         const BoardValue r = ui.rows[static_cast<size_t>(row)];
         const Board& b = ui.config.board;
         if (ui.kind == "efuses") {
-            if (!b.irreversible) return core_.notify("Burning " + r.name + " is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to " + ui.config.name + "'s board in .blit/run.json", 1), true;
-            if (!r.writable) return core_.notify(r.name + " is write-protected"), true;
+            if (!b.irreversible) return status_.notify("Burning " + r.name + " is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to " + ui.config.name + "'s board in .blit/run.json", 1), true;
+            if (!r.writable) return status_.notify(r.name + " is write-protected"), true;
         } else if (!r.writable) {
-            return core_.notify(r.name + " is read only here"), true;
+            return status_.notify(r.name + " is read only here"), true;
         }
-        core_.ask((ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) {
+        status_.ask((ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) {
             if (!ui_ || typed.empty()) return;
             ActionUi& u = *ui_;
             const Board& bb = u.config.board;
             std::string word = typed;
             while (!word.empty() && word.back() == ' ') word.pop_back();
-            if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return core_.notify("A value is one word: " + typed, 1);
+            if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return status_.notify("A value is one word: " + typed, 1);
             std::string effect, cmd, shown;
             const std::string pre = prelude(bb);
             if (u.kind == "efuses") {
@@ -462,19 +462,19 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
                       " --do-not-confirm burn-efuse " + sh_word(r.name) + " " + sh_word(word);
             } else if (r.mask) {  // (read from the registers, with no STM32CubeProgrammer: written through OpenOCD)
                 effect = option_byte_effect(bb.chip, r.name, word);
-                if (!effect.empty()) return core_.notify("Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)", 1);
+                if (!effect.empty()) return status_.notify("Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)", 1);
                 char* end = nullptr;
                 const unsigned long v = std::strtoul(word.c_str(), &end, 0);
-                if (!end || *end) return core_.notify(word + " is not a number (0x1F, 31)", 1);
+                if (!end || *end) return status_.notify(word + " is not a number (0x1F, 31)", 1);
                 const Stm32Options o = stm32_options(bb.chip);
                 const std::string ocd = stm32_openocd(bb);
-                if (o.family.empty() || ocd.empty()) return core_.notify("blit does not know how to write " + r.name + " on " + bb.chip, 1);
+                if (o.family.empty() || ocd.empty()) return status_.notify("blit does not know how to write " + r.name + " on " + bb.chip, 1);
                 if (r.reg < 0) {  // (RDP: OpenOCD's lock and unlock)
                     const int level = r.name == "RDPRT" ? (v ? 1 : 0) : v == 0xAA ? 0 : 1;
                     cmd = pre + stm32_rdp_set(bb, level);
                 } else {
                     const u32 value = static_cast<u32>(v << r.shift) & r.mask;
-                    if ((static_cast<u64>(v) << r.shift & ~static_cast<u64>(r.mask)) != 0) return core_.notify(word + " does not fit in " + r.name, 1);
+                    if ((static_cast<u64>(v) << r.shift & ~static_cast<u64>(r.mask)) != 0) return status_.notify(word + " does not fit in " + r.name, 1);
                     char line[160];
                     std::snprintf(line, sizeof line, " -c 'reset halt' -c '%s option_write 0 0x%02X 0x%08X 0x%08X'%s -c exit", o.family.c_str(), r.reg, value, r.mask,
                                   o.family == "stm32l4x" ? " -c 'stm32l4x option_load 0'" : "");
@@ -490,15 +490,15 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
             // level 1 whose way back erases the flash. Asked first, what it
             // does in words, the command under.)
             if (effect.empty() && u.kind != "efuses") {
-                core_.choose(r.name + " = " + word, {"Don't", option_byte_question(bb.chip, r.name, word) + ". Write it."}, [this, cmd](int i) {
+                status_.choose(r.name + " = " + word, {"Don't", option_byte_question(bb.chip, r.name, word) + ". Write it."}, [this, cmd](int i) {
                     if (i == 1 && ui_) table_read(cmd);
                 });
-                if (!shown.empty()) core_.find_ask_footer("Runs: " + shown, true);
+                if (!shown.empty()) status_.find_ask_footer("Runs: " + shown, true);
                 return;
             }
             if (effect.empty()) return table_read(cmd);
-            if (!bb.irreversible) return core_.notify(r.name + "=" + word + " is refused: " + effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + u.config.name + "'s board in .blit/run.json", 1);
-            core_.choose(r.name + " = " + word, {"Don't", effect + ". Do it."}, [this, cmd](int i) {
+            if (!bb.irreversible) return status_.notify(r.name + "=" + word + " is refused: " + effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + u.config.name + "'s board in .blit/run.json", 1);
+            status_.choose(r.name + " = " + word, {"Don't", effect + ". Do it."}, [this, cmd](int i) {
                 if (i == 1 && ui_) table_read(cmd);
             });
         });
@@ -509,8 +509,8 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
 
 std::string BoardActionsFeature::table_dump() {
     if (!ui_ || !ui_->doc) return "no table";
-    if (!core_.tab_open(ui_->doc)) return "no table";
-    std::string out = core_.tab_text(ui_->doc);
+    if (!panels_.tab_open(ui_->doc)) return "no table";
+    std::string out = panels_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

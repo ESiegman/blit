@@ -146,14 +146,14 @@ bool ContainersFeature::busy() const { return ui_ && ui_->working; }
 // "Show the containers": of the machine the file in front is on.
 void ContainersFeature::open() {
     std::string host;
-    if (core_.front_doc() && is_remote(core_.front_doc()->ed.path)) {
+    if (docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) {
         std::string there;
-        split_remote(core_.front_doc()->ed.path, &host, &there);
+        split_remote(docs_.front_doc()->ed.path, &host, &there);
     }
     if (!ui_) ui_ = std::make_shared<ContainersUi>();
     u64& id = ui_->tabs[host];
-    const bool had = id && core_.find_doc(id);
-    Doc* d = core_.view_open(&id, ("Containers: " + machine_name(host)).c_str());
+    const bool had = id && docs_.find_doc(id);
+    Doc* d = panels_.view_open(&id, ("Containers: " + machine_name(host)).c_str());
     if (had && d->containers) return list(*d);
     auto t = std::make_shared<ContainersTab>();
     t->host = host, t->title = "Containers: " + machine_name(host);
@@ -327,10 +327,10 @@ void ContainersFeature::done() {
     for (ContainersUi::Came& c : came) {
         if (c.kind == ContainersUi::Came::kList || c.kind == ContainersUi::Came::kDone) ui.working = ui.working ? ui.working - 1 : 0;
         if (c.kind == ContainersUi::Came::kDone) {
-            if (!c.why.empty()) core_.notify(c.why, 1);
-            else if (!c.said.empty()) core_.notify(c.said);
+            if (!c.why.empty()) status_.notify(c.why, 1);
+            else if (!c.said.empty()) status_.notify(c.said);
         }
-        Doc* d = core_.find_doc(c.doc);
+        Doc* d = docs_.find_doc(c.doc);
         if (!d || !d->containers) continue;
         ContainersTab& t = *d->containers;
         switch (c.kind) {
@@ -363,7 +363,7 @@ void ContainersFeature::done() {
         }
     }
     for (const u64 id : relist)
-        if (Doc* d = core_.find_doc(id); d && d->containers) list(*d);
+        if (Doc* d = docs_.find_doc(id); d && d->containers) list(*d);
     std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
 }
 
@@ -427,7 +427,7 @@ void ContainersFeature::fill(Doc& d) {
             break;
         }
     if (t.listed) t.placed = true;
-    core_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 // What a container's (or project's, or image's) line asks docker, on a worker: then the list again.
@@ -437,7 +437,7 @@ void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::st
     ++ui->working;
     const u64 doc = d.id;
     const std::string host = t.host, engine = t.engine;
-    core_.notify(said + "\xE2\x80\xA6");
+    status_.notify(said + "\xE2\x80\xA6");
     ui->workers.emplace_back([ui, doc, host, engine, args = std::move(args), said](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kDone;
@@ -451,15 +451,15 @@ void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::st
 }
 
 bool ContainersFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->containers || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     ContainersTab& t = *d->containers;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     const ContainersTab::Row row = line < t.lines.size() ? t.lines[line] : ContainersTab::Row{};
     auto took = [&] {
-        core_.key_taken();
-        core_.redraw();
+        panels_.key_taken();
+        status_.redraw();
         return true;
     };
     const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
@@ -469,43 +469,43 @@ bool ContainersFeature::key(const SDL_KeyboardEvent& k) {
     // (a terminal for it: here, or in a folder on its machine)
     std::string dir;
     if (!t.host.empty()) {
-        const std::string* root = core_.open_folder();
+        const std::string* root = workspace_.open_folder();
         dir = root && root->starts_with(remote_prefix(t.host)) ? *root : remote_prefix(t.host) + "/";
     }
     const std::string docker = engine_word(t.engine);
     switch (row.kind) {
         case ContainersTab::Row::kNone: return took();
         case ContainersTab::Row::kCompose:
-            if (enter) core_.term_open(dir, docker + " compose -p " + sh_word(row.name) + " logs -f --tail 2000", "Logs: " + row.name);
+            if (enter) terms_.term_open(dir, docker + " compose -p " + sh_word(row.name) + " logs -f --tail 2000", "Logs: " + row.name);
             else if (!shift && k.key == SDLK_S) act(*d, {"compose", "-p", row.name, row.status.starts_with("running") ? "stop" : "start"}, (row.status.starts_with("running") ? "Stopping " : "Starting ") + row.name);
             else if (!shift && k.key == SDLK_R) act(*d, {"compose", "-p", row.name, "restart"}, "Restarting " + row.name);
             return took();
         case ContainersTab::Row::kImage:
             if (shift && k.key == SDLK_D) {
-                if (core_.confirm("Remove the image " + row.name + " (" + row.id.substr(0, 12) + ") on " + machine_name(t.host) + "?", "Remove")) act(*d, {"rmi", row.id}, "Removing " + row.name);
+                if (status_.confirm("Remove the image " + row.name + " (" + row.id.substr(0, 12) + ") on " + machine_name(t.host) + "?", "Remove")) act(*d, {"rmi", row.id}, "Removing " + row.name);
             } else if (!shift && k.key == SDLK_I) {
                 inspect(*d, row.id, row.name);
             } else if (enter) {
-                core_.term_open(dir, docker + " history " + sh_word(row.id), "History: " + row.name);
+                terms_.term_open(dir, docker + " history " + sh_word(row.id), "History: " + row.name);
             }
             return took();
         case ContainersTab::Row::kContainer: break;
     }
     const bool up = row.state == "running";
     if (enter) {
-        core_.term_open(dir, docker + " logs -f --timestamps --tail 2000 " + sh_word(row.name), "Logs: " + row.name);
+        terms_.term_open(dir, docker + " logs -f --timestamps --tail 2000 " + sh_word(row.name), "Logs: " + row.name);
     } else if (k.key == SDLK_X) {
-        if (!up) return core_.notify(row.name + " is not running (s starts it)", 1), took();
-        core_.term_open(dir, docker + " exec -it " + sh_word(row.name) + " sh -lc 'exec ${SHELL:-sh}'", "Shell: " + row.name);
+        if (!up) return status_.notify(row.name + " is not running (s starts it)", 1), took();
+        terms_.term_open(dir, docker + " exec -it " + sh_word(row.name) + " sh -lc 'exec ${SHELL:-sh}'", "Shell: " + row.name);
     } else if (k.key == SDLK_O) {
-        if (!up) return core_.notify(row.name + " is not running (s starts it)", 1), took();
-        core_.open_project(t.engine + "://" + row.name + (t.host.empty() ? "" : "@" + t.host) + "/");
+        if (!up) return status_.notify(row.name + " is not running (s starts it)", 1), took();
+        session_.open_project(t.engine + "://" + row.name + (t.host.empty() ? "" : "@" + t.host) + "/");
     } else if (k.key == SDLK_S) {
         act(*d, {up ? "stop" : "start", row.name}, (up ? "Stopping " : "Starting ") + row.name);
     } else if (k.key == SDLK_R) {
         act(*d, {"restart", row.name}, "Restarting " + row.name);
     } else if (shift && k.key == SDLK_D) {
-        if (core_.confirm("Remove the container " + row.name + " on " + machine_name(t.host) + (up ? " (it is running: it is stopped first)" : "") + "?", "Remove"))
+        if (status_.confirm("Remove the container " + row.name + " on " + machine_name(t.host) + (up ? " (it is running: it is stopped first)" : "") + "?", "Remove"))
             act(*d, {"rm", "-f", row.name}, "Removing " + row.name);
     } else if (k.key == SDLK_I) {
         inspect(*d, row.name, row.name);
@@ -516,7 +516,7 @@ bool ContainersFeature::key(const SDL_KeyboardEvent& k) {
 // i: docker inspect's answer, as a JSON tree (appjson.cpp).
 void ContainersFeature::inspect(Doc& d, const std::string& what, const std::string& name) {
     const std::string host = d.containers->host, engine = d.containers->engine;
-    core_.json_tree_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
+    views_.json_tree_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
         std::string err;
         int code = 0;
         if (!engine_capture(host, docker_argv(engine, {"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;
@@ -528,13 +528,13 @@ void ContainersFeature::inspect(Doc& d, const std::string& what, const std::stri
 // (each frame: whether each containers tab is on show, the window too)
 void ContainersFeature::shown() {
     if (!ui_) return;
-    const bool window = core_.window_shown();
-    for (Doc* d : core_.open_docs())
-        if (d->containers) d->containers->on_show = window && core_.on_show(d->id);
+    const bool window = session_.window_shown();
+    for (Doc* d : docs_.open_docs())
+        if (d->containers) d->containers->on_show = window && panels_.on_show(d->id);
 }
 
 std::string ContainersFeature::dump() {
-    Doc* d = core_.front_doc();
+    Doc* d = docs_.front_doc();
     if (!d || !d->containers) return "no containers tab";
     const ContainersTab& t = *d->containers;
     std::string out = t.title + (t.why.empty() ? "" : " | " + t.why);

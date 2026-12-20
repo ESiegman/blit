@@ -261,16 +261,16 @@ bool ContainerFeature::make_plan(const std::string& root, ContainerPlan* plan, s
 // machine: docker there, run by blit's agent there, and the container
 // reached through it (docker://NAME@HOST).
 void ContainerFeature::open(bool anew) {
-    const std::string* root = core_.open_folder();
-    const std::string folder = root ? *root : core_.default_workdir();
-    if (folder.starts_with("docker://")) return core_.notify("The folder is in a container already");
+    const std::string* root = workspace_.open_folder();
+    const std::string folder = root ? *root : workspace_.default_workdir();
+    if (folder.starts_with("docker://")) return status_.notify("The folder is in a container already");
     auto plan = std::make_shared<ContainerPlan>();
     std::string why;
-    if (!make_plan(folder, plan.get(), &why)) return core_.notify(why, 2);
+    if (!make_plan(folder, plan.get(), &why)) return status_.notify(why, 2);
     if (!plan->ignored.empty()) {
         std::string keys;
         for (size_t i = 0; i < plan->ignored.size(); ++i) keys += (i == 0 ? "" : i + 1 == plan->ignored.size() ? " and " : ", ") + plan->ignored[i];
-        core_.notify("devcontainer.json: blit takes no notice of " + keys, 0);
+        status_.notify("devcontainer.json: blit takes no notice of " + keys, 0);
     }
     // docker with these words: here, or on the folder's machine (by its agent).
     auto docker = [plan](std::vector<std::string> words) {
@@ -279,7 +279,7 @@ void ContainerFeature::open(bool anew) {
         return words;
     };
     auto run = [this, plan](std::vector<std::string> argv, std::function<void(int, const std::string&, const std::string&)> done) {
-        core_.host_run(plan->host, std::move(argv), plan->host.empty() ? plan->root : plan->there, std::move(done));
+        tasks_.host_run(plan->host, std::move(argv), plan->host.empty() ? plan->root : plan->there, std::move(done));
     };
     const std::string where = "docker://" + plan->name + (plan->host.empty() ? "" : "@" + plan->host);
     // Commands run one after another in the container (in its workspace, as
@@ -289,9 +289,9 @@ void ContainerFeature::open(bool anew) {
     *in_turn = [this, run, in_turn](Steps steps, size_t i, std::function<void()> then) {
         if (i >= steps->size()) return then();
         const auto& [what, argv] = (*steps)[i];
-        core_.notify("Running its " + what + "\xE2\x80\xA6");
+        status_.notify("Running its " + what + "\xE2\x80\xA6");
         run(argv, [this, what, steps, i, then, in_turn](int code, const std::string& out, const std::string& err) {
-            if (code != 0) core_.notify("Its " + what + " failed: " + first_line(err, out), 1);
+            if (code != 0) status_.notify("Its " + what + " failed: " + first_line(err, out), 1);
             (*in_turn)(steps, i + 1, then);
         });
     };
@@ -310,9 +310,9 @@ void ContainerFeature::open(bool anew) {
             h.env = plan->remote_env;
             h.user = plan->remote_user;
             Remote::set_own_host("docker:" + where.substr(9), std::move(h));
-            core_.notify("In the dev container " + plan->name);
-            core_.open_project(where + plan->workspace);
-            for (const std::string& port : plan->ports) core_.forward_port("docker:" + where.substr(9), port);
+            status_.notify("In the dev container " + plan->name);
+            session_.open_project(where + plan->workspace);
+            for (const std::string& port : plan->ports) session_.forward_port("docker:" + where.substr(9), port);
         };
         Steps steps = std::make_shared<Steps::element_type>();
         inside(plan->post_attach, "postAttachCommand", steps);
@@ -332,9 +332,9 @@ void ContainerFeature::open(bool anew) {
             argv.insert(argv.end(), plan->run_args.begin(), plan->run_args.end());
             argv.push_back(plan->image);
             if (plan->override_command) argv.insert(argv.end(), {"/bin/sh", "-c", "trap 'exit 0' TERM; while sleep 1000; do :; done"});
-            core_.notify("Starting the dev container\xE2\x80\xA6");
+            status_.notify("Starting the dev container\xE2\x80\xA6");
             run(docker(std::move(argv)), [this, plan, in_turn, inside, started](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return core_.notify("The dev container did not start: " + first_line(err, out), 2);
+                if (code != 0) return status_.notify("The dev container did not start: " + first_line(err, out), 2);
                 // Made: onCreateCommand, updateContentCommand and postCreateCommand, once.
                 Steps steps = std::make_shared<Steps::element_type>();
                 inside(plan->on_create, "onCreateCommand", steps);
@@ -344,9 +344,9 @@ void ContainerFeature::open(bool anew) {
             });
         };
         if (plan->dockerfile.empty()) return start();
-        core_.notify("Building the dev container's image\xE2\x80\xA6");
+        status_.notify("Building the dev container's image\xE2\x80\xA6");
         run(docker({"build", "-t", plan->image, "-f", plan->dockerfile, plan->context}), [this, start](int code, const std::string& out, const std::string& err) {
-            if (code != 0) return core_.notify("The dev container's image did not build: " + first_line(err, out), 2);
+            if (code != 0) return status_.notify("The dev container's image did not build: " + first_line(err, out), 2);
             start();
         });
     };
@@ -356,8 +356,8 @@ void ContainerFeature::open(bool anew) {
     auto unless_down = [this, docker, run](std::function<void()> then) {
         run(docker({"info", "--format", "{{.ServerVersion}}"}), [this, then](int code, const std::string&, const std::string& err) {
             if (code == 0) return then();
-            if (code < 0) return core_.notify(err, 2);  // (no docker here at all)
-            core_.notify("docker is not running", 2, "docker is not running: " + err);
+            if (code < 0) return status_.notify(err, 2);  // (no docker here at all)
+            status_.notify("docker is not running", 2, "docker is not running: " + err);
         });
     };
     auto go = [this, plan, anew, docker, run, make, started, opened, unless_down] {
@@ -370,12 +370,12 @@ void ContainerFeature::open(bool anew) {
         }
         // Already made: started, if it is not running.
         run(docker({"inspect", "-f", "{{.State.Running}}", plan->name}), [this, plan, docker, run, make, started, opened, unless_down](int code, const std::string& out, const std::string& err) {
-            if (code < 0) return core_.notify(err, 2);  // (no docker here at all)
+            if (code < 0) return status_.notify(err, 2);  // (no docker here at all)
             if (code != 0 && err.find("No such") == std::string::npos) return unless_down(make);  // (docker may not be running)
             if (code != 0) return make();
             if (out.starts_with("true")) return opened();
             run(docker({"start", plan->name}), [this, started](int code2, const std::string& out2, const std::string& err2) {
-                if (code2 != 0) return core_.notify("The dev container did not start: " + first_line(err2, out2), 2);
+                if (code2 != 0) return status_.notify("The dev container did not start: " + first_line(err2, out2), 2);
                 started();
             });
         });

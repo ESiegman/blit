@@ -1,13 +1,21 @@
 #pragma once
 // Two blits editing the same files (appshare.cpp, over share.hpp): live
-// sharing, the host's and a guest's, the others' cursors drawn, following
-// one, the terminal shown to the guests: a feature of its own, through
-// AppCore.
+// sharing, the host's and a guest's, the others' cursors drawn, following one,
+// the terminal shown to the guests: a feature of its own, through the parts of
+// AppCore it takes.
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "scriptaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -25,7 +33,10 @@ struct ShareHow {
 
 class ShareFeature {
 public:
-    explicit ShareFeature(AppCore& core) : core_(core) {}
+    ShareFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ScriptAccess& scripts, FrameAccess& frame,
+                 LayoutAccess& layout, InputAccess& input, SessionAccess& session)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), scripts_(scripts), frame_(frame), layout_(layout), input_(input),
+          session_(session) {}
     void pick();
     bool start(const ShareHow& how);
     void join_pick();
@@ -53,7 +64,15 @@ public:
 private:
     struct Ui;
     struct Listen;
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    ScriptAccess& scripts_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
     std::shared_ptr<Ui> share_;  // (made the first time)
 };
 

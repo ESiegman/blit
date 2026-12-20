@@ -1,16 +1,23 @@
 #pragma once
-// An FPGA build's results (appfpgaresults.cpp): its reports read as each
-// stage ends, "Show the run's results", the placed and routed design's
-// pictures, and the Timing tab of its worst paths (apptiming.cpp), to go
-// to, see in the waves or the schematic: a feature of its own, through
-// AppCore.
+// An FPGA build's results (appfpgaresults.cpp): its reports read as each stage
+// ends, "Show the run's results", the placed and routed design's pictures, and
+// the Timing tab of its worst paths (apptiming.cpp), to go to, see in the
+// waves or the schematic: a feature of its own, through the parts of AppCore
+// it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "docsaccess.hpp"
+#include "hdlaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -18,7 +25,9 @@ struct TimingPath;  // (timingpaths.hpp)
 
 class FpgaResultsFeature {
 public:
-    explicit FpgaResultsFeature(AppCore& core) : core_(core) {}
+    FpgaResultsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools,
+                       DocsAccess& pages, ViewAccess& views)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), pages_(pages), views_(views) {}
     void timing_show();
     void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
     bool timing_key(const SDL_KeyboardEvent& k);
@@ -39,7 +48,14 @@ private:
     void timing_waves(i32 path, i32 hop);
     void timing_schematic(i32 path, i32 hop);
     bool last_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    HdlAccess& hdl_tools_;
+    DocsAccess& pages_;
+    ViewAccess& views_;
     std::shared_ptr<FpgaUi> fpgaui_;  // (made the first time)
     std::shared_ptr<TimingUi> timingui_;
 };

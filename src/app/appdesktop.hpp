@@ -1,12 +1,12 @@
 #pragma once
-// Living on a desktop (appdesktopfeature.cpp): a file blit's user cannot
-// write saved as root (pkexec, sudo, a Mac's administrator prompt), the
-// system's own dialogs for opening and saving (files.native_dialogs), an
-// input method's text being composed drawn at the cursor (fcitx5, IBus),
-// whether the desktop asks for less motion, and its keys that are blit's
-// commands' too. A feature of its own, through AppCore. (blit --doctor,
-// a file changed on disk under it and the questions a save asks stay
-// App's: appdesktop.cpp.)
+// Living on a desktop (appdesktopfeature.cpp): a file blit's user cannot write
+// saved as root (pkexec, sudo, a Mac's administrator prompt), the system's own
+// dialogs for opening and saving (files.native_dialogs), an input method's
+// text being composed drawn at the cursor (fcitx5, IBus), whether the desktop
+// asks for less motion, and its keys that are blit's commands' too. A feature
+// of its own, through the parts of AppCore it takes. (blit --doctor, a file
+// changed on disk under it and the questions a save asks stay App's:
+// appdesktop.cpp.)
 #include <atomic>
 #include <memory>
 #include <string>
@@ -16,7 +16,13 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "sessionaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -30,7 +36,8 @@ int system_reduces_motion();
 
 class DesktopFeature {
 public:
-    explicit DesktopFeature(AppCore& core);
+    DesktopFeature(BufferAccess& docs, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                   SessionAccess& session);
     ~DesktopFeature();
     DesktopFeature(const DesktopFeature&) = delete;
     DesktopFeature& operator=(const DesktopFeature&) = delete;
@@ -75,7 +82,13 @@ public:
     struct Ui;  // (named outside: the system's dialogs' answers come on SDL's thread)
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    SessionAccess& session_;
     std::shared_ptr<Ui> ui_;
     Ui& ui();
 

@@ -18,27 +18,30 @@
 namespace blit {
 
 struct ImagesFeature::Pictures final : ImageTabs::Host {
-    AppCore& core;
+    ImagesFeature& f;
     PictureStore store;
     ImageTabs tabs;
 
-    explicit Pictures(AppCore& c) : core(c), store(c.renderer()), tabs(*this, store, c.renderer()) {}
+    explicit Pictures(ImagesFeature& feature) : f(feature), store(feature.frame_.renderer()), tabs(*this, store, feature.frame_.renderer()) {}
 
-    TabLooks looks() override { return core.tab_looks(); }
-    float scroll_lines() override { return core.config().scroll_lines; }
+    TabLooks looks() override { return f.panels_.tab_looks(); }
+    float scroll_lines() override { return f.workspace_.config().scroll_lines; }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
-        core.ask(prompt, typed, [this, answer = std::move(answer)](const std::string& t) {
+        f.status_.ask(prompt, typed, [this, answer = std::move(answer)](const std::string& t) {
             answer(t);
-            core.redraw();
+            f.status_.redraw();
         });
     }
 };
 
-ImagesFeature::ImagesFeature(AppCore& core) : core_(core) {}
+ImagesFeature::ImagesFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools,
+                             FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), frame_(frame), layout_(layout),
+      input_(input), views_(views) {}
 ImagesFeature::~ImagesFeature() = default;
 
 ImagesFeature::Pictures& ImagesFeature::pictures() {
-    if (!pictures_) pictures_ = std::make_shared<Pictures>(core_);
+    if (!pictures_) pictures_ = std::make_shared<Pictures>(*this);
     return *pictures_;
 }
 
@@ -47,35 +50,35 @@ ImagesFeature::Pictures& ImagesFeature::pictures() {
 // no path of its own, as a Markdown preview has none: going to the file, the
 // session and the scripts see only the text.
 void ImagesFeature::svg_preview() {
-    Doc* const front = core_.front_doc();
+    Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
     if (src.image && ImageTabs::source(*src.image)) {  // (from the picture: back to its text)
         Pane* p = nullptr;
         size_t at = 0;
-        if (core_.tab_find(ImageTabs::source(*src.image), &p, &at)) core_.tab_focus_at(p, at);
+        if (layout_.tab_find(ImageTabs::source(*src.image), &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
     u64 shown = 0;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (!shown && d.image && ImageTabs::source(*d.image) == src.id) shown = d.id;
     });
     if (shown) {
-        core_.tab_to_front(shown);
-        core_.redraw();
+        layout_.tab_to_front(shown);
+        status_.redraw();
         return;
     }
     const std::string full = full_path(src.ed.path);
     const u64 id = src.id;
-    Pane* const editing = core_.keys_split();
-    Pane* into = core_.split_beside(editing);
+    Pane* const editing = input_.keys_split();
+    Pane* into = layout_.split_beside(editing);
     if (!into) into = editing;
-    Doc* d = core_.new_doc_in(into);
+    Doc* d = layout_.new_doc_in(into);
     d->title = "Preview: " + full.substr(full.find_last_of('/') + 1);
     d->read_only = true;
     d->image = pictures().tabs.open(full, id);
-    core_.keys_back(editing);
-    core_.redraw();
+    input_.keys_back(editing);
+    status_.redraw();
 }
 
 const PictureInfo* ImagesFeature::get(const std::string& path) { return pictures().store.get(path); }
@@ -90,16 +93,16 @@ const PictureInfo* ImagesFeature::made(const std::string& name, const u8* rgba, 
 
 size_t ImagesFeature::unmade(const std::function<bool(const std::string&)>& named) { return pictures_ ? pictures_->store.unmade(named) : 0; }
 
-u32 ImagesFeature::gpu(const std::string& path, double w, double h) { return pictures_ ? pictures_->store.gpu(path, w, h, core_.frames()) : 0; }
+u32 ImagesFeature::gpu(const std::string& path, double w, double h) { return pictures_ ? pictures_->store.gpu(path, w, h, views_.frames()) : 0; }
 
 void ImagesFeature::sync() {
     if (!pictures_) return;
-    if (pictures_->store.sync(core_.frames())) core_.redraw();
-    if (pictures_->tabs.sync()) core_.redraw();  // (an inspector's file read)
+    if (pictures_->store.sync(views_.frames())) status_.redraw();
+    if (pictures_->tabs.sync()) status_.redraw();  // (an inspector's file read)
 }
 
 void ImagesFeature::drawn() {
-    if (pictures_) pictures_->store.drawn(core_.frames());
+    if (pictures_) pictures_->store.drawn(views_.frames());
 }
 
 void ImagesFeature::recheck() {
@@ -128,7 +131,7 @@ bool ImagesFeature::open_remote(const std::string& overview, InspectRemote remot
 }
 
 void ImagesFeature::tab_open(const std::string& full, std::shared_ptr<ImageView> view) {
-    core_.view_tab_open(full, [&](Doc& d) {
+    layout_.view_tab_open(full, [&](Doc& d) {
         if (!is_remote(full)) d.disk_stamp = PictureStore::file_stamp(full);
         d.image = std::move(view);
     });
@@ -137,20 +140,20 @@ void ImagesFeature::tab_open(const std::string& full, std::shared_ptr<ImageView>
 void ImagesFeature::layout(FrameDesc& fd) {
     if (!pictures_) return;
     std::vector<std::string> keep;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
         if (d.image) keep.push_back(ImageTabs::path(*d.image));
     });
     pictures_->store.tidy(keep);
     std::vector<ImageTabs::Placed> on_show;
-    core_.each_split([&](Pane*, Doc& d, int x, int y, int w, int h) {
+    layout_.each_split([&](Pane*, Doc& d, int x, int y, int w, int h) {
         if (d.image) on_show.push_back({d.image.get(), x, y, w, h});
     });
-    pictures_->tabs.layout(on_show, fd, core_.frames());
+    pictures_->tabs.layout(on_show, fd, views_.frames());
 }
 
 Doc* ImagesFeature::hit(int px, int py, Pane** split) {
     Doc* found = nullptr;
-    core_.each_split([&](Pane* p, Doc& d, int, int, int, int) {
+    layout_.each_split([&](Pane* p, Doc& d, int, int, int, int) {
         if (found || !d.image || !ImageTabs::hit(*d.image, px, py)) return;
         found = &d;
         if (split) *split = p;
@@ -159,72 +162,72 @@ Doc* ImagesFeature::hit(int px, int py, Pane** split) {
 }
 
 bool ImagesFeature::key(const SDL_KeyboardEvent& k) {
-    Doc* const d = core_.front_doc();
+    Doc* const d = docs_.front_doc();
     if (!d || !d->image || !pictures().tabs.key(*d->image, k)) return false;
-    core_.key_taken();  // (a key's text is not typed after it)
-    core_.redraw();
+    panels_.key_taken();  // (a key's text is not typed after it)
+    status_.redraw();
     return true;
 }
 
 // The wheel moves a zoomed picture; with Cmd (or Ctrl), it zooms, about the mouse.
 bool ImagesFeature::wheel(const SDL_MouseWheelEvent& w) {
     float mx = 0, my = 0;
-    core_.mouse_at(&mx, &my);
+    frame_.mouse_at(&mx, &my);
     Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr);
     if (!d) return false;
-    if (!(SDL_GetModState() & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) && core_.plot_wheel(d, w.y, mx, my)) return true;  // (a live figure: zoomed in its process)
+    if (!(SDL_GetModState() & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) && views_.plot_wheel(d, w.y, mx, my)) return true;  // (a live figure: zoomed in its process)
     pictures().tabs.wheel(*d->image, w, mx, my, SDL_GetModState());
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 bool ImagesFeature::pinch(float by) {
     float mx = 0, my = 0;
-    core_.mouse_at(&mx, &my);
+    frame_.mouse_at(&mx, &my);
     Doc* const d = hit(static_cast<int>(mx), static_cast<int>(my), nullptr);
     if (!d) return false;
     pictures().tabs.pinch(*d->image, by, mx, my);
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
 // A click gives the tab the keyboard, and the tab the click.
 bool ImagesFeature::mouse_down(const SDL_MouseButtonEvent& b) {
-    const float px = b.x * core_.density(), py = b.y * core_.density();
+    const float px = b.x * frame_.density(), py = b.y * frame_.density();
     Pane* split = nullptr;
     Doc* const d = hit(static_cast<int>(px), static_cast<int>(py), &split);
     if (!d) return false;
-    core_.keys_back(split);
-    core_.redraw();
-    if (core_.plot_mouse_down(d, b, px, py)) return true;  // (a live figure's axes: panned in its process)
-    if (b.button == SDL_BUTTON_LEFT && core_.schematic_click(*d, px, py)) return true;  // (a schematic's node: chosen)
+    input_.keys_back(split);
+    status_.redraw();
+    if (views_.plot_mouse_down(d, b, px, py)) return true;  // (a live figure's axes: panned in its process)
+    if (b.button == SDL_BUTTON_LEFT && hdl_tools_.schematic_click(*d, px, py)) return true;  // (a schematic's node: chosen)
     pictures().tabs.mouse_down(*d->image, b, px, py);
     return true;
 }
 
 bool ImagesFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
-    const float px = m.x * core_.density(), py = m.y * core_.density();
-    if (core_.plot_mouse_motion(px, py, (m.state & SDL_BUTTON_LMASK) != 0)) return true;
+    const float px = m.x * frame_.density(), py = m.y * frame_.density();
+    if (views_.plot_mouse_motion(px, py, (m.state & SDL_BUTTON_LMASK) != 0)) return true;
     bool held = false;
-    core_.each_split([&](Pane*, Doc& d, int, int, int, int) {
+    layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (held || !d.image || !ImageTabs::held(*d.image)) return;
         pictures().tabs.mouse_motion(*d.image, px, py);
         held = true;
     });
     if (held) {
-        core_.redraw();
+        status_.redraw();
         return true;
     }
     // (Not held: an inspector's value under the mouse, on its bottom row.)
-    core_.each_split([&](Pane*, Doc& d, int, int, int, int) {
-        if (d.image && ImageTabs::is_data(*d.image) && pictures().tabs.hover(*d.image, px, py)) core_.redraw();
+    layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
+        if (d.image && ImageTabs::is_data(*d.image) && pictures().tabs.hover(*d.image, px, py)) status_.redraw();
     });
     return false;
 }
 
 void ImagesFeature::mouse_up() {
-    core_.plot_mouse_up();
-    core_.each_split([&](Pane*, Doc& d, int, int, int, int) {
+    views_.plot_mouse_up();
+    layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (d.image) ImageTabs::mouse_up(*d.image);
     });
 }
@@ -232,26 +235,26 @@ void ImagesFeature::mouse_up() {
 // "Compare the picture with another…": the picture in front (or the file)
 // and one chosen, in the inspector, in a tab beside it: A this one, B that.
 void ImagesFeature::compare_pick() {
-    const Doc* const d = core_.front_doc();
+    const Doc* const d = docs_.front_doc();
     if (!d) return;
     std::string a = d->image ? ImageTabs::path(*d->image) : full_path(d->ed.path);
-    if (a.empty() || (!d->image && !ImageTabs::is_picture_path(a) && !ImageTabs::is_data_path(a))) return core_.notify("Not a picture", 1);
-    core_.ask_file("Compare " + a.substr(a.find_last_of('/') + 1) + " with", "", [this, a](const std::string& chosen) {
+    if (a.empty() || (!d->image && !ImageTabs::is_picture_path(a) && !ImageTabs::is_data_path(a))) return status_.notify("Not a picture", 1);
+    status_.ask_file("Compare " + a.substr(a.find_last_of('/') + 1) + " with", "", [this, a](const std::string& chosen) {
         if (chosen.empty()) return;
         const std::string b = full_path(chosen);
         auto leaf = [](const std::string& p) { return p.substr(p.find_last_of('/') + 1); };
-        Doc* nd = core_.new_doc_in(core_.keys_split());
+        Doc* nd = layout_.new_doc_in(input_.keys_split());
         nd->title = leaf(a) + " \xE2\x87\x84 " + leaf(b);
         nd->read_only = true;
         nd->image = pictures().tabs.open_compare(a, b, leaf(a), leaf(b) == leaf(a) ? "B" : leaf(b));
-        core_.redraw();
+        status_.redraw();
     });
 }
 
 // The image tab in front (the first there is), as the tests see it.
 std::string ImagesFeature::dump() {
     std::string out;
-    core_.each_split([&](Pane*, Doc& d, int, int, int, int) {
+    layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (out.empty() && d.image) out = pictures().tabs.dump(*d.image);
     });
     return out.empty() ? "no image tab" : out;
@@ -260,7 +263,7 @@ std::string ImagesFeature::dump() {
 // Waits until every picture asked for has been read (40 s at most: one on
 // another machine may wait for the connection).
 void ImagesFeature::wait() {
-    core_.settle_until([&] { return !busy(); }, 40'000);
+    tasks_.settle_until([&] { return !busy(); }, 40'000);
 }
 
 }  // namespace blit

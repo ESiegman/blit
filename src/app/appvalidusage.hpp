@@ -11,7 +11,8 @@ namespace blit {
 
 class ValidUsageFeature {
 public:
-    ValidUsageFeature(PanelHost& panels, TaskRunner& tasks, Status& status, BuildAccess& build) : panels_(panels), tasks_(tasks), status_(status), build_(build) {}
+    ValidUsageFeature(PanelHost& panels, TaskRunner& tasks, Status& status, BuildAccess& build)
+        : panels_(panels), tasks_(tasks), status_(status), build_(build) {}
     bool row(size_t i);  // Enter on the build's problem i: its statement, if a VUID names it and it has no place (else false)
     void picked();       // the statement of the problem the Problems tab picked
     void sync();         // what the thread read, shown

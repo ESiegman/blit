@@ -1,8 +1,8 @@
 #pragma once
 // The project's Python (apppython.cpp): one for each project folder and
-// subproject, found on a worker and kept; everything that runs Python takes
-// it ("Choose the project's Python…", "Find the project's Python again"): a
-// feature of its own, through AppCore.
+// subproject, found on a worker and kept; everything that runs Python takes it
+// ("Choose the project's Python…", "Find the project's Python again"): a
+// feature of its own, through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <optional>
@@ -10,7 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "lspaccess.hpp"
+#include "pythonaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -34,7 +39,8 @@ struct PyFound {
 class PythonFeature {
 public:
     struct PyUi;
-    explicit PythonFeature(AppCore& core) : core_(core) {}
+    PythonFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, LspAccess& code, PythonAccess& python)
+        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), code_(code), python_(python) {}
     bool busy() const;
     // A folder's, if it is known (else it is looked for, and gen() counts up
     // when it comes); `then` run once it is known (at once, if it is); the
@@ -64,7 +70,12 @@ public:
     u64 gen() const { return gen_; }
 
 private:
-    AppCore& core_;
+    BufferAccess& docs_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    LspAccess& code_;
+    PythonAccess& python_;
     u64 gen_ = 1;  // counts up whenever a folder's Python has been found (or found to be another)
     std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
 };

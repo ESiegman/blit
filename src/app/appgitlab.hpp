@@ -1,6 +1,7 @@
 #pragma once
-// GitLab through glab: its merge requests and pipelines, their jobs and
-// logs, in tabs (appgitlab.cpp): a feature of its own, through AppCore.
+// GitLab through glab: its merge requests and pipelines, their jobs and logs,
+// in tabs (appgitlab.cpp): a feature of its own, through the parts of AppCore
+// it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -9,7 +10,14 @@
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "forgeaccess.hpp"
+#include "gitaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -17,7 +25,9 @@ struct GitlabPipeline;  // a pipeline's tab
 
 class GitLabFeature {
 public:
-    explicit GitLabFeature(AppCore& core) : core_(core) {}
+    GitLabFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
+                  ForgeAccess& forge)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), forge_(forge) {}
     bool origin() const;  // (the repository's origin is on GitLab)
     void mrs();
     void pipelines(i64 mr = 0);
@@ -30,7 +40,14 @@ private:
     void mr_comments(i64 iid);
     void pipeline(i64 id, const std::string& title);
     void log(i64 job, const std::string& title);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    GitAccess& repo_;
+    ForgeAccess& forge_;
     std::map<i64, u64> tabs_;                          // (a pipeline's tab, by its id)
     std::map<u64, std::shared_ptr<GitlabPipeline>> pipes_;  // (by the tab's document)
     std::map<std::string, u64> logs_;

@@ -1,14 +1,21 @@
 #pragma once
 // "Go to the port's declaration in the RTL", "Show the pins" and "Read the
-// part's pins from Vivado" (apppins.cpp): a feature of its own, through
-// AppCore.
+// part's pins from Vivado" (apppins.cpp): a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "panelhost.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -20,7 +27,10 @@ struct PinCell;
 
 class PinsFeature {
 public:
-    explicit PinsFeature(AppCore& core) : core_(core) {}
+    PinsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools,
+                ScriptAccess& scripts, InputAccess& input)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), scripts_(scripts),
+          input_(input) {}
     void show();
     void saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
     bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at);
@@ -44,7 +54,14 @@ private:
     void assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
     const PinCell* cell_at(u64 off);
     void fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    HdlAccess& hdl_tools_;
+    ScriptAccess& scripts_;
+    InputAccess& input_;
     std::shared_ptr<PinsUi> pinsui_;
 };
 

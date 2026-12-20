@@ -127,19 +127,19 @@ struct Graph {
 // its links"): the expression at the cursor read whole while paused, and a
 // report made of it.
 void DebugFeature::value_view(bool graph) {
-    if (!ui_) return core_.notify("Nothing is being debugged", 1);
-    const std::string expr = core_.nb_expr_at_cursor();
-    if (expr.empty()) return core_.notify("No name at the cursor", 1);
-    core_.notify("Reading " + expr + "\xE2\x80\xA6");
+    if (!ui_) return status_.notify("Nothing is being debugged", 1);
+    const std::string expr = notebooks_.nb_expr_at_cursor();
+    if (expr.empty()) return status_.notify("No name at the cursor", 1);
+    status_.notify("Reading " + expr + "\xE2\x80\xA6");
     dbg().debug_value_tree(expr, [this, expr, graph](std::shared_ptr<Node> v, const std::string& why) {
-        core_.unnotify("Reading " + expr + "\xE2\x80\xA6");
-        if (!v) return core_.notify(expr + ": " + why, 1);
+        status_.unnotify("Reading " + expr + "\xE2\x80\xA6");
+        if (!v) return status_.notify(expr + ": " + why, 1);
         std::string md = "# " + expr + "\n\n";
         if (!v->type.empty()) md += "`" + v->type + "`\n\n";
         std::string said;
         std::string csv;
         if (graph) {
-            if (v->kids.empty()) return core_.notify(expr + " has no members to follow (" + (v->value.empty() ? std::string("no value") : v->value) + ")", 1);
+            if (v->kids.empty()) return status_.notify(expr + " has no members to follow (" + (v->value.empty() ? std::string("no value") : v->value) + ")", 1);
             Graph g;
             const u64 at = v->pointer ? v->points : v->addr;
             const std::string id = at ? g.id_of(at) : std::string("root");
@@ -160,7 +160,7 @@ void DebugFeature::value_view(bool graph) {
             // A script's view of its type, the first given; else the tree.
             int fn = LUA_NOREF;
             std::string view;
-            ScriptUi* const script = core_.script_ui();
+            ScriptUi* const script = scripts_.script_ui();
             if (script)
                 for (const ScriptUi::DebugView& d : script->debug_views)
                     if (fn == LUA_NOREF && type_takes(d.type, v->type)) fn = d.fn, view = d.type;
@@ -193,7 +193,7 @@ void DebugFeature::value_view(bool graph) {
                 };
                 Push::node(L, *v, 0);
                 const std::string what = "blit.debug.view(\"" + view + "\")";
-                if (!core_.script_call(1, 1, what.c_str())) return;
+                if (!scripts_.script_call(1, 1, what.c_str())) return;
                 std::string kind = "text", text;
                 if (lua_type(L, -1) == LUA_TSTRING) {
                     text = script::str_at(L, -1);
@@ -311,25 +311,25 @@ void DebugFeature::value_view(bool graph) {
             }
         }
         std::string err;
-        const std::string dir = project_state(!core_.panel_root_dir().empty() ? core_.panel_root_dir() : core_.default_workdir(), "debug");
+        const std::string dir = project_state(!layout_.panel_root_dir().empty() ? layout_.panel_root_dir() : workspace_.default_workdir(), "debug");
         (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
         std::string name;
         for (const char c : expr) name += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '-';
         if (name.size() > 60) name.resize(60);
         const std::string path = dir + "/" + (graph ? "graph-" : "view-") + name + (csv.empty() ? ".md" : ".csv");
-        if (!fs_write(path, csv.empty() ? md : csv, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
-        core_.reload_changed();
-        if (!core_.open_file(path)) return;
+        if (!fs_write(path, csv.empty() ? md : csv, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+        session_.reload_changed();
+        if (!docs_.open_file(path)) return;
         if (!csv.empty()) {
             std::vector<u32> ys;
             for (u32 c = 1; c < std::max<u32>(2, static_cast<u32>(std::count(csv.begin(), csv.begin() + static_cast<std::ptrdiff_t>(csv.find('\n')), ',') + 1)); ++c) ys.push_back(c);
-            if (Doc* d = core_.front_doc(); d && d->table) TableTabs::plot_when_read(*d->table, 0, ys);
+            if (Doc* d = docs_.front_doc(); d && d->table) TableTabs::plot_when_read(*d->table, 0, ys);
         } else {
-            if (Doc* d = core_.front_doc()) d->read_only = true;
-            core_.markdown_view();
+            if (Doc* d = docs_.front_doc()) d->read_only = true;
+            pages_.markdown_view();
         }
-        core_.notify(said);
-        core_.redraw();
+        status_.notify(said);
+        status_.redraw();
     });
 }
 

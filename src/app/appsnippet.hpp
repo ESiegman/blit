@@ -1,15 +1,22 @@
 #pragma once
 // Snippets (appsnippet.cpp): a language server's completions that are
-// snippets, and one's own from Lua (blit.snippet), put in with their tab
-// stops and stepped through with Tab and Shift+Tab; the stops still to come
-// marked; one's own offered as completions and to choose from. A feature of
-// its own, through AppCore.
+// snippets, and one's own from Lua (blit.snippet), put in with their tab stops
+// and stepped through with Tab and Shift+Tab; the stops still to come marked;
+// one's own offered as completions and to choose from. A feature of its own,
+// through the parts of AppCore it takes.
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "scriptaccess.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 struct SDL_KeyboardEvent;
 
@@ -21,7 +28,8 @@ struct GridDeco;
 
 class SnippetsFeature {
 public:
-    explicit SnippetsFeature(AppCore& core);
+    SnippetsFeature(BufferAccess& docs, Status& status, Workspace& workspace, LspAccess& code, ScriptAccess& scripts, FrameAccess& frame,
+                    LayoutAccess& layout, InputAccess& input);
     ~SnippetsFeature();
     SnippetsFeature(const SnippetsFeature&) = delete;
     SnippetsFeature& operator=(const SnippetsFeature&) = delete;
@@ -51,7 +59,14 @@ private:
     void pop();
     void go(size_t k);
     Doc& front();
-    AppCore& core_;
+    BufferAccess& docs_;
+    Status& status_;
+    Workspace& workspace_;
+    LspAccess& code_;
+    ScriptAccess& scripts_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::shared_ptr<Run> run_;
     std::vector<GridDeco> decos_;
 };

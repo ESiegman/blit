@@ -1,12 +1,17 @@
 #pragma once
-// Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp):
-// its image found and hashed on a worker, then the tool run as a task; what
-// each chip was last flashed with, for "only if changed": a feature of its
-// own, through AppCore.
+// Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp): its
+// image found and hashed on a worker, then the tool run as a task; what each
+// chip was last flashed with, for "only if changed": a feature of its own,
+// through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -14,7 +19,8 @@ enum class FlashMode : u8;
 
 class FlashFeature {
 public:
-    explicit FlashFeature(AppCore& core) : core_(core) {}
+    FlashFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, BoardAccess& board)
+        : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board) {}
     // (then: what waits for it, told whether it went well or was not needed;
     // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board)
     void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
@@ -29,7 +35,12 @@ public:
 
 private:
     struct FlashUi;
-    AppCore& core_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    BoardAccess& board_;
     std::shared_ptr<FlashUi> flashui_;  // (made the first time)
 };
 

@@ -136,7 +136,7 @@ std::shared_ptr<LinkTab> link_of(const Doc& d) { return d.term ? TermTabs::link(
 }  // namespace
 
 // An open one's tab shown, with the keyboard.
-void SerialFeature::show(u64 doc) { core_.tab_show_docked(doc, true); }
+void SerialFeature::show(u64 doc) { terms_.tab_show_docked(doc, true); }
 
 // ---------------------------------------------------------------- opening one
 
@@ -146,7 +146,7 @@ void SerialFeature::pick() {
     if (u.busy) return;
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
-    u.worker = std::jthread([&u, root = core_.build_root()] {
+    u.worker = std::jthread([&u, root = workspace_.build_root()] {
         std::vector<PortRow> rows;
         std::string why, host, there;
         if (split_remote(root, &host, &there)) {  // (the project's machine's first: its agent lists them, as the probe picker's)
@@ -192,35 +192,35 @@ void SerialFeature::sync() {
         u.for_dock = false;
         u.dock_rows = std::move(*listed);
         u.dock_sel = std::clamp(u.dock_sel, 0, std::max(0, static_cast<int>(u.dock_rows.size()) - 1));
-        core_.redraw();
+        status_.redraw();
         return;
     }
-    const auto tabs = core_.serial_tabs();
+    const auto tabs = board_.serial_tabs();
     std::vector<std::string> items;
     for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id.serial, r.id.path, r.id.host) ? "  (open)" : ""));
     auto take = [this](SerialPortId id) {
-        const auto now = core_.serial_tabs();
+        const auto now = board_.serial_tabs();
         if (Doc* d = open_on(now, id.serial, id.path, id.host)) {  // (open already: its tab)
             show(d->id);
             return;
         }
         SerialConfig cfg;
-        cfg.baud = core_.config().serial_baud;
+        cfg.baud = workspace_.config().serial_baud;
         SerialReturn ret = SerialReturn::kCR;
-        serial_return_parse(core_.config().serial_line_end, &ret);
+        serial_return_parse(workspace_.config().serial_line_end, &ret);
         open(id, cfg, ret, nullptr);
     };
-    core_.choose("Serial port", std::move(items), [rows = *listed, take](int i) {
+    status_.choose("Serial port", std::move(items), [rows = *listed, take](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(rows[static_cast<size_t>(i)].id);
     });
-    core_.choose_typed([this, take](const std::string& typed) {  // (a port that is on no USB device: /dev/ttyAMA0, a path typed)
+    status_.choose_typed([this, take](const std::string& typed) {  // (a port that is on no USB device: /dev/ttyAMA0, a path typed)
         std::string path = typed;
         while (!path.empty() && path.back() == ' ') path.pop_back();
         if (path.empty()) return;
         take(port_at(path));
     });
-    if (!why.empty()) core_.find_ask_footer(why, true);
-    else if (listed->empty()) core_.find_ask_footer("No USB serial ports are plugged in; a port's path may be typed", true);
+    if (!why.empty()) status_.find_ask_footer(why, true);
+    else if (listed->empty()) status_.find_ask_footer("No USB serial ports are plugged in; a port's path may be typed", true);
 }
 
 // A port's path as typed (the picker's, the tests'): ssh://host/dev/ttyACM0
@@ -228,32 +228,32 @@ void SerialFeature::sync() {
 SerialPortId SerialFeature::port_at(const std::string& path) {
     SerialPortId id;
     std::string host, there;
-    if (split_remote(path, &host, &there) || split_remote(core_.build_root(), &host, &there)) id.host = host;
+    if (split_remote(path, &host, &there) || split_remote(workspace_.build_root(), &host, &there)) id.host = host;
     if (!split_remote(path, &host, &there)) there = path;
     id.path = there;
     return id;
 }
 
 void SerialFeature::settle() {
-    if (serialui_) core_.settle_until([&] { return !serialui_->busy; }, 30'000);
+    if (serialui_) tasks_.settle_until([&] { return !serialui_->busy; }, 30'000);
 }
 
 // The board's port (the run configuration's board: its serial.port, else
 // the port of the device with its probe's serial number), at its speed.
 void SerialFeature::board() {
-    if (!core_.build_root().empty() && !core_.built_for(core_.build_root())) return core_.when_built([this] { board(); });
-    const BuildTask* c = core_.board_config();
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { board(); });
+    const BuildTask* c = build_.board_config();
     if (!c) return dock_show(true);  // (no board's port to open: the docked picker, a port and a speed chosen there)
-    if (!c->action.empty()) return core_.firmware_monitor(*c);  // (an ESP-IDF or PlatformIO project's own board: appfirmware.cpp)
+    if (!c->action.empty()) return board_.firmware_monitor(*c);  // (an ESP-IDF or PlatformIO project's own board: appfirmware.cpp)
     const Board& b = c->board;
     std::string host, there;
-    split_remote(core_.build_root(), &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
-    if (b.port.empty() && b.probe.empty()) return core_.notify(c->name + "'s board has no serial port", 1);
+    split_remote(workspace_.build_root(), &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
+    if (b.port.empty() && b.probe.empty()) return status_.notify(c->name + "'s board has no serial port", 1);
     // (A boot ROM's serial number names no port: an STM32's DFU ROM has none,
     // and is not there once the board runs what was flashed.)
     if (b.port.empty() && (b.probe_kind == "dfu" || b.probe_usb == "0483:df11" || b.probe_kind == "rp-boot"))
-        return core_.notify(c->name + "'s board has no serial port (its probe is a boot ROM): Open a serial port… chooses one, and \"serial\": {\"port\": …} in its board keeps it", 1);
-    if (Doc* d = open_on(core_.serial_tabs(), b.probe, b.port, host)) {
+        return status_.notify(c->name + "'s board has no serial port (its probe is a boot ROM): Open a serial port… chooses one, and \"serial\": {\"port\": …} in its board keeps it", 1);
+    if (Doc* d = open_on(board_.serial_tabs(), b.probe, b.port, host)) {
         show(d->id);
         return;
     }
@@ -262,9 +262,9 @@ void SerialFeature::board() {
     id.host = host;
     if (b.port.empty()) id.serial = b.probe;  // (found by the probe's serial number: its first port)
     SerialConfig cfg;
-    cfg.baud = b.baud > 0 ? static_cast<u32>(b.baud) : core_.config().serial_baud;
+    cfg.baud = b.baud > 0 ? static_cast<u32>(b.baud) : workspace_.config().serial_baud;
     SerialReturn ret = SerialReturn::kCR;
-    serial_return_parse(core_.config().serial_line_end, &ret);
+    serial_return_parse(workspace_.config().serial_line_end, &ret);
     open(id, cfg, ret, c);
 }
 
@@ -273,8 +273,8 @@ void SerialFeature::board() {
 // its probe's serial number); else with the newest ELF the build made, and
 // no patterns of a configuration's.
 void SerialFeature::open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) {
-    if (!board) board = core_.board_config_on(id);
-    core_.serial_tab_open(id, cfg, ret, core_.crash_options(board));
+    if (!board) board = board_.board_config_on(id);
+    board_.serial_tab_open(id, cfg, ret, board_.crash_options(board));
 }
 
 // ---------------------------------------------------------------- the tab's commands
@@ -282,14 +282,14 @@ void SerialFeature::open(const SerialPortId& id, const SerialConfig& cfg, Serial
 std::shared_ptr<SerialTab> SerialFeature::here(Doc** doc, bool say) {
     std::shared_ptr<SerialTab> s;
     Doc* at = nullptr;
-    if (Doc* front = core_.front_doc(); front && (s = serial_of(*front))) at = front;
-    for (Doc* d : core_.front_docs())
+    if (Doc* front = docs_.front_doc(); front && (s = serial_of(*front))) at = front;
+    for (Doc* d : layout_.front_docs())
         if (!s && (s = serial_of(*d))) at = d;
     if (!s) {
-        const auto all = core_.serial_tabs();
+        const auto all = board_.serial_tabs();
         if (all.size() == 1) at = all.front().first, s = all.front().second;
     }
-    if (!s && say) core_.notify("No serial tab is open");
+    if (!s && say) status_.notify("No serial tab is open");
     if (doc) *doc = at;
     return s;
 }
@@ -299,18 +299,18 @@ std::shared_ptr<SerialTab> SerialFeature::here(Doc** doc, bool say) {
 std::shared_ptr<StreamTab> SerialFeature::stream_here(Doc** doc, bool say) {
     std::shared_ptr<StreamTab> s;
     Doc* at = nullptr;
-    if (Doc* front = core_.front_doc(); front && (s = stream_of(*front))) at = front;
-    for (Doc* d : core_.front_docs())
+    if (Doc* front = docs_.front_doc(); front && (s = stream_of(*front))) at = front;
+    for (Doc* d : layout_.front_docs())
         if (!s && (s = stream_of(*d))) at = d;
     if (!s) {
-        const auto serials = core_.serial_tabs();
-        const auto links = core_.term_links();
+        const auto serials = board_.serial_tabs();
+        const auto links = terms_.term_links();
         if (serials.size() + links.size() == 1) {
             if (!serials.empty()) at = serials.front().first, s = serials.front().second;
             else at = links.front().first, s = links.front().second;
         }
     }
-    if (!s && say) core_.notify("No serial or RTT tab is open");
+    if (!s && say) status_.notify("No serial or RTT tab is open");
     if (doc) *doc = at;
     return s;
 }
@@ -331,14 +331,14 @@ void SerialFeature::speed_pick() {
         SerialConfig c = t->config();
         std::string words = text.substr(0, text.find("  ("));
         if (words.ends_with(" flow control")) words.resize(words.size() - 13);
-        if (!serial_parse(words, &c)) return core_.notify("Not a speed or a framing: " + text, 1);
+        if (!serial_parse(words, &c)) return status_.notify("Not a speed or a framing: " + text, 1);
         t->set_config(c);
-        core_.term_sync();
+        terms_.term_sync();
     };
-    core_.choose("Speed and framing", items, [items, apply](int i) {
+    status_.choose("Speed and framing", items, [items, apply](int i) {
         if (i >= 0 && static_cast<size_t>(i) < items.size()) apply(items[static_cast<size_t>(i)]);
     });
-    core_.choose_typed(apply);
+    status_.choose_typed(apply);
 }
 
 void SerialFeature::return_pick() {
@@ -349,22 +349,22 @@ void SerialFeature::return_pick() {
     std::vector<std::string> items;
     for (const SerialReturn r : kAll) items.push_back(std::string(serial_return_name(r)) + (r == now ? "  (now)" : ""));
     std::weak_ptr<StreamTab> w = s;
-    core_.choose("Return sends", std::move(items), [this, w](int i) {
+    status_.choose("Return sends", std::move(items), [this, w](int i) {
         const std::shared_ptr<StreamTab> t = w.lock();
         if (!t || i < 0 || i > 2) return;
         t->set_return(kAll[i]);
-        core_.notify(std::string("Return sends ") + serial_return_name(kAll[i]));
+        status_.notify(std::string("Return sends ") + serial_return_name(kAll[i]));
     });
 }
 
 void SerialFeature::stamps() {
     if (const std::shared_ptr<StreamTab> s = stream_here()) s->set_stamps(!s->stamps());
-    core_.redraw();
+    status_.redraw();
 }
 
 void SerialFeature::hex() {
     if (const std::shared_ptr<StreamTab> s = stream_here()) s->set_hex(!s->hex());
-    core_.redraw();
+    status_.redraw();
 }
 
 void SerialFeature::log_pick() {
@@ -377,20 +377,20 @@ void SerialFeature::log_pick() {
     ::localtime_r(&now, &t);
     char when[32];
     std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", &t);
-    std::string dir = core_.build_root();
-    if (dir.empty() || is_remote(dir)) dir = core_.default_workdir();
+    std::string dir = workspace_.build_root();
+    if (dir.empty() || is_remote(dir)) dir = workspace_.default_workdir();
     std::string name = s->name();
     for (char& c : name)
         if (c == ' ' || c == ':' || c == '/') c = '-';
     const std::string start = dir + (sd && link_of(*sd) ? "/rtt-" : "/serial-") + name + "-" + when + ".log";
     std::weak_ptr<StreamTab> w = s;
-    core_.ask("Log to", start, [this, w](const std::string& typed) {
+    status_.ask("Log to", start, [this, w](const std::string& typed) {
         const std::shared_ptr<StreamTab> tab = w.lock();
         if (!tab || typed.empty()) return;
         std::string why;
         const std::string path = full_path(typed);
-        if (!tab->log_to(path, &why)) return core_.notify(why, 1);
-        core_.notify("Logging to " + path);
+        if (!tab->log_to(path, &why)) return status_.notify(why, 1);
+        status_.notify("Logging to " + path);
     });
 }
 
@@ -398,9 +398,9 @@ void SerialFeature::log_stop() {
     const std::shared_ptr<StreamTab> s = stream_here();
     if (!s) return;
     const std::string was = s->log_path();
-    if (was.empty()) return core_.notify("The tab is not being logged");
+    if (was.empty()) return status_.notify("The tab is not being logged");
     s->log_stop();
-    core_.notify("Logged to " + was);
+    status_.notify("Logged to " + was);
 }
 
 // ---------------------------------------------------------------- plots of the numbers in its lines
@@ -411,12 +411,12 @@ void SerialFeature::log_stop() {
 void SerialFeature::plot() {
     const std::shared_ptr<StreamTab> s = stream_here();
     if (!s) return;
-    if (const std::shared_ptr<StreamPlot> p = s->plot()) return core_.show_waves(p->path(), false, false);
+    if (const std::shared_ptr<StreamPlot> p = s->plot()) return panels_.show_waves(p->path(), false, false);
     std::string dir = cache_dir();
-    if (dir.empty()) return core_.notify("No folder to keep the plot in (no HOME)", 1);
+    if (dir.empty()) return status_.notify("No folder to keep the plot in (no HOME)", 1);
     dir += "/numbers";  // (not plots/: the Plots tab's, appplots.cpp)
     std::string why;
-    if (!fs_mkdirs(dir, &why)) return core_.notify("Cannot make " + dir + ": " + why, 1);
+    if (!fs_mkdirs(dir, &why)) return status_.notify("Cannot make " + dir + ": " + why, 1);
     static bool swept = false;
     if (!swept) {  // (plots of runs of blit a day gone: dropped)
         swept = true;
@@ -435,27 +435,27 @@ void SerialFeature::plot() {
     std::string path = dir + "/" + name + " plot.vcd";
     if (fs_kind(path) != 0) path = dir + "/" + name + " plot " + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
     auto plot = std::make_shared<StreamPlot>(path, name);
-    if (!plot->error().empty()) return core_.notify(plot->error(), 1);
+    if (!plot->error().empty()) return status_.notify(plot->error(), 1);
     s->set_plot(plot);
-    core_.show_waves(path, false, false);
-    core_.notify("Plotting the numbers in the lines of " + s->name());
+    panels_.show_waves(path, false, false);
+    status_.notify("Plotting the numbers in the lines of " + s->name());
 }
 
 void SerialFeature::plot_stop() {
     const std::shared_ptr<StreamTab> s = stream_here();
     if (!s) return;
-    if (!s->plot()) return core_.notify("The tab's numbers are not being plotted");
+    if (!s->plot()) return status_.notify("The tab's numbers are not being plotted");
     s->set_plot(nullptr);
-    core_.notify("No longer plotting " + s->name() + " (the plot stays as it is)");
+    status_.notify("No longer plotting " + s->name() + " (the plot stays as it is)");
 }
 
 void SerialFeature::plot_save() {
     const std::shared_ptr<StreamTab> s = stream_here();
     if (!s) return;
     const std::shared_ptr<StreamPlot> p = s->plot();
-    if (!p) return core_.notify("The tab's numbers are not being plotted", 1);
-    std::string dir = core_.build_root();
-    if (dir.empty() || is_remote(dir)) dir = core_.default_workdir();
+    if (!p) return status_.notify("The tab's numbers are not being plotted", 1);
+    std::string dir = workspace_.build_root();
+    if (dir.empty() || is_remote(dir)) dir = workspace_.default_workdir();
     std::string name = s->name();
     for (char& c : name)
         if (c == ' ' || c == ':' || c == '/') c = '-';
@@ -465,13 +465,13 @@ void SerialFeature::plot_save() {
     char when[32];
     std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", &t);
     std::weak_ptr<StreamPlot> w = p;
-    core_.ask("Save the plot's numbers to", dir + "/plot-" + name + "-" + when + ".csv", [this, w](const std::string& typed) {
+    status_.ask("Save the plot's numbers to", dir + "/plot-" + name + "-" + when + ".csv", [this, w](const std::string& typed) {
         const std::shared_ptr<StreamPlot> plot = w.lock();
         if (!plot || typed.empty()) return;
         const std::string path = full_path(typed);
         std::string why;
-        if (!fs_write(path, plot->csv(), &why)) return core_.notify("Not saved: " + why, 1);
-        core_.notify("Saved " + std::to_string(plot->lines()) + " lines of numbers to " + path);
+        if (!fs_write(path, plot->csv(), &why)) return status_.notify("Not saved: " + why, 1);
+        status_.notify("Saved " + std::to_string(plot->lines()) + " lines of numbers to " + path);
     });
 }
 
@@ -479,33 +479,33 @@ void SerialFeature::plot_save() {
 void SerialFeature::plot_news(const Doc& d) {
     const std::shared_ptr<StreamTab> s = stream_of(d);
     const std::shared_ptr<StreamPlot> p = s ? s->plot() : nullptr;
-    if (p && p->take_written()) core_.waves_changed(p->path());
+    if (p && p->take_written()) panels_.waves_changed(p->path());
 }
 
 void SerialFeature::send_pick() {
     Doc* d = nullptr;
     const std::shared_ptr<SerialTab> s = here(&d);
     if (!s || !d) return;
-    std::string start = core_.build_root();
-    if (start.empty() || is_remote(start)) start = core_.default_workdir();
+    std::string start = workspace_.build_root();
+    if (start.empty() || is_remote(start)) start = workspace_.default_workdir();
     const u64 doc = d->id;
-    core_.ask_file("Send to the port", start + "/", [this, doc](const std::string& path) {
-        Doc* to = core_.find_doc(doc);
+    status_.ask_file("Send to the port", start + "/", [this, doc](const std::string& path) {
+        Doc* to = docs_.find_doc(doc);
         if (!to) {
-            for (const auto& [h, tab] : core_.serial_tabs())
+            for (const auto& [h, tab] : board_.serial_tabs())
                 if (h->id == doc) to = h;
         }
         const std::shared_ptr<SerialTab> port = to ? serial_of(*to) : nullptr;
         if (!port || path.empty()) return;
-        if (is_remote(path)) return core_.notify("Only a file here can be sent to the port", 1);
+        if (is_remote(path)) return status_.notify("Only a file here can be sent to the port", 1);
         std::string bytes;
-        if (!fs_read(path, &bytes, 64u << 20)) return core_.notify("Cannot read " + path, 1);
-        if (!port->is_open()) return core_.notify(base_name(port->id().path) + " is not open", 1);
-        core_.term_send(*to, bytes);
+        if (!fs_read(path, &bytes, 64u << 20)) return status_.notify("Cannot read " + path, 1);
+        if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+        terms_.term_send(*to, bytes);
         char size[32];
         if (bytes.size() < 10'000) std::snprintf(size, sizeof size, "%zu bytes", bytes.size());
         else std::snprintf(size, sizeof size, "%.1f KB", static_cast<double>(bytes.size()) / 1024.0);
-        core_.notify("Sending " + base_name(path) + " (" + size + ") to " + base_name(port->device()));
+        status_.notify("Sending " + base_name(path) + " (" + size + ") to " + base_name(port->device()));
     });
 }
 
@@ -516,7 +516,7 @@ void SerialFeature::line(bool dtr) {
     s->lines(&d, &r);
     if (dtr) s->set_lines(d ? 0 : 1, -1);
     else s->set_lines(-1, r ? 0 : 1);
-    core_.term_sync();
+    terms_.term_sync();
 }
 
 void SerialFeature::reset(bool esp) {
@@ -524,12 +524,12 @@ void SerialFeature::reset(bool esp) {
     if (!s) return;
     if (esp) s->reset_esp();
     else s->reset_arduino();
-    core_.term_sync();
+    terms_.term_sync();
 }
 
 void SerialFeature::send_break() {
     if (const std::shared_ptr<SerialTab> s = here()) s->send_break();
-    core_.term_sync();
+    terms_.term_sync();
 }
 
 // ---------------------------------------------------------------- around flashing
@@ -541,13 +541,13 @@ void SerialFeature::release(const Board& b) {
     if (b.probe.empty() && b.port.empty()) return;
     if (!serialui_) serialui_ = std::make_shared<SerialUi>();
     std::string host, there;
-    split_remote(core_.build_root(), &host, &there);  // (the board is on the project's machine: a flash runs its tool there)
-    for (const auto& [d, s] : core_.serial_tabs()) {
+    split_remote(workspace_.build_root(), &host, &there);  // (the board is on the project's machine: a flash runs its tool there)
+    for (const auto& [d, s] : board_.serial_tabs()) {
         if (s->released() || !s->is(b.probe, b.port, host)) continue;
         s->release();
         serialui_->released.push_back(s);
     }
-    core_.term_sync();
+    terms_.term_sync();
 }
 
 void SerialFeature::reclaim() {
@@ -563,7 +563,7 @@ std::string SerialFeature::dump() {
     std::string out;
     Doc* d = nullptr;
     if (const std::shared_ptr<SerialTab> s = here(&d, false); s && d) {
-        core_.term_sync();
+        terms_.term_sync();
         out = d->title + ": " + s->dump();
     }
     if (serialui_ && !serialui_->rows.empty()) {
@@ -589,10 +589,10 @@ void SerialFeature::dock_show(bool on) {
     u.dock = on;
     u.dock_hover = -1;
     if (on) {
-        if (!u.dock_baud) u.dock_baud = core_.config().serial_baud;
+        if (!u.dock_baud) u.dock_baud = workspace_.config().serial_baud;
         dock_rescan();
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 bool SerialFeature::dock_on() const { return serialui_ && serialui_->dock; }
@@ -604,29 +604,29 @@ void SerialFeature::dock_rescan() {
     u.for_dock = true;
 }
 
-int SerialFeature::dock_px() { return dock_on() && core_.frame_drawn() ? core_.pt(196) : 0; }
+int SerialFeature::dock_px() { return dock_on() && frame_.frame_drawn() ? frame_.pt(196) : 0; }
 
 void SerialFeature::dock_open() {
     SerialUi& u = *serialui_;
     if (u.dock_sel < 0 || static_cast<size_t>(u.dock_sel) >= u.dock_rows.size()) return;
     const SerialPortId id = u.dock_rows[static_cast<size_t>(u.dock_sel)].id;
     SerialConfig cfg;
-    cfg.baud = u.dock_baud ? u.dock_baud : core_.config().serial_baud;
+    cfg.baud = u.dock_baud ? u.dock_baud : workspace_.config().serial_baud;
     SerialReturn ret = SerialReturn::kCR;
-    serial_return_parse(core_.config().serial_line_end, &ret);
+    serial_return_parse(workspace_.config().serial_line_end, &ret);
     dock_show(false);
     open(id, cfg, ret, nullptr);
 }
 
 void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
     const int ph = dock_px();
-    UiPaint* const paint = core_.painter();
+    UiPaint* const paint = frame_.painter();
     if (!ph || !paint || !paint->ok() || fd.popup_count + 1 >= std::size(fd.popups)) return;
     SerialUi& u = *serialui_;
     UiPaint& ui = *paint;
-    const UiChrome c = core_.chrome();
-    auto pt = [this](float points) { return core_.pt(points); };
-    const SplitBox room = core_.bottom_room(w, h);
+    const UiChrome c = frame_.chrome();
+    auto pt = [this](float points) { return frame_.pt(points); };
+    const SplitBox room = frame_.bottom_room(w, h);
     const int x0 = room.x0, x1 = std::max(x0 + 1, room.x1);
     const int y1 = room.y1, y0 = y1 - ph;
     static constexpr u32 kNone = 0;
@@ -646,7 +646,7 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
         return u.dock_hover >= 0 && static_cast<size_t>(u.dock_hover) < u.spots.size() && u.spots[static_cast<size_t>(u.dock_hover)].kind == kind && u.spots[static_cast<size_t>(u.dock_hover)].arg == arg;
     };
     // The header: what it is, and its buttons (look again, hide).
-    const int hh = core_.head_px();
+    const int hh = frame_.head_px();
     ui.icon(UiIcon::kPlug, x0 + pt(14), y0 + (hh - pt(14)) / 2, pt(14), c.accent);
     const int tw = ui.text(x0 + pt(36), y0, hh, "Serial", 12.5f, c.text, true);
     ui.text(x0 + pt(36) + tw + pt(8), y0, hh, "No run configuration has a board: choose a port and a speed", 11.5f, c.muted, false, x1 - x0 - tw - pt(140));
@@ -727,7 +727,7 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
 bool SerialFeature::dock_in(int px, int py) {
     const int ph = dock_px();
     if (!ph) return false;
-    const SplitBox room = core_.bottom_room(0, 0);
+    const SplitBox room = frame_.bottom_room(0, 0);
     return px >= room.x0 && px < room.x1 && py >= room.y1 - ph && py < room.y1;
 }
 
@@ -740,7 +740,7 @@ bool SerialFeature::dock_hover(int px, int py) {
             if (px >= u.spots[i].x0 && px < u.spots[i].x1 && py >= u.spots[i].y0 && py < u.spots[i].y1) hit = static_cast<int>(i);
     if (hit == u.dock_hover) return false;
     u.dock_hover = hit;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -752,7 +752,7 @@ bool SerialFeature::dock_mouse_down(int px, int py, int clicks) {
             dock_act(s.kind, s.arg, clicks);
             break;
         }
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -773,7 +773,7 @@ void SerialFeature::dock_act(int kind, int arg, int clicks) {
             break;
         default: break;
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 std::string SerialFeature::dock_dump() {

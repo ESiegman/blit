@@ -5,20 +5,35 @@
 // data cache and its MPU regions; the clock tree; the GPIO pins at each
 // stop; the udev rules and groups on Linux; CubeMX's USER CODE blocks; a
 // linker script's outline, definitions and regions: a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <memory>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "debugaccess.hpp"
 #include "frame.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "termaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
 class EmbFeature {
 public:
-    explicit EmbFeature(AppCore& core) : core_(core) {}
+    EmbFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
+               BoardAccess& board, LspAccess& code, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
+          code_(code), terms_(terms), frame_(frame), layout_(layout), input_(input) {}
     void frames_pick();  // "Decode the port's frames..."
     void frames_show();  // "Show the port's frames" (a table)
     void macro_pick();   // "Send a macro..."
@@ -52,7 +67,19 @@ private:
     void cycles_measure_end();
     void cycles_measure_stop();
     void cubemx_edited(Doc& d, u64 start);  // (an edit: outside the blocks, warned of once)
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    DebugAccess& debug_;
+    BoardAccess& board_;
+    LspAccess& code_;
+    TermAccess& terms_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::shared_ptr<EmbUi> embui_;  // (made the first time)
 };
 

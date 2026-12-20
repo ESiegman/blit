@@ -172,7 +172,9 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
 // read it) and that is written over the file, where it is, on a thread, by
 // the system's way of asking for the right to (sudo_copy); the document is
 // saved as it was then once it has been.
-DesktopFeature::DesktopFeature(AppCore& core) : core_(core) {}
+DesktopFeature::DesktopFeature(BufferAccess& docs, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                               SessionAccess& session)
+    : docs_(docs), status_(status), workspace_(workspace), frame_(frame), layout_(layout), input_(input), session_(session) {}
 // (A save still going is stopped and waited for here, on the thread that
 // owns it: were its thread the last to let go of the Ui, the Ui's going
 // would join that thread from itself, and std::terminate.)
@@ -186,22 +188,22 @@ DesktopFeature::Ui& DesktopFeature::ui() {
 }
 
 void DesktopFeature::save_sudo() {
-    Doc* front = core_.front_doc();
+    Doc* front = docs_.front_doc();
     if (!front) return;
     Doc& d = *front;
-    if (d.read_only || d.term || d.ed.path.empty()) return core_.notify("Save with sudo: the tab in front has no file to save");
-    if (is_remote(d.ed.path)) return core_.notify("Save with sudo is for a file on this machine");
+    if (d.read_only || d.term || d.ed.path.empty()) return status_.notify("Save with sudo: the tab in front has no file to save");
+    if (is_remote(d.ed.path)) return status_.notify("Save with sudo is for a file on this machine");
     ui();
     char real[PATH_MAX];
     const std::string path = ::realpath(d.ed.path.c_str(), real) ? std::string(real) : full_path(d.ed.path);
     std::string err;
     const std::string dir = cache_dir() + "/sudo";
-    if (cache_dir().empty() || !fs_mkdirs(dir, &err)) return core_.notify("Save with sudo: no folder for the copy (" + err + ")");
+    if (cache_dir().empty() || !fs_mkdirs(dir, &err)) return status_.notify("Save with sudo: no folder for the copy (" + err + ")");
     std::string tmp = dir + "/save-XXXXXX";
     const int fd = ::mkstemp(tmp.data());
-    if (fd < 0) return core_.notify(std::string("Save with sudo: ") + std::strerror(errno));
+    if (fd < 0) return status_.notify(std::string("Save with sudo: ") + std::strerror(errno));
     ::fchmod(fd, 0600);
-    const std::string text = core_.text_to_save(d);
+    const std::string text = session_.text_to_save(d);
     bool ok = true;
     for (size_t at = 0; ok && at < text.size();) {
         const ssize_t k = ::write(fd, text.data() + at, text.size() - at);
@@ -212,15 +214,15 @@ void DesktopFeature::save_sudo() {
     ok = ::close(fd) == 0 && ok;
     if (!ok) {
         ::unlink(tmp.c_str());
-        return core_.notify("Save with sudo: the copy could not be written to " + dir);
+        return status_.notify("Save with sudo: the copy could not be written to " + dir);
     }
-    core_.history_before_save(d);
+    session_.history_before_save(d);
     Ui::Done job;
     job.doc = d.id;
     job.path = d.ed.path;
     job.point = d.ed.save_point();
     ++ui_->pending;
-    core_.notify("Saving " + name_of(path) + " as root\xE2\x80\xA6");
+    status_.notify("Saving " + name_of(path) + " as root\xE2\x80\xA6");
     std::shared_ptr<Ui> keep = ui_;
     ui_->threads.emplace_back([keep, job, tmp, path](std::stop_token stop) mutable {
         job.why = sudo_copy(tmp, path, name_of(path), &job.how, stop);
@@ -232,7 +234,7 @@ void DesktopFeature::save_sudo() {
         }
         post_wake(Wake::kDesktop);
     });
-    core_.redraw();
+    status_.redraw();
 }
 
 void DesktopFeature::sudo_done() {
@@ -244,20 +246,20 @@ void DesktopFeature::sudo_done() {
     }
     for (Ui::Done& x : done) {
         --ui_->pending;
-        Doc* d = core_.find_doc(x.doc);
+        Doc* d = docs_.find_doc(x.doc);
         if (!x.ok) {
-            core_.notify("Not saved as root (" + x.how + "): " + x.why, 1);
+            status_.notify("Not saved as root (" + x.how + "): " + x.why, 1);
             continue;
         }
-        core_.notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
+        status_.notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
         if (!d || d->ed.path != x.path) continue;
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = file_stamp(d->ed.path);
         d->disk_moved = d->gone = false;
-        core_.saved_as_root(*d);
+        session_.saved_as_root(*d);
     }
     if (ui_->pending == 0) ui_->threads.clear();  // (each has ended)
-    core_.redraw();
+    status_.redraw();
 }
 
 bool DesktopFeature::sudo_busy() const { return ui_ && ui_->pending > 0; }
@@ -270,11 +272,11 @@ bool DesktopFeature::save_denied(const Doc& d) {
     const bool there = fs_kind(path) == 1;
     if (::access(there ? path.c_str() : parent_of(path).c_str(), W_OK) == 0 || (errno != EACCES && errno != EPERM)) return false;
     const u64 id = d.id;
-    core_.choose(name_of(path) + " cannot be written by " + (std::getenv("USER") ? std::string(std::getenv("USER")) : std::string("this user")),
+    status_.choose(name_of(path) + " cannot be written by " + (std::getenv("USER") ? std::string(std::getenv("USER")) : std::string("this user")),
                      {"Save with sudo", "Leave it unsaved"}, [this, id](int i) {
                          if (i != 0) return;
-                         if (!core_.find_doc(id)) return;
-                         core_.tab_focus(id);
+                         if (!docs_.find_doc(id)) return;
+                         layout_.tab_focus(id);
                          save_sudo();
                      });
     return true;
@@ -302,18 +304,18 @@ struct Asked {
 // run) none is shown, unless SDL_FILE_DIALOG_DRIVER names the way to show
 // one (the tests: zenity, a stand-in on PATH).
 bool DesktopFeature::native_dialog(int mode) {
-    if (!core_.config().native_dialogs) return false;
+    if (!workspace_.config().native_dialogs) return false;
 #if defined(__APPLE__)
-    if (!core_.sdl_window()) return false;  // (SDL_FILE_DIALOG_DRIVER names a Unix desktop's way: the Mac has only its own panel)
+    if (!frame_.sdl_window()) return false;  // (SDL_FILE_DIALOG_DRIVER names a Unix desktop's way: the Mac has only its own panel)
 #else
-    if (!core_.sdl_window() && !SDL_GetHint(SDL_HINT_FILE_DIALOG_DRIVER)) return false;
+    if (!frame_.sdl_window() && !SDL_GetHint(SDL_HINT_FILE_DIALOG_DRIVER)) return false;
 #endif
     ui();
     // (Where it starts: the file in front's folder, else the folder worked in.)
     std::string start;
-    const Doc* front = core_.front_doc();
+    const Doc* front = docs_.front_doc();
     if (front && !front->ed.path.empty() && !is_remote(front->ed.path)) start = mode == kSave ? full_path(front->ed.path) : parent_of(full_path(front->ed.path));
-    else if (const std::string* root = core_.open_folder(); root && !is_remote(*root)) start = *root;
+    else if (const std::string* root = workspace_.open_folder(); root && !is_remote(*root)) start = *root;
     Asked* asked = new Asked{ui_, mode, mode == kSave && front ? front->id : 0};
     auto answered = [](void* data, const char* const* list, int) {
         Asked* a = static_cast<Asked*>(data);
@@ -332,9 +334,9 @@ bool DesktopFeature::native_dialog(int mode) {
     };
     ++ui_->dialogs;
     const char* at = start.empty() ? nullptr : start.c_str();
-    if (mode == kFolder) SDL_ShowOpenFolderDialog(answered, asked, core_.sdl_window(), at, false);
-    else if (mode == kSave) SDL_ShowSaveFileDialog(answered, asked, core_.sdl_window(), nullptr, 0, at);
-    else SDL_ShowOpenFileDialog(answered, asked, core_.sdl_window(), nullptr, 0, at, true);
+    if (mode == kFolder) SDL_ShowOpenFolderDialog(answered, asked, frame_.sdl_window(), at, false);
+    else if (mode == kSave) SDL_ShowSaveFileDialog(answered, asked, frame_.sdl_window(), nullptr, 0, at);
+    else SDL_ShowOpenFileDialog(answered, asked, frame_.sdl_window(), nullptr, 0, at, true);
     return true;
 }
 
@@ -354,22 +356,22 @@ void DesktopFeature::dialogs_done() {
     for (Ui::Answer& a : answers) {
         --ui_->dialogs;
         if (a.failed) {  // (no portal, no zenity: blit's box, and why not the system's)
-            core_.notify("The system's file dialog could not be shown" + (a.why.empty() ? std::string() : " (" + a.why + ")") + ": blit's own instead", 1);
-            if (a.mode == kSave) core_.save_as_box();
-            else core_.find_box(a.mode);
+            status_.notify("The system's file dialog could not be shown" + (a.why.empty() ? std::string() : " (" + a.why + ")") + ": blit's own instead", 1);
+            if (a.mode == kSave) input_.save_as_box();
+            else input_.find_box(a.mode);
             continue;
         }
         if (a.paths.empty()) continue;  // (called off)
         if (a.mode == kFolder) {
-            core_.open_project(a.paths[0]);
+            session_.open_project(a.paths[0]);
         } else if (a.mode == kSave) {
-            if (core_.find_doc(a.doc)) core_.save_named(a.paths[0], a.doc);
+            if (docs_.find_doc(a.doc)) session_.save_named(a.paths[0], a.doc);
         } else {
-            core_.remember_place();
-            for (const std::string& p : a.paths) core_.open_file(p);
+            input_.remember_place();
+            for (const std::string& p : a.paths) docs_.open_file(p);
         }
     }
-    core_.redraw();
+    status_.redraw();
 }
 
 // ---------------------------------------------------------------- the desktop's settings
@@ -488,11 +490,11 @@ std::string DesktopFeature::key_clashes() {
     for (const auto& [what, chord] : taken) {
         SDL_KeyboardEvent k{};
         if (!gtk_chord(chord, &k.key, &k.mod)) continue;
-        const std::vector<std::string> cmds = core_.commands_with_key(k);
+        const std::vector<std::string> cmds = input_.commands_with_key(k);
         if (cmds.empty()) continue;
         std::string also;
         for (const std::string& c : cmds) also += (also.empty() ? "\"" : ", \"") + c + "\"";
-        out += core_.chord_text(static_cast<u32>(k.key), static_cast<u16>(k.mod)) + ": " + what + " has it, before " + also + "\n";
+        out += input_.chord_text(static_cast<u32>(k.key), static_cast<u16>(k.mod)) + ": " + what + " has it, before " + also + "\n";
     }
     return out;
 #else
@@ -524,7 +526,7 @@ void DesktopFeature::ime_edit(const SDL_TextEditingEvent& e) {
     ime_text_ = e.text ? e.text : "";
     ime_start_ = e.start;
     ime_len_ = e.length;
-    core_.redraw();
+    status_.redraw();
 }
 
 // Each frame: the system told where the cursor is (in the window's points)
@@ -533,9 +535,9 @@ void DesktopFeature::ime_edit(const SDL_TextEditingEvent& e) {
 // method has chosen as the selection is.
 void DesktopFeature::ime_layout(FrameDesc& fd) {
     int cw = 0, ch = 0;
-    core_.text_cell(&cw, &ch);
+    frame_.text_cell(&cw, &ch);
     int x = ime_px_[0], y = ime_px_[1], h = ime_px_[2] > 0 ? ime_px_[2] : ch;
-    if (Doc* front = core_.front_doc(); front && front->term && core_.keys_in_view()) {
+    if (Doc* front = docs_.front_doc(); front && front->term && input_.keys_in_view()) {
         if (!TermTabs::cursor_px(*front->term, cw, ch, &x, &y)) x = y = -1;
         h = ch;
     }
@@ -548,17 +550,17 @@ void DesktopFeature::ime_layout(FrameDesc& fd) {
         for (i32 n = 0; n < ime_start_ && at < ime_text_.size(); ++n) at += static_cast<size_t>(decode_utf8(reinterpret_cast<const u8*>(ime_text_.data()) + at, ime_text_.size() - at).len);
         caret = width_of(std::string_view(ime_text_).substr(0, at));
     }
-    const float d = core_.density() > 0 ? core_.density() : 1.0f;
+    const float d = frame_.density() > 0 ? frame_.density() : 1.0f;
     const SDL_Rect area{static_cast<int>(static_cast<float>(x) / d), static_cast<int>(static_cast<float>(y) / d),
                         static_cast<int>(static_cast<float>(std::max<u32>(cols, 1) * static_cast<u32>(cw)) / d), static_cast<int>(static_cast<float>(h) / d)};
     if (area.x != ime_area_.x || area.y != ime_area_.y || area.w != ime_area_.w || area.h != ime_area_.h) {
         ime_area_ = area;
-        if (core_.sdl_window()) SDL_SetTextInputArea(core_.sdl_window(), &area, static_cast<int>(static_cast<float>(caret * static_cast<u32>(cw)) / d));
+        if (frame_.sdl_window()) SDL_SetTextInputArea(frame_.sdl_window(), &area, static_cast<int>(static_cast<float>(caret * static_cast<u32>(cw)) / d));
     }
     if (!cols || fd.popup_count + 2 > std::size(fd.popups)) return;
     TextBox box;
     box.resize(cols, 1);
-    box.put(core_.font(), 0, 0, ime_text_, 0);
+    box.put(frame_.font(), 0, 0, ime_text_, 0);
     if (ime_len_ > 0) {  // (the chosen part: cells from its start to its end)
         size_t a = 0, b = 0;
         const u8* p = reinterpret_cast<const u8*>(ime_text_.data());
@@ -576,19 +578,19 @@ void DesktopFeature::ime_layout(FrameDesc& fd) {
     q.cols = cols, q.rows = 1;
     q.cells = ime_cells_.data();
     q.border_px = 0;
-    q.bg = core_.frame_theme().bg;
-    q.sel = core_.frame_theme().sel;
+    q.bg = frame_.frame_theme().bg;
+    q.sel = frame_.frame_theme().sel;
     // The underline: a line of the text's colour along its foot.
     static constexpr u32 kNoCell = 0;
     Popup& u = fd.popups[fd.popup_count++];
     u = Popup{};
-    const int line = std::max(1, static_cast<int>(std::lround(core_.text_scale())));
+    const int line = std::max(1, static_cast<int>(std::lround(frame_.text_scale())));
     u.x = q.x, u.y = q.y + ch - line, u.w = q.w, u.h = line;
     u.cols = u.rows = 1;
     u.pad_x = u.w;  // (no cell shows: all margin, in its colour)
     u.cells = &kNoCell;
     u.border_px = 0;
-    u.bg = core_.frame_theme().fg;
+    u.bg = frame_.frame_theme().fg;
 }
 
 std::string DesktopFeature::ime_dump() const {

@@ -237,22 +237,22 @@ std::string mmcm_module(const std::string& name, double in, const std::vector<do
 // module around it) given (* mark_debug = "true" *), before the statement
 // that declares it; where it has it already, it is taken off.
 void FpgaGenFeature::hdl_mark_debug() {
-    Doc* d = core_.front_doc();
-    if (!d || d->read_only || !hdl_source(d->ed.path)) return core_.notify("Mark a signal in a Verilog or SystemVerilog source", 1);
+    Doc* d = docs_.front_doc();
+    if (!d || d->read_only || !hdl_source(d->ed.path)) return status_.notify("Mark a signal in a Verilog or SystemVerilog source", 1);
     Editor& ed = d->ed;
     const u64 line = ed.buf.line_of(ed.cursor());
     const std::string here = ed.buf.text(ed.buf.line_start(line), ed.line_end(line) - ed.buf.line_start(line));
     const std::string word = word_at(here, ed.cursor() - ed.buf.line_start(line));
-    if (word.empty()) return core_.notify("Put the cursor on a signal's name", 1);
-    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
+    if (word.empty()) return status_.notify("Put the cursor on a signal's name", 1);
+    const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     const std::string full = full_path(ed.path);
     const HdlModule* in = nullptr;
     if (ix)
         for (const auto& [n, m] : ix->modules)
             if (m.at.file == full && m.at.line <= line + 1 && (!in || m.at.line > in->at.line)) in = &m;
-    if (!in) return core_.notify("The cursor is in no module the design's index has", 1);
+    if (!in) return status_.notify("The cursor is in no module the design's index has", 1);
     const auto s = in->signals.find(word);
-    if (s == in->signals.end() || s->second.file != full) return core_.notify(in->name + " declares no " + word, 1);
+    if (s == in->signals.end() || s->second.file != full) return status_.notify(in->name + " declares no " + word, 1);
     const u64 dl = s->second.line - 1;
     const u64 ls = ed.buf.line_start(dl);
     const std::string decl = ed.buf.text(ls, ed.line_end(dl) - ls);
@@ -267,12 +267,12 @@ void FpgaGenFeature::hdl_mark_debug() {
         end += 2;
         while (end < decl.size() && decl[end] == ' ') ++end;
         ed.replace(ls + had, ls + end, "");
-        core_.redraw();
-        return core_.notify(word + " is no longer marked for debug");
+        status_.redraw();
+        return status_.notify(word + " is no longer marked for debug");
     }
     ed.replace(ls + st, ls + st, std::string(kMark));
-    core_.redraw();
-    core_.notify(word + " marked for debug" + (decl.find(',', name_col) != std::string::npos || decl.rfind(',', name_col) != std::string::npos ? " (with the others its line declares)" : ""));
+    status_.redraw();
+    status_.notify(word + " marked for debug" + (decl.find(',', name_col) != std::string::npos || decl.rfind(',', name_col) != std::string::npos ? " (with the others its line declares)" : ""));
 }
 
 // "Set up an ILA for the signals marked for debug": ila.tcl beside the
@@ -281,22 +281,22 @@ void FpgaGenFeature::hdl_mark_debug() {
 // and build.tcl, where it has a synth_design, made to source it after that
 // and to write the probes file (.ltx) after its bitstream, in its tab.
 void FpgaGenFeature::hdl_ila_setup() {
-    const std::string* root = core_.open_folder();
-    if (!root) return core_.notify("Open the project's folder first", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root) return status_.notify("Open the project's folder first", 1);
     // (the top's clock input: one named clk, clock, ...; else clk)
     std::string clock = "clk";
-    if (const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now())
+    if (const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now())
         for (const std::string& top : ix->tops)
             if (const auto m = ix->modules.find(top); m != ix->modules.end())
                 if (const auto p = std::ranges::find_if(m->second.ports, [](const HdlPort& x) { return x.dir == "input" && (x.name.find("clk") != std::string::npos || x.name.find("clock") != std::string::npos); });
                     p != m->second.ports.end() && clock == "clk")
                     clock = p->name;
     const std::string dir = *root;
-    core_.ask("The clock port the ILA samples on", clock, [this, dir](const std::string& typed) {
+    status_.ask("The clock port the ILA samples on", clock, [this, dir](const std::string& typed) {
         std::string clk = typed;
         while (!clk.empty() && clk.back() == ' ') clk.pop_back();
         while (!clk.empty() && clk.front() == ' ') clk.erase(0, 1);
-        if (clk.empty() || !std::ranges::all_of(clk, [](char c) { return ident_char(c) || c == '[' || c == ']'; })) return core_.notify("A port's name, such as clk", 1);
+        if (clk.empty() || !std::ranges::all_of(clk, [](char c) { return ident_char(c) || c == '[' || c == ']'; })) return status_.notify("A port's name, such as clk", 1);
         std::string tcl = R"(# An ILA on the nets marked (* mark_debug = "true" *) in the sources (blit's
 # "Set up an ILA for the signals marked for debug"): source it after
 # synth_design. Each marked signal is a probe, its bits in order; the ILA
@@ -342,11 +342,11 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
         std::string build;
         const bool has_build = fs_read(script, &build, 1 << 20);
         const std::string out = dir + "/ila.tcl";
-        if (!fs_write(out, tcl, &err)) return core_.notify("Could not write " + out + ": " + err, 1);
-        if (!has_build || build.find("synth_design") == std::string::npos) return core_.notify("Written: ila.tcl (source it after synth_design, and write_debug_probes after the bitstream)");
-        if (build.find("ila.tcl") != std::string::npos) return core_.notify("Written: ila.tcl (build.tcl sources it already)");
-        if (!core_.open_file(script.c_str(), true)) return;
-        Editor& ed = core_.front_doc()->ed;
+        if (!fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
+        if (!has_build || build.find("synth_design") == std::string::npos) return status_.notify("Written: ila.tcl (source it after synth_design, and write_debug_probes after the bitstream)");
+        if (build.find("ila.tcl") != std::string::npos) return status_.notify("Written: ila.tcl (build.tcl sources it already)");
+        if (!docs_.open_file(script.c_str(), true)) return;
+        Editor& ed = docs_.front_doc()->ed;
         const std::string text = ed.buf.text(0, ed.buf.size());
         // (after the synth_design line; the probes file after write_bitstream's, named as the bitstream is)
         std::vector<std::pair<u64, std::string>> adds;
@@ -372,9 +372,9 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
             ed.replace(at, at, (nl ? "\n" : "") + it->second);
         }
         if (!adds.empty()) ed.move_to(ed.buf.line_start(adds.front().first), false);
-        core_.cursor_shown();
-        core_.redraw();
-        core_.notify("Written: ila.tcl, and build.tcl sources it after synth_design (unsaved)");
+        docs_.cursor_shown();
+        status_.redraw();
+        status_.notify("Written: ila.tcl, and build.tcl sources it after synth_design (unsaved)");
     });
 }
 
@@ -389,8 +389,8 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
 // the place for its checks. It is added to the file list where there is
 // one, and opened.
 void FpgaGenFeature::hdl_testbench() {
-    const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
-    if (!ix || ix->modules.empty()) return core_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
+    const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
+    if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;
     for (const auto& [name, m] : ix->modules) {
         if (m.ports.empty()) continue;
@@ -399,20 +399,20 @@ void FpgaGenFeature::hdl_testbench() {
         names.push_back(name);
         items.push_back(name + "  (" + ports + ")");
     }
-    if (names.empty()) return core_.notify("The design's modules all have no ports", 1);
-    core_.choose("Write a testbench for", std::move(items), [this, names, ix](int i) {
+    if (names.empty()) return status_.notify("The design's modules all have no ports", 1);
+    status_.choose("Write a testbench for", std::move(items), [this, names, ix](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         const HdlModule& m = ix->modules.at(names[static_cast<size_t>(i)]);
         const bool sv = m.at.file.ends_with(".sv");
-        const std::string* root = core_.open_folder();
+        const std::string* root = workspace_.open_folder();
         const std::string src_dir = parent_of(m.at.file);
         std::string dir = src_dir;
         if (root && !is_remote(*root) && fs_kind(*root + "/tb") == 2) dir = *root + "/tb";
         else if (fs_kind(parent_of(src_dir) + "/tb") == 2) dir = parent_of(src_dir) + "/tb";
         const std::string tb = m.name + "_tb", path = dir + "/" + tb + (m.vhdl ? ".vhd" : sv ? ".sv" : ".v");
         if (fs_kind(path) == 1) {
-            core_.open_file(path.c_str(), true);
-            return core_.notify(path.substr(path.rfind('/') + 1) + " is there already: opened");
+            docs_.open_file(path.c_str(), true);
+            return status_.notify(path.substr(path.rfind('/') + 1) + " is there already: opened");
         }
         auto is_clock = [](const std::string& n) { return n == "clk" || n == "clock" || n.starts_with("clk_") || n.ends_with("_clk") || n == "aclk" || n.ends_with("clk_i"); };
         auto is_reset = [](const std::string& n) { return n.starts_with("rst") || n.starts_with("reset") || n.ends_with("_rst") || n.ends_with("_rst_n") || n == "aresetn" || n.ends_with("resetn"); };
@@ -472,21 +472,21 @@ void FpgaGenFeature::hdl_testbench() {
         s += "        $display(\"PASS\");\n        $finish;\n    end\nendmodule\n";
         }
         std::string err;
-        if (!fs_mkdirs(dir, &err) || !fs_write(path, s, &err)) return core_.notify("Could not write " + path + ": " + err, 1);
+        if (!fs_mkdirs(dir, &err) || !fs_write(path, s, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
         // (in the file list, where there is one: after the module's own source if it names it, else at the end)
         std::string list;
-        core_.hdl_project_list(&list);
+        hdl_tools_.hdl_project_list(&list);
         if (!list.empty()) {
             std::string text;
             if (fs_read(list, &text, 1 << 20) && text.find(tb) == std::string::npos) {
                 const std::string entry = from_dir(path, parent_of(list));
                 if (!text.empty() && !text.ends_with('\n')) text += '\n';
                 text += entry + "\n";
-                if (!fs_write(list, text, &err)) core_.notify("Not added to " + list + ": " + err, 1);
+                if (!fs_write(list, text, &err)) status_.notify("Not added to " + list + ": " + err, 1);
             }
         }
-        core_.open_file(path.c_str(), true);
-        core_.notify("Written: " + from_dir(path, root ? *root : src_dir));
+        docs_.open_file(path.c_str(), true);
+        status_.notify("Written: " + from_dir(path, root ? *root : src_dir));
     });
 }
 
@@ -523,18 +523,18 @@ bool FpgaGenFeature::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 // and hdl/. A simulation's run: what it writes is read for problems, and
 // its dump opens in a wave tab as it ends.
 void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
-    Doc* d = core_.front_doc();
-    if (d && vhdl_source_name(d->ed.path)) return core_.vhdl_testbench_run(which);  // (apphdlvhdl.cpp)
+    Doc* d = docs_.front_doc();
+    if (d && vhdl_source_name(d->ed.path)) return hdl_tools_.vhdl_testbench_run(which);  // (apphdlvhdl.cpp)
     // (No testbench in front: the project's, opened, as "Run this testbench"
     // did only with the testbench focused. One open in a tab first, else
     // those in tb/, test/, sim/ (or tb_*, *_tb anywhere at the top).)
     if (!d || !hdl_source(d->ed.path) || hdl_benches(*d).empty()) {
         std::vector<std::string> found;
-        for (Doc* o : core_.open_docs())
+        for (Doc* o : docs_.open_docs())
             if (o != d && !o->ed.path.empty() && hdl_source(o->ed.path) && !hdl_benches(*o).empty() && std::ranges::find(found, full_path(o->ed.path)) == found.end())
                 found.push_back(full_path(o->ed.path));
         if (found.empty())
-            if (const std::string* rootp = core_.open_folder())
+            if (const std::string* rootp = workspace_.open_folder())
                 for (const std::string& dir : {*rootp + "/tb", *rootp + "/test", *rootp + "/tests", *rootp + "/sim", *rootp})
                     for (const FsEntry& e : fs_list(dir)) {
                         const std::string& n = e.name;
@@ -542,16 +542,16 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
                         if (dir == *rootp && n.find("_tb.") == std::string::npos && !n.starts_with("tb_")) continue;
                         found.push_back(dir + "/" + n);
                     }
-        if (found.empty()) return core_.notify("Open a testbench (a Verilog module or VHDL entity with no ports)", 1);
+        if (found.empty()) return status_.notify("Open a testbench (a Verilog module or VHDL entity with no ports)", 1);
         auto run = [this, which](const std::string& path) {
-            if (!core_.open_file(path.c_str())) return;
-            if (core_.front_doc() && hdl_source(core_.front_doc()->ed.path) && !hdl_benches(*core_.front_doc()).empty()) hdl_run_testbench(which);
-            else core_.notify("No testbench in " + path.substr(path.rfind('/') + 1) + ": a module with no ports, and an initial block", 1);
+            if (!docs_.open_file(path.c_str())) return;
+            if (docs_.front_doc() && hdl_source(docs_.front_doc()->ed.path) && !hdl_benches(*docs_.front_doc()).empty()) hdl_run_testbench(which);
+            else status_.notify("No testbench in " + path.substr(path.rfind('/') + 1) + ": a module with no ports, and an initial block", 1);
         };
         if (found.size() == 1) return run(found[0]);
         std::vector<std::string> items;
         for (const std::string& f : found) items.push_back(f.substr(f.rfind('/') + 1));
-        return core_.choose("Run which testbench", items, [found, run](int i) {
+        return status_.choose("Run which testbench", items, [found, run](int i) {
             if (i >= 0 && static_cast<size_t>(i) < found.size()) run(found[static_cast<size_t>(i)]);
         });
     }
@@ -561,13 +561,13 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
         for (const auto& [l, n] : hdl_benches(*d))
             if (l <= line || top.empty()) top = n;
     }
-    if (top.empty()) return core_.notify("No testbench in this file: a module with no ports, and an initial block", 1);
+    if (top.empty()) return status_.notify("No testbench in this file: a module with no ports, and an initial block", 1);
     const std::string tb = full_path(d->ed.path);
-    const std::string* rootp = core_.open_folder();
+    const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : parent_of(tb);
     std::vector<std::string> files, incdirs;
     std::string list;
-    if (const std::shared_ptr<const FileList> fl = core_.hdl_project_list(&list); fl && !fl->files.empty()) {
+    if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(&list); fl && !fl->files.empty()) {
         files = fl->files;
         incdirs = fl->incdirs;
     } else {
@@ -581,13 +581,13 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
         }
     }
     if (std::ranges::find(files, tb) == files.end()) files.push_back(tb);
-    std::string sim = core_.config().hdl_simulator;
+    std::string sim = workspace_.config().hdl_simulator;
     std::vector<std::string> sim_options;
     // ("auto": the project's own choice first, as its Simulate task makes
     // it: .blit/sim.json's configuration, else the simulator its Makefile
     // runs, so a Verilator project's waves are not written over by Icarus.)
     if (sim == "auto" && !is_remote(root)) {
-        if (const SimConfigs* cs = core_.sim_configs(root))
+        if (const SimConfigs* cs = hdl_tools_.sim_configs(root))
             if (const SimConfig* c = sim_config_find(*cs); c && (c->tool == "verilator" || c->tool == "icarus" || c->tool == "xsim")) sim = c->tool, sim_options = c->options;
         if (std::string mk; sim == "auto" && fs_read(root + "/Makefile", &mk)) {
             const bool vl = mk.find("verilator --binary") != std::string::npos || mk.find("verilator --cc") != std::string::npos,
@@ -649,7 +649,7 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
     t.name = "Testbench " + top;
     t.cmd = cmd;
     t.kind = "simulation";
-    core_.run_task(root, cmd, t);
+    build_.run_task(root, cmd, t);
 }
 
 // ---------------------------------------------------------------- clocks and IP
@@ -660,16 +660,16 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
 // list, and an instance of it put at the cursor where that file is a
 // Verilog source (its clock in the top's clock, its outputs clk_25mhz...).
 void FpgaGenFeature::fpga_clock_wizard() {
-    const Doc* d = core_.front_doc();
+    const Doc* d = docs_.front_doc();
     const std::string here = d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::string dir = !here.empty() ? parent_of(here) : root ? *root : std::string();
-    if (dir.empty()) return core_.notify("Open the project's folder first", 1);
+    if (dir.empty()) return status_.notify("Open the project's folder first", 1);
     const u64 doc = d ? d->id : 0;
-    core_.ask("Clock in -> out, in MHz (100 -> 25, 40)", "100 -> ", [this, dir, doc](const std::string& typed) {
+    status_.ask("Clock in -> out, in MHz (100 -> 25, 40)", "100 -> ", [this, dir, doc](const std::string& typed) {
         std::vector<double> nums;
         const size_t arrow = typed.find("->");
-        if (arrow == std::string::npos) return core_.notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
+        if (arrow == std::string::npos) return status_.notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
         auto read = [](std::string_view t, std::vector<double>* out) {
             for (size_t i = 0; i < t.size();) {
                 while (i < t.size() && !(std::isdigit(static_cast<unsigned char>(t[i])) || t[i] == '.')) ++i;
@@ -685,31 +685,31 @@ void FpgaGenFeature::fpga_clock_wizard() {
         std::vector<double> in, want;
         read(std::string_view(typed).substr(0, arrow), &in);
         read(std::string_view(typed).substr(arrow + 2), &want);
-        if (in.size() != 1 || want.empty()) return core_.notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
+        if (in.size() != 1 || want.empty()) return status_.notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
         Mmcm c;
         std::string why;
-        if (!mmcm_solve(in[0], want, &c, &why)) return core_.notify("No MMCM for that: " + why, 1);
+        if (!mmcm_solve(in[0], want, &c, &why)) return status_.notify("No MMCM for that: " + why, 1);
         std::string name = "clk_mmcm";
         for (int k = 2; fs_kind(dir + "/" + name + ".v") != 0; ++k) name = "clk_mmcm_" + std::to_string(k);
         const std::string path = dir + "/" + name + ".v";
         std::string err;
-        if (!fs_write(path, mmcm_module(name, in[0], want, c), &err)) return core_.notify("Could not write " + path + ": " + err, 1);
+        if (!fs_write(path, mmcm_module(name, in[0], want, c), &err)) return status_.notify("Could not write " + path + ": " + err, 1);
         std::string list;
-        core_.hdl_project_list(&list);
+        hdl_tools_.hdl_project_list(&list);
         if (!list.empty()) {
             std::string text;
             if (fs_read(list, &text, 1 << 20) && text.find(name + ".v") == std::string::npos) {
                 if (!text.empty() && !text.ends_with('\n')) text += '\n';
-                if (!fs_write(list, text + from_dir(path, parent_of(list)) + "\n", &err)) core_.notify("Not added to " + list + ": " + err, 1);
+                if (!fs_write(list, text + from_dir(path, parent_of(list)) + "\n", &err)) status_.notify("Not added to " + list + ": " + err, 1);
             }
         }
         std::string said = name + ".v:";
         for (const double g : c.got) said += " " + mhz(g);
         said += " MHz (D " + std::to_string(c.d) + ", M " + eighths(c.m) + ", VCO " + mhz(c.vco) + ")";
-        Doc* dd = doc ? core_.find_doc(doc) : nullptr;
+        Doc* dd = doc ? docs_.find_doc(doc) : nullptr;
         if (!dd || dd->read_only || !hdl_source(dd->ed.path)) {
-            core_.open_file(path.c_str(), true);
-            return core_.notify(said);
+            docs_.open_file(path.c_str(), true);
+            return status_.notify(said);
         }
         // (an instance at the cursor's line, as Insert an instance writes one)
         Editor& ed = dd->ed;
@@ -720,7 +720,7 @@ void FpgaGenFeature::fpga_clock_wizard() {
         // (the clock in: the module around the cursor's clock input)
         std::string clk = "clk";
         const HdlModule* around = nullptr;
-        const std::shared_ptr<const HdlIndex> ix = core_.hdl_index_now();
+        const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
         if (ix)
             for (const auto& [n, m] : ix->modules)
                 if (m.at.file == full_path(ed.path) && m.at.line <= line + 1 && (!around || m.at.line > around->at.line)) around = &m;
@@ -747,8 +747,8 @@ void FpgaGenFeature::fpga_clock_wizard() {
         const u64 to = blank ? std::min<u64>(ed.line_end(line) + 1, ed.buf.size()) : at;
         ed.replace(at, to, text);
         ed.move_to(at + ind.size(), false);
-        core_.redraw();
-        core_.notify(said);
+        status_.redraw();
+        status_.notify(said);
     });
 }
 
@@ -775,12 +775,12 @@ std::string xci_part(const std::string& text) {
 // their output products generated and synthesized out of context, by
 // Vivado in batch mode in the output terminal (.blit/ip.tcl, the script).
 void FpgaGenFeature::fpga_ip_regenerate() {
-    const std::string* root = core_.open_folder();
-    if (!root) return core_.notify("Open the project's folder first", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root) return status_.notify("Open the project's folder first", 1);
     std::vector<std::string> xcis;
-    if (core_.front_doc() && core_.front_doc()->ed.path.ends_with(".xci")) xcis.push_back(full_path(core_.front_doc()->ed.path));
+    if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".xci")) xcis.push_back(full_path(docs_.front_doc()->ed.path));
     else if (!is_remote(*root)) xcis = files_under(*root, {".xci"}, 4, 64);
-    if (xcis.empty()) return core_.notify("No IP (.xci) in the working folder", 1);
+    if (xcis.empty()) return status_.notify("No IP (.xci) in the working folder", 1);
     std::string part;
     for (const std::string& x : xcis) {
         std::string text;
@@ -791,7 +791,7 @@ void FpgaGenFeature::fpga_ip_regenerate() {
             std::string text;
             if (part.empty() && fs_read(*root + f, &text, 1u << 20)) part = xci_part(text);
         }
-    if (part.empty()) return core_.notify("The IP's part is not said in it or in build.tcl", 1);
+    if (part.empty()) return status_.notify("The IP's part is not said in it or in build.tcl", 1);
     std::string tcl = "# The project's IP made again (blit's \"Regenerate the IP\"), by vivado -mode batch -source .blit/ip.tcl.\ncreate_project -in_memory -part " + part + "\n";
     for (const std::string& x : xcis) tcl += "read_ip {" + from_dir(x, *root) + "}\n";
     tcl += "set ips [get_ips]\n"
@@ -801,12 +801,12 @@ void FpgaGenFeature::fpga_ip_regenerate() {
            "foreach ip $ips { synth_ip $ip }\n"
            "puts \"Regenerated: $ips\"\n";
     std::string err;
-    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(*root + "/.blit/ip.tcl", tcl, &err)) return core_.notify("Could not write .blit/ip.tcl: " + err, 1);
+    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(*root + "/.blit/ip.tcl", tcl, &err)) return status_.notify("Could not write .blit/ip.tcl: " + err, 1);
     BuildTask t;
     t.name = "Regenerate the IP";
     t.kind = "synthesis";
     t.cmd = "vivado -mode batch -nojournal -nolog -source .blit/ip.tcl";
-    core_.run_task(*root, t.cmd, t);
+    build_.run_task(*root, t.cmd, t);
 }
 
 // ---------------------------------------------------------------- .xpr
@@ -921,17 +921,17 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
 // (launch_runs, the .xpr kept as it is) and its testbench in xsim. A file
 // that is there already is kept, and said.
 void FpgaGenFeature::fpga_import_xpr() {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     std::vector<std::string> found;
-    if (core_.front_doc() && core_.front_doc()->ed.path.ends_with(".xpr")) found.push_back(full_path(core_.front_doc()->ed.path));
+    if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".xpr")) found.push_back(full_path(docs_.front_doc()->ed.path));
     else if (root && !is_remote(*root)) found = files_under(*root, {".xpr"}, 3, 32);
-    if (found.empty()) return core_.notify("No Vivado project (.xpr) in the working folder", 1);
+    if (found.empty()) return status_.notify("No Vivado project (.xpr) in the working folder", 1);
     auto go = [this](const std::string& xpr) {
         std::string text;
-        if (!fs_read(xpr, &text, 16u << 20)) return core_.notify("Could not read " + xpr, 1);
+        if (!fs_read(xpr, &text, 16u << 20)) return status_.notify("Could not read " + xpr, 1);
         const std::string dir = parent_of(xpr), base = xpr.substr(xpr.rfind('/') + 1), name = base.substr(0, base.size() - 4);
         const Xpr x = xpr_read(text, dir, name);
-        if (x.sources.empty()) return core_.notify(base + " names no Verilog or VHDL sources", 1);
+        if (x.sources.empty()) return status_.notify(base + " names no Verilog or VHDL sources", 1);
         const std::string top = x.top.empty() ? "top" : x.top;
         auto rel = [&](const std::string& p) {  // (from the project's folder: ../rtl/a.sv for one beside it)
             if (p.starts_with(dir + "/")) return p.substr(dir.size() + 1);
@@ -949,7 +949,7 @@ void FpgaGenFeature::fpga_import_xpr() {
         std::string err;
         auto put = [&](const std::string& file, const std::string& body) {
             if (fs_kind(dir + "/" + file) != 0) return kept.push_back(file);
-            if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) return core_.notify("Could not write " + file + ": " + err, 1);
+            if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) return status_.notify("Could not write " + file + ": " + err, 1);
             wrote.push_back(file);
         };
         // (the file list: Verilog alone, which blit's index and the simulators read)
@@ -1018,13 +1018,13 @@ void FpgaGenFeature::fpga_import_xpr() {
             said += "; kept as they were:";
             for (const std::string& k : kept) said += " " + k;
         }
-        if (std::ranges::find(wrote, std::string("build.tcl")) != wrote.end()) core_.open_file((dir + "/build.tcl").c_str(), true);
-        core_.notify(said);
+        if (std::ranges::find(wrote, std::string("build.tcl")) != wrote.end()) docs_.open_file((dir + "/build.tcl").c_str(), true);
+        status_.notify(said);
     };
     if (found.size() == 1) return go(found.front());
     std::vector<std::string> items;
     for (const std::string& f : found) items.push_back(root ? from_dir(f, *root) : f);
-    core_.choose("Import the Vivado project", std::move(items), [found, go](int i) {
+    status_.choose("Import the Vivado project", std::move(items), [found, go](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) go(found[static_cast<size_t>(i)]);
     });
 }

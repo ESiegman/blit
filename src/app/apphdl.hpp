@@ -3,7 +3,7 @@
 // apphdlcheck.cpp, appschematic.cpp): its index and file list (here or on
 // another machine), the hierarchy, its signals in the waves, the netlist,
 // its blocks and clock domains, its checks and lint, instances put in, and
-// the schematic: a feature of its own, through AppCore.
+// the schematic: a feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -13,7 +13,20 @@
 #include <utility>
 #include <vector>
 
-#include "appcore.hpp"
+#include "boardaccess.hpp"
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "docsaccess.hpp"
+#include "frameaccess.hpp"
+#include "hdlaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "lspaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -46,7 +59,11 @@ struct HdlSources {
 
 class HdlFeature {
 public:
-    explicit HdlFeature(AppCore& core) : core_(core) {}
+    HdlFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, BoardAccess& board,
+               HdlAccess& hdl_tools, LspAccess& code, DocsAccess& pages, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+               ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), hdl_tools_(hdl_tools),
+          code_(code), pages_(pages), frame_(frame), layout_(layout), input_(input), views_(views) {}
     void hdl_list_check(const std::string& path);
     std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
     std::shared_ptr<const HdlIndex> hdl_index_now();
@@ -105,7 +122,20 @@ private:
     void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
     void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    BoardAccess& board_;
+    HdlAccess& hdl_tools_;
+    LspAccess& code_;
+    DocsAccess& pages_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    ViewAccess& views_;
     std::shared_ptr<HdlCheckUi> hdlcheck_;
     std::shared_ptr<HdlWaves> hdlw_;
     std::shared_ptr<SchUi> schui_;

@@ -11,7 +11,8 @@ namespace blit {
 
 class CxxModulesFeature {
 public:
-    CxxModulesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
+    CxxModulesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
     void show();     // the C++20 module graph
     void go();        // the interface the import at the cursor names
 

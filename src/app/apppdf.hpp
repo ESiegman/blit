@@ -1,14 +1,22 @@
 #pragma once
 // PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and
-// are asked), and LaTeX and Typst built into them, with SyncTeX's places
-// both ways (apptex.cpp): a feature of its own, through AppCore.
+// are asked), and LaTeX and Typst built into them, with SyncTeX's places both
+// ways (apptex.cpp): a feature of its own, through the parts of AppCore it
+// takes.
 #include <SDL3/SDL_events.h>
 
 #include <map>
 #include <memory>
 #include <set>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -17,7 +25,9 @@ struct PdfView;
 
 class PdfFeature {
 public:
-    explicit PdfFeature(AppCore& core) : core_(core) {}
+    PdfFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame,
+               LayoutAccess& layout, InputAccess& input)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), layout_(layout), input_(input) {}
     void tex_build();
     void tex_saved(const std::string& path);  // (a LaTeX or Typst document built again, once it has been)
     void tex_forward();
@@ -50,7 +60,14 @@ private:
     void go_point(const std::string& full, int page, double y);
     std::vector<PdfView*> views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     Doc* hit(int px, int py, Pane** split);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    FrameAccess& frame_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
     std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
     std::shared_ptr<Pdfs> pdfs_;

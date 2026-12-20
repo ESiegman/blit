@@ -15,7 +15,8 @@ struct ProbeRow;
 
 class ProbesFeature {
 public:
-    ProbesFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build) : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    ProbesFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     bool busy() const;
     void choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
     void sync();

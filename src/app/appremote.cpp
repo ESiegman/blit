@@ -119,12 +119,12 @@ void RemoteFeature::save(Doc& d, bool over) {
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
-    if (d.nb && !core_.nb_script(d)) s.text = core_.nb_json(d);  // (a notebook: written as one)
+    if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     remote_->files.save(std::move(s));
-    core_.remote_news();  // (the status bar says "saving…")
-    core_.redraw();
+    session_.remote_news();  // (the status bar says "saving…")
+    status_.redraw();
 }
 
 bool RemoteFeature::saving(u64 doc) const { return remote_ && remote_->files.saving(doc); }
@@ -173,21 +173,21 @@ void RemoteFeature::hold_box(u8 what, u64 doc) {
     }
     const std::string prompt = (files > 1 ? "Saving " + std::to_string(files) + " files" : "Saving " + names) + "\xE2\x80\xA6";
     const bool closing = what == Ui::kHoldClose;
-    core_.choose(prompt, {closing ? "Close without waiting" : "Quit without waiting"}, [this, what, doc](int) {
+    status_.choose(prompt, {closing ? "Close without waiting" : "Quit without waiting"}, [this, what, doc](int) {
         Ui& v = *remote_;
         v.hold = Ui::kHoldNone;
         if (what == Ui::kHoldClose) {
             Pane* where = nullptr;
             size_t at = 0;
-            if (!core_.tab_find(doc, &where, &at)) return;
-            const Doc* d = core_.find_doc(doc);
+            if (!layout_.tab_find(doc, &where, &at)) return;
+            const Doc* d = docs_.find_doc(doc);
             // Changed only by the save under way: it goes; else what was typed since is asked about.
             const bool force = saving_all(*d);
             v.unheld_doc = doc;
-            core_.tab_close_at(where, at, force);
+            layout_.tab_close_at(where, at, force);
             v.unheld_doc = 0;
         } else {
-            core_.quit_now();
+            session_.quit_now();
         }
     });
     u.hold = what;  // (once the box is open: see remote_asks)
@@ -201,10 +201,10 @@ void RemoteFeature::saved() {
     Ui& u = *remote_;
     std::vector<RemoteFiles::Saved> saved = u.files.take_saved();
     if (saved.empty()) return;
-    core_.remote_news();
-    core_.redraw();
+    session_.remote_news();
+    status_.redraw();
     for (RemoteFiles::Saved& x : saved) {
-        Doc* d = core_.find_doc(x.doc);
+        Doc* d = docs_.find_doc(x.doc);
         if (!d || d->ed.path != x.path) continue;  // closed, or saved under another name since
         if (x.moved) {  // changed there since it was read: whether to write over it is asked
             d->disk_stamp = x.modified;
@@ -215,34 +215,34 @@ void RemoteFeature::saved() {
             // typing.)
             const bool close = u.hold == Ui::kHoldClose && u.hold_doc == x.doc;
             if (close) u.hold = Ui::kHoldNone;
-            core_.save_conflict(x.doc, close, !close && u.hold == Ui::kHoldQuit);
+            session_.save_conflict(x.doc, close, !close && u.hold == Ui::kHoldQuit);
             continue;
         }
         if (!x.ok && x.offline && !x.was) {  // (its machine away: saved once it is back, the conflict looked for then)
             std::string host, there;
             split_remote(x.path, &host, &there);
             if (u.queued.insert(x.doc).second)
-                core_.notify(host + " cannot be reached: " + name_of(x.path) + " is saved there once it is back (its changes stay here meanwhile)", 1);
+                status_.notify(host + " cannot be reached: " + name_of(x.path) + " is saved there once it is back (its changes stay here meanwhile)", 1);
             continue;
         }
         if (!x.ok) {
             const std::string why = x.error.starts_with("cannot ") ? x.error : "cannot save " + name_of(x.path) + ": " + x.error;
-            core_.notify(why);
-            if (x.was) core_.doc_named_back(*d, *x.was);  // (a Save as: the tab keeps the name it had, and its file)
+            status_.notify(why);
+            if (x.was) session_.doc_named_back(*d, *x.was);  // (a Save as: the tab keeps the name it had, and its file)
             continue;
         }
         u.queued.erase(x.doc);
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
-        core_.doc_written(*d, x.path);  // (what a save here sets going: its server, git, the scripts, the run configurations)
+        session_.doc_written(*d, x.path);  // (what a save here sets going: its server, git, the scripts, the run configurations)
     }
     // What waited for them, once they are all written.
     const u8 hold = u.hold;
     const u64 doc = u.hold_doc;
     if (hold == Ui::kHoldNone || (hold == Ui::kHoldClose ? saving(doc) : u.files.saving_any())) return;
     u.hold = Ui::kHoldNone;
-    core_.saves_done(hold != Ui::kHoldClose, hold == Ui::kHoldQuit, doc);  // (the box that said so closed)
+    session_.saves_done(hold != Ui::kHoldClose, hold == Ui::kHoldQuit, doc);  // (the box that said so closed)
 }
 
 // ---------------------------------------------------------------- listing
@@ -270,25 +270,25 @@ bool RemoteFeature::listing_busy() const { return remote_ && remote_->files.list
 // only one connected), told to end with everything it runs, for every blit.
 void RemoteFeature::stop_agent() {
     std::string host, there;
-    const Doc& d = *core_.front_doc();
-    const std::string* root = core_.open_folder();
+    const Doc& d = *docs_.front_doc();
+    const std::string* root = workspace_.open_folder();
     if (!split_remote(d.term ? TermTabs::folder(*d.term) : d.ed.path, &host, &there) && !(root && split_remote(*root, &host, &there))) {
         for (const std::shared_ptr<Remote>& r : Remote::all())
             if (r->state() == Remote::kReady) {
-                if (!host.empty()) return core_.notify("Which server: open a file or folder on it first");
+                if (!host.empty()) return status_.notify("Which server: open a file or folder on it first");
                 host = r->host();
             }
     }
     std::shared_ptr<Remote> conn;
     for (const std::shared_ptr<Remote>& r : Remote::all())
         if (r->host() == host) conn = r;
-    if (host.empty() || !conn) return core_.notify("Not connected to a server");
-    if (conn->state() != Remote::kReady) return core_.notify("Not connected to " + host);
+    if (host.empty() || !conn) return status_.notify("Not connected to a server");
+    if (conn->state() != Remote::kReady) return status_.notify("Not connected to " + host);
     const int n = conn->working();
     const std::string jobs = n == 0 ? "" : n == 1 ? " 1 job is working there." : " " + std::to_string(n) + " jobs are working there.";
-    if (!core_.confirm("Stop blit's agent on " + host + "? Everything it runs there ends, for every blit." + jobs, "Stop")) return;
-    if (!conn->stop_agent()) return core_.notify("blit's agent on " + host + " ends with the connection already");
-    core_.notify("blit's agent on " + host + " was stopped");
+    if (!status_.confirm("Stop blit's agent on " + host + "? Everything it runs there ends, for every blit." + jobs, "Stop")) return;
+    if (!conn->stop_agent()) return status_.notify("blit's agent on " + host + " ends with the connection already");
+    status_.notify("blit's agent on " + host + " was stopped");
 }
 
 // The connections that failed are made again, and what was asked of them is asked again.
@@ -304,14 +304,14 @@ void RemoteFeature::reconnect() {
 // longer waiting (its connection went) leaves it. (Called too whenever the
 // box shuts: a close or quit that was waiting for saves in it is called off.)
 void RemoteFeature::asks() {
-    if (remote_ && remote_->hold != Ui::kHoldNone && !core_.find_open()) {
-        if (std::exchange(remote_->hold, Ui::kHoldNone) != Ui::kHoldClose) core_.quit_called_off();
+    if (remote_ && remote_->hold != Ui::kHoldNone && !status_.find_open()) {
+        if (std::exchange(remote_->hold, Ui::kHoldNone) != Ui::kHoldClose) session_.quit_called_off();
     }
     const std::vector<RemoteAsk> asks = Remote::asks();
-    if (const u64 showing = core_.question_shown()) {
+    if (const u64 showing = session_.question_shown()) {
         for (const RemoteAsk& a : asks)
             if (a.id == showing) return;
-        core_.question_drop();
+        session_.question_drop();
         return;
     }
     if (asks.empty()) return;
@@ -320,7 +320,7 @@ void RemoteFeature::asks() {
     // Tab): answered from there, once; asked again (it was wrong), it is
     // taken out of the keychain and the person asked.
     const RemoteAsk& a = asks[0];
-    if (a.program && a.keep && remote_ && (core_.config().remember_passwords || asks_kept().contains(ask_key(true, a.host, a.prompt)))) {
+    if (a.program && a.keep && remote_ && (workspace_.config().remember_passwords || asks_kept().contains(ask_key(true, a.host, a.prompt)))) {
         const std::string key = ask_key(true, a.host, a.prompt);
         std::string kept, why;
         const auto was = remote_->program_answered.find(key);
@@ -333,7 +333,7 @@ void RemoteFeature::asks() {
             Remote::answer(a.id, &kept);
             return;
         }
-    } else if (core_.config().remember_passwords && a.secret && !a.program && remote_ && remote_prompt_keepable(a.prompt)) {
+    } else if (workspace_.config().remember_passwords && a.secret && !a.program && remote_ && remote_prompt_keepable(a.prompt)) {
         const std::string key = ask_key(false, a.host, a.prompt);
         std::string kept, why;
         if (remote_->answered.insert(key).second) {
@@ -345,7 +345,7 @@ void RemoteFeature::asks() {
             secret_delete(key, &why);
         }
     }
-    core_.question_ask(a);
+    session_.question_ask(a);
 }
 
 // What a question's answer is kept by in the keychain: ssh's connecting,
@@ -361,7 +361,7 @@ const std::set<std::string>& RemoteFeature::asks_kept() {
     if (!asks_kept_read_) {
         asks_kept_read_ = true;
         size_t n = 0;
-        const std::string file = core_.kept_file("asks-kept");
+        const std::string file = session_.kept_file("asks-kept");
         if (char* text = file.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
             std::string_view all(text, n);
             while (!all.empty()) {
@@ -378,7 +378,7 @@ const std::set<std::string>& RemoteFeature::asks_kept() {
 void RemoteFeature::ask_kept(const std::string& key, bool kept) {
     asks_kept();
     if (kept ? !asks_kept_.insert(key).second : asks_kept_.erase(key) == 0) return;
-    if (const std::string file = core_.kept_file("asks-kept"); !file.empty()) {
+    if (const std::string file = session_.kept_file("asks-kept"); !file.empty()) {
         std::string out;
         for (const std::string& k : asks_kept_) out += k + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
@@ -388,11 +388,11 @@ void RemoteFeature::ask_kept(const std::string& key, bool kept) {
 }
 
 void RemoteFeature::sync() {
-    core_.remote_news();  // (the status bar says how the connections are)
-    core_.redraw();
+    session_.remote_news();  // (the status bar says how the connections are)
+    status_.redraw();
     copy_sync();
     asks();
-    if (!remote_) return core_.find_listed();
+    if (!remote_) return input_.find_listed();
     // The hosts something is open on (a file, a terminal, the folder): a
     // connection to one that goes is made again by itself.
     {
@@ -401,9 +401,9 @@ void RemoteFeature::sync() {
             std::string host, there;
             if (split_remote(path, &host, &there) && std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(std::move(host));
         };
-        if (const std::string* root = core_.open_folder()) add(*root);
-        core_.each_tab([&](Doc& d, bool) { add(d.term ? TermTabs::folder(*d.term) : d.ed.path); });
-        for (const std::string& h : core_.serial_hosts())  // (a serial tab on a port there: its pump runs on the connection)
+        if (const std::string* root = workspace_.open_folder()) add(*root);
+        layout_.each_tab([&](Doc& d, bool) { add(d.term ? TermTabs::folder(*d.term) : d.ed.path); });
+        for (const std::string& h : board_.serial_hosts())  // (a serial tab on a port there: its pump runs on the connection)
             if (!h.empty()) add(remote_prefix(h) + "/");
         Remote::set_wanted(hosts);
     }
@@ -415,34 +415,34 @@ void RemoteFeature::sync() {
         Remote::State& was = remote_->seen[r->host()];
         if (st == Remote::kReady && was != Remote::kReady) {
             up = true;
-            core_.servers_forget_failed("@" + r->host());
+            code_.servers_forget_failed("@" + r->host());
             if (!container_host(r->host())) room_check(r->host());  // (the room left on its disk: said if low)
             std::erase_if(remote_->answered, [&](const std::string& k) { return k.starts_with("ssh " + r->host() + " "); });  // (what the keychain answered was right)
         }
-        if (st == Remote::kFailed && was != Remote::kFailed) core_.kernels_check();  // (a kernel there went with it)
+        if (st == Remote::kFailed && was != Remote::kFailed) notebooks_.kernels_check();  // (a kernel there went with it)
         was = st;
     }
     if (up) {
-        core_.ports_watch();  // (the project's machine's listening ports, a new one offered)
-        core_.panel_refresh();
-        if (is_remote(core_.build_root())) core_.build_changed();  // (its tasks and run configurations, read with the connection)
-        core_.git_refresh();
-        core_.servers_due();
+        session_.ports_watch();  // (the project's machine's listening ports, a new one offered)
+        panels_.panel_refresh();
+        if (is_remote(workspace_.build_root())) build_.build_changed();  // (its tasks and run configurations, read with the connection)
+        repo_.git_refresh();
+        code_.servers_due();
         remote_->files.listing_again();
         // (What could not be opened for want of the connection, opened now.)
         std::string host, there;
         if (split_remote(remote_->unreached, &host, &there))
             for (const std::shared_ptr<Remote>& r : Remote::all())
-                if (r->host() == host && r->state() == Remote::kReady) core_.open_file(std::exchange(remote_->unreached, {}));
+                if (r->host() == host && r->state() == Remote::kReady) docs_.open_file(std::exchange(remote_->unreached, {}));
     }
-    core_.find_listed();  // (a folder typed into the box, listed now)
+    input_.find_listed();  // (a folder typed into the box, listed now)
     saved();
     // The saves that waited for a machine that is back: made now, each as
     // the tab is (typed into since, it may be), against the file as it was
     // read here: changed there meanwhile, it is asked about first (save over
     // it, or compare the two).
     for (auto it = remote_->queued.begin(); it != remote_->queued.end();) {
-        Doc* d = core_.find_doc(*it);
+        Doc* d = docs_.find_doc(*it);
         std::string host, there;
         if (!d || !d->ed.modified() || !split_remote(d->ed.path, &host, &there)) {
             it = remote_->queued.erase(it);
@@ -452,7 +452,7 @@ void RemoteFeature::sync() {
         for (const std::shared_ptr<Remote>& r : Remote::all()) back |= r->host() == host && r->state() == Remote::kReady;
         if (back && !saving(d->id)) {
             it = remote_->queued.erase(it);
-            core_.notify(host + " is back: saving " + name_of(d->ed.path));
+            status_.notify(host + " is back: saving " + name_of(d->ed.path));
             save(*d);
             continue;
         }
@@ -462,64 +462,64 @@ void RemoteFeature::sync() {
     for (RemoteFiles::Done& x : remote_->files.take_done()) {
         Pane* where = nullptr;
         size_t at = 0;
-        Doc* d = core_.tab_find(x.doc, &where, &at) ? core_.find_doc(x.doc) : nullptr;
+        Doc* d = layout_.tab_find(x.doc, &where, &at) ? docs_.find_doc(x.doc) : nullptr;
         if (!d || d->ed.path != x.path) continue;  // closed, or another file now
         if (x.compare) {  // "Compare with disk"
-            if (x.status == 0) core_.disk_compare_show(x.doc, x.bytes);
-            else core_.notify(x.status == 5 ? x.error : "cannot read " + x.path);
+            if (x.status == 0) session_.disk_compare_show(x.doc, x.bytes);
+            else status_.notify(x.status == 5 ? x.error : "cannot read " + x.path);
             continue;
         }
         if (x.reload) {  // it changed there
             // (Not if it was written from here since it was asked about: what was read may be from before that.)
             if (x.status != 0 || d->loading || d->read_only || saving(d->id) || d->disk_stamp != x.known) continue;
             d->disk_stamp = x.modified;
-            if (!d->ed.modified()) core_.reread_only(x.doc, x.bytes);
-            else core_.disk_changed_under(*d);  // (its changes are kept: saving asks first)
+            if (!d->ed.modified()) session_.reread_only(x.doc, x.bytes);
+            else session_.disk_changed_under(*d);  // (its changes are kept: saving asks first)
             continue;
         }
         if (!d->loading) continue;
         if (x.status == kFetchStopped) {  // stopped from the bottom row: its tab goes, quietly
-            core_.tab_close_in(where, at);
-            core_.notify("Stopped reading " + x.path);
+            layout_.tab_close_in(where, at);
+            status_.notify("Stopped reading " + x.path);
             continue;
         }
         if (x.status == RemoteFiles::kCapture) {  // an ILA capture: its wave tab in this one's place (appwave.cpp)
-            core_.session_dropped(x.doc, {});  // (a session's place in its text, if it was one's, does not apply)
-            core_.open_waves(x.path, where, at);
+            session_.session_dropped(x.doc, {});  // (a session's place in its text, if it was one's, does not apply)
+            panels_.open_waves(x.path, where, at);
             continue;
         }
         if (x.status == 0 && !d->as_text && TableTabs::is_table_path(x.path)) {  // a CSV or TSV that is not a capture: its table in this one's place (apptable.cpp)
-            core_.session_dropped(x.doc, {});
-            core_.open_table_file(x.path, where, at, &x.bytes);
+            session_.session_dropped(x.doc, {});
+            views_.open_table_file(x.path, where, at, &x.bytes);
             continue;
         }
-        if (x.status != 0 && core_.session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {
-            core_.tab_close_in(where, at);  // (a session's: it goes quietly if it is no longer there)
+        if (x.status != 0 && session_.session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {
+            layout_.tab_close_in(where, at);  // (a session's: it goes quietly if it is no longer there)
             continue;
         }
         if (d->must_exist && (x.status == 1 || x.status == 6)) {  // (asked for as a file that is there, by gf or a click: none is)
-            core_.tab_close_in(where, at);
-            core_.notify("No file " + x.path, 1);
+            layout_.tab_close_in(where, at);
+            status_.notify("No file " + x.path, 1);
             continue;
         }
         switch (x.status) {
             case 0:
                 d->ed.open_bytes(x.path, x.bytes);
-                core_.cells_load(*d, x.path);  // (a notebook: the script of its cells; a live script: its script)
+                notebooks_.cells_load(*d, x.path);  // (a notebook: the script of its cells; a live script: its script)
                 d->disk_stamp = x.modified;
-                core_.file_came(where, *d, false);
-                core_.notebook_beside(where, *d);  // (and drawn beside it; the keyboard stays where it is now)
+                session_.file_came(where, *d, false);
+                notebooks_.notebook_beside(where, *d);  // (and drawn beside it; the keyboard stays where it is now)
                 break;
             case 1:  // not there: a new file, made when it is saved
                 d->disk_stamp = 0;
-                core_.file_came(where, *d, true);
+                session_.file_came(where, *d, true);
                 break;
             default: {
                 // A folder is opened as one (blit ssh://host/folder); anything else that
                 // cannot be read says why, and its tab goes.
-                core_.tab_close_in(where, at);
+                layout_.tab_close_in(where, at);
                 if (x.status == 6) {
-                    core_.folder_shown(x.path);  // (the folder, shown; its session, if it has one)
+                    session_.folder_shown(x.path);  // (the folder, shown; its session, if it has one)
                     break;
                 }
                 if (x.status == 5) remote_->unreached = x.path;  // (the status bar names its machine, to connect again)
@@ -527,12 +527,12 @@ void RemoteFeature::sync() {
                                         : x.status == 2 ? "not a file: " + x.path
                                         : x.status == 3 ? "too big to open from another machine: " + x.path
                                                         : "cannot read " + x.path;
-                core_.tell(2, why);
+                session_.tell(2, why);
                 break;
             }
         }
     }
-    core_.theme_pick();
+    frame_.theme_pick();
 }
 
 // "Show the remote log": each host's connection as it went (ssh started,
@@ -540,10 +540,10 @@ void RemoteFeature::sync() {
 // took, gone and why) and what ssh said, in a tab of its own, as it is now
 // (asked again: read again, in the same tab).
 void RemoteFeature::settings() {
-    Remote::set_agent_times(core_.config().agent_idle * 60, core_.config().agent_keep * 3600);
-    Remote::set_askpass_options(core_.config().askpass, core_.config().askpass_terminals, core_.config().askpass_timeout);
+    Remote::set_agent_times(workspace_.config().agent_idle * 60, workspace_.config().agent_keep * 3600);
+    Remote::set_askpass_options(workspace_.config().askpass, workspace_.config().askpass_terminals, workspace_.config().askpass_timeout);
     std::map<std::string, RemoteHost> hosts;
-    for (const auto& [name, h] : core_.config().remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent, h.control_master};
+    for (const auto& [name, h] : workspace_.config().remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent, h.control_master};
     Remote::set_hosts(std::move(hosts));
 }
 
@@ -552,9 +552,9 @@ void RemoteFeature::settings() {
 // hash of it picks the hue, at a lightness that reads on a dark theme and
 // a light one.
 bool RemoteFeature::host_rgb(const std::string& host, float rgb[3]) const {
-    if (host.empty() || !core_.config().host_colors) return false;
+    if (host.empty() || !workspace_.config().host_colors) return false;
     std::string own;
-    if (const auto it = core_.config().remote_hosts.find(host); it != core_.config().remote_hosts.end()) own = it->second.color;
+    if (const auto it = workspace_.config().remote_hosts.find(host); it != workspace_.config().remote_hosts.end()) own = it->second.color;
     if (own == "none") return false;
     if (own.size() == 7 && own[0] == '#') {
         const unsigned long v = std::strtoul(own.c_str() + 1, nullptr, 16);
@@ -589,7 +589,7 @@ std::string RemoteFeature::queue_dump() {
     std::string out;
     if (remote_)
         for (const u64 id : remote_->queued)
-            if (const Doc* d = core_.find_doc(id)) out += (out.empty() ? "" : " ") + name_of(d->ed.path);
+            if (const Doc* d = docs_.find_doc(id)) out += (out.empty() ? "" : " ") + name_of(d->ed.path);
     return out.empty() ? "none waiting" : out;
 }
 
@@ -602,7 +602,7 @@ std::string RemoteFeature::doc_host(const Doc& d) {
 std::string RemoteFeature::host_colors_dump() {
     std::string out;
     std::vector<std::string> seen;
-    core_.each_tab([&](Doc& d, bool) {
+    layout_.each_tab([&](Doc& d, bool) {
             const std::string host = doc_host(d);
             if (host.empty() || std::ranges::find(seen, host) != seen.end()) return;
             seen.push_back(host);
@@ -627,24 +627,24 @@ std::string RemoteFeature::log_text() const {
 
 void RemoteFeature::log() {
     const std::string text = log_text();
-    if (text.empty()) return core_.notify("No connection to another machine yet", 1);
+    if (text.empty()) return status_.notify("No connection to another machine yet", 1);
     u64 kept = 0;
     Pane* in = nullptr;
     size_t at = 0;
-    if (core_.tab_where([&](const Doc& d) { return d.read_only && d.title == "Remote log" && d.ed.path.empty() && (kept = d.id); }, &in, &at)) {
-        Doc& d = *core_.find_doc(kept);
+    if (layout_.tab_where([&](const Doc& d) { return d.read_only && d.title == "Remote log" && d.ed.path.empty() && (kept = d.id); }, &in, &at)) {
+        Doc& d = *docs_.find_doc(kept);
         d.ed.open_bytes({}, text);
         d.ed.mark_saved();
-        core_.tab_focus_at(in, at);
-        core_.redraw();
+        layout_.tab_focus_at(in, at);
+        status_.redraw();
         return;
     }
-    Doc* d = core_.new_doc();
+    Doc* d = docs_.new_doc();
     d->title = "Remote log";
     d->read_only = true;
     d->ed.open_bytes({}, text);
     d->ed.mark_saved();
-    core_.show_doc(d->id);
+    docs_.show_doc(d->id);
 }
 
 // ---------------------------------------------------------------- a copy on another machine
@@ -661,10 +661,10 @@ static std::string shown(const std::string& path) {
 // and "Save a copy on another machine…": the file of the tab in front, as
 // it is on disk, saved under the name chosen, the tab keeping its own.
 void RemoteFeature::copy_pick(bool here) {
-    const Doc& d = *core_.front_doc();
+    const Doc& d = *docs_.front_doc();
     const std::string from = d.ed.path;
-    if (from.empty() || d.term) return core_.notify("The tab has no file to copy");
-    if (here && !is_remote(from)) return core_.notify(base_name(from) + " is on this machine already");
+    if (from.empty() || d.term) return status_.notify("The tab has no file to copy");
+    if (here && !is_remote(from)) return status_.notify(base_name(from) + " is on this machine already");
     std::string typed;
     if (here) {
         const char* home = SDL_getenv("HOME");
@@ -674,15 +674,15 @@ void RemoteFeature::copy_pick(bool here) {
         std::string host, there;
         typed = split_remote(from, &host, &there) ? "ssh://" + host + "/~/" + base_name(from) : "ssh://";
     }
-    core_.ask_copy_to(typed, from, here);
+    session_.ask_copy_to(typed, from, here);
 }
 
 void RemoteFeature::copy_file(const std::string& from, const std::string& to) {
-    if (from == to) return core_.notify("A copy cannot be saved over its own file", kWarn);
-    const Doc& front = *core_.front_doc();
+    if (from == to) return status_.notify("A copy cannot be saved over its own file", kWarn);
+    const Doc& front = *docs_.front_doc();
     const bool changed = front.ed.path == from && front.ed.modified();
     ++copies_;
-    core_.copy_thread([this, from, to, changed](std::stop_token stop) {
+    session_.copy_thread([this, from, to, changed](std::stop_token stop) {
         std::string why;
         const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {
@@ -701,7 +701,7 @@ void RemoteFeature::copy_sync() {
         std::lock_guard lock(copy_mu_);
         said.swap(copy_said_);
     }
-    for (const auto& [text, level] : said) core_.notify(text, level);
+    for (const auto& [text, level] : said) status_.notify(text, level);
 }
 
 }  // namespace blit

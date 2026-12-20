@@ -17,7 +17,8 @@ class DocLibrary;  // (doclib.hpp)
 
 class LibraryFeature {
 public:
-    LibraryFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
+    LibraryFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
     void sync(bool again = false);  // its folders as the settings and the working folder have them now (and blit's packs'); again: looked through again
     void search();
     bool k();

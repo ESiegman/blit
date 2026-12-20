@@ -192,12 +192,15 @@ struct VimFeature::Ui {
     std::vector<u32> preview_cells;
 };
 
-VimFeature::VimFeature(AppCore& core) : core_(core), ui_(std::make_unique<Ui>()) {}
+VimFeature::VimFeature(BufferAccess& docs, Status& status, Workspace& workspace, LspAccess& code, ScriptAccess& scripts, FrameAccess& frame,
+                       LayoutAccess& layout, InputAccess& input)
+    : docs_(docs), status_(status), workspace_(workspace), code_(code), scripts_(scripts), frame_(frame), layout_(layout), input_(input),
+      ui_(std::make_unique<Ui>()) {}
 VimFeature::~VimFeature() = default;
 
-Vim& VimFeature::vim() { return core_.vim_engine(); }
+Vim& VimFeature::vim() { return input_.vim_engine(); }
 
-Doc& VimFeature::front() { return *core_.front_doc(); }
+Doc& VimFeature::front() { return *docs_.front_doc(); }
 
 u64 VimFeature::alternate_of(u64 split) const {
     const auto it = ui_->alt.find(split);
@@ -225,15 +228,15 @@ bool mark_place(const Doc& d, u64 off, std::string* path, u64* line, u64* col) {
 
 std::string VimFeature::state_text() {
     return vim().state_text([this](u64 buffer, u64 off, std::string* path, u64* line, u64* col) {
-        const Doc* d = core_.find_doc(buffer);
+        const Doc* d = docs_.find_doc(buffer);
         return d && mark_place(*d, off, path, line, col);
-    }) + core_.jumps_text();
+    }) + input_.jumps_text();
 }
 
 void VimFeature::state_take(std::string_view text) {
     vim().state_take(text);
-    core_.jumps_take(text);
-    core_.each_tab([&](Doc& d, bool) { marks_in(d); });  // (the documents open: their marks from the file now)
+    input_.jumps_take(text);
+    layout_.each_tab([&](Doc& d, bool) { marks_in(d); });  // (the documents open: their marks from the file now)
 }
 
 void VimFeature::marks_in(Doc& d) {
@@ -251,16 +254,16 @@ void VimFeature::doc_closed(const Doc& d) {
 }
 
 void VimFeature::attach() {
-    if (!core_.config().modal || !core_.font_ready()) return;
+    if (!workspace_.config().modal || !frame_.font_ready()) return;
     Doc& d = front();
-    if (doc_ != d.id || split_ != core_.front_split_id()) {
+    if (doc_ != d.id || split_ != layout_.front_split_id()) {
         if (Ui& u = *ui_; u.mc_group) {  // (a command at the primary left half typed: its undo step closed where it was open)
-            if (Doc* old = core_.find_doc(doc_); old && &old->ed == u.mc_group) old->ed.end_group();
+            if (Doc* old = docs_.find_doc(doc_); old && &old->ed == u.mc_group) old->ed.end_group();
             u.mc_group = nullptr;
             u.mc_keys.clear();
             u.mc_before.reset();
         }
-        if (Doc* old = core_.find_doc(doc_); old && old != &d) {
+        if (Doc* old = docs_.find_doc(doc_); old && old != &d) {
             vim().suspend(old->ed);
             old->ed.watch = nullptr;
         } else if (old == &d) {  // (the same file, in another split: left, and taken up there)
@@ -268,29 +271,29 @@ void VimFeature::attach() {
         } else {
             vim().forget();
         }
-        if (split_ == core_.front_split_id() && doc_ != d.id && core_.find_doc(doc_)) ui_->alt[core_.front_split_id()] = doc_;  // (for <C-^>)
+        if (split_ == layout_.front_split_id() && doc_ != d.id && docs_.find_doc(doc_)) ui_->alt[layout_.front_split_id()] = doc_;  // (for <C-^>)
         doc_ = d.id;
-        split_ = core_.front_split_id();
+        split_ = layout_.front_split_id();
         vim().buffer_id = d.id;  // (before resume(): the places kept for this document come back)
         vim().resume(d.ed);
         d.ed.watch = &vim();     // marks and the like move with the text
         marks_in(d);  // (the marks a state file kept for its file, or a closed tab of it had)
-        core_.split_stale(core_.keys_split());
+        layout_.split_stale(input_.keys_split());
     }
     vim().buffer_id = d.id;
     vim().read_only = d.read_only || d.vendor_locked();
     vim().read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : d.vendored == "binary" ? "A binary file (it has NUL bytes)" : "Vendored code (" + d.vendored + ")") +
                                                  ": not changed here (\"Allow editing this vendored file\" lets you change it)"
                                            : std::string();
-    const u64 ch = static_cast<u64>(core_.text_ch());
-    vim().view_top = static_cast<u64>(std::max(0.0, core_.front_target_y())) / ch;
-    vim().view_rows = static_cast<u32>(std::max(1, core_.visible_rows()));
-    vim().shift = core_.indent_unit();
-    vim().paste_reindent = core_.config().paste_reindent;
-    vim().paste_prompts = core_.config().paste_strip_prompts;
-    vim().paste_python = core_.front_language() == "python";
-    vim().ignore_case = core_.config().ignore_case;
-    vim().smart_case = core_.config().smart_case;
+    const u64 ch = static_cast<u64>(frame_.text_ch());
+    vim().view_top = static_cast<u64>(std::max(0.0, frame_.front_target_y())) / ch;
+    vim().view_rows = static_cast<u32>(std::max(1, frame_.visible_rows()));
+    vim().shift = input_.indent_unit();
+    vim().paste_reindent = workspace_.config().paste_reindent;
+    vim().paste_prompts = workspace_.config().paste_strip_prompts;
+    vim().paste_python = docs_.front_language() == "python";
+    vim().ignore_case = workspace_.config().ignore_case;
+    vim().smart_case = workspace_.config().smart_case;
     language();
 }
 
@@ -306,8 +309,8 @@ void VimFeature::language() {
         u.comment_lang = d.lang;
         // (The settings' comment for the language first; for an alias, what
         // the language whose grammar it uses has, where it has none.)
-        const std::string lang = core_.front_language();
-        const std::vector<GrammarSource> list = grammar_list(core_.config().grammars);
+        const std::string lang = docs_.front_language();
+        const std::vector<GrammarSource> list = grammar_list(workspace_.config().grammars);
         const GrammarSource* g = find_grammar(list, lang);
         const std::string parser = grammar_parser(list, lang);
         if (g && !g->comment.empty()) comment_from(g->comment, &vim().comment_left, &vim().comment_right);
@@ -320,7 +323,7 @@ void VimFeature::language() {
 
 bool VimFeature::selection(u64* lo, u64* hi) {
     // (Visual Block mode's rectangle is no run of text: vim_marks() draws it.)
-    if (!core_.config().modal || !vim().visual() || vim().mode() == Vim::kVisualBlock || front().id != doc_ || core_.front_split_id() != split_) return false;
+    if (!workspace_.config().modal || !vim().visual() || vim().mode() == Vim::kVisualBlock || front().id != doc_ || layout_.front_split_id() != split_) return false;
     vim().visual_range(front().ed, lo, hi);
     return true;
 }
@@ -333,12 +336,12 @@ bool VimFeature::selection(u64* lo, u64* hi) {
 // are Ctrl+N and Ctrl+P while a completion list is open (they go through
 // it, as Vim's would through its own).
 bool VimFeature::owns_key(const SDL_KeyboardEvent& k) {
-    if (!kCtrlShared || !core_.config().modal || core_.command_sending()) return false;
+    if (!kCtrlShared || !workspace_.config().modal || input_.command_sending()) return false;
     if (!(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
-    if (core_.find_open() || core_.panel_has_keyboard()) return false;
+    if (status_.find_open() || layout_.panel_has_keyboard()) return false;
     const Doc& d = front();
     if (d.drawn_over()) return false;
-    if ((k.key == SDLK_N || k.key == SDLK_P) && core_.lsp_completing()) return false;
+    if ((k.key == SDLK_N || k.key == SDLK_P) && code_.lsp_completing()) return false;
     attach();
     return vim_takes_ctrl(k.key, vim().mode() == Vim::kInsert || vim().mode() == Vim::kReplace);
 }
@@ -350,7 +353,7 @@ std::string VimFeature::key_taken_by(const SDL_KeyboardEvent& k) {
         const bool arrow = k.key == SDLK_LEFT || k.key == SDLK_RIGHT || k.key == SDLK_UP || k.key == SDLK_DOWN;
         return k.key < 128 && !arrow ? "the terminal program's" : "";
     }
-    if (!core_.config().modal || (k.mod & SDL_KMOD_ALT) || d.drawn_over()) return {};
+    if (!workspace_.config().modal || (k.mod & SDL_KMOD_ALT) || d.drawn_over()) return {};
     attach();
     const Vim::Mode m = vim().mode();
     const bool insert = m == Vim::kInsert || m == Vim::kReplace;
@@ -361,7 +364,7 @@ std::string VimFeature::key_taken_by(const SDL_KeyboardEvent& k) {
 // A key press. True if it was Vim's (or is nobody's: outside Insert mode a
 // key Vim has no use for does nothing).
 bool VimFeature::key(const SDL_KeyboardEvent& k) {
-    if (!core_.config().modal || (k.mod & SDL_KMOD_GUI)) return false;
+    if (!workspace_.config().modal || (k.mod & SDL_KMOD_GUI)) return false;
     attach();
     const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     const bool insert = vim().mode() == Vim::kInsert || vim().mode() == Vim::kReplace;
@@ -404,15 +407,15 @@ bool VimFeature::key(const SDL_KeyboardEvent& k) {
         if (insert) return false;
         if (!shift && !alt) {
             vim().keys(front().ed, k.key == SDLK_HOME ? "gg" : "G");
-            core_.vim_after(Vim::kHandled);
+            input_.vim_after(Vim::kHandled);
         }
         return true;
     }
     if (v.kind == VimKey::kEnter && !shift && !alt && !ctrl && (vim().idle() || insert) && cmdwin_run()) return true;
-    if (!insert) core_.lsp_pop(LspFeature::kPopHover);
+    if (!insert) code_.lsp_pop(LspFeature::kPopHover);
     const u32 r = feed(v);
-    core_.vim_after(r);
-    if (insert && r) core_.lsp_after_key(k.key);
+    input_.vim_after(r);
+    if (insert && r) code_.lsp_after_key(k.key);
     return r != 0 || !insert;
 }
 
@@ -493,7 +496,7 @@ u32 VimFeature::feed(const VimKey& v) {
 // character is a command.
 void VimFeature::text(const char* text) {
     attach();
-    if (vim().mode() != Vim::kInsert && vim().mode() != Vim::kReplace) core_.lsp_pop(LspFeature::kPopHover);
+    if (vim().mode() != Vim::kInsert && vim().mode() != Vim::kReplace) code_.lsp_pop(LspFeature::kPopHover);
     const u8* p = reinterpret_cast<const u8*>(text);
     const size_t n = std::strlen(text);
     u32 all = 0;
@@ -506,26 +509,26 @@ void VimFeature::text(const char* text) {
         const u32 r = feed(v);
         all |= r;
         if (r & Vim::kTyped) typed += vim().typed();
-        core_.script_mode_note();  // (each change of mode, for the scripts' handlers)
+        scripts_.script_mode_note();  // (each change of mode, for the scripts' handlers)
     }
-    core_.vim_after(all);
-    if (!typed.empty()) core_.lsp_typed(typed);
+    input_.vim_after(all);
+    if (!typed.empty()) code_.lsp_typed(typed);
 }
 
 // After the mouse has put the cursor somewhere or dragged out a selection.
 void VimFeature::mouse() {
-    if (!core_.config().modal) return;
+    if (!workspace_.config().modal) return;
     attach();
     vim().adopt_selection(front().ed);
-    core_.split_stale(core_.keys_split());
-    core_.redraw();
+    layout_.split_stale(input_.keys_split());
+    status_.redraw();
 }
 
 // ---------------------------------------------------------------- drawing
 
 int VimFeature::px() {
-    if (!core_.config().modal || !core_.font_ready() || !core_.chrome_here()) return 0;
-    return core_.font().cell_h() + core_.font().cell_h() / 4;
+    if (!workspace_.config().modal || !frame_.font_ready() || !frame_.chrome_here()) return 0;
+    return frame_.font().cell_h() + frame_.font().cell_h() / 4;
 }
 
 // The line at the bottom of the window, just above the status bar and
@@ -536,34 +539,34 @@ void VimFeature::layout(int w, int h, FrameDesc& fd) {
     const int tall = px();
     if (!tall || fd.popup_count >= std::size(fd.popups)) return;
     Ui& u = *ui_;
-    const int cw = core_.font().cell_w(), ch = core_.font().cell_h();
-    const int x = std::min(core_.chrome_left_px(), w), width = std::max(1, w - x - core_.right_px()), pad_x = core_.look().edge;
+    const int cw = frame_.font().cell_w(), ch = frame_.font().cell_h();
+    const int x = std::min(frame_.chrome_left_px(), w), width = std::max(1, w - x - frame_.right_px()), pad_x = frame_.look().edge;
     const u32 cols = static_cast<u32>(std::max(1, (width - 2 * pad_x) / cw));
     const bool command = vim().mode() == Vim::kCommand;
     std::string status = vim().status();
     // The status bar names the mode: "-- INSERT --" is not said again here
     // (what else there is, "recording @q", stays).
-    if (core_.status_px() && !command && vim().message().empty() && status.starts_with("-- ")) {
+    if (frame_.status_px() && !command && vim().message().empty() && status.starts_with("-- ")) {
         const size_t end = status.find(" --", 3);
         if (end != std::string::npos) status.erase(0, status.find_first_not_of(' ', end + 3));
     }
-    std::string right = vim().showcmd() + core_.script_pending_keys();  // (a count, then what a mapping waits on: "2<Space>f")
+    std::string right = vim().showcmd() + scripts_.script_pending_keys();  // (a count, then what a mapping waits on: "2<Space>f")
     // (With the status bar, the cursor's place and a script's text are there.)
-    if (!core_.status_px()) {
+    if (!frame_.status_px()) {
         right.resize(std::max<size_t>(right.size(), 10), ' ');
-        if (!core_.script_status().empty()) right = core_.script_status() + "   " + right;  // (blit.ui.status)
-        right += std::to_string(core_.front_split().cur_line + 1) + "," + std::to_string(core_.front_cur_col() + 1);
+        if (!scripts_.script_status().empty()) right = scripts_.script_status() + "   " + right;  // (blit.ui.status)
+        right += std::to_string(frame_.front_split().cur_line + 1) + "," + std::to_string(frame_.front_cur_col() + 1);
     }
     const int cursor = vim().status_cursor();
     const bool selected = vim().command_selected();
-    if (status != u.status || right != u.right || cursor != u.cursor || selected != u.selected || u.line.cols != cols || u.font != core_.font().generation()) {
+    if (status != u.status || right != u.right || cursor != u.cursor || selected != u.selected || u.line.cols != cols || u.font != frame_.font().generation()) {
         u.status = status;
         u.right = right;
         u.cursor = cursor;
         u.selected = selected;
-        u.font = core_.font().generation();
+        u.font = frame_.font().generation();
         u.line.resize(cols, 1);
-        Font& font = core_.font();
+        Font& font = frame_.font();
         const std::string_view said(status);
         if (command && !said.empty()) {
             // The command line: what kind it is (":", "/" or "?") in the accent, what is typed plain.
@@ -583,7 +586,7 @@ void VimFeature::layout(int w, int h, FrameDesc& fd) {
     }
     Popup& p = fd.popups[fd.popup_count++];
     p.x = x;
-    p.y = h - core_.status_px() - tall;
+    p.y = h - frame_.status_px() - tall;
     p.w = width;
     p.h = tall;
     p.pad_x = pad_x;
@@ -595,7 +598,7 @@ void VimFeature::layout(int w, int h, FrameDesc& fd) {
     // With something to show (the command line, a message, a recording) it
     // has the status bar's colour, one block with it; empty, the text's, so
     // that no empty band sits over the status bar.
-    if (status.empty() && right.empty()) p.bg = core_.theme_bg();
+    if (status.empty() && right.empty()) p.bg = frame_.theme_bg();
 }
 
 // Lights up the matches of the last search in the split that has the
@@ -603,20 +606,20 @@ void VimFeature::layout(int w, int h, FrameDesc& fd) {
 // file), worked out again only when the text, the view or the pattern has
 // changed; and shows Visual Block mode's rectangle.
 void VimFeature::marks(FrameDesc& fd) {
-    if (core_.focus_view() >= fd.view_count) return;
+    if (frame_.focus_view() >= fd.view_count) return;
     Ui& u = *ui_;
-    GridSpec& grid = fd.views[core_.focus_view()].grid;
+    GridSpec& grid = fd.views[frame_.focus_view()].grid;
     const Editor& ed = front().ed;
     u.block.clear();
     u64 line0, line1;
     u32 col0, col1;
-    if (core_.config().modal && front().id == doc_ && core_.front_split_id() == split_ && vim().block(ed, &line0, &line1, &col0, &col1)) {
+    if (workspace_.config().modal && front().id == doc_ && layout_.front_split_id() == split_ && vim().block(ed, &line0, &line1, &col0, &col1)) {
         // (On each line the grid shows as much of it as the line has text for.)
         for (u64 line = std::max(line0, grid.top_line); line <= line1 && line < grid.bottom(); ++line) u.block.push_back({line, col0, col1, kDecoSelect});
-        if (!u.block.empty()) fd.views[core_.focus_view()].sel_radius = core_.look().sel;  // its corners are rounded like any selection's
+        if (!u.block.empty()) fd.views[frame_.focus_view()].sel_radius = frame_.look().sel;  // its corners are rounded like any selection's
     }
     // The text cx marked, lit as a match is until the second cx.
-    if (u64 lo, hi; core_.config().modal && front().id == doc_ && vim().exchange_marked(&lo, &hi) && hi > lo && hi <= ed.buf.size()) {
+    if (u64 lo, hi; workspace_.config().modal && front().id == doc_ && vim().exchange_marked(&lo, &hi) && hi > lo && hi <= ed.buf.size()) {
         const u64 l0 = std::max(ed.buf.line_of(lo), grid.top_line), l1 = std::min(ed.buf.line_of(hi - 1), grid.bottom());
         for (u64 line = l0; line <= l1 && line < ed.buf.line_count(); ++line) {
             const u64 s = ed.buf.line_start(line), a = std::max(lo, s), b = std::min(hi, ed.line_end(line));
@@ -624,7 +627,7 @@ void VimFeature::marks(FrameDesc& fd) {
         }
     }
     // :s being typed: after each match on show in its lines, what it would become.
-    if (const Vim::SubPreview& sp = vim().sub_preview(); core_.config().modal && sp.on && front().id == doc_ && core_.front_split_id() == split_) {
+    if (const Vim::SubPreview& sp = vim().sub_preview(); workspace_.config().modal && sp.on && front().id == doc_ && layout_.front_split_id() == split_) {
         u.preview_notes.clear();
         u.preview_cells.clear();
         std::vector<std::pair<size_t, u32>> spans;
@@ -642,7 +645,7 @@ void VimFeature::marks(FrameDesc& fd) {
                     if (c == '\n' || c == '\r') c = ' ';  // (a line break it would put in, shown as a space)
                 if (with.empty()) with = "\xE2\x88\x85";  // (∅: the match would go)
                 box.resize(std::max<u32>(1, width_of(with)), 1);
-                put(box, core_.font(), 0, 0, with, ink::kAdded);
+                put(box, frame_.font(), 0, 0, with, ink::kAdded);
                 u.preview_notes.push_back({line, ed.col_between(start, std::min(m.end, end)), nullptr, box.cols});
                 spans.push_back({u.preview_cells.size(), box.cols});
                 u.preview_cells.insert(u.preview_cells.end(), box.cells.begin(), box.cells.begin() + box.cols);
@@ -658,7 +661,7 @@ void VimFeature::marks(FrameDesc& fd) {
         }
     }
     // gs: each place lit, its label's letter over its first character.
-    if (const std::vector<Vim::JumpLabel>& labels = vim().jump_labels(); core_.config().modal && !labels.empty() && front().id == doc_ && core_.front_split_id() == split_) {
+    if (const std::vector<Vim::JumpLabel>& labels = vim().jump_labels(); workspace_.config().modal && !labels.empty() && front().id == doc_ && layout_.front_split_id() == split_) {
         u.label_cells.clear();
         u.label_notes.assign(grid.notes.begin(), grid.notes.end());
         const size_t own = u.label_notes.size();
@@ -681,8 +684,8 @@ void VimFeature::marks(FrameDesc& fd) {
         grid.notes = u.label_notes;
     }
     static const Vim::Pattern kNoPattern{};
-    const Vim::Pattern* boxed = core_.find_highlight();
-    const Vim::Pattern& pat = boxed ? *boxed : core_.config().modal ? vim().highlight() : kNoPattern;
+    const Vim::Pattern* boxed = input_.find_highlight();
+    const Vim::Pattern& pat = boxed ? *boxed : workspace_.config().modal ? vim().highlight() : kNoPattern;
     if (pat.empty() || pat.bad()) {
         if (u.block.empty()) return;
         u.all.assign(grid.decos.begin(), grid.decos.end());
@@ -783,22 +786,22 @@ std::string VimFeature::dump() {
 // <C-^>: the document this split showed before the one in front (with a
 // count, its tab of that number), if it is still one of the split's.
 void VimFeature::alternate(i64 n) {
-    const std::vector<Doc*> tabs = core_.split_tabs(core_.keys_split());
+    const std::vector<Doc*> tabs = layout_.split_tabs(input_.keys_split());
     if (n > 0) {
         if (static_cast<size_t>(n) > tabs.size()) return vim().say("E86: Buffer " + std::to_string(n) + " does not exist");
-        return core_.tab_focus_at(core_.keys_split(), static_cast<size_t>(n - 1));
+        return layout_.tab_focus_at(input_.keys_split(), static_cast<size_t>(n - 1));
     }
-    const auto it = ui_->alt.find(core_.front_split_id());
+    const auto it = ui_->alt.find(layout_.front_split_id());
     if (it != ui_->alt.end())
         for (size_t i = 0; i < tabs.size(); ++i)
-            if (tabs[i]->id == it->second) return core_.tab_focus_at(core_.keys_split(), i);
+            if (tabs[i]->id == it->second) return layout_.tab_focus_at(input_.keys_split(), i);
     vim().say("E23: No alternate file");
 }
 
 // A box of lines over the text (:ls and the like, what :!CMD printed), Esc closes it.
 void VimFeature::float_box(std::string title, std::vector<std::string> lines) {
-    if (!core_.script_ensure()) return;
-    ScriptUi& s = *core_.script_ui();
+    if (!scripts_.script_ensure()) return;
+    ScriptUi& s = *scripts_.script_ui();
     ScriptUi::Float f;
     f.id = s.next_float++;
     f.lines = std::move(lines);
@@ -808,12 +811,12 @@ void VimFeature::float_box(std::string title, std::vector<std::string> lines) {
     f.doc = front().id;
     f.cursor = front().ed.cursor();
     s.floats.push_back(std::move(f));
-    core_.redraw();
+    status_.redraw();
 }
 
 std::string VimFeature::float_dump() {
-    if (!core_.script_ui() || core_.script_ui()->floats.empty()) return "no box";
-    const ScriptUi::Float& f = core_.script_ui()->floats.back();
+    if (!scripts_.script_ui() || scripts_.script_ui()->floats.empty()) return "no box";
+    const ScriptUi::Float& f = scripts_.script_ui()->floats.back();
     std::string out = f.title;
     for (const std::string& l : f.lines) out += " / " + l;
     return out;
@@ -832,7 +835,7 @@ void VimFeature::shell(const VimRequest& q) {
     spec.host = host;
     spec.argv = {"/bin/sh", "-c", q.arg};
     if (!file.empty()) spec.cwd = parent_of(file);
-    else if (const std::string root = core_.panel_root_dir(); !root.empty() && !is_remote(root)) spec.cwd = root;
+    else if (const std::string root = layout_.panel_root_dir(); !root.empty() && !is_remote(root)) spec.cwd = root;
     spec.input = q.name;
     spec.timeout_ms = 10 * 60'000;
     Ui::ShellRun run;
@@ -883,17 +886,17 @@ void VimFeature::shell_done() {
         const std::string title = ":!" + q.arg;
         if (!ex.started) {
             vim().say("E282: " + (ex.error.empty() ? std::string("the shell could not be started") : ex.error));
-            core_.keep_message(vim().message(), 0);
+            status_.keep_message(vim().message(), 0);
             continue;
         }
-        Doc* d = core_.find_doc(doc_id);
+        Doc* d = docs_.find_doc(doc_id);
         if ((q.ranged || q.n == 2) && d) {
             // The lines given to it replaced by what it printed (:r !: put under the line).
             if (ex.code != 0 && out.empty()) {
                 std::string why = err;
                 while (!why.empty() && why.back() == '\n') why.pop_back();
                 vim().say("shell returned " + std::to_string(ex.code) + (why.empty() ? std::string() : ": " + why.substr(why.rfind('\n') + 1)));
-                core_.keep_message(vim().message(), 0);
+                status_.keep_message(vim().message(), 0);
                 continue;
             }
             if (d->ed.revision() != rev) {
@@ -922,12 +925,12 @@ void VimFeature::shell_done() {
             ed.replace(lo, hi, text);
             ed.end_group();
             const u64 lines = static_cast<u64>(std::count(out.begin(), out.end(), '\n'));
-            if (d == core_.front_doc()) {
+            if (d == docs_.front_doc()) {
                 const u64 to = q.n == 2 ? std::min<u64>(l1 + 1, ed.buf.line_count() - 1) : l0;
                 vim().jump(ed, ed.buf.line_start(to));
                 vim().say(q.n == 2 ? std::to_string(lines) + (lines == 1 ? " line" : " lines") + " read" : std::to_string(l1 - l0 + 1) + (l1 == l0 ? " line" : " lines") + " filtered");
             }
-            core_.redraw();
+            status_.redraw();
             continue;
         }
         // What it printed, in a box (nothing: a word on the bottom line).
@@ -936,9 +939,9 @@ void VimFeature::shell_done() {
         while (!lines.empty() && lines.back().empty()) lines.pop_back();
         if (ex.code != 0) lines.push_back("shell returned " + std::to_string(ex.code));
         if (lines.empty()) vim().say(title);
-        else if (lines.size() == 1) vim().say(lines[0]), core_.keep_message(lines[0], 0);
+        else if (lines.size() == 1) vim().say(lines[0]), status_.keep_message(lines[0], 0);
         else float_box(title, std::move(lines));
-        core_.redraw();
+        status_.redraw();
     }
 }
 
@@ -968,8 +971,8 @@ bool VimFeature::complete(int by) {
                 "substitute", "tabedit", "tabnew", "tabnext", "tabprevious", "undo", "vglobal", "vimgrep", "vsplit", "wall", "write", "wq", "wqall", "xall", "yank"};
             for (const char* n : kNames)
                 if (std::string_view(n).starts_with(name)) u.complete.push_back(n);
-            if (core_.script_ui())
-                for (const ScriptUi::Command& c : core_.script_ui()->commands)
+            if (scripts_.script_ui())
+                for (const ScriptUi::Command& c : scripts_.script_ui()->commands)
                     if (c.name.starts_with(name)) u.complete.push_back(c.name);
             std::sort(u.complete.begin(), u.complete.end());
             u.complete_head = typed.substr(0, at);
@@ -986,8 +989,8 @@ bool VimFeature::complete(int by) {
             if (!dir_part.empty() && dir_part[0] == '/') base = dir_part;
             else if (dir_part.starts_with("~/") && SDL_getenv("HOME")) base = std::string(SDL_getenv("HOME")) + dir_part.substr(1);
             else {
-                const std::string root = core_.panel_root_dir();
-                base = (!root.empty() ? root : core_.default_workdir()) + "/" + dir_part;
+                const std::string root = layout_.panel_root_dir();
+                base = (!root.empty() ? root : workspace_.default_workdir()) + "/" + dir_part;
             }
             if (is_remote(base)) return true;  // (another machine's folders: not listed from here)
             for (const FsEntry& e : fs_list(base)) {
@@ -1005,7 +1008,7 @@ bool VimFeature::complete(int by) {
     const std::string text = u.complete_head + u.complete[u.complete_at];
     vim().open_command(front().ed, ':', text, false);
     u.complete_made = ":" + text;
-    core_.redraw();
+    status_.redraw();
     return true;
 }
 
@@ -1018,16 +1021,16 @@ bool VimFeature::complete(int by) {
 // Enter (in Normal or Insert mode) runs the line it is on, in the split the
 // window was opened from, and the window goes; :q closes it.
 void VimFeature::cmdwin_open(char kind, const std::string& typed) {
-    if (!core_.keys_split() || !core_.front_doc() || core_.split_floating(core_.keys_split())) return;
+    if (!input_.keys_split() || !docs_.front_doc() || layout_.split_floating(input_.keys_split())) return;
     bool open = false;  // (one at a time: Vim's E11)
-    core_.each_tab([&](Doc& d, bool) { open = open || d.cmdwin; });
+    layout_.each_tab([&](Doc& d, bool) { open = open || d.cmdwin; });
     if (open) {
         vim().say("E11: Invalid in command-line window; <CR> executes, CTRL-C quits");
         return;
     }
     const char which = kind == ':' ? ':' : '/';
-    const u64 from = core_.front_split_id();
-    Doc* d = core_.split_under_new(0.72f);  // (a few lines high, as Vim's)
+    const u64 from = layout_.front_split_id();
+    Doc* d = layout_.split_under_new(0.72f);  // (a few lines high, as Vim's)
     if (!d) return;
     d->cmdwin = which;
     d->cmdwin_from = from;
@@ -1037,15 +1040,15 @@ void VimFeature::cmdwin_open(char kind, const std::string& typed) {
     text += typed;
     d->ed.insert(text);
     d->ed.mark_saved();
-    core_.tab_focus_at(core_.keys_split(), 0);
+    layout_.tab_focus_at(input_.keys_split(), 0);
     d->ed.move_to(d->ed.buf.line_start(d->ed.buf.line_count() - 1), false);
     attach();
     if (!typed.empty()) vim().keys(d->ed, "$");
-    core_.redraw();
+    status_.redraw();
 }
 
 bool VimFeature::cmdwin_run() {
-    if (!core_.keys_split() || !core_.front_doc() || !front().cmdwin) return false;
+    if (!input_.keys_split() || !docs_.front_doc() || !front().cmdwin) return false;
     Doc& d = front();
     const char kind = d.cmdwin;
     const u64 from = d.cmdwin_from;
@@ -1054,15 +1057,15 @@ bool VimFeature::cmdwin_run() {
     std::string text = d.ed.buf.text(ls, d.ed.line_end(line) - ls);
     if (vim().mode() == Vim::kInsert || vim().mode() == Vim::kReplace) vim().keys(d.ed, "<Esc>");
     d.ed.mark_saved();
-    core_.tab_close_here(d.id);
-    core_.split_focus_id(from);
-    if (!core_.keys_split() || !core_.front_doc()) return true;
+    layout_.tab_close_here(d.id);
+    layout_.split_focus_id(from);
+    if (!input_.keys_split() || !docs_.front_doc()) return true;
     attach();
     if (text.empty()) return true;
     vim().open_command(front().ed, kind, text, false);
     VimKey enter;
     enter.kind = VimKey::kEnter;
-    core_.vim_after(feed(enter));
+    input_.vim_after(feed(enter));
     return true;
 }
 

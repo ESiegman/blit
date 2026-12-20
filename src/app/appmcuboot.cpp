@@ -63,7 +63,7 @@ bool slots_read(const std::string& s, u64* a, u64* b, u64* size) {
 
 // The project's signing key (a .pem; the first found), "" if none.
 std::string FwImageFeature::mcuboot_key() {
-    const std::string* root = core_.open_folder();
+    const std::string* root = workspace_.open_folder();
     if (!root) return {};
     for (const std::string& f : files_under(*root, {".pem"}, 4, 20))
         if (leaf(f).find("cert") == std::string::npos) return f;
@@ -109,8 +109,8 @@ std::string mcuboot_typed_sample_key(const std::string& root, const std::string&
 }  // namespace
 
 void FwImageFeature::mcuboot_sign() {
-    std::string root = core_.build_root();
-    if (root.empty() && core_.open_folder()) root = *core_.open_folder();
+    std::string root = workspace_.build_root();
+    if (root.empty() && workspace_.open_folder()) root = *workspace_.open_folder();
     std::string typed = mcuboot_sign_cmd_;
     if (typed.empty()) {
         std::string image = board_image();
@@ -139,12 +139,12 @@ void FwImageFeature::mcuboot_sign() {
     std::string prompt = "Sign with (Enter runs it; imgtool keygen -k root-ec-p256.pem -t ecdsa-p256 makes a key)";
     if (const std::string sample = mcuboot_typed_sample_key(root, typed); !sample.empty())
         prompt = "Sign with: the key is MCUboot's sample " + sample + ", which anyone can sign with (imgtool keygen -k my-key.pem -t ecdsa-p256 makes one of your own)";
-    core_.ask(prompt, typed, [this, root](const std::string& cmd) {
+    status_.ask(prompt, typed, [this, root](const std::string& cmd) {
         if (cmd.empty()) return;
         if (cmd.find("<slot-size>") != std::string::npos)
-            return core_.notify("Type the slot's size in place of <slot-size>: the build did not say it (zephyr.dts's slot0_partition, or the partition table's)", 1);
+            return status_.notify("Type the slot's size in place of <slot-size>: the build did not say it (zephyr.dts's slot0_partition, or the partition table's)", 1);
         if (const std::string sample = mcuboot_typed_sample_key(root, cmd); !sample.empty())
-            core_.notify("Signing with MCUboot's sample key " + sample + ": its private half is public, so a board that trusts it boots anyone's image", 1);
+            status_.notify("Signing with MCUboot's sample key " + sample + ": its private half is public, so a board that trusts it boots anyone's image", 1);
         mcuboot_sign_cmd_ = cmd;
         std::string out;
         {
@@ -155,49 +155,49 @@ void FwImageFeature::mcuboot_sign() {
             out = cmd.substr(s == std::string::npos ? 0 : s + 1, e - (s == std::string::npos ? 0 : s + 1));
             if (!out.empty() && out[0] != '/') out = (root.empty() ? std::string(".") : root) + "/" + out;
         }
-        core_.run_command(root.empty() ? std::string(".") : root, cmd, "Sign (MCUboot)", [this, out](int status) {
-            if (status == 127) return core_.notify(not_installed("imgtool", ""), 1);
-            if (status != 0) return core_.notify("imgtool could not sign the image: its output is in its tab", 1);
+        tasks_.run_command(root.empty() ? std::string(".") : root, cmd, "Sign (MCUboot)", [this, out](int status) {
+            if (status == 127) return status_.notify(not_installed("imgtool", ""), 1);
+            if (status != 0) return status_.notify("imgtool could not sign the image: its output is in its tab", 1);
             mcuboot_show_file(out);
         });
     });
 }
 
 void FwImageFeature::mcuboot_pick() {
-    const std::string* root = core_.open_folder();
-    core_.ask_file("MCUboot image", root ? *root + "/" : std::string(), [this](const std::string& p) {
+    const std::string* root = workspace_.open_folder();
+    status_.ask_file("MCUboot image", root ? *root + "/" : std::string(), [this](const std::string& p) {
         if (!p.empty()) mcuboot_show_file(full_path(p));
     });
 }
 
 void FwImageFeature::mcuboot_show_file(const std::string& path) {
     std::string bytes;
-    if (!fs_read(path, &bytes, 64u << 20)) return core_.notify("Cannot read " + path, 1);
-    if (path.ends_with(".hex")) return core_.notify("Show the signed .bin: an Intel HEX image is read by imgtool verify, not here", 1);
+    if (!fs_read(path, &bytes, 64u << 20)) return status_.notify("Cannot read " + path, 1);
+    if (path.ends_with(".hex")) return status_.notify("Show the signed .bin: an Intel HEX image is read by imgtool verify, not here", 1);
     const McubootImage img = mcuboot_image(bytes);
-    core_.open_page("MCUboot: " + leaf(path), mcuboot_markdown(img, leaf(path)));
+    panels_.open_page("MCUboot: " + leaf(path), mcuboot_markdown(img, leaf(path)));
     bool signed_ = false;
     for (const McubootTlv& t : img.tlvs) signed_ |= t.type >= 0x20 && t.type <= 0x25;
     const std::string key = mcuboot_key();
     if (!img.ok || !signed_ || key.empty()) return;
     // (the signature: imgtool's to check, with the project's key)
-    const std::string* root = core_.open_folder();
-    core_.host_run({}, {"imgtool", "verify", "-k", key, path}, root ? *root : std::string(), [this, path, key](int code, const std::string& out, const std::string& err) {
+    const std::string* root = workspace_.open_folder();
+    tasks_.host_run({}, {"imgtool", "verify", "-k", key, path}, root ? *root : std::string(), [this, path, key](int code, const std::string& out, const std::string& err) {
         if (code == -1 || code == 127) return;  // (no imgtool: the page says it is not checked)
         std::string said = out + err;
         while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
         if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
-        if (code == 0) core_.notify("imgtool verify: " + leaf(path) + " is signed with " + leaf(key) + (said.empty() ? std::string() : " (" + said + ")"));
-        else core_.notify("imgtool verify: " + leaf(path) + " is not signed with " + leaf(key) + (said.empty() ? std::string() : ": " + said), 1);
+        if (code == 0) status_.notify("imgtool verify: " + leaf(path) + " is signed with " + leaf(key) + (said.empty() ? std::string() : " (" + said + ")"));
+        else status_.notify("imgtool verify: " + leaf(path) + " is not signed with " + leaf(key) + (said.empty() ? std::string() : ": " + said), 1);
     });
 }
 
 void FwImageFeature::mcuboot_slots() {
     std::string typed = mcuboot_slots_;
     if (typed.empty()) typed = "0x08020000 0x08080000 0x60000";
-    core_.ask("The slots: primary's address, secondary's, their size", typed, [this](const std::string& s) {
+    status_.ask("The slots: primary's address, secondary's, their size", typed, [this](const std::string& s) {
         u64 a = 0, b = 0, size = 0;
-        if (!slots_read(s, &a, &b, &size)) return core_.notify("Not the slots: type the primary slot's address, the secondary's and their size (0x08020000 0x08080000 0x60000)", 1);
+        if (!slots_read(s, &a, &b, &size)) return status_.notify("Not the slots: type the primary slot's address, the secondary's and their size (0x08020000 0x08080000 0x60000)", 1);
         mcuboot_slots_ = s;
         mcuboot_slots_read(a, b, size);
     });
@@ -223,15 +223,15 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         row("primary", a, pi, pt);
         row("secondary", b, si, st);
         md += "\nEach slot is " + hex32(size) + " bytes; its trailer is read from its last " + std::to_string(kMcubootTrailerTail) + " (MCUboot's BOOT_MAX_ALIGN of 8).\n";
-        core_.open_page("MCUboot slots", md);
+        panels_.open_page("MCUboot slots", md);
     };
-    if (core_.board_stopped()) {
+    if (debug_.board_stopped()) {
         auto got = std::make_shared<std::vector<std::string>>();
         auto next = std::make_shared<std::function<void(size_t)>>();
         *next = [this, pieces, got, show, self = std::weak_ptr<std::function<void(size_t)>>(next)](size_t i) {
             if (i >= pieces.size()) return show(*got);
-            core_.read_memory(pieces[i].addr, pieces[i].len, [this, i, got, more = self.lock(), at = pieces[i].addr](std::string bytes, u64) {
-                if (bytes.empty()) return core_.notify("The board's memory at " + hex32(at) + " could not be read", 1);
+            debug_.read_memory(pieces[i].addr, pieces[i].len, [this, i, got, more = self.lock(), at = pieces[i].addr](std::string bytes, u64) {
+                if (bytes.empty()) return status_.notify("The board's memory at " + hex32(at) + " could not be read", 1);
                 got->push_back(std::move(bytes));
                 if (more) (*more)(i + 1);
             });
@@ -239,16 +239,16 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         (*next)(0);
         return;
     }
-    const BuildTask* c = core_.board_config();
-    if (!c) return core_.notify("Reading the slots needs a run configuration with a board (or the board stopped in a session)", 1);
+    const BuildTask* c = build_.board_config();
+    if (!c) return status_.notify("Reading the slots needs a run configuration with a board (or the board stopped in a session)", 1);
     Board bd = c->board;
-    probe_locate(&bd, core_.build_root());
+    probe_locate(&bd, workspace_.build_root());
     std::string chip = bd.chip;
     for (char& ch : chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(chip, '-');
     const std::string dir = cache_dir() + "/mcuboot";
     std::string why;
-    if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return core_.notify("Nowhere to keep the slots read", 1);
+    if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the slots read", 1);
     std::vector<std::string> files;
     for (size_t i = 0; i < pieces.size(); ++i) files.push_back(dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(i) + ".bin");
     std::string cmd;
@@ -260,22 +260,22 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
     } else {
         const std::string iface = openocd_interface(bd), tgt = openocd_target(bd);
         if (iface.empty() || tgt.empty())
-            return core_.notify("Reading the slots needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
+            return status_.notify("Reading the slots needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
         cmd = "openocd -c 'gdb_port disabled' -c 'tcl_port disabled' -c 'telnet_port disabled' -f " + sh_word(iface) +
               (openocd_adapter(bd).empty() ? std::string() : " -c " + sh_word(openocd_adapter(bd))) + " -f " + sh_word(tgt) + " -c init";
         for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex32(pieces[i].addr) + " " + std::to_string(pieces[i].len));
         cmd += " -c shutdown";
     }
     for (const std::string& f : files) ::unlink(f.c_str());
-    std::string root = core_.build_root();
-    if (root.empty() && core_.open_folder()) root = *core_.open_folder();
-    core_.run_command(root.empty() ? dir : root, cmd, "Read the MCUboot slots", [this, files, show](int status) {
+    std::string root = workspace_.build_root();
+    if (root.empty() && workspace_.open_folder()) root = *workspace_.open_folder();
+    tasks_.run_command(root.empty() ? dir : root, cmd, "Read the MCUboot slots", [this, files, show](int status) {
         std::vector<std::string> got;
         for (const std::string& f : files) {
             std::string bytes;
             if (fs_read(f, &bytes)) got.push_back(std::move(bytes));
         }
-        if (status != 0 || got.size() != files.size()) return core_.notify("The slots could not be read: the output is in its tab", 1);
+        if (status != 0 || got.size() != files.size()) return status_.notify("The slots could not be read: the output is in its tab", 1);
         show(std::move(got));
     });
 }

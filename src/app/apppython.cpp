@@ -491,7 +491,7 @@ std::shared_ptr<PythonFeature::PyUi>& PythonFeature::ui() {
     if (!pyui_) {
         pyui_ = std::make_shared<PyUi>();
         PyUi* u = pyui_.get();  // (alive until its workers have been joined)
-        u->pin = core_.config().python_interpreter;
+        u->pin = workspace_.config().python_interpreter;
         u->here_worker = std::jthread([u](std::stop_token stop) { u->work(u->local, stop); });
         u->there_worker = std::jthread([u](std::stop_token stop) { u->work(u->others, stop); });
     }
@@ -501,7 +501,7 @@ std::shared_ptr<PythonFeature::PyUi>& PythonFeature::ui() {
 // The folder a subproject is looked for up to: the project's, for a folder
 // in it; else the folder itself.
 std::string PythonFeature::top_of(const std::string& dir) const {
-    const std::string root = core_.build_root();
+    const std::string root = workspace_.build_root();
     return !root.empty() && under(dir, root) ? root : dir;
 }
 
@@ -579,11 +579,11 @@ void PythonFeature::sync() {
     }
     if (!news.empty()) {
         ++gen_;
-        core_.redraw();
+        status_.redraw();
     }
-    for (const std::string& s : said) core_.notify(s);
+    for (const std::string& s : said) status_.notify(s);
     for (const std::string& dir : news)
-        if (const std::optional<PyFound> f = known(dir); f && !f->exe.empty()) core_.lsp_set_python(dir, f->exe);
+        if (const std::optional<PyFound> f = known(dir); f && !f->exe.empty()) code_.lsp_set_python(dir, f->exe);
     std::vector<std::function<void()>> go;
     for (size_t i = 0; i < u.waiting.size();) {
         if (known(u.waiting[i].first)) {
@@ -626,7 +626,7 @@ void PythonFeature::sync() {
         const std::string mark = c.path == now ? "\xE2\x9C\x93 " : "";
         items.push_back(mark + "Python " + c.version + " \xC2\xB7 " + (c.path == "uv run python" ? std::string("uv run python") : c.name + (c.path == c.name ? std::string() : " \xC2\xB7 " + path)));
     }
-    core_.find_preview_item("Python for " + root.substr(root.find_last_of('/') + 1), std::move(items), at, nullptr, [this, root, all](int i) {
+    status_.find_preview_item("Python for " + root.substr(root.find_last_of('/') + 1), std::move(items), at, nullptr, [this, root, all](int i) {
         if (i < 0) return;
         PyUi& v = *pyui_;
         {
@@ -637,7 +637,7 @@ void PythonFeature::sync() {
             for (const auto& [dir, r] : v.roots)
                 if (r == root && v.asked.insert(dir).second) v.queue({PyUi::Job::kFind, dir, top_of(dir), true});
         }
-        core_.redraw();
+        status_.redraw();
     }, nullptr);
 }
 
@@ -671,7 +671,7 @@ void PythonFeature::pin() {
     if (!pyui_) return;
     {
         std::lock_guard lock(pyui_->mu);
-        pyui_->pin = core_.config().python_interpreter;
+        pyui_->pin = workspace_.config().python_interpreter;
     }
     again(true);
 }
@@ -684,7 +684,7 @@ static std::string python_file_dir(const Doc& d, bool py) {
 }
 
 std::string PythonFeature::status_text(const Doc& d, bool* missing) {
-    const std::string dir = python_file_dir(d, (!d.nb || core_.nb_script(d)) && (d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi")))));
+    const std::string dir = python_file_dir(d, (!d.nb || python_.nb_script(d)) && (d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi")))));
     if (dir.empty()) return {};
     const std::optional<PyFound> f = known(dir);
     if (f && !f->missing.empty()) {  // (what would run it is not installed: said, in its place)
@@ -701,9 +701,9 @@ std::string PythonFeature::status_text(const Doc& d, bool* missing) {
 // project of the file in front, to choose from; the one chosen is kept for
 // it (in its session).
 void PythonFeature::choose() {
-    const Doc& d = *core_.front_doc();
-    std::string dir = python_file_dir(d, (!d.nb || core_.nb_script(d)) && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python"));
-    if (dir.empty()) dir = core_.build_root();
+    const Doc& d = *docs_.front_doc();
+    std::string dir = python_file_dir(d, (!d.nb || python_.nb_script(d)) && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python"));
+    if (dir.empty()) dir = workspace_.build_root();
     if (dir.empty()) return;
     when(dir, [this, dir] {
         const std::optional<PyFound> f = known(dir);
@@ -713,7 +713,7 @@ void PythonFeature::choose() {
         u.listing = true;
         u.queue({PyUi::Job::kList, f ? f->root : dir, {}, true});
     });
-    core_.notify("Looking for Pythons\xE2\x80\xA6");
+    status_.notify("Looking for Pythons\xE2\x80\xA6");
 }
 
 // The Pythons chosen for the folder's projects, in its session.
@@ -820,7 +820,7 @@ std::string PythonFeature::dump() {
 
 // Until the workers have nothing left to do, and what they found is taken in (a minute at most).
 void PythonFeature::settle() {
-    core_.settle_until([&] { return !busy(); }, 60'000);
+    tasks_.settle_until([&] { return !busy(); }, 60'000);
 }
 
 bool PythonFeature::busy() const {
