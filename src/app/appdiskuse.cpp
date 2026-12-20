@@ -386,7 +386,7 @@ void DiskFeature::marks(FrameDesc& fd, UiPaint& ui_paint, const Theme& theme, co
             // (Its name and size where they fit: a folder with boxes in it at its top, others in their middle.)
             if (bw < 5 * cw || bh < label_h) continue;
             const std::string name = b.node == DiskBox::kRest ? "\xE2\x80\xA6" : t.nodes[b.node].name + (t.nodes[b.node].dir ? "/" : "");
-            const std::string label = name + "  " + disk_words(b.size);
+            const std::string label = b.level == 1 ? name + "  " + disk_words(b.size) : name;  // (inside a folder: its name; the pointer says its size)
             const bool nested = b.node != DiskBox::kRest && b.level == 1 && t.nodes[b.node].dir && bh > 3 * label_h;
             const int ly = nested || bh < 2 * label_h ? by : by + (bh - label_h) / 2;
             ui_paint.text(bx + 4 * px, ly, label_h, label, label_pt, fg, b.level == 1, bw - 8 * px);

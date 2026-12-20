@@ -232,6 +232,32 @@ def test_who_holds_restart(t):
     t.check("R on a line holding nothing", [l for l in got if "holding it" in l], ["blit: No process holding it on this line"])
 
 
+def test_who_holds_from_proc(t):
+    """Where there is no lsof (a Linux machine), who holds a port is read
+    from /proc and ps: here a port this test listens on, its own."""
+    if not os.path.exists("/proc/net/tcp"):
+        t.skip("no /proc/net/tcp on %s (not Linux)" % t.machine)
+    import socket
+    t.init(INIT)
+    os.makedirs(t.path("bin"), exist_ok=True)
+    for name in ("sh", "cat", "find", "ps"):  # (a PATH with no lsof on it)
+        os.symlink(shutil.which(name), t.path("bin/" + name))
+    env = dict(t.env)
+    env["PATH"] = t.path("bin")
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        port = s.getsockname()[1]
+        x = t.write("x.txt", "x\n")
+        got = [l for l in t.once("command:Who holds a port or device…;text::%d;key:Return;holdwait;machinedump:holders" % port, x, env=env) if l.startswith("Who holds")]
+    finally:
+        s.close()
+    rows = got[0].split(" | ")[2:] if got else []
+    t.check("read from /proc", got[0].split(" | ")[0] if got else got, "Who holds :%d · /proc · K ends one, R restarts it, H asks of another" % port)
+    t.check("this test's own process, listening", [r.split(" ", 1)[0] == str(os.getpid()) and r.endswith("TCP 127.0.0.1:%d (LISTEN)" % port) for r in rows], [True])
+
+
 def test_disk_use(t):
     t.init(INIT)
     t.write("proj/build/blit", "b" * 300000)
