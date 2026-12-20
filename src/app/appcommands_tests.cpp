@@ -1,4 +1,4 @@
-// The tests' and the profiler's commands.
+// The tests' and the profiler's commands, and their side panel tabs.
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
 
@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
 #include "appcoz.hpp"
 #include "appcpp.hpp"
 #include "applibfuzz.hpp"
@@ -80,6 +81,37 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Show or hide inline performance labels", {}, [this] { profiling().prof_toggle_labels(); });
     cmds.sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});
     cmds.sent("Zoom the flame graph out", {key(SDLK_ESCAPE)});
+}
+
+// The side panel's Profile tab: the profiler's runs and what they found.
+void App::panel_show_profile() { panel_show_named("Profile"); }
+
+BLIT_PANEL(Profile, 400) {
+    tab.icon = 0xF080;  // (a chart)
+    tab.mark = "P";
+    tab.program = true;  // (it offers the program the build made)
+    tab.gen = [this] { return std::array<u64, 2>{prof_gen_, 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return profiling().prof_panel_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        profiling().prof_panel_click(row, col, b);
+        return true;
+    };
+    tab.draw = [this](PanelDraw& d) { profiling().prof_panel_draw(d.box, d.focus); };
+}
+
+// The side panel's Tests tab: the project's tests, and how they went.
+void App::panel_show_tests() { panel_show_named("Tests"); }
+
+BLIT_PANEL(Tests, 700) {
+    tab.icon = 0xF0C3;  // (a flask)
+    tab.mark = "T";
+    tab.gen = [this] { return std::array<u64, 2>{testing().shown_gen(), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return testing().panel_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        testing().panel_click(row, col, b);
+        return true;
+    };
+    tab.draw = [this](PanelDraw& d) { testing().panel_draw(d.box, d.focus); };
 }
 
 }  // namespace blit

@@ -246,7 +246,17 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
-- `luaapi.cpp`: The functions scripts call
+- `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
+- `luaapi_build.cpp`: blit.build, blit.tests and blit.project
+- `luaapi_debug.cpp`: blit.debug: views of a debug session a plugin adds.
+- `luaapi_embedded.cpp`: blit.serial and blit.vivado
+- `luaapi_fs.cpp`: blit.fs and blit.secret
+- `luaapi_git.cpp`: blit.git: the repository's status and branches, as a script reads them.
+- `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree and blit.theme
+- `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
+- `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
+- `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
+- `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
@@ -398,13 +408,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_debug.cpp`: The debugger's commands
 - `appcommands_docs.cpp`: The commands of the documentation (man pages, docsets, a PDF, the preview beside a file) and of the data shown as such (a table, a tree, a log, a picture).
 - `appcommands_embedded.cpp`: The boards' commands
-- `appcommands_git.cpp`: Git's commands, and its forges' (pull requests, issues, CI).
+- `appcommands_git.cpp`: Git's commands, and its forges' (pull requests, issues, CI)
 - `appcommands_gpu.cpp`: The GPU's commands: its code (ISA, hipify), its architectures and ROCm, its dumps, frame capture and parameter sweeps.
 - `appcommands_hdl.cpp`: The HDL's and the FPGA's commands
 - `appcommands_matlab.cpp`: MATLAB's and Simulink's commands.
 - `appcommands_python.cpp`: Python's commands, and a notebook's or a "# %%" file's cells'.
 - `appcommands_remote.cpp`: The commands of other machines
-- `appcommands_tests.cpp`: The tests' and the profiler's commands.
+- `appcommands_tests.cpp`: The tests' and the profiler's commands, and their side panel tabs.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
@@ -498,7 +508,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
-- `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
+- `apppanel.cpp, apppanel.hpp`: The side panel's tabs (the panel itself: apppanel.cpp), and how each area adds its own
 - `apppdf.cpp, apppdf.hpp`: PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and are asked), and LaTeX and Typst built into them, with SyncTeX's places both ways (a...
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through the parts of AppCore it takes.

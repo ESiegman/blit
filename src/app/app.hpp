@@ -2022,6 +2022,15 @@ private:
 
     // The side panel: tabs, the file tree (apppanel.cpp).
     struct Side;
+    // Its tabs, each added by its area (BLIT_PANEL, apppanel.hpp).
+    struct PanelTab;
+    struct PanelDraw;
+    struct PanelArea;
+    template <class Area> void panel_add(PanelTab&);  // each area's tab, defined in that area's file
+    template <class> friend struct PanelAreaReg;      // (its registrar)
+    std::string panel_tab_name(u32 tab) const;       // a tab's name, by its number ("" for a plugin's)
+    int panel_tab_numbered(std::string_view name, bool lower = false) const;  // a tab's number, by its name (lower: as blit.layout says it); -1 if none
+    void panel_show_named(std::string_view name);  // that tab, with the keyboard
     void panel_create();
     int panel_px() const;
     void panel_apply_config(bool at_start);

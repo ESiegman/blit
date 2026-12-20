@@ -1,0 +1,253 @@
+// The functions scripts call, as the files of blit's Lua API share them
+// (src/editor/luaapi*.cpp): ScriptApi, the helpers their functions use,
+// api<F>, and how each area adds its table to `blit` (LuaTable, BLIT_LUA).
+//
+// Each area's functions are in a file of its own, luaapi_AREA.cpp, as an
+// explicit specialization of ScriptApi::Area (a member of ScriptApi, a
+// friend of App's: they reach App as ScriptApi does), with its table at
+// the end of the file:
+//
+//     namespace { struct GitLua; }
+//     template <> struct ScriptApi::Area<GitLua> : ScriptApi {
+//         static int git_on(lua_State* L) { ... }
+//     };
+//     namespace {
+//     using Api = ScriptApi::Area<GitLua>;
+//     const luaL_Reg kGit[] = {{"on", api<Api::git_on>}, {nullptr, nullptr}};
+//     }
+//     BLIT_LUA(git, 2400, kGit)
+//
+// The table `blit` (open_api, luaapi.cpp) has its own functions (kTop) and,
+// in the order of their numbers (then their names), every area's table as
+// blit.NAME. lua_meta_text lists them the same way.
+#pragma once
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "applua.hpp"
+#include "json.hpp"
+
+namespace blit {
+
+// Calls F, and raises the error it found (once F's variables are gone),
+// with the place in the script that called: the first Lua on the stack.
+template <int (*F)(lua_State*)>
+int api(lua_State* L) {
+    const int n = F(L);
+    if (n >= 0) return n;
+    lua_Debug ar;
+    for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+        lua_getinfo(L, "Sl", &ar);
+        if (ar.currentline > 0) {
+            lua_pushfstring(L, "%s:%d: %s", ar.short_src, ar.currentline, script::g_err);
+            return lua_error(L);
+        }
+    }
+    lua_pushstring(L, script::g_err);
+    return lua_error(L);
+}
+
+// The functions Lua calls. What is here is what more than one area's file
+// uses; each area's own are in its ScriptApi::Area.
+struct ScriptApi {
+    template <class Tag>
+    struct Area;  // an area's functions (luaapi_*.cpp)
+
+    // Two of luaapi.cpp's own that other areas' functions call too (defined there).
+    static int on_events(lua_State* L);  // blit.on (blit.git.on is one)
+    static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth = 0);  // a setting set as blit.opt sets it (blit.theme's)
+
+    static App& app(lua_State* L) { return *app_of(L); }
+
+    static App::ScriptUi& ui(lua_State* L) { return *app_of(L)->script_; }
+
+    // Whose call this is: the plugin the first file of Lua on the stack is
+    // from ("" for init.lua and the user's own files, and for :lua).
+    static std::string owner(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        if (s.plugins.empty()) return {};
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (ar.source && ar.source[0] == '@') return s.owner_of_source(ar.source);
+        }
+        return {};
+    }
+
+    // The document a script means: a number, or nil or 0 for the one in front.
+    static Doc* doc_at(lua_State* L, int i) {
+        App& a = app(L);
+        i64 id = 0;
+        if (!lua_isnoneornil(L, i) && !int_at(L, i, &id)) return nullptr;
+        if (id == 0) return a.pane_->doc;
+        return a.find_doc(static_cast<u64>(id));
+    }
+
+    // How many lines the text has as Vim counts them: one that ends in a line break has no empty line after it.
+    static i64 text_lines(const Editor& ed) {
+        const u64 n = ed.buf.line_count();
+        return static_cast<i64>(n > 1 && ed.buf.line_start(n - 1) == ed.buf.size() ? n - 1 : n);
+    }
+
+    // A line number of a script's (from 1; negative from the end, -1 the last) as one from 0.
+    static bool line_at(i64 count, i64 n, bool past_end, u64* out) {
+        if (n < 0) n = count + 1 + n;
+        if (n < 1 || n > count + (past_end ? 1 : 0)) return false;
+        *out = static_cast<u64>(n - 1);
+        return true;
+    }
+
+    // Before the window is up (init.lua): what needs it is done once it is.
+    static int later(lua_State* L, char what) {
+        ui(L).later.emplace_back(what, std::string(str_at(L, 1)));
+        return 0;
+    }
+
+    // ------------------------------------------------ panels, toolbar, status, menu (appplugin.cpp draws them)
+    // A function field of a table, taken (its old one let go): false takes it away.
+    static void take_fn(lua_State* L, int t, const char* name, App::ScriptUi& s, int* ref) {
+        const int type = field(L, t, name);
+        if (type == LUA_TFUNCTION) {
+            s.unref(*ref);
+            *ref = luaL_ref(L, LUA_REGISTRYINDEX);
+            return;
+        }
+        if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) s.unref(*ref);
+        lua_pop(L, 1);
+    }
+
+    // A string field (or a number, as text), when it is there.
+    static bool take_str(lua_State* L, int t, const char* name, std::string* out) {
+        const int type = field(L, t, name);
+        const bool there = type == LUA_TSTRING || type == LUA_TNUMBER;
+        if (there) *out = std::string(str_at(L, -1));
+        else if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) out->clear();
+        lua_pop(L, 1);
+        return there;
+    }
+
+    // ------------------------------------------------ git, language servers, problems (read, and fed)
+    // JSON, from a Lua value (a table with 1..n is an array, one with other
+    // keys an object; nil null). False for what JSON cannot hold.
+    static bool json_of(lua_State* L, int i, std::string& out, int depth = 0) {
+        i = lua_absindex(L, i);
+        switch (lua_type(L, i)) {
+            case LUA_TNIL: out += "null"; return true;
+            case LUA_TBOOLEAN: out += lua_toboolean(L, i) ? "true" : "false"; return true;
+            case LUA_TNUMBER: {
+                char b[40];
+                if (lua_isinteger(L, i)) std::snprintf(b, sizeof b, "%lld", static_cast<long long>(lua_tointeger(L, i)));
+                else std::snprintf(b, sizeof b, "%.17g", static_cast<double>(lua_tonumber(L, i)));
+                out += b;
+                return true;
+            }
+            case LUA_TSTRING: json::quote(out, str_at(L, i)); return true;
+            case LUA_TTABLE: break;
+            default: return false;
+        }
+        if (depth > 32 || !lua_checkstack(L, 4)) return false;
+        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, i));
+        if (n > 0) {
+            out += '[';
+            for (lua_Integer k = 1; k <= n; ++k) {
+                if (k > 1) out += ',';
+                lua_rawgeti(L, i, k);
+                const bool ok = json_of(L, -1, out, depth + 1);
+                lua_pop(L, 1);
+                if (!ok) return false;
+            }
+            out += ']';
+            return true;
+        }
+        out += '{';
+        bool first = true;
+        lua_pushnil(L);
+        while (lua_next(L, i)) {
+            if (lua_type(L, -2) != LUA_TSTRING) {
+                lua_pop(L, 2);
+                return false;
+            }
+            if (!first) out += ',';
+            first = false;
+            json::quote(out, str_at(L, -2));
+            out += ':';
+            if (!json_of(L, -1, out, depth + 1)) {
+                lua_pop(L, 2);
+                return false;
+            }
+            lua_pop(L, 1);
+        }
+        out += '}';
+        return true;
+    }
+
+    // And a JSON value as Lua's (null: nil), on the stack.
+    static void push_json(lua_State* L, json::Value v, int depth = 0) {
+        if (depth > 64 || !lua_checkstack(L, 4)) return lua_pushnil(L);
+        switch (v.type()) {
+            case json::Type::Bool: lua_pushboolean(L, v.boolean()); return;
+            case json::Type::Number: {
+                const double d = v.number();
+                if (d == std::floor(d) && std::fabs(d) < 9.0e15) lua_pushinteger(L, static_cast<lua_Integer>(d));
+                else lua_pushnumber(L, d);
+                return;
+            }
+            case json::Type::String: lua_pushlstring(L, v.str().data(), v.str().size()); return;
+            case json::Type::Array: {
+                lua_createtable(L, static_cast<int>(std::min<size_t>(v.size(), 1u << 16)), 0);
+                lua_Integer k = 0;
+                for (json::Value e : v) {
+                    push_json(L, e, depth + 1);
+                    lua_rawseti(L, -2, ++k);
+                }
+                return;
+            }
+            case json::Type::Object: {
+                lua_createtable(L, 0, static_cast<int>(std::min<size_t>(v.size(), 1u << 16)));
+                for (json::Value m : v) {
+                    lua_pushlstring(L, m.key().data(), m.key().size());
+                    push_json(L, m, depth + 1);
+                    lua_rawset(L, -3);
+                }
+                return;
+            }
+            default: lua_pushnil(L); return;
+        }
+    }
+};
+
+// An area's table of functions, as blit.NAME (BLIT_LUA): its number, its
+// name, its functions.
+struct LuaTable {
+    int order;
+    const char* name;
+    const luaL_Reg* funcs;
+    static std::vector<LuaTable>& all() {
+        static std::vector<LuaTable> list;  // (a function's own: made when first asked for, whatever file asks first)
+        return list;
+    }
+    // In the order they are put into `blit`: by their numbers, then their names.
+    static std::vector<LuaTable> sorted() {
+        std::vector<LuaTable> list = all();
+        std::ranges::stable_sort(list, [](const LuaTable& a, const LuaTable& b) { return a.order != b.order ? a.order < b.order : std::string_view(a.name) < b.name; });
+        return list;
+    }
+};
+
+struct LuaTableReg {
+    LuaTableReg(int order, const char* name, const luaL_Reg* funcs) { LuaTable::all().push_back({order, name, funcs}); }
+};
+
+// An area's table: BLIT_LUA(name, order, funcs), at the end of its file (and
+// in namespace blit), funcs ending in {nullptr, nullptr}. The order places it
+// among the others (100 to 2600 today, spaced so that one can go between).
+#define BLIT_LUA(name, order, funcs) \
+    namespace {                      \
+    const LuaTableReg name##_lua{order, #name, funcs}; \
+    }
+
+}  // namespace blit
+

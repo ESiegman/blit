@@ -83,7 +83,6 @@ constexpr ToolDef kToolDefs[kTools] = {
 constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
 constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
-const char* const kPanelTitles[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
 
 // The targets a project can be run on, found from its files.
 enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip, kRemote };  // (as apptargets.cpp numbers them)
@@ -857,8 +856,9 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         ui.rect(hx, hy, pw, hh, c.chrome);
         ui.rect(hx + pw - std::max(1, core_.look().hair), hy, std::max(1, core_.look().hair), hh, c.line);  // (the panel's edge, as under it)
         const u32 tab = core_.panel_tab();
-        const bool own = tab == std::size(kPanelTitles);  // (a plugin's tab: kTabScript)
-        const std::string head = own ? core_.script_panel_title(core_.panel_script_id()) : kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0];
+        const std::string name = core_.panel_tab_name(tab);
+        const bool own = name.empty();  // (a plugin's tab)
+        const std::string head = own ? core_.script_panel_title(core_.panel_script_id()) : name;
         ui.text(hx + core_.pt(12), hy, hh, head, 12.5f, c.text, true, pw - core_.pt(110));
         int ax = hx + pw - core_.pt(8);
         auto act = [&](UiIcon icon, Hit hit, const std::string& tip) {

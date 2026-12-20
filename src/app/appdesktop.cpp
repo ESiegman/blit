@@ -330,11 +330,11 @@ void App::a11y_sync() {
         f.editable = true;
         key = "find " + heading;
     } else if (panel_has_keyboard()) {
-        static const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
         const u32 tab = panel_tab();
+        const std::string name = panel_tab_name(tab);
         f.kind = A11yFocus::kListItem;
         const std::string row = tab == 0 ? panel_selected() : std::string();
-        f.name = std::string(tab < std::size(kTabs) ? kTabs[tab] : "Side panel") + (row.empty() ? "" : ": " + row.substr(row.rfind('/') + 1));
+        f.name = (name.empty() ? std::string("Side panel") : name) + (row.empty() ? "" : ": " + row.substr(row.rfind('/') + 1));
         key = "panel " + std::to_string(tab) + " " + row;
     } else {
         Doc& d = *pane_->doc;
