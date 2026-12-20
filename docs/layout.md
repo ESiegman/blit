@@ -21,14 +21,40 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
 - `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
 
+## src/agentcore
+
+blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
+
+- `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
+- `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
+- `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
+- `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
+- `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
+- `pump.cpp, pump.hpp`: blit's agent run as a pump
+- `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler
+- `regex.cpp, regex.hpp`: Regular expressions as Vim writes them (Neovim's documentation of them: "magic" unless \v, \m, \M or \V in the pattern says otherwise), looked for where the...
+- `safewrite.cpp, safewrite.hpp`: A file written safely
+- `sample.cpp, sample.hpp`: One look at a machine
+- `scan.hpp`: Byte scanning primitives used by the buffer and the renderer.
+- `serial.cpp, serial.hpp`: A serial port, through termios alone (no libserialport: it is LGPL-3.0 and adds nothing termios does not give)
+- `serial_linux.cpp`: A serial port's speed when termios has no name for it, on Linux
+- `table.cpp, table.hpp`: Tables, knowing nothing of the window
+- `timeline.cpp, timeline.hpp`: Lanes: what a timeline shows row by row, kept small and asked about one pixel column at a time.
+- `u128.hpp`: u128: an unsigned 128-bit integer, for the sums that do not fit in 64 bits (a time scaled by a ratio, a wide value written in decimal).
+- `usb.cpp, usb.hpp`: The USB devices plugged into this machine, read natively
+- `vfs.cpp, vfs.hpp`: Files and folders on this machine, as blit and its agent both work on them (one of each, for both)
+- `wave.cpp, wave.hpp`: Waveforms: a simulation's dump read into lanes (timeline.hpp), with the scopes and variables it declares.
+- `wavefst.cpp`: FST files read into lanes through libfst (third_party/libfst, MIT, at a pinned commit)
+- `waveila.cpp`: An ILA capture's CSV form (wave.hpp, IlaCsvReader), as Vivado 2026.2's write_hw_ila_data -csv_file writes it
+- `wavewire.cpp, wavewire.hpp`: A Wave as bytes, the same on every machine, and back
+
 ## src/core
 
-blit_core: text storage, editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU.
+blit_core: editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU.
 
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
-- `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
 - `buildmatch.cpp, buildmatch.hpp`: init.lua's patterns for a build's output (blit.build.matcher), made once into a table that the thread reading the output runs (buildmatch.cpp)
 - `buildmatlab.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildprogress.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -50,9 +76,8 @@ blit_core: text storage, editing, settings, files here and on other machines, an
 - `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
-- `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
+- `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
-- `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
@@ -61,7 +86,6 @@ blit_core: text storage, editing, settings, files here and on other machines, an
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
 - `job.cpp, job.hpp`: Programs run in the background for scripts (applua.cpp)
-- `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
@@ -72,34 +96,21 @@ blit_core: text storage, editing, settings, files here and on other machines, an
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...
-- `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
-- `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler
-- `regex.cpp, regex.hpp`: Regular expressions as Vim writes them (Neovim's documentation of them: "magic" unless \v, \m, \M or \V in the pattern says otherwise), looked for where the...
 - `remarks.cpp, remarks.hpp`: Optimisation remarks
 - `remote.cpp, remote.hpp`: Working on another machine's files, over ssh.
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
-- `safewrite.cpp, safewrite.hpp`: A file written safely
-- `sample.cpp, sample.hpp`: One look at a machine
-- `scan.hpp`: Byte scanning primitives used by the buffer and the renderer.
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
-- `timeline.cpp, timeline.hpp`: Lanes: what a timeline shows row by row, kept small and asked about one pixel column at a time.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
-- `u128.hpp`: u128: an unsigned 128-bit integer, for the sums that do not fit in 64 bits (a time scaled by a ratio, a wide value written in decimal).
 - `undo.cpp`: The undo tree (editor.hpp)
-- `usb.cpp, usb.hpp`: The USB devices plugged into this machine, read natively
 - `vcpkgstate.cpp, vcpkgstate.hpp`: vcpkg in a project (milestone 23)
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
-- `wave.cpp, wave.hpp`: Waveforms: a simulation's dump read into lanes (timeline.hpp), with the scopes and variables it declares.
 - `waveanalog.cpp, waveanalog.hpp`: A lane drawn as a plot (the wave tab's plots)
-- `wavefst.cpp`: FST files read into lanes through libfst (third_party/libfst, MIT, at a pinned commit)
-- `waveila.cpp`: An ILA capture's CSV form (wave.hpp, IlaCsvReader), as Vivado 2026.2's write_hw_ila_data -csv_file writes it
-- `wavewire.cpp, wavewire.hpp`: A Wave as bytes, the same on every machine, and back
 
 ## src/view
 
@@ -299,7 +310,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, runs.jsonl in the project's state)
-- `pump.cpp, pump.hpp`: blit's agent run as a pump
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
 - `pydeps.cpp, pydeps.hpp`: What a Python project depends on, read from its files (apppytools.cpp shows it)
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
@@ -322,8 +332,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
 - `secretscan.cpp, secretscan.hpp`: Keys and tokens about to be committed
 - `sequence.cpp`: Sequence diagrams (sequenceDiagram), laid out as Mermaid lays them out
-- `serial.cpp, serial.hpp`: A serial port, through termios alone (no libserialport: it is LGPL-3.0 and adds nothing termios does not give)
-- `serial_linux.cpp`: A serial port's speed when termios has no name for it, on Linux
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
@@ -348,7 +356,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
-- `table.cpp, table.hpp`: Tables, knowing nothing of the window
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...

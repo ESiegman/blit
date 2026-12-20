@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds blit's agent (blit-agent.cpp, with the finder it uses, its pumps,
-# libfst and SQLite) for Linux servers, x86_64, arm64, armv7 and riscv64
+# Builds blit's agent (blit-agent.cpp, with blit_agentcore's sources,
+# src/agentcore/sources.txt, libfst and SQLite) for Linux servers, x86_64, arm64, armv7 and riscv64
 # (a board's: a Raspberry Pi's 32-bit system, a RISC-V board): with GCC 16, the compiler
 # blit itself is built with, in Docker's official gcc:16 image (gcc:16 has
 # no riscv64 image: that one is Debian sid's g++, in an image made once,
@@ -33,6 +33,9 @@ fst=$(cd "$src/../third_party/libfst" && pwd)
 sql=$(cd "$src/../third_party/sqlite" && pwd)
 # (The sources' hash, built into each agent: check.sh reads it back.)
 source_hash=$("$here/check.sh" --hash)
+# blit_agentcore's sources (src/agentcore/sources.txt: all of them, Linux's
+# too), as the container sees them.
+core=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk '{print "/src/agentcore/" $1}' | tr '\n' ' ')
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
 for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
@@ -52,11 +55,8 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
         gcc -O2 -w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_DEPRECATED \
             -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
     docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$bin:/out" "$image" \
-        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src/agent -I/src/base -I/src/core -I/src/editor -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
-            /src/agent/blit-agent.cpp /src/core/finder.cpp /src/core/fuzzy.cpp /src/core/jobqueue.cpp /src/core/pty.cpp /src/core/usb.cpp \
-            /src/editor/serial.cpp /src/editor/serial_linux.cpp /src/editor/pump.cpp /src/core/sample.cpp \
-            /src/editor/table.cpp /src/core/regex.cpp /src/core/buffer.cpp /src/core/safewrite.cpp \
-            /src/core/timeline.cpp /src/core/wave.cpp /src/core/waveila.cpp /src/core/wavefst.cpp /src/core/wavewire.cpp \
+        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src/agent -I/src/base -I/src/agentcore -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
+            /src/agent/blit-agent.cpp $core \
             /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
 done
 ls -l "$bin"

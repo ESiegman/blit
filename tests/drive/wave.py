@@ -1,5 +1,5 @@
 """Waveforms: the timeline model and the VCD, FST and ILA CSV readers
-(src/core/timeline.hpp, src/core/wave.hpp), through blit_timeline_test beside blit.
+(src/agentcore/timeline.hpp, src/agentcore/wave.hpp), through blit_timeline_test beside blit.
 Real dumps from Icarus, Verilator, Yosys and pyvcd (tests/wave) are read
 whole, in two pieces at every byte, a byte at a time and cut short,
 settled where a piece ends and read on, followed on a thread as the file
@@ -50,7 +50,7 @@ def test_the_analog_pyramid(t):
 
 
 def test_read_in_parts(t):
-    # A large VCD read in parts at once (src/core/wave.cpp read_parts, made to cut
+    # A large VCD read in parts at once (src/agentcore/wave.cpp read_parts, made to cut
     # small dumps by BLIT_WAVE_PARTS): the same Wave as read in one, for the
     # real dumps and a made-up one with $dumpoff stretches, strings, events,
     # reals, x and z, times twice and notes; a budget met in a part.
@@ -60,7 +60,7 @@ def test_read_in_parts(t):
 
 
 def test_the_lanes_sent(t):
-    # A Wave as bytes and back (src/core/wavewire.hpp: what blit's agent sends of
+    # A Wave as bytes and back (src/agentcore/wavewire.hpp: what blit's agent sends of
     # a dump it read where the dump is): the same Wave for every dump here,
     # and one cut short or damaged said, never a crash.
     os.makedirs(t.path("wire"), exist_ok=True)

@@ -31,7 +31,8 @@ a line, and which the top CMakeLists.txt adds with add_subdirectory):
 
 ```
 src/base/     blit_base: JSON, patterns, shell words, strings, CSV, starting programs, the main thread's queue
-src/core/     blit_core: text storage, editing, settings, files here and on other machines, the engines that know no window
+src/agentcore/ blit_agentcore: what blit and its agent are both built with (text storage, the finder, files, ptys, serial ports, the wave readers)
+src/core/     blit_core: editing, settings, files here and on other machines, the engines that know no window
 src/view/     blit_view: what is drawn, as cells, without a window (fonts, shaping, the grid)
 src/syntax/   blit_syntax: tree-sitter and colours
 src/lsp/      blit_lsp: the language server client
@@ -52,9 +53,12 @@ compiled only on another system (a .m, a *_mac or *_linux file) or a
 header with no .cpp is with the library that uses it or, when several
 libraries do, with the one below them all (src/core/highlight.hpp, which
 blit_view and blit_syntax both include). The agent is built from its own
-source and some of the libraries' and the editor's files (the finder,
-the terminal's pseudo-terminal, the wave readers...), compiled again where
-they are. Each library's include directories are its own folder and those
+source and blit_agentcore (src/agentcore: the finder, the terminal's
+pseudo-terminal, the wave readers...), the same objects blit_core links;
+src/agentcore/sources.txt lists them for CMake, the agent's Linux build
+(src/agent/build.sh) and its sources' hash (check.sh) alike, and none of
+them knows it is in the agent (what only blit's finder does, another
+machine's folders and Vim's patterns, it is given: src/core/findmore.cpp). Each library's include directories are its own folder and those
 of the libraries below it (the editor's: src/app and src/editor as well),
 so `#include "x.hpp"` finds a header in any of them, and a header of a
 library above cannot be included at all; `.github/ci/layers.py` checks the
@@ -67,9 +71,9 @@ with what its first comment says it is (written by
 ones:
 
 ```
-src/core/buffer.*           piece tree, loading, saving
+src/agentcore/buffer.*          piece tree, loading, saving
 src/core/editor.*           cursor, selection, movement, edits, undo
-src/core/scan.hpp           newline and ASCII scanning (portable vector code)
+src/agentcore/scan.hpp          newline and ASCII scanning (portable vector code)
 src/core/config.*           settings: their defaults, checking what init.lua sets, built-in themes
 src/view/font.*             finding fonts, FreeType glyph atlas, italic/bold faces, ligature slices
 src/view/shape.*            HarfBuzz shaping, for ligatures
@@ -100,24 +104,26 @@ src/gpu/gpu_metal.m         the Metal side (Objective-C, built by Apple's clang)
 src/gpu/gpu_vulkan.cpp      the Vulkan side (Linux): the window's swapchain or an offscreen image, the pipelines and their cache
 src/app/app.*               window, input, scrolling, the frame loop
 src/app/appfx.cpp           looks and motion: radii and shadows, what the mouse is over, fades, the cursor's glide
-src/core/fuzzy.*            the fuzzy matcher: scores a name against the letters typed, and the closer match by words' starts; finding a word with its rarest byte
+src/agentcore/fuzzy.*           the fuzzy matcher: scores a name against the letters typed, and the closer match by words' starts; finding a word with its rarest byte
 src/core/threads.*          work spread over several threads, for code that would rather not include <thread>
-src/core/qos.hpp            how soon a worker thread's work is wanted, told to the scheduler
-src/core/finder.*           the list of files under a folder (.gitignore heeded), names ranked, text searched; on its own threads
+src/agentcore/qos.hpp           how soon a worker thread's work is wanted, told to the scheduler
+src/agentcore/finder.*          the list of files under a folder (.gitignore heeded), names ranked, text searched; on its own threads
+src/core/findmore.*         what only blit's finder does: another machine's folders (walked and searched by its agent), the session's other folders, Vim's patterns
+src/agentcore/vfs.*             files read whole or in part, folders made, the freedesktop trash, folders polled: one way for blit and its agent
 src/app/appfind.cpp         the box that finds files and text (and everything, Search everywhere), and the path typed where file dialogs used to be
 src/app/appstatus.cpp       the status bar: the repository, the file, the cursor, problems, the language
 src/app/appstart.cpp        the start screen, and the files and folders opened lately
 src/app/appsession.cpp      sessions: each project folder's tabs, splits, cursors and side panel, kept and brought back
 src/core/remote.*           another machine's files over ssh: the connection, starting blit's agent there, its calls
 src/editor/remotetable.*    a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
-src/core/sample.*           one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
+src/agentcore/sample.*          one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
 src/editor/slurm.*          a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
 src/app/appslurm.cpp        batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/app/appremote.cpp       files from another machine in the editor: read on a thread, the tab there at once
 src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
 src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
-src/core/pty.*              programs under a pseudo-terminal (built into the agent too)
+src/agentcore/pty.*             programs under a pseudo-terminal (built into the agent too)
 src/app/appterm.cpp         terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
 src/app/appcommands.cpp     the command list: each area's commands gathered, the command search, the keys for what had none
 src/app/appcommands_*.cpp   the commands of the areas that are features of their own (git, the debugger, the boards, the HDL...)

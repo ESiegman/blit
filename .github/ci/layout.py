@@ -18,10 +18,11 @@ import sys
 from layers import FOLDERS, owners
 
 # The folders of src/, from the bottom up, and what each is.
-ORDER = ["base", "core", "view", "syntax", "lsp", "archive", "sign", "gpu", "editor", "app", "agent", "alloc"]
+ORDER = ["base", "agentcore", "core", "view", "syntax", "lsp", "archive", "sign", "gpu", "editor", "app", "agent", "alloc"]
 ABOUT = {
     "base": "blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue",
-    "core": "blit_core: text storage, editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU",
+    "agentcore": "blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt)",
+    "core": "blit_core: editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU",
     "view": "blit_view: what is drawn, as cells and pictures, without a window",
     "syntax": "blit_syntax: tree-sitter, colours, folds and the languages' own knowledge",
     "lsp": "blit_lsp: language servers and what is read from them",

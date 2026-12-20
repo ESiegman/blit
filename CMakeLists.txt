@@ -148,6 +148,7 @@ endfunction()
 # App and its features (src/app), and its other files (src/editor). The
 # agent (src/agent) is a program of its own, which blit carries.
 add_subdirectory(src/base)
+add_subdirectory(src/agentcore)
 add_subdirectory(src/core)
 add_subdirectory(src/view)
 add_subdirectory(src/syntax)
@@ -320,7 +321,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)
   add_test(NAME mcuboot COMMAND blit_mcuboot_test)
   # Bench instruments over SCPI (tests/scpi_test.cpp).
-  add_executable(blit_scpi_test tests/scpi_test.cpp src/editor/scpi.cpp src/editor/serial.cpp $<$<PLATFORM_ID:Linux>:src/editor/serial_linux.cpp>)
+  add_executable(blit_scpi_test tests/scpi_test.cpp src/editor/scpi.cpp)
   target_link_libraries(blit_scpi_test PRIVATE blit_core)
   add_test(NAME scpi COMMAND blit_scpi_test)
   # A USB device's descriptors (tests/usbdesc_test.cpp).
@@ -805,8 +806,8 @@ endif()
 # lists, compiled once, as the editor's (its definitions, include folders
 # and options), into blit_shared: the editor takes every object, as if it
 # listed them, and the others link blit_shared_lib, which gives each only
-# the objects it uses. The agent's are not among them: they are compiled
-# with BLIT_AGENT.
+# the objects it uses. (What blit and its agent are both built with is
+# blit_agentcore, a library of its own.)
 if(BLIT_DEV)
   # (Each compared by its full path: the editor's are named from src/app
   # and src/editor, the others' from here.)

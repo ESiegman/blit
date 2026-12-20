@@ -1,11 +1,10 @@
-# blit_core: text storage, editing, settings, files here and on other
+# blit_core: editing, settings, files here and on other
 # machines, and the engines that know no window (timelines and waveforms,
 # ELF files and address to source, the fault report's tables, builds'
 # output read): no SDL, no GPU.
 add_library(blit_core STATIC
   addrsrc.cpp
   boardactions.cpp
-  buffer.cpp
   buildmatch.cpp
   buildmatlab.cpp
   buildprogress.cpp
@@ -24,14 +23,12 @@ add_library(blit_core STATIC
   encoding.cpp
   fault.cpp
   filewatch.cpp
-  finder.cpp
-  fuzzy.cpp
+  findmore.cpp
   fwimage.cpp
   hexrows.cpp
   ioc.cpp
   itm.cpp
   job.cpp
-  jobqueue.cpp
   keymap.cpp
   matlab.cpp
   mca.cpp
@@ -40,28 +37,21 @@ add_library(blit_core STATIC
   netlog.cpp
   paste.cpp
   pio.cpp
-  regex.cpp
   remarks.cpp
   rtos.cpp
-  safewrite.cpp
   sizemap.cpp
   stackdepth.cpp
   streamplot.cpp
   threads.cpp
-  timeline.cpp
   undo.cpp
   vcpkgstate.cpp
   vim.cpp
-  wave.cpp
   waveanalog.cpp
-  wavefst.cpp
-  waveila.cpp
-  wavewire.cpp
 )
 target_include_directories(blit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(blit_core PUBLIC blit_base Threads::Threads)
-# (FST dumps are read through libfst, blit_fst.)
-target_link_libraries(blit_core PUBLIC blit_fst)
+# (What blit and its agent are both built with: src/agentcore, the buffer,
+# the finder, the wave readers... over blit_base.)
+target_link_libraries(blit_core PUBLIC blit_agentcore blit_base Threads::Threads)
 # Another machine's files, terminals and profiles: blit's agent runs there
 # (src/agent), and what blit and it say to one another (protocol.hpp) is
 # the agent's, in its folder.
@@ -71,19 +61,12 @@ if(NOT WIN32)
     history.cpp
     openmp.cpp
     profile.cpp
-    pty.cpp
     remote.cpp
     remotewatch.cpp
-    sample.cpp
     term.cpp
     topology.cpp
-    usb.cpp
   )
   target_include_directories(blit_core PUBLIC ${CMAKE_SOURCE_DIR}/src/agent)
-  # (USB devices, for the probe picker: usb.cpp reads them through IOKit.)
-  if(APPLE)
-    target_link_libraries(blit_core PUBLIC "-framework IOKit" "-framework CoreFoundation")
-  endif()
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)

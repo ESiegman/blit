@@ -1,10 +1,5 @@
 #include "finder.hpp"
 
-#if !defined(BLIT_AGENT)
-#include "remote.hpp"  // (blit's, not its agent's: a folder on another machine)
-#include "vim.hpp"     // (and the patterns its Vim reads; the agent is asked for plain text)
-#endif
-
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -291,24 +286,12 @@ bool generated_marker(std::string_view head) {
 // folder waiting to be read; what each holds is kept in its own place in a
 // tree of them, which is gone through in order at the end. (The list is the
 // same as a reading of one folder after another would make.)
-std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOptions& o, const std::atomic<u64>* epoch, u64 mine) {
-#if !defined(BLIT_AGENT)
-    if (is_remote(root)) {  // another machine's: its agent walks it (and keeps the list, to search it)
+std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOptions& o, const std::atomic<u64>* epoch, u64 mine, const FinderHooks* hooks) {
+    if (hooks && hooks->elsewhere && hooks->walk_elsewhere && hooks->elsewhere(root)) {  // another machine's: its agent walks it (and keeps the list, to search it)
         auto ix = std::make_shared<FileIndex>();
-        std::string there;
-        u32 id = 0;
-        const std::shared_ptr<Remote> r = remote_for(root, &there, kRemoteWaitMs);
-        while (there.size() > 1 && there.back() == '/') there.pop_back();
-        if (r && r->walk(there, o, ix.get(), &id)) {
-            ix->remote_walk = id;
-        } else {
-            ix->root = root;
-            ix->error = remote_error(root);  // (said by a search of it, not taken for a folder with nothing in it)
-            if (!ix->error.empty()) ix->error[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(ix->error[0])));
-        }
+        hooks->walk_elsewhere(root, o, ix.get());
         return ix;
     }
-#endif
     auto ix = std::make_shared<FileIndex>();
     ix->root = root;
     while (ix->root.size() > 1 && ix->root.back() == '/') ix->root.pop_back();
@@ -460,81 +443,8 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         return true;
     };
     flatten(flatten, top_folder);
-#if !defined(BLIT_AGENT)
-    // (The session's other folders: each walked as the first, under the path to it.)
-    if (!o.also.empty() && !ix->truncated) {
-        FinderOptions one = o;
-        one.also.clear();
-        for (const std::string& more : o.also) {
-            if (more.empty() || is_remote(more) || more == ix->root || (epoch && epoch->load(std::memory_order_relaxed) != mine)) continue;
-            one.max_files = o.max_files > ix->offs.size() ? static_cast<u32>(o.max_files - ix->offs.size()) : 0;
-            if (!one.max_files) break;
-            const std::shared_ptr<FileIndex> sub = walk(more, one, epoch, mine);
-            const std::string prefix = relative_to(ix->root, sub->root) + "/";
-            for (size_t i = 0; i < sub->size(); ++i) {
-                ix->offs.push_back(static_cast<u32>(ix->names.size()));
-                ix->names += prefix;
-                ix->names += sub->path(i);
-            }
-            ix->truncated |= sub->truncated;
-        }
-    }
-    // (What the build made that one opens by name, in the build folders
-    // left out above: an ELF, its HEX or BIN, the linker's map. A few
-    // levels down, a few hundred at most; after the rest, for Go to file.)
-    if (!ix->truncated && (!epoch || epoch->load(std::memory_order_relaxed) == mine)) {
-        static constexpr std::string_view kOutputs[] = {".elf", ".axf", ".hex", ".ihex", ".bin", ".uf2", ".map", ".srec", ".bit", ".dfu"};
-        auto output = [](std::string_view name) {
-            return std::ranges::any_of(kOutputs, [&](std::string_view e) { return name.size() > e.size() && name.ends_with(e); });
-        };
-        auto build_folder = [](std::string_view name) {
-            return name == "build" || name == "target" || name.starts_with("build-") || name.starts_with("cmake-build-");
-        };
-        std::vector<std::string> made;
-        auto down = [&](auto&& self, const std::string& rel, int depth) -> void {
-            DIR* d = ::opendir((ix->root + "/" + rel).c_str());
-            if (!d) return;
-            std::vector<std::pair<std::string, bool>> here;
-            while (const dirent* e = ::readdir(d)) {
-                const std::string_view name = e->d_name;
-                if (name.starts_with('.')) continue;
-                bool dir = e->d_type == DT_DIR;
-                if (e->d_type == DT_UNKNOWN) {
-                    struct stat st;
-                    if (::lstat((ix->root + "/" + rel + std::string(name)).c_str(), &st) != 0) continue;
-                    dir = S_ISDIR(st.st_mode);
-                    if (!dir && !S_ISREG(st.st_mode)) continue;
-                } else if (!dir && e->d_type != DT_REG) {
-                    continue;
-                }
-                if (dir ? depth < 4 && name != "CMakeFiles" && name != "_deps" : output(name)) here.emplace_back(std::string(name), dir);
-            }
-            ::closedir(d);
-            std::ranges::sort(here);
-            for (const auto& [name, dir] : here) {
-                if (made.size() >= 256) return;
-                if (dir) self(self, rel + name + "/", depth + 1);
-                else made.push_back(rel + name);
-            }
-        };
-        if (DIR* d = ::opendir(ix->root.c_str())) {
-            std::vector<std::string> tops;
-            while (const dirent* e = ::readdir(d))
-                if ((e->d_type == DT_DIR || e->d_type == DT_UNKNOWN) && build_folder(e->d_name)) tops.emplace_back(e->d_name);
-            ::closedir(d);
-            std::ranges::sort(tops);
-            for (const std::string& t : tops) down(down, t + "/", 0);
-        }
-        if (!made.empty()) {
-            ix->outputs = static_cast<u32>(ix->offs.size());
-            for (const std::string& out : made) {
-                ix->offs.push_back(static_cast<u32>(ix->names.size()));
-                ix->names += out;
-            }
-            ix->outputs_end = static_cast<u32>(ix->offs.size());
-        }
-    }
-#endif
+    // (blit's: the session's other folders, what the build made.)
+    if (hooks && hooks->walk_more) hooks->walk_more(ix.get(), o, epoch, mine, *hooks);
     ix->offs.push_back(static_cast<u32>(ix->names.size()));
     return ix;
 }
@@ -665,56 +575,6 @@ bool Finder::grep(std::string_view text, std::span<const FuzzyTerm> terms, u32 f
     return true;
 }
 
-#if !defined(BLIT_AGENT)
-namespace {
-
-// The lines a phrase or pattern is on, each with how many matches start
-// there (all of them are found, one after another, as :s finds them).
-bool grep_lines(std::string_view text, const Vim::Pattern& pat, u32 file, size_t room, std::vector<FindHit>* out) {
-    if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) return false;  // not text
-    size_t counted_to = 0, line_end = 0;
-    u32 line_no = 0;
-    bool any = false;
-    Vim::each_whole(text, pat, 0, text.size() + 1, false, [&](const RegexMatch& m) {
-        const size_t at = static_cast<size_t>(std::min<u64>(m.start, text.size()));
-        if (any && at <= line_end) {  // (on the line of the last one: up to its "\n")
-            ++out->back().count;
-            return true;
-        }
-        if (room == 0) return false;
-        size_t ls = at == 0 ? std::string_view::npos : text.rfind('\n', at - 1);
-        ls = ls == std::string_view::npos ? 0 : ls + 1;
-        size_t le = text.find('\n', at);
-        if (le == std::string_view::npos) le = text.size();
-        line_no += static_cast<u32>(std::count(text.begin() + static_cast<std::ptrdiff_t>(counted_to), text.begin() + static_cast<std::ptrdiff_t>(ls), '\n'));
-        counted_to = ls;
-        std::string_view line = text.substr(ls, le - ls);
-        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        FindHit h;
-        h.file = file;
-        h.line = line_no;
-        h.col = static_cast<u32>(std::min(at - ls, line.size()));
-        // (A very long line is kept from a little before the match on.)
-        size_t from = h.col > 200 ? h.col - 80 : 0;
-        while (from > 0 && (static_cast<u8>(line[from]) & 0xC0) == 0x80) --from;
-        h.text = std::string(line.substr(from, 600));
-        out->push_back(std::move(h));
-        --room;
-        any = true;
-        line_end = le;
-        return true;
-    });
-    return true;
-}
-
-}  // namespace
-
-bool Finder::grep(std::string_view text, std::string_view typed, TextQuery how, u32 file, size_t room, std::vector<FindHit>* out) {
-    const Vim::Pattern pat = Vim::make_pattern(typed, how.regex, how.exact);
-    if (pat.bad() || pat.empty()) return true;
-    return grep_lines(text, pat, file, room, out);
-}
-#endif
 
 const Finder::Base* Finder::Bases::under(std::string_view typed, const std::shared_ptr<const FileIndex>& ix, u64 now, u64 max_age_ns) const {
     for (size_t i = kept.size(); i-- > 0;) {
@@ -736,7 +596,6 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
     r->index = ix;
     r->serial = serial;
     const std::vector<FuzzyTerm> terms = fuzzy_terms(typed);
-#if !defined(BLIT_AGENT)
     // (The files open from outside the folder, on the list's end by their
     // paths from it, "../../.config/blit/init.lua": a list made again when
     // they or the folder's list change.)
@@ -755,7 +614,7 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
                 auto more = std::make_shared<FileIndex>(*ix);
                 more->offs.pop_back();
                 for (const std::string& full : outside) {
-                    if (full.starts_with(ix->root + "/") || is_remote(full) || !full.starts_with('/')) continue;
+                    if (full.starts_with(ix->root + "/") || elsewhere(full) || !full.starts_with('/')) continue;
                     more->offs.push_back(static_cast<u32>(more->names.size()));
                     more->names += relative_to(ix->root, full);
                 }
@@ -766,7 +625,6 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
         if (outside_ix_) ix = outside_ix_;
     }
     r->index = ix;
-#endif
     const Base* b = terms.empty() ? nullptr : names_bases_.under(typed, ix, 0, ~0ull);
     // The files to put first among equals, found in this list once (again
     // when they or the list change).
@@ -815,14 +673,12 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             longest = std::max(longest, t.text.size());
         }
     }
-#if !defined(BLIT_AGENT)
-    Vim::Pattern pat;
-    if (!words) {
-        pat = Vim::make_pattern(typed, how.regex, how.exact, how.word);
-        longest = pat.bad() || pat.empty() ? 0 : how.regex ? std::max<size_t>(typed.size(), 2) : typed.size();
+    // (A phrase or a pattern: blit's, finder_hooks(). The agent is asked for words.)
+    std::unique_ptr<TextPattern> pat;
+    if (!words && hooks_ && hooks_->pattern) {
+        pat = hooks_->pattern(typed, how);
+        longest = pat ? pat->length() : 0;
     }
-    const u32 runs = pat.re ? pat.re->overruns() : 0;
-#endif
     // What a search made to the end is kept by: what was typed, read how.
     // (And where it looked: the same words in other files are another search.)
     const std::string key = scope.key() + '\0' + std::string(1, words ? 'w' : how.phrase ? 'p' : 'r') + (how.exact ? 'x' : 's') + (how.word ? 'b' : '-') + typed;
@@ -905,11 +761,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             }
             if (scope.skip_generated && generated_marker(text)) continue;
             found.clear();
-#if !defined(BLIT_AGENT)
-            if (!(words ? grep(text, terms, i, kMaxLines, &found) : grep_lines(text, pat, i, kMaxLines, &found)) || found.empty()) continue;
-#else
-            if (!grep(text, terms, i, kMaxLines, &found) || found.empty()) continue;
-#endif
+            if (!(words ? grep(text, terms, i, kMaxLines, &found) : pat->lines(text, i, kMaxLines, &found)) || found.empty()) continue;
             std::lock_guard lock(m);
             ++files_hit;
             hit_files.push_back(i);
@@ -929,21 +781,18 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         r->files_hit = files;
         r->searching = searching;
         r->hits = std::move(some);
-#if !defined(BLIT_AGENT)
         // (Back-references and look-around are tried one way at a time,
         // with a budget for each file: one that ran out found what it had.)
-        if (pat.re && pat.re->overruns() != runs) r->note = "The pattern took too long in some files and was stopped there";
-#endif
+        if (pat && pat->overran()) r->note = "The pattern took too long in some files and was stopped there";
         publish(std::move(r));
     };
-#if !defined(BLIT_AGENT)
-    if (ix->remote_walk) {  // the files are on another machine: searched there, by its agent
+    if (ix->remote_walk && hooks_ && hooks_->grep_elsewhere) {  // the files are on another machine: searched there, by its agent
         // A phrase or a pattern: its agent is asked for the lines with the
         // plain text every match has (in either case), and they are looked
         // through here.
         std::string asked = typed;
         if (!words) {
-            asked = pat.re ? pat.re->required() : pat.text;
+            asked = pat->required();
             for (char& ch : asked) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch);
             if (asked.size() < 2) {
                 auto r = fresh();
@@ -952,14 +801,13 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
                 return;
             }
         }
-        std::string there;
         bool capped = false;
-        const std::shared_ptr<Remote> r = remote_for(ix->root, &there, kRemoteWaitMs);
+        std::string why;
         // (A search typed past meanwhile is not waited for, and is stopped there.)
-        if (!r || !r->grep(ix->remote_walk, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return job.cancelled(); })) {
+        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
             if (job.cancelled()) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
-            none->note = remote_error(ix->root);
+            none->note = std::move(why);
             if (!none->note.empty()) none->note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(none->note[0])));
             publish(std::move(none));
             return;
@@ -967,13 +815,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         if (job.cancelled()) return;
         if (!words) {
             std::erase_if(hits, [&](FindHit& h) {
-                u32 n = 0;
                 size_t first = std::string_view::npos;
-                Vim::each_whole(h.text, pat, 0, h.text.size() + 1, false, [&](const RegexMatch& x) {
-                    if (first == std::string_view::npos) first = static_cast<size_t>(x.start);
-                    ++n;
-                    return true;
-                });
+                const u32 n = pat->count(h.text, &first);
                 h.count = n;
                 if (n && h.col <= 200) h.col = static_cast<u32>(first);  // (the line is all there: where the match is)
                 return n == 0;
@@ -998,7 +841,6 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         report(std::move(hits), files, false);
         return;
     }
-#endif
     {
         std::vector<std::jthread> readers;
         std::unique_lock lock(m);
@@ -1034,8 +876,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
 // ---------------------------------------------------------------- the jobs
 
 // Two lanes of the job queue: one for the searches, one for the reading of
-// the folder (a search never waits behind that).
-Finder::Finder() : search_("find"), walk_("index") {}
+// the folder (a search never waits behind that). (hooks: kept, not copied.)
+Finder::Finder(const FinderHooks* hooks) : hooks_(hooks), search_("find"), walk_("index") {}
 
 Finder::~Finder() {
     walk_.close();
@@ -1197,7 +1039,7 @@ void Finder::walk_job(const CancelToken& t) {
     const std::string root = want_root_;
     const FinderOptions o = opt_;
     lock.unlock();
-    std::shared_ptr<FileIndex> ix = walk(root, o, t.epoch(), t.generation());
+    std::shared_ptr<FileIndex> ix = walk(root, o, t.epoch(), t.generation(), hooks_);
     lock.lock();
     indexing_ = false;
     if (t.current()) {

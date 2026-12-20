@@ -3,15 +3,20 @@
 # once): each includes this, builds blit_fuzz_common, and calls
 # blit_fuzz_targets() with a blit_fuzzer() of its own.
 #
+# blit-agent's fuzzer's sources beside its own: blit_agentcore's
+# (src/agentcore/sources.txt), but for what blit_fuzz_common has; whole paths.
+include(${CMAKE_CURRENT_LIST_DIR}/../src/agentcore/sources.cmake)
+blit_agentcore_sources(blit_fuzz_agentcore)
+list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|wavefst)\\.cpp$")
 # What more than one reader needs (from the top of the tree; with libfst and zlib).
-set(blit_fuzz_common src/core/timeline.cpp src/core/wave.cpp src/core/waveila.cpp src/core/waveanalog.cpp src/core/wavewire.cpp src/core/wavefst.cpp
+set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
     src/core/missing.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, and PICTURES for
 # those that read through picture.h (ImageIO, CoreGraphics and PDFKit on a
 # Mac; libpng, libjpeg-turbo, giflib, libwebp and poppler's programs
-# elsewhere), and AGENT for blit-agent's (src/agent: compiled as the agent
-# is, BLIT_AGENT, with its fuzzer's entry, BLIT_AGENT_FUZZ, and SQLite).
+# elsewhere), and AGENT for blit-agent's (src/agent, with its fuzzer's
+# entry, BLIT_AGENT_FUZZ, SQLite and blit_fuzz_agentcore below).
 macro(blit_fuzz_targets)
   blit_fuzzer(vcd)
   blit_fuzzer(wavewire)
@@ -22,7 +27,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(archive src/archive/archive.cpp OPENEXR)
   blit_fuzzer(markdown src/editor/markdown.cpp src/base/strutil.cpp)
   blit_fuzzer(xml src/editor/xmltree.cpp)
-  blit_fuzzer(wire src/core/sample.cpp)
+  blit_fuzzer(wire src/agentcore/sample.cpp)
   blit_fuzzer(term src/core/term.cpp)
   # (the firmware side's)
   blit_fuzzer(fwimage src/core/fwimage.cpp src/core/elf.cpp)
@@ -37,8 +42,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)
   blit_fuzzer(fst)
-  blit_fuzzer(agent AGENT src/agent/blit-agent.cpp src/core/buffer.cpp src/core/finder.cpp src/core/fuzzy.cpp src/core/jobqueue.cpp src/core/pty.cpp src/core/regex.cpp
-    src/core/safewrite.cpp src/core/sample.cpp src/core/usb.cpp src/editor/pump.cpp src/editor/serial.cpp src/editor/table.cpp)
-  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/shell.cpp src/core/buffer.cpp src/core/editor.cpp src/core/finder.cpp src/core/remote.cpp src/core/matlab.cpp
-    src/base/strutil.cpp src/core/safewrite.cpp src/core/vim.cpp src/core/regex.cpp src/core/fuzzy.cpp src/core/jobqueue.cpp src/core/netlog.cpp src/core/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
+  blit_fuzzer(agent AGENT src/agent/blit-agent.cpp)
+  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/shell.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
+    src/base/strutil.cpp src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
 endmacro()

@@ -15,6 +15,7 @@
 #include "crashscan.hpp"
 #include "editor.hpp"
 #include "finder.hpp"
+#include "findmore.hpp"
 #include "font.hpp"
 #include "git.hpp"
 #include "grid.hpp"
@@ -463,7 +464,7 @@ int run(const char* file, const char* only) {
         auto pattern = [&](const char* typed, bool regex, const char* name) {
             hits.clear();
             const u64 t0 = now_ns();
-            Finder::grep(text, typed, TextQuery{regex, !regex, false}, 0, 1u << 30, &hits);
+            grep_pattern(text, typed, TextQuery{regex, !regex, false}, 0, 1u << 30, &hits);
             const double ms = static_cast<double>(now_ns() - t0) * 1e-6;
             emit(file, (std::string(name) + "_gb_per_s").c_str(), "GB/s", static_cast<double>(take) / (1u << 30) / (ms * 1e-3));
             return ms;
@@ -876,7 +877,7 @@ int launch(int argc, char** argv) {
 // searches through the worker (text on several threads). Each search is
 // timed from asking to the answer being there.
 int tree(const char* dir, int argc, char** words) {
-    Finder f;
+    Finder f(&finder_hooks());
     const u64 t0 = now_ns();
     f.index(dir);
     f.wait_idle();

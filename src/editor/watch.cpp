@@ -1,5 +1,6 @@
 #include "watch.hpp"
 #include "process.hpp"
+#include "vfs.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -40,72 +41,7 @@ namespace blit {
 
 namespace {
 
-[[maybe_unused]] std::string parent(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string() : s == 0 ? std::string("/") : p.substr(0, s);
-}
-
 #if defined(__linux__)
-// A file system whose changes inotify does not hear when another machine
-// makes them (it hears only this one's): network ones, and FUSE's (sshfs,
-// rclone, gvfs), whose server may be anywhere. By statfs's f_type.
-bool network_fs(const std::string& dir) {
-    struct statfs s;
-    if (::statfs(dir.c_str(), &s) != 0) return false;
-    switch (static_cast<unsigned>(s.f_type)) {
-        case 0x6969u:      // NFS
-        case 0x517Bu:      // SMB
-        case 0xFF534D42u:  // CIFS
-        case 0xFE534D42u:  // SMB2
-        case 0x65735546u:  // FUSE: sshfs and the like
-        case 0x01021997u:  // 9p: a VM's shared folder, WSL's Windows drives
-        case 0x6B414653u:  // AFS
-        case 0x564Cu:      // NCP
-        case 0x73757245u:  // Coda
-        case 0x47504653u:  // GPFS
-        case 0x00C36400u:  // Ceph
-        case 0x0BD00BD0u:  // Lustre
-        case 0x786F4256u:  // VirtualBox's shared folders
-            return true;
-        default:
-            return false;
-    }
-}
-
-// What a folder holds, as one number: each entry's name, kind, size and
-// time (a file in it written changes it, as a name made or taken away
-// does); a file's own; 0 for none there.
-unsigned long long signature(const std::string& path, bool file) {
-    unsigned long long h = 0xcbf29ce484222325ull;
-    auto mix = [&](const void* p, size_t n) {
-        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 0x100000001b3ull;
-    };
-    auto stamp = [&](const struct stat& st) {
-        mix(&st.st_mtim, sizeof st.st_mtim);
-        mix(&st.st_size, sizeof st.st_size);
-        mix(&st.st_mode, sizeof st.st_mode);
-        mix(&st.st_ino, sizeof st.st_ino);
-    };
-    struct stat st;
-    if (file) {
-        if (::stat(path.c_str(), &st) != 0) return 0;
-        stamp(st);
-        return h | 1;
-    }
-    DIR* d = ::opendir(path.c_str());
-    if (!d) return 0;
-    std::vector<std::string> names;
-    while (const dirent* e = ::readdir(d))
-        if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) names.emplace_back(e->d_name);
-    ::closedir(d);
-    std::sort(names.begin(), names.end());
-    for (const std::string& n : names) {
-        mix(n.data(), n.size() + 1);
-        if (::lstat((path + "/" + n).c_str(), &st) == 0) stamp(st);
-    }
-    return h | 1;
-}
-
 std::string read_line(const char* file) {
     char buf[64] = "";
     if (FILE* f = std::fopen(file, "r")) {
@@ -145,7 +81,7 @@ struct DirWatch::Impl {
         std::string p = path;
         while (p.size() > 1 && p.back() == '/') p.pop_back();
         if (what & 2) return self->heard(p, true);
-        self->heard(parent(p));  // (what changed in a folder: that folder)
+        self->heard(dir_of(p));  // (what changed in a folder: that folder)
         if (what & 1) self->heard(p);
     }
     std::string root_real;  // (the top folder, every link in it followed: FSEvents' names)
@@ -180,9 +116,9 @@ struct DirWatch::Impl {
         }
         // (One of the files' names, in a folder under this one, or another
         // folder's name for it: only the folder itself, by its real name.)
-        if (!(what & 2) && !told.empty() && parent(p) != f->real) {
+        if (!(what & 2) && !told.empty() && dir_of(p) != f->real) {
             struct stat st;
-            if (::stat(parent(p).c_str(), &st) != 0 || st.st_dev != f->dev || st.st_ino != f->ino) told.clear();
+            if (::stat(dir_of(p).c_str(), &st) != 0 || st.st_dev != f->dev || st.st_ino != f->ino) told.clear();
         }
         for (const std::string& dir : told) f->self->heard(dir);
     }
@@ -201,7 +137,7 @@ struct DirWatch::Impl {
     // (The top folder's stream hears a file in it already.)
     void file(const std::string& path) {
         const size_t slash = path.find_last_of('/');
-        const std::string dir = slash == std::string::npos ? std::string(".") : parent(path);
+        const std::string dir = slash == std::string::npos ? std::string(".") : dir_of(path);
         const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
         const std::string real = real_of(dir);
         if (real.empty() || name.empty()) return;
@@ -289,7 +225,7 @@ struct DirWatch::Impl {
                 for (const auto& [path, p] : polls) todo.emplace_back(path, p.file);
             }
             std::vector<std::pair<std::string, unsigned long long>> now;
-            for (const auto& [path, file] : todo) now.emplace_back(path, signature(path, file));
+            for (const auto& [path, file] : todo) now.emplace_back(path, fs_signature(path, file));
             std::vector<std::string> moved;
             {
                 std::lock_guard lock(mu);
@@ -297,7 +233,7 @@ struct DirWatch::Impl {
                     const auto it = polls.find(path);
                     if (it == polls.end() || it->second.sig == sig) continue;
                     it->second.sig = sig;
-                    moved.push_back(it->second.file ? parent(path) : path);
+                    moved.push_back(it->second.file ? dir_of(path) : path);
                 }
             }
             for (const std::string& dir : moved) heard(dir);
@@ -351,7 +287,7 @@ struct DirWatch::Impl {
                         if (it == dirs.end()) continue;
                         in = it->second.paths;
                         if (it->second.file)
-                            for (std::string& path : in) path = parent(path);
+                            for (std::string& path : in) path = dir_of(path);
                         // Gone (its watch with it), or moved: its names, and
                         // those of the folders watched under it, are let go
                         // of, to be watched again if they are read again.
@@ -405,9 +341,9 @@ struct DirWatch::Impl {
                 std::set<std::string> in;
                 for (const auto& [wd, d] : dirs)
                     if (d.file)
-                        for (const std::string& path : d.paths) in.insert(parent(path));
+                        for (const std::string& path : d.paths) in.insert(dir_of(path));
                 for (const auto& [path, p] : polls)
-                    if (p.file) in.insert(parent(path));
+                    if (p.file) in.insert(dir_of(path));
                 stale_files.assign(in.begin(), in.end());
             }
         }
@@ -439,7 +375,7 @@ struct DirWatch::Impl {
         struct stat st;
         if (::stat(dir.c_str(), &st) != 0) return;
         const bool poll = polls_it(dir);
-        const unsigned long long sig = signature(dir, false);  // (the first look, should it be polled)
+        const unsigned long long sig = fs_signature(dir, false);  // (the first look, should it be polled)
         std::lock_guard lock(mu);
         if (poll || limit) {
             polls[dir] = {sig, false};
@@ -464,10 +400,10 @@ struct DirWatch::Impl {
         if (!poller.joinable()) begin({});
         struct stat st;
         if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
-        const bool poll = polls_it(parent(path));
+        const bool poll = polls_it(dir_of(path));
         std::lock_guard lock(mu);
         if (poll || limit) {
-            if (!polls.contains(path)) polls[path] = {signature(path, true), true};
+            if (!polls.contains(path)) polls[path] = {fs_signature(path, true), true};
             return;
         }
         if (const auto w = watched.find(path); w != watched.end()) {
@@ -479,7 +415,7 @@ struct DirWatch::Impl {
         if (wd < 0) {
             if (errno == ENOSPC || watched.size() >= test_limit()) {
                 ran_out();
-                polls[path] = {signature(path, true), true};
+                polls[path] = {fs_signature(path, true), true};
             }
             return;
         }

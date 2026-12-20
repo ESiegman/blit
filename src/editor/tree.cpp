@@ -1,4 +1,5 @@
 #include "tree.hpp"
+#include "vfs.hpp"
 
 #include "strutil.hpp"
 #include "remote.hpp"
@@ -237,22 +238,6 @@ bool exists(const std::string& path) {
     return ::lstat(path.c_str(), &st) == 0;
 }
 
-
-// A path as a URL's is written (a .trashinfo's Path=): every byte but
-// letters, digits, "-._~" and "/" as %XX.
-std::string url_escaped(const std::string& path) {
-    static const char hex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(path.size());
-    for (const char ch : path) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' || c == '/')
-            out += ch;
-        else
-            out += {'%', hex[c >> 4], hex[c & 15]};
-    }
-    return out;
-}
 
 // A name for one file or folder: no separators, not "." or "..".
 bool usable_name(const std::string& name, std::string* err) {
@@ -919,100 +904,39 @@ bool FileTree::has_trash() {
 // deleted: a file, or an empty folder). `plain`: its name has no extension
 // to keep at its end when another of that name is in the Trash already (a folder's).
 bool trash_here(const std::string& from, bool plain, std::string* err) {
-    const size_t slash = from.find_last_of('/');
-    const std::string leaf = slash == std::string::npos ? from : from.substr(slash + 1);
-    const char* home = std::getenv("HOME");
     // (BLIT_TRASH_DIR names another folder to use as the Trash: the tests
-    // must not put things in the real one.)
+    // must not put things in the real one. It takes the things straight, as
+    // a Mac's does.)
     const char* other = std::getenv("BLIT_TRASH_DIR");
-    if (other && *other) home = other;
-#if defined(__APPLE__)
-    const std::string bin = other && *other ? std::string(other) : std::string(home ? home : "") + "/.Trash";
-    const std::string info_dir;
-#elif defined(__linux__)
-    // The desktop's Trash: the thing itself in files/, where it came from in
-    // info/. (The tests' folder takes the things straight, as a Mac's does.)
-    std::string bin, info_dir;
-    if (other && *other) {
-        bin = other;
-    } else {
-        const char* data = std::getenv("XDG_DATA_HOME");
-        const std::string base = (data && *data ? std::string(data) : std::string(home ? home : "") + "/.local/share") + "/Trash";
-        bin = base + "/files", info_dir = base + "/info";
-        SDL_CreateDirectory(info_dir.c_str());
-    }
-    SDL_CreateDirectory(bin.c_str());
+    const char* home = std::getenv("HOME");
+    int why = 0;
+    std::string vol;
+    [[maybe_unused]] int vwhy = 0;
+#if defined(__APPLE__) || defined(__linux__)
+    const bool bin = (other && *other) || home;
 #else
-    const std::string bin, info_dir;
+    const bool bin = false;
 #endif
-    if (bin.empty() || !home) {
-        if (!SDL_RemovePath(from.c_str())) {
-            *err = std::string("cannot delete (a folder has to be empty): ") + SDL_GetError();
-            return false;
-        }
-    } else {
-        // A name not taken in the Trash: "notes.txt", "notes 2.txt", ...
-        // (On Linux neither in files/ nor in info/, whose NAME.trashinfo is
-        // made first, as the desktop's own Trash does, to keep the name.)
-        const size_t dot = plain ? std::string::npos : leaf.rfind('.');
-        const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
-        const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
-        std::string name = leaf, info;
-        FILE* f = nullptr;
-        for (int n = 2;; ++n) {
-            if (!exists(bin + "/" + name)) {
-                if (info_dir.empty()) break;
-                info = info_dir + "/" + name + ".trashinfo";
-                if ((f = std::fopen(info.c_str(), "wbx")) || errno != EEXIST) break;  // ("x": not over one there)
-            }
-            if (n >= 10000) break;
-            name = stem + " " + std::to_string(n) + ext;
-        }
-        if (f) {
-            // What the desktop needs to offer "restore" (the path written as a URL's is).
-            char when[32];
-            const std::time_t now = std::time(nullptr);
-            std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", std::localtime(&now));
-            std::fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", url_escaped(from).c_str(), when);
-            std::fclose(f);
-        }
-        if (!SDL_RenamePath(from.c_str(), (bin + "/" + name).c_str())) {
-            *err = std::string("cannot move it to the Trash: ") + SDL_GetError();
-            if (f) std::remove(info.c_str());
-#if defined(__linux__)
-            // (On another file system than the home folder's, /tmp's tmpfs, a
-            // USB stick's: that one's own Trash, .Trash-UID at its top, as
-            // the desktop's file managers use.)
-            struct stat at {}, up {};
-            if (!(other && *other) && ::stat(from.c_str(), &at) == 0) {
-                std::string top = from.substr(0, from.find_last_of('/'));
-                while (!top.empty()) {
-                    const std::string parent = top.substr(0, top.find_last_of('/'));
-                    if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
-                    top = parent;
-                }
-                const std::string vol = (top.empty() ? std::string() : top) + "/.Trash-" + std::to_string(::getuid());
-                const std::string vfiles = vol + "/files", vinfo = vol + "/info";
-                ::mkdir(vol.c_str(), 0700), ::mkdir(vfiles.c_str(), 0700), ::mkdir(vinfo.c_str(), 0700);
-                std::string vname = leaf;
-                for (int n = 2; exists(vfiles + "/" + vname) && n < 10000; ++n) vname = stem + " " + std::to_string(n) + ext;
-                if (FILE* vf = std::fopen((vinfo + "/" + vname + ".trashinfo").c_str(), "wb")) {
-                    char when[32];
-                    const std::time_t now = std::time(nullptr);
-                    std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", std::localtime(&now));
-                    // (Its path relative to the top, as the spec has it for a volume's Trash.)
-                    std::fprintf(vf, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", url_escaped(from.substr(top.size() + 1)).c_str(), when);
-                    std::fclose(vf);
-                }
-                if (::rename(from.c_str(), (vfiles + "/" + vname).c_str()) == 0) return err->clear(), true;
-                std::remove((vinfo + "/" + vname + ".trashinfo").c_str());
-                *err += " (nor to " + vol + ")";
-            }
-#endif
-            return false;
-        }
+    if (!bin) {  // (no Trash: deleted, a file or an empty folder)
+        if (!SDL_RemovePath(from.c_str())) return *err = std::string("cannot delete (a folder has to be empty): ") + SDL_GetError(), false;
+        return true;
     }
-    return true;
+    if (other && *other) {
+        why = trash_into({other, ""}, from, from, plain);
+    } else {
+#if defined(__APPLE__)
+        why = trash_into({std::string(home) + "/.Trash", ""}, from, from, plain);
+#elif defined(__linux__)
+        // The desktop's Trash: the thing itself in files/, where it came
+        // from in info/ (and on another file system than the home folder's,
+        // /tmp's tmpfs, a USB stick's, that one's own: vfs.hpp).
+        why = trash_freedesktop(from, plain, &vol, &vwhy);
+#endif
+    }
+    if (why == 0) return true;
+    *err = "cannot move it to the Trash: " + errno_text(why);
+    if (!vol.empty()) *err += " (nor to " + vol + ")";
+    return false;
 }
 
 bool FileTree::trash(Node* node, std::string* err, bool forever) {
