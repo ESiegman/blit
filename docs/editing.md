@@ -922,7 +922,7 @@ gives the real text; a token that wraps onto the next row is not seen as
 one.
 
 `blit.opt.editor.redact_secrets = false` stops hiding them. **Show or hide
-the secrets on screen** (`\ R h`) shows them until blit is closed, or until it is
+the secrets on screen** (`\ R v`) shows them until blit is closed, or until it is
 chosen again.
 
 ```lua
