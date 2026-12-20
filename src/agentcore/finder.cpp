@@ -9,6 +9,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -590,7 +591,7 @@ void Finder::Bases::add(Base b) {
     if (kept.size() > kMost) kept.erase(kept.begin());  // (the shortest)
 }
 
-void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<const FileIndex> ix, u64 mine) {
+void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<const FileIndex> ix, const CancelToken& job) {
     auto r = std::make_shared<FindResults>();
     r->index = ix;
     r->serial = serial;
@@ -647,19 +648,19 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
     }
     if (ix && !ix->error.empty()) {  // (another machine's that could not be listed: why)
         r->note = ix->error;
-        if (search_epoch_.load() == mine) publish(std::move(r));
+        if (job.current()) publish(std::move(r));
         return;
     }
     std::vector<u32> matched;
     const bool pref = pref_ix_ == ix;
-    if (ix) rank_names(*ix, terms, r.get(), &search_epoch_, mine, b ? &b->files : nullptr, &matched, pref ? std::span<const u32>(pref_files_) : std::span<const u32>(),
+    if (ix) rank_names(*ix, terms, r.get(), job.epoch(), job.generation(), b ? &b->files : nullptr, &matched, pref ? std::span<const u32>(pref_files_) : std::span<const u32>(),
                        pref ? std::span<const int>(pref_file_boosts_) : std::span<const int>());
-    if (search_epoch_.load() != mine) return;  // overtaken: its answer is no longer wanted
+    if (job.cancelled()) return;  // overtaken: its answer is no longer wanted
     if (ix && !terms.empty()) names_bases_.add({typed, ix, std::move(matched), 0});
     publish(std::move(r));
 }
 
-void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, const FindScope& scope, std::shared_ptr<const FileIndex> ix, u64 mine) {
+void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, const FindScope& scope, std::shared_ptr<const FileIndex> ix, const CancelToken& job) {
     // Words (each anywhere on the line), or a phrase or a pattern.
     const bool words = !how.regex && !how.phrase;
     std::vector<FuzzyTerm> terms;
@@ -725,7 +726,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
                 if (wanted.contains(ix->path(i)) && scope.lets_in(ix->path(i))) scoped.push_back(static_cast<u32>(i));
         } else {
             for (size_t i = 0; i < ix->sources(); ++i) {
-                if ((i & 4095) == 0 && search_epoch_.load(std::memory_order_relaxed) != mine) return;
+                if ((i & 4095) == 0 && job.cancelled()) return;
                 if (scope.lets_in(ix->path(i))) scoped.push_back(static_cast<u32>(i));
             }
         }
@@ -748,7 +749,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         std::string text, path;
         std::vector<FindHit> found;
         for (;;) {
-            if (full.load(std::memory_order_relaxed) || search_epoch_.load(std::memory_order_relaxed) != mine) break;
+            if (full.load(std::memory_order_relaxed) || job.cancelled()) break;
             const size_t k = next.fetch_add(1);
             if (k >= count) break;
             const u32 i = among ? (*among)[k] : static_cast<u32>(k);
@@ -803,15 +804,15 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         bool capped = false;
         std::string why;
         // (A search typed past meanwhile is not waited for, and is stopped there.)
-        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return search_epoch_.load() != mine; }, &why)) {
-            if (search_epoch_.load() != mine) return;
+        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
+            if (job.cancelled()) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
             none->note = std::move(why);
             if (!none->note.empty()) none->note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(none->note[0])));
             publish(std::move(none));
             return;
         }
-        if (search_epoch_.load() != mine) return;
+        if (job.cancelled()) return;
         if (!words) {
             std::erase_if(hits, [&](FindHit& h) {
                 size_t first = std::string_view::npos;
@@ -853,7 +854,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             // more there is, the less often, so that a search with a great
             // many hits spends its time finding them.)
             const u64 gap_ns = hits.size() < 5000 ? 0 : hits.size() < 50000 ? 200'000'000ull : 600'000'000ull;
-            if (active > 0 && hits.size() != shown && search_epoch_.load() == mine && now_ns() - last_ns >= gap_ns) {
+            if (active > 0 && hits.size() != shown && job.current() && now_ns() - last_ns >= gap_ns) {
                 last_ns = now_ns();
                 shown = hits.size();
                 std::vector<FindHit> some = hits;
@@ -864,7 +865,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             }
         }
     }
-    if (search_epoch_.load() != mine) return;
+    if (job.cancelled()) return;
     if (!full.load() && !how.regex) {
         std::sort(hit_files.begin(), hit_files.end());
         text_bases_.add({key, ix, std::move(hit_files), looked_ns});
@@ -872,16 +873,15 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     report(std::move(hits), files_hit, false);
 }
 
-// ---------------------------------------------------------------- the worker
+// ---------------------------------------------------------------- the jobs
 
-Finder::Finder(const FinderHooks* hooks) : hooks_(hooks), worker_([this](std::stop_token stop) { run(stop); }), walker_([this](std::stop_token stop) { run_walk(stop); }) {}
+// Two lanes of the job queue: one for the searches, one for the reading of
+// the folder (a search never waits behind that). (hooks: kept, not copied.)
+Finder::Finder(const FinderHooks* hooks) : hooks_(hooks), search_("find"), walk_("index") {}
 
 Finder::~Finder() {
-    worker_.request_stop();
-    walker_.request_stop();
-    ++index_epoch_;
-    ++search_epoch_;
-    wake_.notify_all();
+    walk_.close();
+    search_.close();
 }
 
 void Finder::set_notify(std::function<void()> fn) {
@@ -917,9 +917,10 @@ void Finder::index(const std::string& root) {
         if (index_ && index_->root != trimmed) index_ = nullptr;  // the list of another folder answers nothing here
         want_root_ = root;
         want_index_ = true;
-        ++index_epoch_;
+        // (Posted under the lock, so that a reading under way, overtaken,
+        // can no longer put its list in place of the one asked for.)
+        walk_.post([this](const CancelToken& t) { walk_job(t); }, {.priority = Priority::kNormal});
     }
-    wake_.notify_all();
 }
 
 u64 Finder::find_names(std::string_view typed) {
@@ -930,9 +931,8 @@ u64 Finder::find_names(std::string_view typed) {
         want_text_ = false;
         live_ = true;
         serial = ++want_serial_;
-        ++search_epoch_;
+        post_search(true);
     }
-    wake_.notify_all();
     return serial;
 }
 
@@ -946,15 +946,14 @@ u64 Finder::find_text(std::string_view typed, TextQuery how, FindScope scope) {
         want_scope_ = std::move(scope);
         live_ = true;
         serial = ++want_serial_;
-        ++search_epoch_;
+        post_search(true);
     }
-    wake_.notify_all();
     return serial;
 }
 
 void Finder::cancel() {
     std::lock_guard lock(mu_);
-    ++search_epoch_;
+    search_.cancel();
     done_serial_ = want_serial_;
     live_ = false;
 }
@@ -1002,15 +1001,19 @@ void Finder::publish(std::shared_ptr<FindResults> r) {
 }
 
 // Searches are answered at once from the list there is. Reading the folder
-// again goes on in the background on a thread of its own (a search never
+// again goes on in the background, on a lane of its own (a search never
 // waits behind it), and when it is done what was searched for is searched
 // for again in the new list.
-void Finder::run(std::stop_token stop) {
-    thread_soon(Soon::kWaitedFor);
+//
+// (Under mu_, so that a serial and the generation of the search for it
+// go together: a search started after it overtakes this one.)
+void Finder::post_search(bool supersede) {
+    search_.post([this](const CancelToken& t) { search_job(t); }, {.priority = Priority::kInteractive, .supersede = supersede});
+}
+
+void Finder::search_job(const CancelToken& t) {
     std::unique_lock lock(mu_);
-    for (;;) {
-        wake_.wait(lock, stop, [&] { return want_serial_ != done_serial_; });
-        if (stop.stop_requested()) return;
+    while (want_serial_ != done_serial_ && !t.cancelled()) {
         busy_ = true;
         const u64 serial = want_serial_;
         const bool text = want_text_;
@@ -1018,43 +1021,39 @@ void Finder::run(std::stop_token stop) {
         const FindScope scope = want_scope_;
         const std::string typed = want_typed_;
         const std::shared_ptr<const FileIndex> ix = index_;
-        const u64 mine = search_epoch_.load();  // (under the lock that gave the serial: a search started after it overtakes this one)
         lock.unlock();
-        if (text) search_text(serial, typed, how, scope, ix, mine);
-        else search_names(serial, typed, ix, mine);
+        if (text) search_text(serial, typed, how, scope, ix, t);
+        else search_names(serial, typed, ix, t);
         lock.lock();
         if (want_serial_ == serial && index_ == ix) done_serial_ = serial;  // (a new list came meanwhile: it is searched again)
-        busy_ = false;
-        if (want_serial_ == done_serial_) settled_.notify_all();
     }
+    busy_ = false;
+    if (want_serial_ == done_serial_) settled_.notify_all();
 }
 
-void Finder::run_walk(std::stop_token stop) {
-    thread_soon(Soon::kWaitedFor);
+void Finder::walk_job(const CancelToken& t) {
     std::unique_lock lock(mu_);
-    for (;;) {
-        wake_.wait(lock, stop, [&] { return want_index_; });
-        if (stop.stop_requested()) return;
-        want_index_ = false;
-        indexing_ = true;
-        const std::string root = want_root_;
-        const FinderOptions o = opt_;
-        const u64 mine = index_epoch_.load();
-        lock.unlock();
-        std::shared_ptr<FileIndex> ix = walk(root, o, &index_epoch_, mine, hooks_);
-        lock.lock();
-        indexing_ = false;
-        if (index_epoch_.load() == mine) {
-            index_ = std::move(ix);
-            if (live_) done_serial_ = 0;  // what was searched for is searched for again, in the new list
-            const std::function<void()> tell = notify_;
-            lock.unlock();
-            wake_.notify_all();
-            if (tell) tell();
-            lock.lock();
+    if (!want_index_ || t.cancelled()) return;
+    want_index_ = false;
+    indexing_ = true;
+    const std::string root = want_root_;
+    const FinderOptions o = opt_;
+    lock.unlock();
+    std::shared_ptr<FileIndex> ix = walk(root, o, t.epoch(), t.generation(), hooks_);
+    lock.lock();
+    indexing_ = false;
+    if (t.current()) {
+        index_ = std::move(ix);
+        if (live_) {  // what was searched for is searched for again, in the new list (after the search under way, if one is)
+            done_serial_ = 0;
+            post_search(false);
         }
-        if (!busy_ && !want_index_ && !indexing_ && want_serial_ == done_serial_) settled_.notify_all();
+        const std::function<void()> tell = notify_;
+        lock.unlock();
+        if (tell) tell();
+        lock.lock();
     }
+    if (!busy_ && !want_index_ && !indexing_ && want_serial_ == done_serial_) settled_.notify_all();
 }
 
 }  // namespace blit

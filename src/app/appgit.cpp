@@ -22,6 +22,7 @@
 
 #include "appgit.hpp"
 #include "doc.hpp"
+#include "jobqueue.hpp"
 #include "build.hpp"
 #include "config.hpp"
 #include "datafile.hpp"
@@ -159,6 +160,7 @@ struct GitView {
 // tab's marks with the code's colours in them, the code's styles by name.
 struct CodeColours {
     u64 doc = 0, rev = 0;
+    u64 gen = 0;  // the document's buffer's generation (Buffer::current)
     std::atomic<bool> done{false};
     bool any = false;
     std::vector<u32> off;
@@ -169,7 +171,8 @@ struct CodeColours {
 struct GitFeature::Ui final : GitPanel::Host {
     GitFeature& git;
     GitPanel panel;
-    std::vector<std::pair<std::shared_ptr<CodeColours>, std::jthread>> colouring;  // (joined as blit goes)
+    std::vector<std::shared_ptr<CodeColours>> colouring;  // (worked out on the job queue, on its lane)
+    JobLane colour{"git:colour"};
     GitModel& m() { return panel.model(); }
     const GitModel& m() const { return panel.model(); }
 
@@ -386,6 +389,15 @@ void GitFeature::sync() {
                 // be against what was, and the one asked for comes.)
                 if (d->hunks_asked == ~0ull) break;
                 d->hunks_rev = r.revision;
+                // (Worked out from a snapshot of text since edited: dropped,
+                // the marks left as they were, and asked again at once, as
+                // the revision it answers is no longer the document's, or,
+                // for an edit that did not move that, as after a checkout.)
+                if (!d->ed.buf.current(r.generation)) {
+                    if (r.revision == d->ed.revision()) d->hunks_asked = d->hunks_rev = ~0ull;
+                    shows = true;
+                    break;
+                }
                 d->hunks_base = std::move(r.base);
                 if (r.hunks != d->hunks) {
                     d->hunks = std::move(r.hunks);
@@ -399,6 +411,11 @@ void GitFeature::sync() {
                 if (!d) break;
                 if (d->blame_asked == ~0ull) break;  // (so too)
                 d->blame_rev = r.revision;
+                if (r.generation && !d->ed.buf.current(r.generation)) {  // (and so too: from text since edited. blame_at's is of a commit, and has none)
+                    if (r.revision == d->ed.revision()) d->blame_asked = d->blame_rev = ~0ull;
+                    shows = true;
+                    break;
+                }
                 if (!r.ok && !d->blame_at.empty()) status_.notify("git blame: " + gitui::first_line(r.text), 1);
                 d->blame = r.ok ? std::move(r.blame) : nullptr;
                 ++d->blame_gen;
@@ -654,11 +671,9 @@ void GitFeature::want(Doc& d) {
         d.changed_ns = now;
     }
     if ((cfg().line_numbers || cfg().status_bar) && d.hunks_asked != rev && d.hunks_asked == d.hunks_rev) {
-        std::vector<Piece> pieces;
-        d.ed.buf.snapshot(&pieces);
         d.git = &git_;
         d.hunks_asked = rev;
-        git_.hunks(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
+        git_.hunks(d.id, rev, full_path(d.ed.path), d.ed.buf.snapshot(), d.encoding);
     }
     if ((blame_shown(d) || (layout_.inspector_shown() && &d == docs_.front_doc())) && d.blame_asked != rev && d.blame_asked == d.blame_rev) {  // (git is not asked until blame is turned on, or the Inspector shows who changed a line last)
         if (now - d.changed_ns < kBlameAfterNs) {  // still typing: come back to it
@@ -666,12 +681,10 @@ void GitFeature::want(Doc& d) {
             if (!due_ns_ || due < due_ns_) due_ns_ = due;
             return;
         }
-        std::vector<Piece> pieces;
-        d.ed.buf.snapshot(&pieces);
         d.git = &git_;
         d.blame_asked = rev;
         git_.set_blame_ignore_revs(cfg().git_blame_ignore_revs);
-        git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
+        git_.blame(d.id, rev, full_path(d.ed.path), d.ed.buf.snapshot(), d.encoding);
     }
 }
 
@@ -789,6 +802,7 @@ void GitFeature::colour_code(Doc& d, std::vector<GitCode> codes, std::vector<Git
     auto job = std::make_shared<CodeColours>();
     job->doc = d.id;
     job->rev = d.ed.revision();
+    job->gen = d.ed.buf.generation();
     // (The marks as laid out, a style a byte, for the code's to go over.)
     std::vector<u8> base(d.ed.buf.size(), 0);
     for (size_t i = 0; i < d.marks->size(); ++i) {
@@ -801,12 +815,13 @@ void GitFeature::colour_code(Doc& d, std::vector<GitCode> codes, std::vector<Git
     so.parsers = grammar_parsers(grammar_list(cfg().grammars));
     so.max_bytes = static_cast<u64>(cfg().syntax_max_mb * 1048576.0f);
     std::vector<GrammarSource> own = cfg().grammars;
-    std::jthread t([job, codes = std::move(codes), runs = std::move(runs), base = std::move(base), so, own, all, path]() mutable {
+    ui_->colour.post([job, codes = std::move(codes), runs = std::move(runs), base = std::move(base), so, own, all, path](const CancelToken& tok) mutable {
         // Each code coloured as its file's language is; their styles' names
         // made one list (a tab's code may be of several languages).
         std::vector<std::vector<u8>> styles(codes.size());
         std::vector<std::vector<u8>> ids(codes.size());
         for (size_t c = 0; c < codes.size(); ++c) {
+            if (tok.cancelled()) return;
             const std::string& p = codes[c].path.empty() ? path : codes[c].path;
             const std::string_view first = std::string_view(codes[c].text).substr(0, codes[c].text.find('\n'));
             const std::string lang = Syntax::language_for(p, first, own);
@@ -837,12 +852,12 @@ void GitFeature::colour_code(Doc& d, std::vector<GitCode> codes, std::vector<Git
             if (job->style.empty() || job->style.back() != base[i]) job->off.push_back(i), job->style.push_back(base[i]);
         job->done = true;
         post_wake(Wake::kGit);
-    });
-    ui_->colouring.emplace_back(std::move(job), std::move(t));
+    }, {.priority = Priority::kNormal, .supersede = false});
+    ui_->colouring.push_back(std::move(job));
 }
 
 bool GitFeature::colouring_idle() const {
-    return std::ranges::all_of(ui_->colouring, [](const auto& c) { return c.first->done.load(); });
+    return std::ranges::all_of(ui_->colouring, [](const auto& c) { return c->done.load(); });
 }
 
 bool GitFeature::scanning() const { return jobs_ > 0 || ui_->panel.scanning(); }
@@ -853,13 +868,13 @@ void GitFeature::colours_take() {
     auto& list = ui_->colouring;
     bool took = false;
     for (size_t i = 0; i < list.size();) {
-        CodeColours& c = *list[i].first;
+        CodeColours& c = *list[i];
         if (!c.done) {
             ++i;
             continue;
         }
         Doc* d = docs_.find_doc(c.doc);
-        if (d && d->marks && d->ed.revision() == c.rev && c.any) {
+        if (d && d->marks && d->ed.revision() == c.rev && d->ed.buf.current(c.gen) && c.any) {
             auto h = std::make_unique<Highlights>();
             h->base = 0;
             h->end = d->ed.buf.size();

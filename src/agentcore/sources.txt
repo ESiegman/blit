@@ -6,6 +6,7 @@
 buffer.cpp
 finder.cpp
 fuzzy.cpp
+jobqueue.cpp
 pty.cpp posix
 pump.cpp
 regex.cpp

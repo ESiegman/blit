@@ -5,8 +5,8 @@
 // .gitignore leaves out are left out here too, and so are the usual build
 // folders). A search for names ranks that list with the fuzzy matcher; a
 // search for text reads the files, several at a time, and reports the lines
-// that have every word typed in them. Both run on a worker thread and can be
-// overtaken: a new search drops the one under way. Nothing here knows about
+// that have every word typed in them. Both run on the job queue
+// (jobqueue.hpp) and can be overtaken: a new search drops the one under way. Nothing here knows about
 // windows; whoever uses it is told (set_notify) when there is something new
 // to show and reads it with results().
 #include <algorithm>
@@ -17,10 +17,10 @@
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "fuzzy.hpp"
+#include "jobqueue.hpp"
 
 namespace blit {
 
@@ -179,7 +179,7 @@ public:
     Finder(const Finder&) = delete;
     Finder& operator=(const Finder&) = delete;
 
-    // Called on the worker thread whenever results() has something new.
+    // Called on a worker thread whenever results() has something new.
     void set_notify(std::function<void()> fn);
     void set_options(FinderOptions o);
     // Files that come first among those a search for names finds as good as
@@ -219,16 +219,17 @@ public:
     static bool grep(std::string_view text, std::span<const FuzzyTerm> terms, u32 file, size_t room, std::vector<FindHit>* out);
 
 private:
-    void run(std::stop_token stop);       // the searches
-    void run_walk(std::stop_token stop);  // the reading of the folder
-    void search_names(u64 serial, const std::string& typed, std::shared_ptr<const FileIndex> ix, u64 epoch);
-    void search_text(u64 serial, const std::string& typed, TextQuery how, const FindScope& scope, std::shared_ptr<const FileIndex> ix, u64 epoch);
+    void post_search(bool supersede);
+    void search_job(const CancelToken& t);  // the searches
+    void walk_job(const CancelToken& t);    // the reading of the folder
+    void search_names(u64 serial, const std::string& typed, std::shared_ptr<const FileIndex> ix, const CancelToken& t);
+    void search_text(u64 serial, const std::string& typed, TextQuery how, const FindScope& scope, std::shared_ptr<const FileIndex> ix, const CancelToken& t);
     void publish(std::shared_ptr<FindResults> r);
 
     const FinderHooks* hooks_;
     bool elsewhere(std::string_view path) const { return hooks_ && hooks_->elsewhere && hooks_->elsewhere(path); }
     mutable std::mutex mu_;
-    mutable std::condition_variable_any wake_, settled_;
+    mutable std::condition_variable_any settled_;
     std::function<void()> notify_;
     FinderOptions opt_;
     // What is wanted (under mu_): a folder to read, a search to make.
@@ -241,7 +242,6 @@ private:
     std::string want_typed_;
     bool busy_ = false, indexing_ = false;
     bool live_ = false;  // somebody still wants the answer to the last search (it is made again when the folder has been read again)
-    std::atomic<u64> index_epoch_{0}, search_epoch_{0};  // a newer request than the one being worked on has come
     // set_preferred's paths (under mu_), and, kept by the worker thread,
     // those files as places in the list they were looked for in.
     std::vector<std::string> pref_;
@@ -278,7 +278,7 @@ private:
         void add(Base b);
     };
     Bases names_bases_, text_bases_;
-    std::jthread worker_, walker_;  // (last: they stop before anything they use is gone)
+    JobLane search_, walk_;  // (last: closed before anything their jobs use is gone)
 };
 
 }  // namespace blit

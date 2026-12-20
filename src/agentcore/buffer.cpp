@@ -1,5 +1,6 @@
 #include "buffer.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -220,7 +221,16 @@ void unguard_mapping(char* base) {
 
 // ---------------------------------------------------------------- lifetime
 
-Buffer::Buffer() { root_ = leaves_.alloc(); }
+namespace {
+std::atomic<u64> g_generations{0};  // (every buffer's: Buffer::generation())
+}  // namespace
+
+Buffer::Buffer() {
+    root_ = leaves_.alloc();
+    changed();
+}
+
+void Buffer::changed() { generation_ = g_generations.fetch_add(1, std::memory_order_relaxed) + 1; }
 
 // A large file's pages copied on a thread of their own (own_map): the copy,
 // then put in the mapping's place in one step (mremap), as own_map does on
@@ -328,6 +338,7 @@ void Buffer::clear() {
     root_ = leaves_.alloc();
     height_ = 0;
     bytes_ = nls_ = 0;
+    changed();
 }
 
 // ---------------------------------------------------------------- loading
@@ -626,11 +637,18 @@ std::string Buffer::text(u64 off, u64 n) const {
     return s;
 }
 
-void Buffer::snapshot(std::vector<Piece>* out) const {
+u64 Buffer::snapshot(std::vector<Piece>* out) const {
     out->clear();
     const Node* nd = root_;
     for (int l = 0; l < height_; ++l) nd = static_cast<const Inner*>(nd)->kid[0];
     for (const Leaf* lf = static_cast<const Leaf*>(nd); lf; lf = lf->next) out->insert(out->end(), lf->ps, lf->ps + lf->n);
+    return generation_;
+}
+
+BufferSnapshot Buffer::snapshot() const {
+    BufferSnapshot s;
+    s.generation = snapshot(&s.pieces);
+    return s;
 }
 
 size_t Buffer::piece_count() const {
@@ -667,6 +685,7 @@ void Buffer::append_text(std::string_view s, std::vector<Piece>& out) {
 
 void Buffer::insert(u64 off, std::string_view s) {
     if (s.empty()) return;
+    changed();
     if (map_is_mmap_ && !map_owned_) own_map();
     off = std::min(off, bytes_);
     Path path;
@@ -694,6 +713,7 @@ void Buffer::insert(u64 off, std::string_view s) {
 
 void Buffer::insert_pieces(u64 off, std::span<const Piece> ps) {
     if (ps.empty()) return;
+    changed();
     if (map_is_mmap_ && !map_owned_) own_map();
     Path path;
     Pos pos = locate(std::min(off, bytes_), true, path);
@@ -832,7 +852,8 @@ void Buffer::spread_up(Path& path, int level, std::vector<Entry>& es) {
 // ---------------------------------------------------------------- erase
 
 void Buffer::erase(u64 off, u64 len, std::vector<Piece>* out) {
-    if (off >= bytes_) return;
+    if (off >= bytes_ || len == 0) return;
+    changed();
     if (map_is_mmap_ && !map_owned_) own_map();
     len = std::min(len, bytes_ - off);
     while (len > 0) {

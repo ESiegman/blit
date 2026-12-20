@@ -1,7 +1,7 @@
 # blit_agentcore: what blit and its agent (src/agent) are both built with,
 # the same objects for both, which know nothing of the editor or of the
 # machine blit runs on: the text buffer and its regular expressions, the
-# finder's walks and searches, files read and trashed and folders polled
+# finder's walks and searches and the job queue they run on (jobqueue.*), files read and trashed and folders polled
 # (vfs.*), programs under a pseudo-terminal, serial ports and their pumps,
 # a look at the machine (kSample), CSVs and SQLite read as tables, and the
 # timeline and waveform readers (VCD, FST, an ILA's CSV) with their wire

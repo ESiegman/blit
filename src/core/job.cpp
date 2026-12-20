@@ -87,7 +87,7 @@ u64 Jobs::start(JobSpec spec, bool now) {
 #endif
     ++running_;
     if (held_ && !now) j->held = std::move(spec);
-    else j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token) mutable { run(j, std::move(s)); });
+    else j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
     jobs_.push_back(std::move(job));
     return j->id;
 }
@@ -111,7 +111,7 @@ void Jobs::release() {
             else push(std::move(e));
             continue;
         }
-        j->thread = std::jthread([this, j, s = std::move(*j->held)](std::stop_token) mutable { run(j, std::move(s)); });
+        j->thread = std::jthread([this, j, s = std::move(*j->held)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
         j->held.reset();
     }
 }
@@ -143,7 +143,7 @@ void Jobs::stop_all() {
 
 #if defined(_WIN32)
 
-void Jobs::run(Job* job, JobSpec) {
+void Jobs::run(Job* job, JobSpec, std::stop_token) {
     JobEvent e;
     e.id = job->id;
     e.code = -1;
@@ -155,7 +155,7 @@ void Jobs::run(Job* job, JobSpec) {
 
 #else
 
-void Jobs::run(Job* job, JobSpec spec) {
+void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
     JobEvent last;
     last.id = job->id;
     last.kind = JobEvent::kExit;
@@ -209,7 +209,7 @@ void Jobs::run(Job* job, JobSpec spec) {
     for (const int fd : {p.in, p.out, p.err}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     const pid_t pid = p.pid;
     job->pid = pid;
-    if (job->thread.get_stop_token().stop_requested()) kill(-pid, SIGTERM);  // (asked to end before it had begun)
+    if (stop.stop_requested()) kill(-pid, SIGTERM);  // (asked to end before it had begun)
 
     size_t sent = 0;
     bool in_open = true, out_open = true, err_open = true;
@@ -217,7 +217,6 @@ void Jobs::run(Job* job, JobSpec spec) {
     char buf[65536];
     // Once it has been asked to end it gets a moment to; then it is killed,
     // and whatever it left holding its pipes open is not waited for.
-    const std::stop_token stop = job->thread.get_stop_token();
     int waited_ms = 0;
     bool killed = false;
     while (out_open || err_open) {

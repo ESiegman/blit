@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "apphdl.hpp"
+#include "jobqueue.hpp"
 #include "appsv.hpp"
 #include "apppins.hpp"
 #include "apppio.hpp"
@@ -69,7 +70,6 @@ struct HdlFeature::HdlUi {
     std::map<std::string, Part> index_new;           // (under mu: the worker's, as it left them)
     std::shared_ptr<const HdlIndex> index_new_ix;    // (under mu)
     std::vector<std::string> index_new_files;        // (under mu)
-    std::jthread index_worker;
     // "Show the design hierarchy": its rows as shown, each instance's level
     // made when it is opened (from slang-server's elaborated scopes where it
     // runs for the file, else from the index).
@@ -95,11 +95,10 @@ struct HdlFeature::HdlUi {
     Far far;                // (under mu: as the worker last left it)
     bool far_busy = false;  // (main thread) a worker reading it
     std::vector<std::function<void()>> far_then;
-    std::jthread far_worker;
-    ~HdlUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
-        for (std::jthread* t : {&index_worker, &far_worker})
-            if (t->joinable() && t->get_id() == std::this_thread::get_id()) t->detach();
-    }
+    // The two made on the job queue, each on a lane of its own. (A job
+    // holds the HdlUi, and may be the last to: then the lanes close on its
+    // thread, which does not wait for itself.)
+    JobLane index_lane{"hdl:index"}, far_lane{"hdl:far"};
 };
 
 namespace {
@@ -263,7 +262,8 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
     }
     h.far_busy = true;
     std::shared_ptr<HdlUi> keep = hdl_;
-    h.far_worker = std::jthread([keep, root, want, front, open = std::move(open), had = std::move(had)](std::stop_token stop) mutable {
+    h.far_lane.post([keep, root, want, front, open = std::move(open), had = std::move(had)](const CancelToken& tok) mutable {
+        const std::stop_token stop = tok.stop();
         HdlUi::Far f;
         f.root = root;
         f.at_ns = SDL_GetTicksNS();
@@ -356,7 +356,7 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
             keep->far = std::move(f);
         }
         post_wake(Wake::kHdl);
-    });
+    }, {.priority = Priority::kNormal});
     return have;
 }
 
@@ -591,10 +591,10 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
         return h.index;
     }
     h.index_busy = true;
-    if (h.index_worker.joinable()) h.index_worker.join();
     std::shared_ptr<HdlUi> keep = hdl_;
-    h.index_worker = std::jthread([keep, make, got = std::move(now), read = std::move(texts), order = std::move(files)](std::stop_token stop) mutable {
-        auto [parts, ix] = make(std::move(got), std::move(read), order, stop);
+    h.index_lane.post([keep, make, got = std::move(now), read = std::move(texts), order = std::move(files)](const CancelToken& tok) mutable {
+        auto [parts, ix] = make(std::move(got), std::move(read), order, tok.stop());
+        if (tok.cancelled()) return;
         if (!ix) return;
         {
             std::lock_guard l(keep->mu);
@@ -603,7 +603,7 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
             keep->index_new_files = std::move(order);
         }
         post_wake(Wake::kHdl);
-    });
+    }, {.priority = Priority::kBackground});
     return h.index;
 }
 

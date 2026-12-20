@@ -15,12 +15,10 @@
 #include <cctype>
 #include <cerrno>
 #include <cmath>
-#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <mutex>
-#include <thread>
 
 #include <SDL3/SDL.h>
 
@@ -30,6 +28,7 @@
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "findbox.hpp"
+#include "jobqueue.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
@@ -153,20 +152,17 @@ struct FindPreview {
     };
     using Got = FindPreviewGot;
     std::mutex mu;
-    std::condition_variable_any cv;
     bool asked = false, busy = false;
     Ask want;
     std::shared_ptr<const Got> got;
-    std::jthread thread;  // (last: stopped before what it uses goes)
+    JobLane lane{"find:preview"};  // (last: closed before what its jobs use goes)
 
+    // What is asked last is what is read: a post supersedes the one before.
     void ask(Ask a) {
-        {
-            std::lock_guard l(mu);
-            want = std::move(a);
-            asked = true;
-        }
-        if (!thread.joinable()) thread = std::jthread([this](std::stop_token st) { run(st); });
-        cv.notify_one();
+        std::lock_guard l(mu);
+        want = std::move(a);
+        asked = true;
+        lane.post([this](const CancelToken& t) { run(t); }, {.priority = Priority::kInteractive});
     }
     bool idle() {
         std::lock_guard l(mu);
@@ -176,34 +172,30 @@ struct FindPreview {
         std::lock_guard l(mu);
         return got;
     }
-    bool overtaken() {
-        std::lock_guard l(mu);
-        return asked;
-    }
-    void publish(std::shared_ptr<Got> g) {
+    void publish(std::shared_ptr<Got> g, const CancelToken& t) {
         {
             std::lock_guard l(mu);
+            if (t.cancelled()) return;  // (another was asked for meanwhile: this one is not shown)
             got = std::move(g);
         }
         post_wake(Wake::kFind);
     }
-    void run(std::stop_token st) {
-        for (;;) {
-            Ask a;
-            {
-                std::unique_lock l(mu);
-                busy = false;
-                if (!cv.wait(l, st, [&] { return asked; })) return;
-                a = std::move(want);
-                asked = false;
-                busy = true;
-            }
-            read(a);
+    void run(const CancelToken& t) {
+        Ask a;
+        {
+            std::lock_guard l(mu);
+            if (!asked) return;
+            a = std::move(want);
+            asked = false;
+            busy = true;
         }
+        read(a, t);
+        std::lock_guard l(mu);
+        busy = false;
     }
     // The file's lines from the one shown first; a binary file, one too
     // large to look so far into, or one not read, says so instead.
-    void read(const Ask& a) {
+    void read(const Ask& a, const CancelToken& t) {
         auto g = std::make_shared<Got>();
         g->serial = a.serial;
         g->path = a.path;
@@ -219,22 +211,22 @@ struct FindPreview {
             RemoteStat st;
             if (!r || !r->stat(there, &st) || st.kind != 1) {
                 g->note = !r ? "Not read: " + remote_error(a.path) : "Not read: not a file there";
-                return publish(std::move(g));
+                return publish(std::move(g), t);
             }
             constexpr u64 kPart = 256u << 10;
-            for (u64 at = 0; at < st.size && lines <= want_lines && text.size() < kPreviewReadMost && !overtaken();) {
+            for (u64 at = 0; at < st.size && lines <= want_lines && text.size() < kPreviewReadMost && !t.cancelled();) {
                 std::string part;
                 if (r->fetch(there, at, std::min(kPart, st.size - at), kPart, &part) != 0 || part.empty()) break;
                 lines += static_cast<u64>(std::ranges::count(part, '\n'));
                 text += part;
                 at += part.size();
             }
-            if (overtaken()) return;
+            if (t.cancelled()) return;
         } else {
             FILE* fp = std::fopen(a.path.c_str(), "rb");
             if (!fp) {
                 g->note = "Not read: " + std::string(std::strerror(errno));
-                return publish(std::move(g));
+                return publish(std::move(g), t);
             }
             char buf[65536];
             for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
@@ -246,7 +238,7 @@ struct FindPreview {
         }
         if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) {
             g->note = "A binary file";
-            return publish(std::move(g));
+            return publish(std::move(g), t);
         }
         // The first line shown: the file's top, or a third of the way up
         // from the line found.
@@ -257,7 +249,7 @@ struct FindPreview {
             const size_t nl = text.find('\n', from);
             if (nl == std::string::npos) {
                 g->note = "No line " + std::to_string(a.line + 1) + " in the first " + std::to_string(kPreviewReadMost >> 20) + " MB";
-                return publish(std::move(g));
+                return publish(std::move(g), t);
             }
             from = nl + 1;
         }
@@ -272,10 +264,10 @@ struct FindPreview {
             at = nl + 1;
         }
         for (const auto& [b, e] : spans) g->lines.emplace_back(text, b, std::min<size_t>(e - b, 1000));
-        publish(std::make_shared<Got>(*g));
+        publish(std::make_shared<Got>(*g), t);
         // Then its colours, by its grammar (the first time a language is
         // used, waiting for its query: the plain lines are on show meanwhile).
-        if (!a.colour || text.empty() || overtaken()) return;
+        if (!a.colour || text.empty() || t.cancelled()) return;
         const size_t nl = text.find('\n');
         const std::string lang = Syntax::language_for(a.path, std::string_view(text).substr(0, std::min(nl, size_t{200})), a.grammars);
         if (lang.empty()) return;
@@ -286,7 +278,7 @@ struct FindPreview {
             start = start == std::string::npos ? 0 : start + 1;
         }
         std::vector<u8> styles;
-        if (!Syntax::highlight_text(lang, std::string_view(text).substr(start, upto - start), a.syntax, &styles, &g->names) || overtaken()) return;
+        if (!Syntax::highlight_text(lang, std::string_view(text).substr(start, upto - start), a.syntax, &styles, &g->names) || t.cancelled()) return;
         for (const auto& [b, e] : spans) {
             std::vector<u8> one(std::min<size_t>(e - b, 1000), 0);
             for (size_t k = 0; k < one.size(); ++k)
@@ -294,7 +286,7 @@ struct FindPreview {
             g->styles.push_back(std::move(one));
         }
         g->coloured = true;
-        publish(std::move(g));
+        publish(std::move(g), t);
     }
 };
 

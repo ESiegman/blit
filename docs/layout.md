@@ -23,11 +23,12 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 
 ## src/agentcore
 
-blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
+blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
 
 - `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
+- `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
 - `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
 - `pump.cpp, pump.hpp`: blit's agent run as a pump
 - `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler

@@ -8592,13 +8592,13 @@ void git_test(int seeds) {
         ed.insert("five\n");
         std::vector<Piece> pieces;
         ed.buf.snapshot(&pieces);
-        git.hunks(7, 42, dir + "/a.txt", pieces);
+        git.hunks(7, 42, dir + "/a.txt", {pieces});
         got = git_wait(git, Git::kHunks);
         check(!got.empty() && got.back().ok && got.back().tracked && got.back().doc == 7 && got.back().revision == 42 && got.back().hunks.size() == 2 &&
                   got.back().hunks[0].line == 1 && got.back().hunks[0].kind == GitHunk::kModified && got.back().hunks[1].line == 4 &&
                   got.back().hunks[1].kind == GitHunk::kAdded,
               "git: the lines changed since the commit");
-        git.blame(7, 42, dir + "/a.txt", pieces);
+        git.blame(7, 42, dir + "/a.txt", {pieces});
         got = git_wait(git, Git::kBlame);
         check(!got.empty() && got.back().ok && got.back().blame && got.back().blame->lines.size() == 5, "git: blame of the text as it is");
         if (!got.empty() && got.back().blame) {
@@ -8623,7 +8623,7 @@ void git_test(int seeds) {
         check(got.size() >= 2 && got[got.size() - 2].kind == Git::kAction && got[got.size() - 2].ok && got.back().log.size() == 2 &&
                   got.back().log[0].subject == "Second" && got.back().status.entries.size() == 1,
               "git: committed, with the message from standard input");
-        git.hunks(7, 43, dir + "/a.txt", pieces);
+        git.hunks(7, 43, dir + "/a.txt", {pieces});
         got = git_wait(git, Git::kHunks);
         check(!got.empty() && got.back().tracked && got.back().hunks.empty(), "git: nothing differs from the new commit");
         git.hunks(8, 1, dir + "/b.txt", {});
@@ -8668,12 +8668,12 @@ void git_test(int seeds) {
         git.stage(11, dir + "/a.txt", now, 0, 1, true, "Stage");
         got = git_wait(git, Git::kStatus);
         check(got.size() >= 2 && got[got.size() - 2].kind == Git::kAction && got[got.size() - 2].ok, "git: lines staged");
-        git.hunks(11, 1, dir + "/a.txt", now);
+        git.hunks(11, 1, dir + "/a.txt", {now});
         got = git_wait(git, Git::kHunks);
         check(!got.empty() && got.back().hunks.size() == 1 && got.back().hunks[0].line == 0 && got.back().hunks[0].staged, "git: the change staged is marked so");
         git.stage(11, dir + "/a.txt", now, 0, 1, false, "Unstage");
         git_wait(git, Git::kStatus);
-        git.hunks(11, 2, dir + "/a.txt", now);
+        git.hunks(11, 2, dir + "/a.txt", {now});
         got = git_wait(git, Git::kHunks);
         check(!got.empty() && got.back().hunks.size() == 1 && !got.back().hunks[0].staged, "git: and unstaged");
     }
