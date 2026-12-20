@@ -53,7 +53,7 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
             -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
     docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$bin:/out" "$image" \
         g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src/agent -I/src/base -I/src/core -I/src/editor -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
-            /src/agent/blit-agent.cpp /src/core/finder.cpp /src/core/fuzzy.cpp /src/core/pty.cpp /src/core/usb.cpp \
+            /src/agent/blit-agent.cpp /src/core/finder.cpp /src/core/fuzzy.cpp /src/core/jobqueue.cpp /src/core/pty.cpp /src/core/usb.cpp \
             /src/editor/serial.cpp /src/editor/serial_linux.cpp /src/editor/pump.cpp /src/core/sample.cpp \
             /src/editor/table.cpp /src/core/regex.cpp /src/core/buffer.cpp /src/core/safewrite.cpp \
             /src/core/timeline.cpp /src/core/wave.cpp /src/core/waveila.cpp /src/core/wavefst.cpp /src/core/wavewire.cpp \

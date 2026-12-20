@@ -335,6 +335,7 @@ struct GitResult {
     u32 kind = 0;
     bool ok = false;
     u64 doc = 0, revision = 0;  // which document it is about, and which state of its text
+    u64 generation = 0;         // kHunks, kBlame: the generation of the snapshot it was worked out from (Buffer::current)
     std::string label;          // an action: what it was ("Push")
     std::string text;           // output, or what went wrong
     GitStatus status;
@@ -402,12 +403,13 @@ public:
     // Compares a document with its committed version, as the working tree
     // would have it (git's filters: line ends, LFS, working-tree-encoding).
     // `path` is the file's full path (in a submodule, or a repository
-    // nested in this one, compared with that one's); the pieces are the
-    // text as it is now, in UTF-8; `encoding` the one its file is in
-    // (encoding.hpp's Encoding: 0 UTF-8), which the committed text is read
-    // from.
-    void hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding = 0);
-    void blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding = 0);
+    // nested in this one, compared with that one's); the snapshot is the
+    // text as it is now, in UTF-8 (its generation is the result's, which
+    // is dropped if the document has changed since: Buffer::current);
+    // `encoding` the one its file is in (encoding.hpp's Encoding: 0
+    // UTF-8), which the committed text is read from.
+    void hunks(u64 doc, u64 revision, const std::string& path, BufferSnapshot snap, u8 encoding = 0);
+    void blame(u64 doc, u64 revision, const std::string& path, BufferSnapshot snap, u8 encoding = 0);
     // The blame of a file as a commit has it (`rev`; `rel`: its name there,
     // from the top of the repository), not as a document's text is.
     void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);

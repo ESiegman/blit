@@ -37,8 +37,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)
   blit_fuzzer(fst)
-  blit_fuzzer(agent AGENT src/agent/blit-agent.cpp src/core/buffer.cpp src/core/finder.cpp src/core/fuzzy.cpp src/core/pty.cpp src/core/regex.cpp
+  blit_fuzzer(agent AGENT src/agent/blit-agent.cpp src/core/buffer.cpp src/core/finder.cpp src/core/fuzzy.cpp src/core/jobqueue.cpp src/core/pty.cpp src/core/regex.cpp
     src/core/safewrite.cpp src/core/sample.cpp src/core/usb.cpp src/editor/pump.cpp src/editor/serial.cpp src/editor/table.cpp)
   blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/shell.cpp src/core/buffer.cpp src/core/editor.cpp src/core/finder.cpp src/core/remote.cpp src/core/matlab.cpp
-    src/base/strutil.cpp src/core/safewrite.cpp src/core/vim.cpp src/core/regex.cpp src/core/fuzzy.cpp src/core/netlog.cpp src/core/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
+    src/base/strutil.cpp src/core/safewrite.cpp src/core/vim.cpp src/core/regex.cpp src/core/fuzzy.cpp src/core/jobqueue.cpp src/core/netlog.cpp src/core/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
 endmacro()

@@ -19,9 +19,9 @@
 #include <utility>
 
 #include "encoding.hpp"
+#include "jobqueue.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
-#include "qos.hpp"
 #include "utf8.hpp"
 #include "process.hpp"
 
@@ -1963,6 +1963,7 @@ struct Git::Worker {
         std::vector<std::string> args;
         std::string label, input, path;
         u64 doc = 0, revision = 0;
+        u64 generation = 0;  // (kHunks, kBlame: the snapshot's the pieces are)
         std::vector<Piece> pieces;
         std::shared_ptr<const std::string> source;  // kView: a diff to lay out again
         u32 cols = 0, tab = 4;                      // kView: how
@@ -1976,16 +1977,17 @@ struct Git::Worker {
     // to date, before a status asked for by hand.)
     static constexpr u32 kStage = 100, kIndex = 101;
 
-    // Two threads, each with its queue: one reads (statuses, changed lines,
-    // blame, diffs), the other runs what changes the repository and what
-    // goes to a server (a push, a pull, a commit and its hooks, staging
-    // lines). A push waiting on a slow network or on a password in the
-    // askpass box leaves the marks beside the lines, blame and the Git tab
-    // to go on; what writes the index is still done one at a time.
+    // Two lanes of the job queue (jobqueue.hpp), each with its own queue of
+    // git's jobs: one reads (statuses, changed lines, blame, diffs), the
+    // other runs what changes the repository and what goes to a server (a
+    // push, a pull, a commit and its hooks, staging lines). A push waiting
+    // on a slow network or on a password in the askpass box leaves the
+    // marks beside the lines, blame and the Git tab to go on; what writes
+    // the index is still done one at a time. A job of the queue is posted
+    // for each of git's pushed (pump), and takes the first there is.
     struct Lane {
         std::deque<Job> jobs;
-        std::condition_variable cv;
-        std::thread thread;
+        JobLane lane;
         Child child;
         std::atomic<bool> child_is_action{false};
         bool working = false;  // a job is being done
@@ -2054,6 +2056,7 @@ struct Git::Worker {
     static constexpr std::chrono::seconds kIgnoredEvery{5};
     std::chrono::steady_clock::time_point ignored_at{};  // (when it was last listed)
     bool ignored_due = false;  // (under mu) a listing put off, to be read by then
+    bool ignored_posted = false;  // (under mu) and a job posted for then
     std::chrono::steady_clock::time_point ignored_due_at{};
     std::string remotes_key, push_default;  // (the config's stamp they were read at)
     std::vector<std::string> remotes;
@@ -2478,6 +2481,7 @@ struct Git::Worker {
         res.kind = job.kind;
         res.doc = job.doc;
         res.revision = job.revision;
+        res.generation = job.generation;
         res.label = job.label;
         switch (job.kind) {
             case kStatus: read_status(L, res, job.how); break;
@@ -2652,84 +2656,105 @@ struct Git::Worker {
         return false;
     }
 
-    void loop(Lane& L) {
-        thread_soon(Soon::kBackground);
-        signal(SIGPIPE, SIG_IGN);  // a git that stops reading what it is fed must not take the editor with it
+    // The first of a lane's jobs, done. (Posted, not superseding, for each
+    // job pushed, and again after a while for an action that waits.)
+    void pump(Lane& L) {
         const bool reader = &L == &reads;
-        for (;;) {
-            Job job;
-            {
-                std::unique_lock lock(mu);
-                L.busy.clear();
-                L.working = false;
-                L.working_doc = 0;
-                cv_idle.notify_all();
-                if (reader && ignored_due) {  // (what is ignored, a listing put off: read with a status of its own once it is due, if nothing else has)
-                    if (!L.cv.wait_until(lock, ignored_due_at, [&] { return stop || !L.jobs.empty(); }) && !stop) {
-                        ignored_due = false;
-                        Job status;
-                        status.kind = kStatus;
-                        status.how = kRefreshIgnored;
-                        L.jobs.push_back(std::move(status));
-                    }
-                } else {
-                    L.cv.wait(lock, [&] { return stop || !L.jobs.empty(); });
+        Job job;
+        {
+            std::unique_lock lock(mu);
+            if (stop || L.jobs.empty()) return;
+            // (An action waits for the repository of a folder just opened
+            // to be found: looked at again in a moment, not waited for on a
+            // thread of the queue, which the reading that finds it may need.)
+            if (!reader && (look || looking)) {
+                post(L, 5);
+                return;
+            }
+            job = std::move(L.jobs.front());
+            L.jobs.pop_front();
+            L.working = true;
+            L.dropped = false;
+            if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) L.working_doc = job.doc;
+            if (job.kind == kAction || job.kind == kStage) L.busy = job.label;
+            if (reader) {
+                // (A status asked for where no repository was found, or
+                // whose .git has gone: looked for again, as a git init or
+                // rm -rf .git in a terminal makes or takes it away.)
+                if (job.kind == kStatus && !is_remote(dir) &&
+                    (found_root.empty() ? !dir.empty() && program_ok() : !found_gitdir.empty() && ::access(found_gitdir.c_str(), F_OK) != 0))
+                    look = true;
+                if (look) {
+                    look = false;
+                    looking = true;
+                    const std::string where = dir;
+                    lock.unlock();
+                    find_repository(where);
+                    lock.lock();
+                    looking = false;
+                    cv_idle.notify_all();
                 }
-                if (stop) return;
-                job = std::move(L.jobs.front());
-                L.jobs.pop_front();
-                L.working = true;
-                L.dropped = false;
-                if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) L.working_doc = job.doc;
-                if (job.kind == kAction || job.kind == kStage) L.busy = job.label;
-                if (reader) {
-                    // (A status asked for where no repository was found, or
-                    // whose .git has gone: looked for again, as a git init or
-                    // rm -rf .git in a terminal makes or takes it away.)
-                    if (job.kind == kStatus && !is_remote(dir) &&
-                        (found_root.empty() ? !dir.empty() && program_ok() : !found_gitdir.empty() && ::access(found_gitdir.c_str(), F_OK) != 0))
-                        look = true;
-                    if (look) {
-                        look = false;
-                        looking = true;
-                        const std::string where = dir;
-                        lock.unlock();
-                        find_repository(where);
-                        lock.lock();
-                        looking = false;
-                        cv_idle.notify_all();
-                    }
-                } else {  // (an action waits for the repository of a folder just opened to be found)
-                    cv_idle.wait(lock, [&] { return stop || (!look && !looking); });
-                    if (stop) return;
-                }
-                if (L.root != found_root) L.tops.clear();
-                L.program = found_program;
-                L.root = found_root;
-                L.gitdir = found_gitdir;
             }
-            if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
-                bases.clear();
-                staged.clear();
-                subs_kept = Kept{};
-            }
-            std::vector<Result> results;
-            const bool then_status = work(L, job, results);
-            {
-                std::lock_guard lock(mu);
-                for (Result& r : results) done.push_back(std::move(r));
-            }
-            if (then_status && !let_go(L)) {
-                Job status;
-                status.kind = kStatus;
-                status.how = job.how;
-                push(std::move(status));
-            }
-            if (notify) notify();
+            if (L.root != found_root) L.tops.clear();
+            L.program = found_program;
+            L.root = found_root;
+            L.gitdir = found_gitdir;
+        }
+        if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
+            bases.clear();
+            staged.clear();
+            subs_kept = Kept{};
+        }
+        std::vector<Result> results;
+        const bool then_status = work(L, job, results);
+        {
+            std::lock_guard lock(mu);
+            for (Result& r : results) done.push_back(std::move(r));
+        }
+        if (then_status && !let_go(L)) {
+            Job status;
+            status.kind = kStatus;
+            status.how = job.how;
+            push(std::move(status));
+        }
+        if (notify) notify();
+        std::lock_guard lock(mu);
+        L.busy.clear();
+        L.working = false;
+        L.working_doc = 0;
+        cv_idle.notify_all();
+        // (What is ignored, a listing put off: read with a status of its
+        // own once it is due, if no status has listed it by then.)
+        if (reader && ignored_due && !ignored_posted) {
+            ignored_posted = true;
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(ignored_due_at - std::chrono::steady_clock::now()).count();
+            reads.lane.post([this](const CancelToken&) { ignored_status(); },
+                            {.priority = Priority::kBackground, .supersede = false, .delay_ms = static_cast<u64>(std::max<long long>(left, 0))});
         }
     }
-#else
-    void loop(Lane&) {}
+
+    void ignored_status() {
+        {
+            std::lock_guard lock(mu);
+            ignored_posted = false;
+            if (stop || !ignored_due) return;
+            if (std::chrono::steady_clock::now() < ignored_due_at) {  // (put off again meanwhile)
+                ignored_posted = true;
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(ignored_due_at - std::chrono::steady_clock::now()).count();
+                reads.lane.post([this](const CancelToken&) { ignored_status(); }, {.priority = Priority::kBackground, .supersede = false, .delay_ms = static_cast<u64>(left + 1)});
+                return;
+            }
+            ignored_due = false;
+        }
+        Job status;
+        status.kind = kStatus;
+        status.how = kRefreshIgnored;
+        push(std::move(status));
+    }
+
+    void post(Lane& L, u64 delay_ms = 0) {
+        L.lane.post([this, &L](const CancelToken&) { pump(L); }, {.priority = Priority::kBackground, .supersede = false, .delay_ms = delay_ms});
+    }
 #endif
 
     void push(Job job) {
@@ -2753,16 +2778,18 @@ struct Git::Worker {
                 }
             }
             L.jobs.push_back(std::move(job));
+#if !defined(_WIN32)
+            post(L);
+#endif
         }
-        L.cv.notify_one();
     }
 };
 
 Git::Git() : w_(std::make_shared<Worker>()) {
 #if !defined(_WIN32)
-    Worker* const w = w_.get();
-    w->reads.thread = std::thread([w] { w->loop(w->reads); });
-    w->acts.thread = std::thread([w] { w->loop(w->acts); });
+    signal(SIGPIPE, SIG_IGN);  // a git that stops reading what it is fed must not take the editor with it
+    w_->reads.lane = JobLane("git:reads");
+    w_->acts.lane = JobLane("git:acts");
 #endif
 }
 
@@ -2773,15 +2800,13 @@ Git::~Git() {
         w_->reads.jobs.clear();
         w_->acts.jobs.clear();
     }
-    w_->reads.cv.notify_one();
-    w_->acts.cv.notify_one();
     w_->cv_idle.notify_all();
 #if !defined(_WIN32)
     w_->reads.child.stop();
     w_->acts.child.stop();  // do not wait for a push to finish
 #endif
-    if (w_->reads.thread.joinable()) w_->reads.thread.join();
-    if (w_->acts.thread.joinable()) w_->acts.thread.join();
+    w_->reads.lane.close();
+    w_->acts.lane.close();
 }
 
 void Git::set_notify(std::function<void()> fn) {
@@ -2825,24 +2850,26 @@ void Git::cancel() {
 #endif
 }
 
-void Git::hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding) {
+void Git::hunks(u64 doc, u64 revision, const std::string& path, BufferSnapshot snap, u8 encoding) {
     Worker::Job job;
     job.kind = kHunks;
     job.doc = doc;
     job.revision = revision;
     job.path = path;
-    job.pieces = std::move(pieces);
+    job.generation = snap.generation;
+    job.pieces = std::move(snap.pieces);
     job.encoding = encoding;
     w_->push(std::move(job));
 }
 
-void Git::blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces, u8 encoding) {
+void Git::blame(u64 doc, u64 revision, const std::string& path, BufferSnapshot snap, u8 encoding) {
     Worker::Job job;
     job.kind = kBlame;
     job.doc = doc;
     job.revision = revision;
     job.path = path;
-    job.pieces = std::move(pieces);
+    job.generation = snap.generation;
+    job.pieces = std::move(snap.pieces);
     job.encoding = encoding;
     w_->push(std::move(job));
 }

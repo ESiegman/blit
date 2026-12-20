@@ -31,6 +31,7 @@ add_library(blit_core STATIC
   ioc.cpp
   itm.cpp
   job.cpp
+  jobqueue.cpp
   keymap.cpp
   matlab.cpp
   mca.cpp

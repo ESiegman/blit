@@ -61,6 +61,7 @@ blit_core: text storage, editing, settings, files here and on other machines, an
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
 - `job.cpp, job.hpp`: Programs run in the background for scripts (applua.cpp)
+- `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")

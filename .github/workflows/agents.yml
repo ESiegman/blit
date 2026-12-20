@@ -22,6 +22,7 @@ on:
       - src/agent/**
       - src/core/finder.*
       - src/core/fuzzy.*
+      - src/core/jobqueue.*
       - src/core/pty.*
       - src/core/usb.*
       - src/editor/serial.*

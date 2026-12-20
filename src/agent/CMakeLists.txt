@@ -14,6 +14,7 @@ if(NOT WIN32)
     ../core/buffer.cpp
     ../core/finder.cpp
     ../core/fuzzy.cpp
+    ../core/jobqueue.cpp
     ../core/pty.cpp
     ../core/regex.cpp
     ../core/safewrite.cpp

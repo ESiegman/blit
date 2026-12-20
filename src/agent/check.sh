@@ -28,7 +28,7 @@ top=$(cd "$src/.." && pwd)
 bin=$top/agents/bin
 [ -d "$bin" ] || bin=$top/build/agents
 # (The agent's sources, from src/: as build.sh compiles them.)
-agent_sources="agent/blit-agent.cpp core/finder.cpp core/fuzzy.cpp core/pty.cpp core/usb.cpp editor/serial.cpp editor/serial_linux.cpp editor/pump.cpp core/sample.cpp editor/table.cpp core/regex.cpp core/buffer.cpp core/safewrite.cpp core/timeline.cpp core/wave.cpp core/waveila.cpp core/wavefst.cpp core/wavewire.cpp"
+agent_sources="agent/blit-agent.cpp core/finder.cpp core/fuzzy.cpp core/jobqueue.cpp core/pty.cpp core/usb.cpp editor/serial.cpp editor/serial_linux.cpp editor/pump.cpp core/sample.cpp editor/table.cpp core/regex.cpp core/buffer.cpp core/safewrite.cpp core/timeline.cpp core/wave.cpp core/waveila.cpp core/wavefst.cpp core/wavewire.cpp"
 hash() {
     (
         cd "$src"

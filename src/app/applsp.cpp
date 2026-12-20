@@ -28,6 +28,7 @@
 #include "keymods.hpp"
 #include "config.hpp"
 #include "filewatch.hpp"
+#include "jobqueue.hpp"
 #include "doc.hpp"
 #include "appemb.hpp"
 #include "appremote.hpp"
@@ -4708,67 +4709,69 @@ std::string LspFeature::lens_dump() {
     return out.empty() ? "no counts" : out;
 }
 
+// The language servers' watched files, looked at on the job queue: the
+// folders' files first read (seed), then the folders heard of looked at
+// again, by one job at a time, on a lane of their own.
 struct LspFeature::FilesUi {
     std::mutex mu;
-    std::condition_variable_any cv;
-    std::vector<std::string> seed, dirs, trees;  // what the thread is to look at
-    std::vector<FileChange> out;                 // what it found
+    std::vector<std::string> seed, dirs, trees;  // what is to be looked at
+    std::vector<FileChange> out;                 // what was found
     std::vector<std::string> seeded;             // (the main thread's: the roots asked for)
-    FileSnapshots snaps;                         // (the thread's own)
-    std::jthread worker;
+    FileSnapshots snaps;                         // (its jobs': they run one at a time)
+    bool queued = false;                         // (under mu) a job is posted that has not yet taken what is to be looked at
+    JobLane lane{"lsp:files"};                   // (last: closed before what its jobs use goes)
+
+    // (Under mu.) A job, if none is queued: those posted are not
+    // superseded, as each takes what is there when it starts.
+    void more() {
+        if (queued) return;
+        queued = true;
+        lane.post([this](const CancelToken& t) { look(t); }, {.priority = Priority::kBackground, .supersede = false});
+    }
+    void look(const CancelToken& t) {
+        static const std::vector<std::string> kSkip = {"node_modules", ".cache", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"};
+        std::vector<std::string> seed_now, dirs_now, trees_now;
+        {
+            std::lock_guard l(mu);
+            queued = false;
+            seed_now.swap(seed);
+            dirs_now.swap(dirs);
+            trees_now.swap(trees);
+        }
+        for (const std::string& r : seed_now) snaps.seed(r, kSkip, 200'000, t.stop());
+        if (t.cancelled()) return;
+        for (const std::string& tr : trees_now)
+            for (std::string& d : snaps.under(tr))
+                if (std::ranges::find(dirs_now, d) == dirs_now.end()) dirs_now.push_back(std::move(d));
+        std::vector<FileChange> found = snaps.look(dirs_now);
+        if (found.empty()) return;
+        {
+            std::lock_guard l(mu);
+            for (FileChange& c : found) out.push_back(std::move(c));
+        }
+        post_wake(Wake::kLspFiles);
+    }
 };
 
 void LspFeature::lsp_files_watch() {
     if (!lsp_->watches_files()) return;
-    if (!files_) {
-        files_ = std::make_shared<FilesUi>();
-        FilesUi* f = files_.get();
-        f->worker = std::jthread([f](std::stop_token stop) {
-            static const std::vector<std::string> kSkip = {"node_modules", ".cache", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"};
-            while (!stop.stop_requested()) {
-                std::vector<std::string> seed, dirs, trees;
-                {
-                    std::unique_lock l(f->mu);
-                    f->cv.wait(l, stop, [&] { return !f->seed.empty() || !f->dirs.empty() || !f->trees.empty(); });
-                    if (stop.stop_requested()) return;
-                    seed.swap(f->seed);
-                    dirs.swap(f->dirs);
-                    trees.swap(f->trees);
-                }
-                for (const std::string& r : seed) f->snaps.seed(r, kSkip, 200'000, stop);
-                for (const std::string& t : trees)
-                    for (std::string& d : f->snaps.under(t))
-                        if (std::ranges::find(dirs, d) == dirs.end()) dirs.push_back(std::move(d));
-                std::vector<FileChange> found = f->snaps.look(dirs);
-                if (found.empty()) continue;
-                {
-                    std::lock_guard l(f->mu);
-                    for (FileChange& c : found) f->out.push_back(std::move(c));
-                }
-                post_wake(Wake::kLspFiles);
-            }
-        });
-    }
+    if (!files_) files_ = std::make_shared<FilesUi>();
     std::vector<std::string> roots = lsp_->watched_roots();
     std::erase_if(roots, [&](const std::string& r) { return std::ranges::find(files_->seeded, r) != files_->seeded.end(); });
     if (roots.empty()) return;
     for (const std::string& r : roots) files_->seeded.push_back(r);
-    {
-        std::lock_guard l(files_->mu);
-        for (const std::string& r : roots) files_->seed.push_back(r);
-    }
-    files_->cv.notify_one();
+    std::lock_guard l(files_->mu);
+    for (const std::string& r : roots) files_->seed.push_back(r);
+    files_->more();
 }
 
 void LspFeature::lsp_files_heard(const std::vector<std::string>& dirs, const std::vector<std::string>& trees) {
     if (!files_ || (dirs.empty() && trees.empty())) return;
-    {
-        std::lock_guard l(files_->mu);
-        for (const std::string& d : dirs)
-            if (std::ranges::find(files_->dirs, d) == files_->dirs.end()) files_->dirs.push_back(d);
-        for (const std::string& d : trees) files_->trees.push_back(d);
-    }
-    files_->cv.notify_one();
+    std::lock_guard l(files_->mu);
+    for (const std::string& d : dirs)
+        if (std::ranges::find(files_->dirs, d) == files_->dirs.end()) files_->dirs.push_back(d);
+    for (const std::string& d : trees) files_->trees.push_back(d);
+    files_->more();
 }
 
 void LspFeature::lsp_files_done() {

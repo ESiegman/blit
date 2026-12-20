@@ -120,6 +120,23 @@ struct EditLog {
     }
 };
 
+// The document at one moment, for another thread: its pieces, whose bytes
+// never change while the buffer lives and is not loaded again (load_*,
+// which a document's owner does only on the main thread, with no worker
+// still reading what it had), and the buffer's generation then. A worker's
+// answer computed from it is checked on the main thread, before it is
+// applied, with Buffer::current(): an edit since makes it stale, and it is
+// dropped rather than shown against text that has moved.
+struct BufferSnapshot {
+    std::vector<Piece> pieces;
+    u64 generation = 0;
+    u64 size() const {
+        u64 n = 0;
+        for (const Piece& p : pieces) n += p.len;
+        return n;
+    }
+};
+
 class Buffer {
 public:
 #ifndef BLIT_MAX_PIECE
@@ -210,7 +227,16 @@ public:
 
     // The document as a flat list of pieces. The bytes they point at never
     // change, so another thread can read this copy while editing goes on.
-    void snapshot(std::vector<Piece>* out) const;
+    // The generation it is of is returned.
+    u64 snapshot(std::vector<Piece>* out) const;
+    BufferSnapshot snapshot() const;
+
+    // A number that changes with every edit and every load, never the same
+    // for two states of any two buffers of the process (so a snapshot of
+    // one is not taken for another's).
+    u64 generation() const { return generation_; }
+    bool current(u64 generation) const { return generation == generation_; }
+    bool current(const BufferSnapshot& s) const { return s.generation == generation_; }
 
     // Checks every structural invariant; aborts with a message on failure.
     void verify() const;
@@ -237,7 +263,10 @@ private:
     bool write_pieces(SafeWrite& w) const;
     void free_tree(Node* nd, int depth);
 
+    void changed();  // (a new generation)
+
     Node* root_ = nullptr;
+    u64 generation_ = 0;
     int height_ = 0;  // number of inner levels above the leaves
     u64 bytes_ = 0;
     u64 nls_ = 0;
