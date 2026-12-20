@@ -323,6 +323,7 @@ const Plain kPlain[] = {
     {"build.provenance", &Config::provenance},
     {"build.notify", &Config::build_notify},
     {"crash.reports", &Config::crash_reports},
+    {"perf.hud", &Config::perf_hud},
     {"terminal.shell_integration", &Config::term_integration},
     {"terminal.notify", &Config::term_notify},
     {"paths.auto", &Config::path_auto},

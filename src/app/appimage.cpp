@@ -113,6 +113,8 @@ void ImagesFeature::recheck() {
 
 bool ImagesFeature::busy() const { return pictures_ && (pictures_->store.busy() || pictures_->tabs.busy()); }
 
+u64 ImagesFeature::gpu_bytes() const { return pictures_ ? pictures_->store.gpu_bytes() : 0; }
+
 u64 ImagesFeature::gen() const { return pictures_ ? pictures_->store.gen() : 0; }
 
 void ImagesFeature::gone() { pictures_.reset(); }

@@ -130,6 +130,7 @@ add_executable(blit
   apppanel.cpp
   apppdf.cpp
   apppeek.cpp
+  appperfhud.cpp
   apppgo.cpp
   apppins.cpp
   apppio.cpp

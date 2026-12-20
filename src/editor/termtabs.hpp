@@ -148,6 +148,7 @@ public:
     static bool keep(const TermView& v);     // a command's: kept when it ends
     static bool python(const TermView& v);   // the Python console's
     static bool ended(const TermView& v);
+    static u64 memory_bytes(TermView& v);  // its screen and the lines it keeps above it, about (the performance HUD)
     static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
     static bool follow(const TermView& v);   // a follow-file tab's
     // (A follow-file tab's) the file.

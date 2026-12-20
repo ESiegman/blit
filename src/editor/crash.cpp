@@ -13,6 +13,7 @@
 #include <cxxabi.h>
 
 #include "fsio.hpp"
+#include "perfhud.hpp"
 #include "profile.hpp"
 
 #if !defined(_WIN32)
@@ -168,6 +169,9 @@ void write_report(int fd, int sig, siginfo_t* info, unsigned long long pc) {
             o.s(g_reason);
         }
         o.s("\n");
+        // The last frame's time, the memory, and the last commands run,
+        // oldest first (perfhud.cpp: written with write(2) alone too).
+        perf::crash_write(fd, now_ns());
         // The frames, innermost first, from where it crashed: those of this
         // handler and the system's way into it left out (up to the one at
         // the program counter the signal stopped; all of them where that is
@@ -318,7 +322,31 @@ std::string crash_report_readable(const std::string& path, std::string* why) {
     }
     if (const std::string_view p = field(text, "pid"); !p.empty()) out += ", process " + std::string(p);
     if (const std::string_view s = field(text, "system"); !s.empty()) out += ", " + std::string(s);
-    out += "\n\nWhat was running, innermost first:\n";
+    out += "\n";
+    if (const std::string_view f = field(text, "frame_us"); !f.empty())
+        out += std::format("Its last frame took {:.1f} ms (frame {})", static_cast<double>(std::strtoull(std::string(f).c_str(), nullptr, 10)) / 1000.0,
+                           field(text, "frames"));
+    if (const std::string_view r = field(text, "resident"); !r.empty()) {
+        auto mb = [](std::string_view b) { return static_cast<double>(std::strtoull(std::string(b).c_str(), nullptr, 10)) / (1 << 20); };
+        out += std::format("{}memory in use {:.0f} MB (the most it had been, {:.0f} MB)", field(text, "frame_us").empty() ? "Its " : "; ", mb(r),
+                           mb(field(text, "peak")));
+    }
+    if (!field(text, "frame_us").empty() || !field(text, "resident").empty()) out += "\n";
+    // The last commands run (and chords pressed), oldest first.
+    std::string cmds;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line = std::string_view(text).substr(at, nl - at);
+        at = nl + 1;
+        if (!line.starts_with("cmd ")) continue;
+        const size_t sp = line.find(' ', 4);
+        if (sp == std::string_view::npos) continue;
+        const double ago = static_cast<double>(std::strtoull(std::string(line.substr(4, sp - 4)).c_str(), nullptr, 10)) / 1000.0;
+        cmds += std::format("  {:>9.1f} s before  {}\n", ago, line.substr(sp + 1));
+    }
+    if (!cmds.empty()) out += "\nThe last commands, oldest first:\n" + cmds;
+    out += "\nWhat was running, innermost first:\n";
     int k = 0;
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);

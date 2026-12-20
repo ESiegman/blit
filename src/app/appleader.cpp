@@ -924,6 +924,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xm", "messages", "Show the messages");
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");
     cmd("xs", "blit's own state", "Show blit's own state");
+    cmd("xh", "performance HUD", "Performance HUD (on or off)");
     cmd("xj", "stop a job\xE2\x80\xA6", "Stop a background job\xE2\x80\xA6");
     cmd("xN", "network log", "Show the network log");
     cmd("xl", "language servers", "Show the language servers");

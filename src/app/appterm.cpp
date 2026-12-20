@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -764,6 +765,7 @@ bool App::term_may_close(size_t i) {
 
 // The terminal tab in front of each split drawn over its text area.
 void App::term_layout(FrameDesc& fd) {
+    const perf::Scope term_time(perf::kTerminals);  // (the performance HUD: appperfhud.cpp)
     std::vector<TermTabs::Placed> on_show;
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->term)
