@@ -274,7 +274,9 @@ and what was running, written into `crashes/` in blit's cache
 it ends. The next start says so once ("blit crashed the last time it
 ran (SIGSEGV)") with **Open**, which shows the report with its frames
 named by atos or addr2line (and their files and lines where blit was
-built with debug information), written beside it as a `.txt`. It is off
+built with debug information), written beside it as a `.txt`, with the
+last 64 commands run and chords pressed before it (oldest first, each with
+how long before the crash), the last frame's time and the memory in use. It is off
 unless turned on. Nothing is sent anywhere: the report stays on this
 machine until you attach it to a bug report yourself. The system's own
 report is made as before (macOS's `.ips` in Console, a core where the

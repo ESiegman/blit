@@ -5,6 +5,7 @@
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "perfhud.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
@@ -285,6 +286,7 @@ int App::run(const Options& opt) {
         print_grammars(list);
         return 0;
     }
+    if (opt_.headless) return run_headless();  // (no window, no GPU: appheadless.cpp)
     std::string err;
     if (!init(&err)) {
         std::fprintf(stderr, "blit: %s\n", err.c_str());
@@ -2201,6 +2203,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // window's side panel, toolbar, strips and status bar; and what
     // follows the cursor, only where the keyboard is.)
     const bool first = chrome_here(), keys = !keys_;
+    const perf::Scope layout_time(perf::kLayout);
     studio().studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
     if (first) {
         lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
@@ -2295,6 +2298,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         if (find_open_) find_layout(w, h, fd);
     }
     splits_carry_layout(w, h, fd);
+    if (first) perf_layout(w, h, fd);  // the performance HUD (perf.hud: appperfhud.cpp)
     if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
     studio().studio_end(w, h, fd);
     if (first) fx_end_layout();
@@ -2549,6 +2553,8 @@ void App::device_tick() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
+    const u64 began = now_ns();
+    if (perf::on() != cfg_.perf_hud) perf::set_on(cfg_.perf_hud);  // (the subsystems timed while the HUD is on: perf.hud)
     workset().note();  // (the file and place in front: a visit, for the branch's working set)
     if (scoped_ && win_on_ != (win_ ? 0 : drive_window_)) {  // (asked for while another window's event is handled: drawn after it)
         dirty_ = true;
@@ -2563,7 +2569,10 @@ Renderer::Result App::frame(FrameStats* st) {
 
     for_each_pane([this] { sync_syntax(); });
     desktop_sync();
-    lsp().sync_lsp();
+    {
+        const perf::Scope lsp_time(perf::kLsp);
+        lsp().sync_lsp();
+    }
     matlab().tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
@@ -2579,7 +2588,15 @@ Renderer::Result App::frame(FrameStats* st) {
         // The first window with its own splits alone (if there are others:
         // appwindows.cpp); off a display, the window a script has chosen.
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
-        r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
+        {
+            const perf::Scope render_time(perf::kRender);
+            r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
+        }
+        // (The renderer's own figures: of drawing's time, what went on the
+        // text's cells, the glyphs put in the atlas, and waiting.)
+        perf::move(perf::kRender, perf::kText, st->fill_ns);
+        perf::move(perf::kRender, perf::kGlyphs, st->upload_ns);
+        perf::move(perf::kRender, perf::kWait, st->wait_ns + st->begin_ns);
     }
     if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
     if (r == Renderer::kDrawn) images().drawn();
@@ -2614,7 +2631,10 @@ Renderer::Result App::frame(FrameStats* st) {
         want_grammars();
     }
     undo_later_take();  // (and the undo histories a session's tabs came back without)
-    git().follow();  // and git, about the file in front
+    {
+        const perf::Scope files_time(perf::kFiles);
+        git().follow();  // and git, about the file in front
+    }
     builds().build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
@@ -2627,6 +2647,9 @@ Renderer::Result App::frame(FrameStats* st) {
         fx_settle();
     }
     update_title();
+    perf::note_frame(now_ns() - began);  // (for a crash report: the last frame's time, and the memory now and then)
+    perf_memory(cfg_.perf_hud);
+    perf::frame_end();  // (the time since the frame before, closed: the performance HUD's)
     return r;
 }
 
@@ -2717,6 +2740,7 @@ void App::handle_event(const SDL_Event& e) {
             dirty_ = true;
             break;
         case SDL_EVENT_KEY_DOWN:
+            perf_note_key(e.key);  // (a chord, for a crash report: appperfhud.cpp)
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_EDITING:
@@ -3624,30 +3648,47 @@ bool App::loop_once(int block_ms) {
         // (While frames follow one another, a cursor gliding, a box fading,
         // a spinner: the mouse's hover and the Inspector's question still
         // come when they are due, not once everything has stopped moving.)
-        lsp().lsp_tick();
+        {
+            const perf::Scope lsp_time(perf::kLsp);
+            lsp().lsp_tick();
+        }
         lab_tick();
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
-        if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
+        bool got = false;
+        {
+            const perf::Scope idle(perf::kIdle);
+            got = wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait);
+        }
+        if (got) {
             handle_timed(e);
             happened = true;
             while (SDL_PollEvent(&e)) handle_timed(e);
         }
         device_tick();  // (no device: tried again; no image of the window had: a frame tried again)
-        lsp().lsp_tick();
-        git().tick();
+        {
+            const perf::Scope lsp_time(perf::kLsp);
+            lsp().lsp_tick();
+        }
+        {
+            const perf::Scope files_time(perf::kFiles);
+            git().tick();
+        }
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
         if (terms().guesses_due(now_ns())) dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
         if (spelling().wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
-        watch_tick();  // (what changed on disk has settled: the open files and git looked at)
-        snap_tick();   // (typed into a while ago: the unsaved text kept)
+        {
+            const perf::Scope files_time(perf::kFiles);
+            watch_tick();  // (what changed on disk has settled: the open files and git looked at)
+            snap_tick();   // (typed into a while ago: the unsaved text kept)
+        }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
@@ -3658,6 +3699,7 @@ bool App::loop_once(int block_ms) {
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
+        if (perf_wait_ms() == 0) dirty_ = true;  // (the performance HUD: its figures drawn again, twice a second)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     installs().sync();  // (a program found missing since: offered)
@@ -3665,6 +3707,7 @@ bool App::loop_once(int block_ms) {
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
+        const perf::Scope lua_time(perf::kLua);
         script_tick();  // timers, events, keys of a mapping that waited long enough
         diag().slow_note("plugins' timers and events", now_ns() - t0);
     }
@@ -3683,9 +3726,17 @@ bool App::loop_once(int block_ms) {
         // scrolls shows a frame sooner). No image had: the frame draws
         // nothing (asking again would wait as long again).
         choose_images();
-        pace();
-        const Renderer::Result got = gpu_->acquire();
-        if (got == Renderer::kDrawn) while (running_ && SDL_PollEvent(&e)) handle(e);
+        Renderer::Result got;
+        {
+            const perf::Scope wait_time(perf::kWait);
+            pace();
+            got = gpu_->acquire();
+        }
+        if (got == Renderer::kDrawn)
+            while (running_ && SDL_PollEvent(&e)) {
+                const perf::Scope input_time(perf::kInput);
+                handle(e);
+            }
         else no_image_ = got;  // (frame() says what is done about it)
         if (!running_) gpu_->release();
     }
@@ -4005,7 +4056,10 @@ void App::jobs_cancel_choose() {
 // goes in the log, by what it was.
 void App::handle_timed(const SDL_Event& e) {
     const u64 t0 = now_ns();
-    handle(e);
+    {
+        const perf::Scope input_time(e.type == SDL_EVENT_USER && e.user.code == static_cast<Sint32>(Wake::kTerm) ? perf::kTerminals : perf::kInput);
+        handle(e);
+    }
     const u64 took = now_ns() - t0;
     if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
     std::string what;

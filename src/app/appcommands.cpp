@@ -24,6 +24,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "perfhud.hpp"
 #include "appdesktop.hpp"
 #include "appdiag.hpp"
 #include "appdoctor.hpp"
@@ -463,6 +464,7 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
         if (!c.here) continue;
         for (const Chord& ch : c.keys)
             if (ch.key == key && ch.mods == m) {
+                perf::note_command(c.title);
                 c.run();
                 return true;
             }
@@ -676,6 +678,7 @@ void App::palette_run(u32 id) {
         const u32 i = id & ~kMappingItem;
         if (!script_ || i >= script_->maps.all().size()) return;
         const Keymaps::Map m = script_->maps.all()[i];
+        perf::note_command(m.desc.empty() ? std::string_view("a mapping") : std::string_view(m.desc));  // (the last commands, for a crash report: perfhud.hpp)
         script_run_map(m);
         dirty_ = true;
         return;
@@ -686,12 +689,14 @@ void App::palette_run(u32 id) {
         VimRequest q;
         q.kind = VimRequest::kEx;
         q.name = script_->commands[i].name;
+        perf::note_command(script_->commands[i].title.empty() ? std::string_view(q.name) : std::string_view(script_->commands[i].title));
         script_ex(q);
         dirty_ = true;
         return;
     }
     if (!commands_ || id >= commands_->all.size()) return;
     const Commands::Command& c = commands_->all[id];
+    perf::note_command(c.title);
     if (c.run) {
         c.run();
     } else if (!c.builtin.empty()) {  // the very key blit gives it, through the handlers that own it

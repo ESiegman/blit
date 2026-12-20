@@ -128,6 +128,7 @@ target_sources(blit PRIVATE
   packs.cpp
   pathmap.cpp
   pdftabs.cpp
+  perfhud.cpp
   pgo.cpp
   picturestore.cpp
   pie.cpp

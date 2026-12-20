@@ -259,13 +259,14 @@ follow them; the keys still go to Vim as they always did.
 | `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
 | `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path` | a file or folder on another machine, in a container or in a Kubernetes pod ([Another machine, a container](remote.md)) |
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
-| `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)) |
+| `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)); two ELF files are compared in the terminal ([below](#two-elf-files)) |
 | `--config FILE`, `--clean` | another init.lua / none at all, nor plugins or project scripts (to get out of one that breaks blit) |
 | `--font NAME`, `--size PT`, `--line N` | the font and its size, and a line to open at |
 | `--version`, `--info`, `--doctor` | the version and build; and the settings and font in use; and how blit finds the desktop and the toolchains on PATH, their versions and mismatches, and what PATH's folders hide (paste `--doctor` into a bug report) |
 | `--software`, `--debug-gpu` | draw with the CPU; turn on the GPU's validation layers |
 | `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
 | `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |
+| `--headless`, `--lua FILE [ARG...]`, `--lua-test [PATH...]` | blit with no window: run init.lua, a Lua script or Lua tests from a terminal or CI ([below](#no-window-scripts-and-tests)) |
 | `--verify-release FILE NAME`, `--uninstall [--purge]` | check a download's signature; take blit out ([Installing blit](install.md)) |
 
 ### Opening files
@@ -303,6 +304,57 @@ socket, which takes them only from the account blit runs as (the socket's
 mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
 network` gives the network log (see [The network](remote.md#the-network)) as JSON.
+
+### No window: scripts and tests
+
+`blit --lua script.lua ARG...` runs a Lua script with no window, no GPU
+and no event loop, as a program: init.lua and the plugins run first (none
+with `--clean`, another init.lua with `--config`), so the script has the
+same `blit` table, then the script, with its arguments in `arg` (`arg[0]`
+the script) and as the chunk's `...`. `print` writes to stdout; an error,
+with its traceback, and blit's own messages (`blit.notify` among them) go
+to stderr. It exits 0, or 1 on an error, or what `os.exit(N)` says. A
+first line of `#!` is skipped. There is no `blit.opt.script.timeout_ms` here, and
+what needs a window or a running blit (a file's view, a timer, a job's
+end) does nothing. `blit --headless` alone runs init.lua and the plugins
+and exits 1 if they failed: a check of a config before it is pushed.
+
+`blit --lua-test [PATH...]` runs Lua tests the same way: every
+`*_test.lua` under each folder named (by default `tests/lua`, else the
+working folder; hidden and `build*` folders left out), and each file
+named. Each file runs with globals of its own, and its tests each apart:
+
+```lua
+describe("parse", function()
+  local t
+  before_each(function() t = {} end)
+  it("reads a number", function()
+    assert_eq(tonumber("42"), 42)
+  end)
+end)
+test("errors say why", function()
+  assert_error(function() error("out of range") end, "range")
+end)
+```
+
+The asserts are `assert_eq` (tables by what is in them), `assert_ne`,
+`assert_true`, `assert_false`, `assert_nil`, `assert_match` (a Lua
+pattern), `assert_near` and `assert_error`, each with a message to add as
+its last argument; `skip("why")` skips a test, and `after_each` runs after
+each. A line per test (`ok`, `FAIL` with where and why, or `skip`), then
+the count; the exit code is 1 if any failed. blit's own are in
+[tests/lua](../tests/lua), run by ctest.
+
+### Two ELF files
+
+`blit --diff a.elf b.elf`, when both are ELF files (by their first bytes;
+any machine's, on any system), compares them in the terminal and opens no
+window: the header (format, entry point, build id), the sections added,
+removed and grown or shrunk (or of one size, with other bytes), the
+symbols of `.symtab` (else `.dynsym`) added, removed and changed in size,
+and the totals (sections, bytes loaded into memory, symbols, the file).
+As diff, it exits 0 when the files are the same, 1 when they differ and 2
+when one cannot be read.
 
 ## The Mac menu bar
 

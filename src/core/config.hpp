@@ -257,6 +257,7 @@ struct Config {
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
     bool spell = true;               // the words of comments, strings and prose checked, in English (appspell.cpp)
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
+    bool perf_hud = false;           // the performance HUD over the window: frame times, each subsystem's share, the memory (appperfhud.cpp)
     bool crash_reports = false;      // a crash of blit's own written down where only this machine has it, and offered at the next start (crash.cpp)
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)

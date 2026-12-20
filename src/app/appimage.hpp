@@ -70,6 +70,7 @@ public:
     void drawn();
     void recheck();
     bool busy() const;
+    u64 gpu_bytes() const;  // the pictures on the GPU, about (the performance HUD)
     u64 gen() const;
     void wait();
     void gone();

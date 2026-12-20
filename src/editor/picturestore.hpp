@@ -91,6 +91,7 @@ public:
     // up.
     void device_lost();
     bool busy() const;
+    u64 gpu_bytes() const;  // what the pictures read or made take on the GPU, about (w * h * 4 a frame)
     u64 gen() const;  // counts up whenever a picture has been read (or could not be)
 
 private:

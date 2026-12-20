@@ -4,7 +4,7 @@ For working on blit itself: what it keeps where, how the source is laid out, the
 
 On this page:
 
-- [blit's own state](#blits-own-state)
+- [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud)
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
 - [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
@@ -22,6 +22,40 @@ that took longer than `blit.opt.diag.slow_ms` (100), with what it was and when.
 **Stop a background job…** (`\ xj`) stops one of those that can be
 stopped: a task or run, a debug session, a profile recording, or the
 programs plugins run.
+
+### The performance HUD
+
+**Performance HUD (on or off)** (`\ xh`), or `blit.opt.perf.hud = true`
+in init.lua, puts a box over the window's top right, in the theme's
+colours, with:
+
+- the frames drawn in the last second, and the frame times over the last
+  240 frames: the last, the average, the 99th percentile and the most (a
+  frame's time is the main thread's work since the frame before: the
+  input, the timers, the layout and drawing; not the wait for the display
+  or for something to happen);
+- a graph of those frames, a bar each, against the display's budget (a
+  line: 6.9 ms at 144 Hz), amber over it and red over twice it;
+- each subsystem's share of a frame, its last and its average in ms: the
+  input (keys, the mouse, a worker's news), the terminals, the language
+  servers, Lua (plugins' timers and events), files and git, the layout,
+  the text made into cells, the glyphs put in the atlas, handing the frame
+  to the GPU, and what is none of them; and the wait for the display;
+- the memory: resident, the most it has been, blit's own (without files'
+  pages mapped), and the parts blit knows the size of: the open text, Lua,
+  the glyph atlas, the terminals' screens and the lines they keep, the
+  pictures on the GPU (read twice a second).
+
+The subsystems are timed only while the HUD is on; off, each costs a test
+of one flag. While it is on it is drawn again twice a second, so its
+figures (and its frames a second) move while nothing else does.
+
+The last 64 commands run (by their keys, the command search, a script or
+a plugin) and chords pressed (with Cmd, Ctrl or Alt, a function key, Esc)
+are kept, whether the HUD is on or not, for a crash report of blit's own
+(`blit.opt.crash.reports`, [When blit crashes](install.md#when-blit-crashes)): its
+handler writes them with the last frame's time and the memory, each with
+how long before the crash it ran.
 
 ## Layout
 

@@ -112,6 +112,7 @@ add_executable(blit
   applsp.cpp
   appsource.cpp
   applua.cpp
+  appheadless.cpp
   appmachine.cpp
   appmarkdown.cpp
   appmatlab.cpp
@@ -131,6 +132,7 @@ add_executable(blit
   apppanel.cpp
   apppdf.cpp
   apppeek.cpp
+  appperfhud.cpp
   apppgo.cpp
   apppins.cpp
   apppio.cpp
