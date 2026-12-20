@@ -73,6 +73,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
+- `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
 - `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
@@ -494,6 +495,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
+- `appheadless.cpp`: blit with no window (blit --headless, --lua, --lua-test)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)

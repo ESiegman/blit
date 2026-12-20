@@ -22,6 +22,7 @@
 
 #include "app.hpp"
 #include "benchres.hpp"
+#include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
 #include "matlabsession.hpp"
@@ -46,11 +47,17 @@ void usage() {
         "  -n, --new          a blit of its own, even with one running\n"
         "  -w, --wait         wait until the files' tabs are closed (git's editor: blit -w)\n"
         "  -                  what comes on stdin, in a new tab (`make 2>&1 | blit -`)\n"
-        "  --diff A B [NAME]  compare two files, or two folders, and wait until the tab is closed (git difftool)\n"
+        "  --diff A B [NAME]  compare two files, or two folders, and wait until the tab is closed (git difftool);\n"
+        "                     two ELF files: their sections, symbols and sizes compared, printed (exit 0 same, 1 differ, 2 trouble)\n"
         "  --merge LOCAL REMOTE BASE MERGED   merge into MERGED in a merge tab, and wait until it is closed (git mergetool)\n"
         "  --remote-command NAME   run a command (as the command search names it, or :Ex) in the running blit; JSON out\n"
         "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
         "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
+        "  --headless         no window, no GPU: init.lua and the plugins run, then blit exits (1 if they failed)\n"
+        "  --lua FILE [ARG...]   run a Lua script headless, with init.lua's blit table; ARGs in `arg` and `...`;\n"
+        "                     print() to stdout, errors to stderr; exit 1 on an error (os.exit(N) to choose)\n"
+        "  --lua-test [PATH...]  run Lua tests headless: *_test.lua under each folder (default: tests/lua, else .), and\n"
+        "                     files named; test(name, fn), describe/it, assert_eq...; exit 1 if any failed\n"
         "  --config FILE      init.lua to run: settings, mappings, plugins (default: ~/.config/blit/init.lua)\n"
         "  --clean            start with no init.lua, plugins or project scripts (to get out of one that breaks blit); a blit of its own\n"
         "  --font NAME        font family or font file; overrides the config\n"
@@ -248,6 +255,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "-w") || !std::strcmp(a, "--wait")) wait = true;
         else if (!std::strcmp(a, "--diff")) compare = "diff";
         else if (!std::strcmp(a, "--merge")) compare = "merge";
+        else if (!std::strcmp(a, "--headless")) opt.headless = true;
+        else if (!std::strcmp(a, "--lua") || !std::strcmp(a, "--lua-test")) {  // (the rest are the script's, or the tests')
+            opt.headless = true;
+            opt.lua_test = a[5] == '-';
+            if (!opt.lua_test) opt.lua_script = value();
+            opt.lua_args.assign(argv + i + 1, argv + argc);
+            break;
+        }
         else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
             usage();
             return 0;
@@ -264,6 +279,13 @@ int main(int argc, char** argv) {
             named.push_back(place_of(a));
             raw.emplace_back(a);
         }
+    }
+    // Two ELF files: what differs between them, printed (elfdiff.hpp), no window.
+    if (compare == "diff" && raw.size() == 2 && !blit::is_remote(raw[0]) && !blit::is_remote(raw[1]) && blit::file_is_elf(raw[0]) && blit::file_is_elf(raw[1])) {
+        std::string report;
+        const int rc = blit::elf_diff_files(raw[0], raw[1], &report);
+        std::fputs((report + "\n").c_str(), rc == 2 ? stderr : stdout);
+        return rc;
     }
     if (!compare.empty()) {  // (the names are files as they are, not file:LINE)
         if (!(compare == "diff" ? raw.size() == 2 || raw.size() == 3 : raw.size() == 4)) {
@@ -321,7 +343,7 @@ int main(int argc, char** argv) {
 #if !defined(_WIN32)
     // A blit of this program already running takes the files, unless this
     // run is one of the tools (or a test, or asked to be a blit of its own).
-    bool tool = opt.info || opt.list_grammars || !opt.install.empty();
+    bool tool = opt.info || opt.list_grammars || !opt.install.empty() || opt.headless;
 #if BLIT_DEV
     tool = tool || opt.off_w > 0 || opt.bench || opt.shot || opt.script || opt.drive;
 #endif

@@ -111,6 +111,7 @@ add_executable(blit
   applsp.cpp
   appsource.cpp
   applua.cpp
+  appheadless.cpp
   appmachine.cpp
   appmarkdown.cpp
   appmatlab.cpp

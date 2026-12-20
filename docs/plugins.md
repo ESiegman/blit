@@ -449,6 +449,13 @@ st.seen[#st.seen + 1] = os.time()
 A reload asked for from inside the plugin's own Lua waits until that Lua
 has finished.
 
+### Testing a plugin
+
+A plugin's Lua can be tested with no window: `blit --lua-test` runs every
+`*_test.lua` under `tests/lua` (or the folders named) with init.lua's
+`blit` table, and `blit --lua script.lua` runs a script the same way. See
+[No window: scripts and tests](commands.md#no-window-scripts-and-tests).
+
 ### Panels, buttons and the menu
 
 A plugin's view is a panel: a tab of the side panel (`side = "left"`, the

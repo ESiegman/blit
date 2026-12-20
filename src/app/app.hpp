@@ -241,6 +241,13 @@ struct Options {
     std::string compare;           // blit --diff, --merge: "diff" or "merge", of compare_files
     std::vector<std::string> compare_files;
     std::string stdin_text;
+    // blit --headless (appheadless.cpp): no window, no GPU, no event loop;
+    // init.lua and the plugins, then --lua's script with its arguments, or
+    // --lua-test's tests under the files and folders named.
+    bool headless = false;
+    bool lua_test = false;
+    std::string lua_script;
+    std::vector<std::string> lua_args;
 };
 
 // A language's name as people write it: "C++" for "cpp", or what its
@@ -2300,6 +2307,7 @@ private:
     // unloaded.
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
     bool script_file(const std::string& path);
+    int run_headless();  // blit --headless, --lua, --lua-test (appheadless.cpp): the exit code
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
     bool script_lib(const char* table, const char* name);  // blit[table][name], a function, on the stack
