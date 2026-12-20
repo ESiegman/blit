@@ -67,13 +67,10 @@ PARTS = {
     "matlabui.hpp": "MatlabFeature::MatlabUi, the MATLAB tabs' state and drawing",
 }
 
-# The includes that break a rule and are let be, each with why: a feature
-# that reads Lua's values uses the scripting's helpers (applua.hpp), which
-# are App's (ScriptApi, App's friend, is in them).
-EXCEPTIONS = {
-    ("appdebugview.cpp", "applua.hpp"): "the debug views a script adds, read from Lua",
-    ("appplugin.cpp", "applua.hpp"): "the plugins' panels, completions and hovers, read from Lua",
-}
+# The includes that break a rule and are let be, each with why. None now:
+# a feature that reads Lua's values uses luavalues.hpp (src/editor), and
+# what needs App's scripting (applua.hpp) is called through ScriptAccess.
+EXCEPTIONS = {}
 
 # Each domain: its files (a name without its extension, or NAME.EXT for one
 # file of the name only). src/app's are the features' (appgit.hpp and
@@ -152,7 +149,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize",
-    "scripts": "scripthooks appplugin appplugins",
+    "scripts": "luavalues scripthooks appplugin appplugins",
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,

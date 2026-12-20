@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "appdebug.hpp"
-#include "applua.hpp"
 #include "doc.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
+#include "scripthooks.hpp"
 #include "tabletabs.hpp"
 
 namespace blit {
@@ -158,121 +158,19 @@ void DebugFeature::value_view(bool graph) {
             said = expr + ": " + std::to_string(g.drawn.size()) + (g.drawn.size() == 1 ? " node, " : " nodes, ") + std::to_string(g.edges.size()) + (g.edges.size() == 1 ? " link" : " links");
         } else {
             // A script's view of its type, the first given; else the tree.
-            int fn = LUA_NOREF;
+            int fn = script::kNoRef;
             std::string view;
             ScriptUi* const script = scripts_.script_ui();
             if (script)
                 for (const ScriptUi::DebugView& d : script->debug_views)
-                    if (fn == LUA_NOREF && type_takes(d.type, v->type)) fn = d.fn, view = d.type;
-            if (fn != LUA_NOREF) {
-                lua_State* L = script->L;
-                lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
-                // (The value as a table: its name, type, value, address,
-                // members in order, and fields by their names.)
-                struct Push {
-                    static void node(lua_State* L, const Node& n, int depth) {
-                        lua_createtable(L, 0, 8);
-                        lua_pushlstring(L, n.name.data(), n.name.size()), lua_setfield(L, -2, "name");
-                        lua_pushlstring(L, n.type.data(), n.type.size()), lua_setfield(L, -2, "type");
-                        lua_pushlstring(L, n.value.data(), n.value.size()), lua_setfield(L, -2, "value");
-                        lua_pushinteger(L, static_cast<lua_Integer>(n.addr)), lua_setfield(L, -2, "address");
-                        if (n.pointer) lua_pushinteger(L, static_cast<lua_Integer>(n.points)), lua_setfield(L, -2, "points");
-                        lua_createtable(L, static_cast<int>(n.kids.size()), 0);
-                        lua_createtable(L, 0, static_cast<int>(n.kids.size()));
-                        lua_Integer i = 0;
-                        for (const std::shared_ptr<Node>& k : n.kids) {
-                            if (depth > 60 || !lua_checkstack(L, 8)) break;
-                            node(L, *k, depth + 1);
-                            lua_pushvalue(L, -1);
-                            lua_rawseti(L, -4, ++i);
-                            lua_setfield(L, -2, k->name.c_str());
-                        }
-                        lua_setfield(L, -3, "fields");
-                        lua_setfield(L, -2, "members");
-                    }
-                };
-                Push::node(L, *v, 0);
-                const std::string what = "blit.debug.view(\"" + view + "\")";
-                if (!scripts_.script_call(1, 1, what.c_str())) return;
-                std::string kind = "text", text;
-                if (lua_type(L, -1) == LUA_TSTRING) {
-                    text = script::str_at(L, -1);
-                } else if (lua_istable(L, -1)) {
-                    kind = script::field_str(L, -1, "kind", "text");
-                    text = script::field_str(L, -1, "text");
-                }
-                // (A cell of a row: a string or number as Lua writes it.)
-                auto at_str = [L](int i) {
-                    if (lua_type(L, i) == LUA_TBOOLEAN) return std::string(lua_toboolean(L, i) ? "true" : "false");
-                    if (lua_type(L, i) != LUA_TNUMBER && lua_type(L, i) != LUA_TSTRING) return std::string();
-                    lua_pushvalue(L, i);
-                    size_t len = 0;
-                    const char* p = lua_tolstring(L, -1, &len);
-                    std::string s(p ? p : "", len);
-                    lua_pop(L, 1);
-                    return s;
-                };
-                std::vector<std::string> columns;
-                std::vector<std::vector<std::string>> rows;
-                if (kind == "table" || kind == "plot") {
-                    if (script::field(L, -1, "columns") == LUA_TTABLE) columns = script::strings_at(L, -1);
-                    lua_pop(L, 1);
-                    // (rows: lists of cells, or tables of them by column; a plot's
-                    // values: a list of numbers, each a row of its index and it.)
-                    if (script::field(L, -1, "rows") == LUA_TTABLE) {
-                        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -1));
-                        for (lua_Integer r = 1; r <= n && r <= 100000; ++r) {
-                            lua_rawgeti(L, -1, r);
-                            std::vector<std::string> row;
-                            if (lua_istable(L, -1)) {
-                                const lua_Integer m = static_cast<lua_Integer>(lua_rawlen(L, -1));
-                                if (m > 0) {
-                                    for (lua_Integer c = 1; c <= m; ++c) lua_rawgeti(L, -1, c), row.push_back(at_str(-1)), lua_pop(L, 1);
-                                } else {
-                                    for (const std::string& c : columns) lua_getfield(L, -1, c.c_str()), row.push_back(at_str(-1)), lua_pop(L, 1);
-                                }
-                            } else {
-                                row.push_back(at_str(-1));
-                            }
-                            lua_pop(L, 1);
-                            rows.push_back(std::move(row));
-                        }
-                    }
-                    lua_pop(L, 1);
-                    if (script::field(L, -1, "values") == LUA_TTABLE) {
-                        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -1));
-                        for (lua_Integer r = 1; r <= n && r <= 100000; ++r) lua_rawgeti(L, -1, r), rows.push_back({std::to_string(r - 1), at_str(-1)}), lua_pop(L, 1);
-                        if (columns.empty()) columns = {"index", script::field_str(L, -2, "title", "value")};
-                    }
-                    lua_pop(L, 1);
-                }
-                std::string tree;
-                if (kind == "tree") {
-                    // (A tree: {label =, children = {...}}, or a list of them.)
-                    struct Walk {
-                        static void at(lua_State* L, int depth, std::string& out, u32& lines) {
-                            if (!lua_istable(L, -1) || depth > 40 || ++lines > 5000 || !lua_checkstack(L, 4)) return;
-                            const std::string label = script::field_str(L, -1, "label");
-                            if (!label.empty()) out += std::string(static_cast<size_t>(depth) * 2, ' ') + "- " + label + "\n";
-                            const int kids = script::field(L, -1, "children");
-                            const bool list = label.empty() && kids != LUA_TTABLE;
-                            if (list) lua_pop(L, 1), lua_pushvalue(L, -1);
-                            if (lua_istable(L, -1)) {
-                                const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -1));
-                                for (lua_Integer i = 1; i <= n; ++i) {
-                                    lua_rawgeti(L, -1, i);
-                                    if (lua_type(L, -1) == LUA_TSTRING) out += std::string(static_cast<size_t>(depth + (label.empty() ? 0 : 1)) * 2, ' ') + "- " + std::string(script::str_at(L, -1)) + "\n";
-                                    else at(L, depth + (label.empty() ? 0 : 1), out, lines);
-                                    lua_pop(L, 1);
-                                }
-                            }
-                            lua_pop(L, 1);
-                        }
-                    };
-                    u32 lines = 0;
-                    Walk::at(L, 0, tree, lines);
-                }
-                lua_pop(L, 1);
+                    if (fn == script::kNoRef && type_takes(d.type, v->type)) fn = d.fn, view = d.type;
+            if (fn != script::kNoRef) {
+                ScriptDebugView got;
+                if (!scripts_.script_debug_view(fn, view, *v, &got)) return;
+                const std::string& kind = got.kind;
+                const std::vector<std::string>& columns = got.columns;
+                const std::vector<std::vector<std::string>>& rows = got.rows;
+                const std::string &text = got.text, &tree = got.tree;
                 md += "Shown by the view of `" + view + "`\n\n";
                 if (kind == "table" || (kind == "plot" && rows.empty())) {
                     size_t width = columns.size();

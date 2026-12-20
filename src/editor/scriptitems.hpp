@@ -62,5 +62,13 @@ struct ContextItem {
     std::function<void()> run;
 };
 using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
+// What a script's view of a debugged value gave (blit.debug.view's
+// function): text, a table or a plot's columns and rows, or a tree as a
+// Markdown list.
+struct ScriptDebugView {
+    std::string kind = "text", text, tree;
+    std::vector<std::string> columns;
+    std::vector<std::vector<std::string>> rows;
+};
 
 }  // namespace blit

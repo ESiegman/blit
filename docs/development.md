@@ -154,7 +154,8 @@ src/editor/engine.*         engines run with no terminal tab, here or on another
 src/core/buildprogress.cpp  a flash's or an FPGA load's progress read from its engine's output (each engine's shapes as a table), for the Run button and the task's row
 src/app/applua.cpp          scripts: the Lua state, mappings, commands, events, timers, plugins, boxes and messages
 src/editor/luaapi.cpp       the functions scripts call (the table `blit`, all of it C++: blit ships no Lua of its own)
-src/app/applua.hpp          what the Lua code shares: Lua's headers and helpers over them
+src/app/applua.hpp          what App's Lua code shares: the App a state is of, the API put into one
+src/editor/luavalues.hpp    Lua's headers and helpers over its stack (nothing of App's)
 src/editor/scripthooks.hpp  the scripts' state and events as the rest of App sees them (no Lua)
 src/app/appbench.cpp        in-app benchmarks, scripted input, screenshots (Debug builds)
 src/editor/instance.*       one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
@@ -252,8 +253,12 @@ only AppCore's interfaces (a feature's insides in a header of their own,
 like MatlabFeature::MatlabUi in matlabui.hpp, may include its feature's
 header), src/editor includes nothing of src/app but for the Lua API's
 files (ScriptApi is App's friend), and only App's own files include
-App's. `.github/ci/domains.py` checks all of it in CI, with the few
-includes let be (each with why) in its EXCEPTIONS. A new file goes into a
+App's. A feature that reads Lua's values (the plugins') uses
+luavalues.hpp, Lua's helpers with nothing of App's in them; one that needs
+App's scripting calls it through ScriptAccess (a script's view of a
+debugged value is script_debug_view). `.github/ci/domains.py` checks all
+of it in CI; an include let be would go in its EXCEPTIONS, with why, and
+there are none. A new file goes into a
 domain's list there; a new include across domains is an edge of one of the
 two tables, or a sign that what is included belongs lower down.
 

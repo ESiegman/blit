@@ -1630,6 +1630,7 @@ struct App::Lent final : AppCore {
     Lsp& lsp_client() override { return *app.lsp_; }
     ScriptUi* script_ui() override { return app.script_.get(); }
     bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
+    bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) override { return app.debug_view_run(fn, type, v, out); }
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
     bool script_ensure() override { return app.script_ensure(); }
     void script_run_dir(const std::string& dir) override { app.script_run_dir(dir); }

@@ -5,6 +5,7 @@
 // breakpoint's condition that failed, a board's gdb server's last error,
 // and DAP's completions and disassembly answers.
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,16 @@
 #include "json.hpp"
 
 namespace blit {
+
+// A value read whole (Debugger::debug_value_tree): its name, type, value
+// and members, each in turn (a pointer's target a member of it, or
+// left closed: `points` says which).
+struct DebugValue {
+    std::string name, type, value;
+    u64 addr = 0, points = 0;  // where it is (if the debugger says), and a pointer's value
+    bool pointer = false, cut = false;  // cut: it has more than was read
+    std::vector<std::shared_ptr<DebugValue>> kids;
+};
 
 // An instruction of the disassembly's, as the debugger gave it (the file
 // and line gdb gives only where they change, filled in).

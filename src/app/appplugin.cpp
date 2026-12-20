@@ -22,9 +22,10 @@
 #include <cstdlib>
 
 #include "appplugins.hpp"
-#include "applua.hpp"
+#include "luavalues.hpp"
 #include "apptest.hpp"
 #include "debugger.hpp"
+#include "doc.hpp"
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"

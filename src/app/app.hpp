@@ -310,6 +310,8 @@ struct VimKey;
 struct VimRequest;
 class Renderer;      // the GPU that draws a frame (render.hpp)
 class Debugger;      // the debugger's engine (debugger.hpp)
+struct DebugValue;   // a value it read whole (debugtext.hpp)
+struct ScriptDebugView;  // (scriptitems.hpp)
 struct DebugVar;
 struct DebugProbeNote;
 class Builds;        // the Build tab's engine (builds.hpp)
@@ -1615,6 +1617,7 @@ private:
     std::string remote_state_json();
     std::string remote_answer(const InstanceAsk& ask);
     std::string remote_eval(const std::string& eval);  // (applua.cpp)
+    bool debug_view_run(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out);  // (applua.cpp, ScriptAccess's)
     // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)

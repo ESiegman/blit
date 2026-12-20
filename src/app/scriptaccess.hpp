@@ -17,6 +17,7 @@
 
 namespace blit {
 
+struct DebugValue;
 struct ScriptUi;
 
 class ScriptAccess {
@@ -95,6 +96,11 @@ public:
     virtual bool script_panel_hide(const std::string& id) = 0;
     virtual void script_panel_act(const std::string& id, int action) = 0;
     virtual void script_toolbar_click(u32 i) = 0;
+
+    // A script's view of a debugged value (fn: the function blit.debug.view
+    // was given for `type`) called with the value as a table, and what it
+    // gave read: false if the call failed (and the error was said).
+    virtual bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) = 0;
 
     // init.lua's path.
     virtual std::string init_path() = 0;
