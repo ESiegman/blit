@@ -432,6 +432,10 @@ if(BLIT_DEV)
   add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logread_test PRIVATE blit_core)
   add_test(NAME logread COMMAND blit_logread_test)
+  # The toolchains on PATH, the versions that disagree, what PATH's and the library paths' folders hide (tests/toolchains_test.cpp).
+  add_executable(blit_toolchains_test tests/toolchains_test.cpp src/editor/toolchains.cpp)
+  target_link_libraries(blit_toolchains_test PRIVATE blit_core)
+  add_test(NAME toolchains COMMAND blit_toolchains_test)
   # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
   add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)

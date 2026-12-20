@@ -262,7 +262,7 @@ follow them; the keys still go to Vim as they always did.
 | `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)) |
 | `--config FILE`, `--clean` | another init.lua / none at all, nor plugins or project scripts (to get out of one that breaks blit) |
 | `--font NAME`, `--size PT`, `--line N` | the font and its size, and a line to open at |
-| `--version`, `--info`, `--doctor` | the version and build; and the settings and font in use; and how blit finds the desktop (paste `--doctor` into a bug report) |
+| `--version`, `--info`, `--doctor` | the version and build; and the settings and font in use; and how blit finds the desktop and the toolchains on PATH, their versions and mismatches, and what PATH's folders hide (paste `--doctor` into a bug report) |
 | `--software`, `--debug-gpu` | draw with the CPU; turn on the GPU's validation layers |
 | `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
 | `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |

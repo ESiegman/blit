@@ -60,6 +60,7 @@
 #include "render.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
+#include "toolchains.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -264,6 +265,12 @@ void App::doctor() {
                 cfg_.native_dialogs ? "on" : "off");
 #endif
     std::printf("screen reader  none: SDL3 has no accessibility API, and blit draws its own text, so Orca and VoiceOver do not see it\n");
+    // The toolchains on PATH, their versions and those that disagree, and
+    // what PATH's and the library paths' folders hide (toolchains.hpp).
+    std::string root;
+    if (const std::string* r = panel_root()) root = *r;
+    else if (char cwd[4096]; ::getcwd(cwd, sizeof cwd)) root = cwd;
+    std::fputs(toolchain_text(toolchain_report(root), 12).c_str(), stdout);
 }
 
 // ---------------------------------------------------------------- keyboard layouts

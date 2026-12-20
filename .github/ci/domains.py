@@ -155,7 +155,8 @@ DOMAINS = {
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
-        appleader dired appdired appdiag applog appscratch apparchive appeditorconfig""",
+        appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
+        toolchains appdoctor""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic
