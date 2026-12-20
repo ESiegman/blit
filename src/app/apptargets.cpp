@@ -1,6 +1,7 @@
 // Targets and the Inspector, in the Pro Studio frame.
 //
-// - Targets, a tool window on the left strip (the side panel's tab 7): a
+// - Targets, a tool window on the left strip (the side panel's tab 7, its
+//   block at the end of this file): a
 //   card for each target the project's code runs on, found in its folder (a
 //   CMake program on this Mac, an STM32, an ESP32, an FPGA's bitstream, GPU
 //   kernels, the machines it is run on). Each card says how the target
@@ -48,6 +49,7 @@
 #include "strutil.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
@@ -3921,6 +3923,18 @@ BLIT_COMMANDS(Targets, 1250) {
     cmds.own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
     cmds.own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); }).state = [this] { return lab_inspector_on() ? 1 : 0; };
     cmds.own("Look for targets again", {}, [this] { lab_rescan(); });
+}
+
+// The side panel's Targets tab: the cards, drawn in the UI face over the panel.
+BLIT_PANEL(Targets, 800) {
+    tab.icon = 0xF2DB;  // (a chip)
+    tab.mark = "H";
+    tab.key = [this](const SDL_KeyboardEvent& k) { return lab_targets_key(k); };
+    tab.click = [this](int, int, const SDL_MouseButtonEvent& b) {
+        if (b.button == SDL_BUTTON_LEFT) lab_targets_click(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_), b.clicks);
+        return true;
+    };
+    tab.paint = [this](int x, int y, int w, int h, bool focus) { lab_targets_paint(x, y, w, h, focus); };
 }
 
 }  // namespace blit

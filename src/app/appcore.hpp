@@ -1474,6 +1474,7 @@ public:
     virtual int rstrip_px() = 0;
     virtual int panel_x0() = 0;
     virtual u32 panel_tab() = 0;
+    virtual std::string panel_tab_name(u32 tab) = 0;  // ("" for a plugin's)
     virtual void panel_show_tab(u32 tab) = 0;
     virtual void panel_toggle() = 0;
     virtual void panel_begin_input(u8 kind) = 0;

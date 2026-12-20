@@ -1,5 +1,6 @@
 // The debugger's commands: starting, stepping (back too, with rr),
-// breakpoints, the values at the cursor, a board's memory and live watch.
+// breakpoints, the values at the cursor, a board's memory and live watch;
+// the side panel's Debug tab.
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
 
@@ -8,6 +9,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
 #include "debugger.hpp"
 #include "appdebug.hpp"
 #include "appnotebook.hpp"
@@ -120,6 +122,26 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { dbg().debug_memory_units(); });
     cmds.own("Save the memory shown\xE2\x80\xA6", {}, [this] { dbg().debug_memory_save(); });
     cmds.own("Show the disassembly at\xE2\x80\xA6", {}, [this] { dbg().debug_disasm_at(); });
+}
+
+// The side panel's Debug tab: the session, its threads, stack, values and
+// breakpoints (debugger.cpp draws it).
+void App::panel_show_debug() { panel_show_named("Debug"); }
+
+BLIT_PANEL(Debug, 500) {
+    tab.icon = 0xF188;  // (a bug)
+    tab.mark = "D";
+    tab.program = true;  // (it offers the program the build made)
+    // (It shows the run configuration's board too: the build's generation changes with it.)
+    tab.gen = [this] { return std::array<u64, 2>{debug_gen_, build_counts_.gen}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return dbg().debug_panel_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        dbg().debug_panel_click(row, col, b);
+        return true;
+    };
+    tab.wheel = [this](float dy) { dbg().debug_panel_wheel(dy); };
+    tab.draw = [this](PanelDraw& d) { dbg().debug_panel_draw(d.box, d.focus); };
+    tab.palette = [this](float (&out)[32][4]) { value_palette(out); };  // (its values each in their kind's ink)
 }
 
 }  // namespace blit

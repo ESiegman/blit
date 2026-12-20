@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
 #include "apppgo.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -467,6 +468,21 @@ BLIT_COMMANDS(Build, 1200) {
     cmds.own("Look for build systems again", {}, [this] { build_changed(); });
     cmds.own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });
     cmds.own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
+}
+
+// The side panel's Build tab: the build systems and tasks, and the last run.
+void App::panel_show_build() { panel_show_named("Build"); }
+
+BLIT_PANEL(Build, 600) {
+    tab.icon = 0xF0AD;  // (a wrench)
+    tab.mark = "B";
+    tab.gen = [this] { return std::array<u64, 2>{build_counts_.gen, 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return builds().build_panel_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        builds().build_panel_click(row, col, b);
+        return true;
+    };
+    tab.draw = [this](PanelDraw& d) { builds().build_panel_draw(d.box, d.focus); };
 }
 
 }  // namespace blit

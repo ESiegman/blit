@@ -1682,6 +1682,7 @@ struct App::Lent final : AppCore {
     int rstrip_px() override { return app.rstrip_px(); }
     int panel_x0() override { return app.panel_x0(); }
     u32 panel_tab() override { return app.panel_tab(); }
+    std::string panel_tab_name(u32 tab) override { return app.panel_tab_name(tab); }
     void panel_show_tab(u32 tab) override { app.panel_show_tab(tab); }
     void panel_toggle() override { app.panel_toggle(); }
     void panel_begin_input(u8 kind) override { app.panel_begin_input(kind); }

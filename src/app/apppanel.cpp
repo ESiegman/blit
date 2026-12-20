@@ -20,6 +20,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
 #include "appfind.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -52,15 +53,16 @@ namespace blit {
 
 namespace {
 
-const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
-constexpr u32 kTabFiles = 0, kTabProblems = 1, kTabGit = 2, kTabProfile = 3, kTabDebug = 4, kTabBuild = 5, kTabTests = 6, kTabTargets = 7, kTabCount = 8;
-constexpr u32 kTabScript = kTabCount;  // a plugin's tab (blit.panel): which one is App::panel_script_id_
-// What a tab shrinks to when the names do not all fit: its icon in a Nerd
-// Font (a folder, a warning, a branch, a chart, a bug, a wrench, a flask),
-// else a mark of its own.
-const u32 kTabIcons[] = {0xE5FF, 0xF071, 0xE725, 0xF080, 0xF188, 0xF0AD, 0xF0C3, 0xF2DB};
-const char* const kTabIconText[] = {"\xEE\x97\xBF", "\xEF\x81\xB1", "\xEE\x9C\xA5", "\xEF\x82\x80", "\xEF\x86\x88", "\xEF\x82\xAD", "\xEF\x83\x83", "\xEF\x8B\x9B"};
-const char* const kTabMarks[] = {"F", "!", "G", "P", "D", "B", "T", "H"};
+// The tabs are the areas' own (BLIT_PANEL, apppanel.hpp), in the order of
+// their numbers: Files is the first (its block is at the end of this file).
+// A plugin's tab (blit.panel) is numbered one past them all (Side::plugin_tab).
+constexpr u32 kTabFiles = 0;
+// A tab's icon (a code point of the Private Use Area: three bytes) as text.
+std::string utf8_of(u32 cp) {
+    if (cp < 0x80) return std::string(1, static_cast<char>(cp));
+    if (cp < 0x800) return {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
+    return {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
+}
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
@@ -356,6 +358,17 @@ struct App::Side {
     bool open = false, focus = false;
     int cols = 32;       // width, in cells
     u32 tab = kTabFiles;
+    // The areas' tabs (BLIT_PANEL), in the bar's order: a tab's number is its
+    // place here. A plugin's tab is numbered one past them (which one is
+    // App::panel_script_id_).
+    std::vector<PanelTab> tabs;
+    u32 plugin_tab() const { return static_cast<u32>(tabs.size()); }
+    PanelTab* shown() { return tab < tabs.size() ? &tabs[tab] : nullptr; }
+    void was_shown() {
+        if (PanelTab* t = shown(); t && t->shown) t->shown();
+    }
+    // A name being typed (for a new file or folder, or a rename): text typed goes to it.
+    bool name_typed(std::string_view text);
     int tab_scroll = 0;  // cells the tab bar is scrolled left by
     int tabs_width = 0;  // cells all the tab labels take
     // Where each tab's label starts and how wide it is, as last drawn (cells,
@@ -413,10 +426,10 @@ struct App::Side {
     };
     std::vector<Label> labels;
     float tones[8][4] = {};  // Popup::tones: [kFieldTone] the fields'
-    float values[32][4] = {};  // Popup::palette for the Debug tab: the theme's, and its values' inks (App::value_palette)
+    float values[32][4] = {};  // Popup::palette for a tab that shows values (PanelTab::palette: the Debug tab's): the theme's, and its values' inks
     u64 drawn_script = 0;  // (the plugins' panels' generation: their tabs, and the rows of the one shown)
-    u64 state = 1, drawn_state = 0, drawn_tree = ~0ull, drawn_diag = ~0ull, drawn_git = 0, drawn_prof = 0, drawn_debug = 0, drawn_build = 0, drawn_bprob = 0, drawn_tests = 0;
-    std::string drawn_made;  // (the program the build made, which the Debug and Profile tabs offer)
+    u64 state = 1, drawn_state = 0, drawn_tree = ~0ull;
+    std::string drawn_made;  // (the program the build made, which a tab may offer: PanelTab::program)
     u32 drawn_font = ~0u, drawn_rows = 0, drawn_cols = 0;
     std::string drawn_file;
     // The open file's full path, worked out when the file changes rather
@@ -451,8 +464,21 @@ struct App::Side {
     std::string marks_root = "\x01";
 };
 
+bool App::Side::name_typed(std::string_view text) {
+    if (input == kNoInput || input_text.size() >= 255) return false;
+    input_put(text);
+    touch();
+    return true;
+}
+
+// The panel, and its tabs: each area's (BLIT_PANEL), in the order of their numbers.
 void App::panel_create() {
     side_ = std::make_shared<Side>();
+    for (const PanelArea& area : PanelArea::sorted()) {
+        PanelTab& tab = side_->tabs.emplace_back();
+        tab.name = area.name;
+        area.add(*this, tab);
+    }
     side_->tree.set_notify([] {  // on the tree's reader thread: wake the event loop
         post_wake(Wake::kTree);
     });
@@ -583,15 +609,37 @@ void App::panel_focus(bool on) {
 }
 
 bool App::panel_has_keyboard() const { return side_->open && side_->focus; }
-static_assert(kTabFiles == 0 && kTabProblems == 1 && kTabGit == 2 && kTabProfile == 3 && kTabDebug == 4 && kTabBuild == 5 && kTabTests == 6, "the order app.hpp gives for panel_tab()");
-u32 App::panel_tab() const { return side_->tab <= kTabScript ? side_->tab : kTabFiles; }
+u32 App::panel_tab() const { return side_->tab <= side_->plugin_tab() ? side_->tab : kTabFiles; }
+
+std::string App::panel_tab_name(u32 tab) const { return tab < side_->tabs.size() ? side_->tabs[tab].name : std::string(); }
+
+int App::panel_tab_numbered(std::string_view name, bool lower) const {
+    for (size_t i = 0; i < side_->tabs.size(); ++i) {
+        std::string n = side_->tabs[i].name;
+        if (lower) std::ranges::transform(n, n.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        if (n == name) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// A tab shown, by its name, with the keyboard (an area's panel_show_*).
+void App::panel_show_named(std::string_view name) {
+    Side& s = *side_;
+    const int t = panel_tab_numbered(name);
+    if (t < 0) return;
+    s.tab = static_cast<u32>(t);
+    panel_focus(true);
+    s.was_shown();
+    s.touch();
+    dirty_ = true;
+}
 bool App::panel_is_open() const { return side_ && side_->open; }
 
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
     std::vector<std::pair<u32, std::string>> out;
-    for (u32 t = 0; t < kTabCount; ++t) out.emplace_back(t, std::string());
-    for (u32 i = 0, n = plugins().script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, plugins().script_panel_id(false, i));
+    for (u32 t = 0; t < side_->plugin_tab(); ++t) out.emplace_back(t, std::string());
+    for (u32 i = 0, n = plugins().script_panel_count(false); i < n; ++i) out.emplace_back(side_->plugin_tab(), plugins().script_panel_id(false, i));
     return out;
 }
 
@@ -599,7 +647,7 @@ std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
 void App::panel_open_script(const std::string& id, bool focus) {
     Side& s = *side_;
     if (!s.open) panel_toggle();
-    s.tab = kTabScript;
+    s.tab = s.plugin_tab();
     panel_script_id_ = id;
     if (focus) panel_focus(true);
     s.touch();
@@ -609,7 +657,7 @@ void App::panel_open_script(const std::string& id, bool focus) {
 // A plugin's tab, if it is the one shown, gives way to Files (and with `hide` the panel shuts).
 void App::panel_close_script(const std::string& id, bool hide) {
     Side& s = *side_;
-    if (s.tab != kTabScript || panel_script_id_ != id) return;
+    if (s.tab != s.plugin_tab() || panel_script_id_ != id) return;
     s.tab = kTabFiles;
     panel_script_id_.clear();
     if (hide && s.open) panel_toggle();
@@ -617,7 +665,7 @@ void App::panel_close_script(const std::string& id, bool hide) {
     dirty_ = true;
 }
 
-bool App::panel_script_showing(const std::string& id) const { return side_->open && side_->tab == kTabScript && panel_script_id_ == id; }
+bool App::panel_script_showing(const std::string& id) const { return side_->open && side_->tab == side_->plugin_tab() && panel_script_id_ == id; }
 
 // The working directory: the folder the Files tab shows. There is none
 // until the panel has been opened or a folder chosen.
@@ -636,23 +684,17 @@ void App::panel_extras_set(const std::vector<std::string>& paths) {
 // The panel open at a tab (a click on the tool strip): the keyboard stays where it is.
 void App::panel_show_tab(u32 tab) {
     Side& s = *side_;
-    if (tab >= kTabCount) return;
+    if (tab >= s.plugin_tab()) return;
     if (!s.open) panel_toggle();
     s.tab = tab;
     panel_script_id_.clear();
-    if (tab == kTabGit && cfg_.git) git_->refresh();
+    s.was_shown();
     s.touch();
     dirty_ = true;
 }
 
 // Shows the Problems tab and gives it the keyboard.
-void App::panel_show_problems() {
-    Side& s = *side_;
-    s.tab = kTabProblems;
-    panel_focus(true);
-    s.touch();
-    dirty_ = true;
-}
+void App::panel_show_problems() { panel_show_named("Problems"); }
 
 // The Problems tab's row for a problem gone to (by F8, or from the tab):
 // picked, and brought into view.
@@ -782,68 +824,26 @@ std::string App::problems_dump() {
     return out;
 }
 
-void App::panel_show_debug() {
-    Side& s = *side_;
-    s.tab = kTabDebug;
-    panel_focus(true);
-    s.touch();
-    dirty_ = true;
-}
-
-void App::panel_show_tests() {
-    Side& s = *side_;
-    s.tab = kTabTests;
-    panel_focus(true);
-    s.touch();
-    dirty_ = true;
-}
-
-void App::panel_show_build() {
-    Side& s = *side_;
-    s.tab = kTabBuild;
-    panel_focus(true);
-    s.touch();
-    dirty_ = true;
-}
-
-void App::panel_show_profile() {
-    Side& s = *side_;
-    s.tab = kTabProfile;
-    panel_focus(true);
-    s.touch();
-    dirty_ = true;
-}
-
-void App::panel_show_git() {
-    Side& s = *side_;
-    s.tab = kTabGit;
-    panel_focus(true);
-    git_->refresh();
-    s.touch();
-    dirty_ = true;
-}
-
 // Whether the panel shows, its tab (by name: a session outlives the order
 // of the tabs) and its width in cells, as a session keeps them; and the
 // same brought back. It comes back without the keyboard.
 void App::panel_session(bool* open, std::string* tab, int* cols) const {
     const Side& s = *side_;
     *open = s.open;
-    *tab = s.tab == kTabScript ? "plugin:" + panel_script_id_ : std::string(kTabs[s.tab < kTabCount ? s.tab : kTabFiles]);
+    *tab = s.tab == s.plugin_tab() ? "plugin:" + panel_script_id_ : s.tabs[s.tab < s.plugin_tab() ? s.tab : kTabFiles].name;
     *cols = s.cols;
 }
 
 void App::panel_session_set(bool open, const std::string& tab, int cols) {
     Side& s = *side_;
-    for (u32 i = 0; i < kTabCount; ++i)
-        if (tab == kTabs[i]) s.tab = i;
-    if (tab.starts_with("plugin:")) s.tab = kTabScript, panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
+    if (const int t = panel_tab_numbered(tab); t >= 0) s.tab = static_cast<u32>(t);
+    if (tab.starts_with("plugin:")) s.tab = s.plugin_tab(), panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
     s.focus = false;
     plugins().context_close("tree");
     if (open && !s.rooted) panel_set_workdir(default_workdir());
     s.open = open;  // (not panel_toggle(): the views stay where the session put them)
-    if (s.tab == kTabGit) git_->refresh();
+    s.was_shown();
     s.touch();
     pane_->cache_rev = ~0ull;
     dirty_ = true;
@@ -1682,7 +1682,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
-    if (s.tab == kTabGit && git().panel_key(k)) return true;  // (first: Esc there may mean "not this message", and letters are the message's)
+    if (PanelTab* t = s.shown(); t && t->key_first && t->key_first(k)) return true;  // (Git's: Esc there may mean "not this message", and letters are the message's)
     if (k.key == SDLK_ESCAPE) {
         panel_focus(false);
         return true;
@@ -1691,11 +1691,11 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
         size_t at = 0;
         for (size_t i = 0; i < all.size(); ++i)
-            if (all[i].first == s.tab && (s.tab != kTabScript || all[i].second == panel_script_id_)) at = i;
+            if (all[i].first == s.tab && (s.tab != s.plugin_tab() || all[i].second == panel_script_id_)) at = i;
         at = (at + (shift ? all.size() - 1 : 1)) % all.size();
         s.tab = all[at].first;
         panel_script_id_ = all[at].second;
-        if (s.tab == kTabGit) git_->refresh();
+        s.was_shown();
         s.touch();
         dirty_ = true;
         return true;
@@ -1732,173 +1732,8 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
             default: break;
         }
     }
-    if (s.tab == kTabGit) return !cmd;
-    if (s.tab == kTabProfile) return profiling().prof_panel_key(k) || !cmd;
-    if (s.tab == kTabDebug) return dbg().debug_panel_key(k) || !cmd;
-    if (s.tab == kTabBuild) return builds().build_panel_key(k) || !cmd;
-    if (s.tab == kTabTests) return testing().panel_key(k) || !cmd;
-    if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
-    if (s.tab == kTabScript) return plugins().script_panel_key(panel_script_id_, k) || !cmd;
-
-    if (s.tab == kTabProblems) {
-        // Up and Down go through the problems and the notes of those open;
-        // as in the Files tab, Right opens a problem's notes (and, open,
-        // goes to the first), Left goes from a note to its problem and
-        // closes an open one.
-        const std::vector<BuildProblem>& bp = builds().build_problems();
-        const std::vector<ProblemFile>& files = lsp_->problems();
-        const u32 nb = static_cast<u32>(bp.size()), n = nb + static_cast<u32>(count_problems(files));
-        const auto notes = [&](u32 i) { return static_cast<i32>(i < n ? note_count(bp, files, i) : 0); };
-        const auto is_open = [&](u32 i) { return notes(i) > 0 && s.problem_open.contains(problem_key(bp, files, i)); };
-        i32& note = s.problem_note;
-        if (note >= 0 && (!is_open(s.problem) || note >= notes(s.problem))) note = -1;
-        // (Up and Down go by the rows as listed: merged, or with a chain shut, not in the problems' own order.)
-        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
-        const auto selectable = [](const ProblemRow& r) {
-            return r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag || r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore;
-        };
-        const auto pick = [&](const ProblemRow& r) {
-            s.problem = r.kind == ProblemRow::kDiag ? nb + r.index : r.index;
-            note = r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore ? static_cast<i32>(r.sub) : -1;
-        };
-        const u32 at_row = n ? row_of_problem(pr, s.problem, nb, note) : 0;
-        const bool on_more = at_row < pr.size() && pr[at_row].kind == ProblemRow::kMore;
-        switch (k.key) {
-            case SDLK_UP:
-                for (u32 i = at_row; i-- > 0;)
-                    if (selectable(pr[i])) {
-                        pick(pr[i]);
-                        break;
-                    }
-                break;
-            case SDLK_DOWN:
-                for (u32 i = at_row + 1; i < pr.size(); ++i)
-                    if (selectable(pr[i])) {
-                        pick(pr[i]);
-                        break;
-                    }
-                break;
-            case SDLK_HOME:
-                for (const ProblemRow& r : pr)
-                    if (selectable(r)) {
-                        pick(r);
-                        break;
-                    }
-                break;
-            case SDLK_END:
-                for (size_t i = pr.size(); i-- > 0;)
-                    if (selectable(pr[i])) {
-                        pick(pr[i]);
-                        break;
-                    }
-                break;
-            case SDLK_RIGHT:
-                if (note >= 0 || !notes(s.problem)) return true;
-                if (is_open(s.problem)) note = 0;
-                else s.problem_open.insert(problem_key(bp, files, s.problem));
-                break;
-            case SDLK_LEFT:
-                if (note >= 0) note = -1;
-                else if (is_open(s.problem)) s.problem_open.erase(problem_key(bp, files, s.problem));
-                break;
-            case SDLK_RETURN:
-            case SDLK_KP_ENTER:
-                if (on_more) {  // (the chain shut: open)
-                    s.problem_chain_open.insert(problem_key(bp, files, s.problem));
-                    break;
-                }
-                if (note >= 0) {  // a note with a place: there
-                    const ProblemNote it = note_of(bp, files, s.problem, static_cast<size_t>(note));
-                    if (it.line) {
-                        const std::string path = *it.path;
-                        const u32 line = it.line, col = it.col;
-                        if (go_to_place(path, line, col)) panel_focus(false);
-                    }
-                } else if (s.problem < nb) {
-                    if (!valid_usage().row(s.problem)) builds().build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
-                    panel_focus(false);
-                } else if (s.problem < n) {
-                    lsp_go_problem(s.problem - nb);
-                    panel_focus(false);
-                }
-                return true;
-            default: return !cmd;
-        }
-        s.problem_show = true;
-        s.touch();
-        dirty_ = true;
-        return true;
-    }
-
-    const std::vector<FileTree::Row>& rows = s.tree.rows();
-    const int at = row_of(rows, s.tree, s.selected), page = std::max(1, static_cast<int>(s.body_rows) - 1);
-    FileTree::Node* node = at >= 0 ? rows[static_cast<size_t>(at)].node : nullptr;
-    if (cmd && k.key == SDLK_UP) {  // the folder above the working directory
-        s.menu_target = s.tree.root();
-        panel_menu_do(kMenuParent);
-        return true;
-    }
-    const int cw = font_->cell_w(), ch = font_->cell_h();
-    switch (k.key) {
-        case SDLK_UP: panel_select(at < 0 ? 0 : at - 1); return true;
-        case SDLK_DOWN: panel_select(at + 1); return true;
-        case SDLK_PAGEUP: panel_select(at - page); return true;
-        case SDLK_PAGEDOWN: panel_select(std::max(at, 0) + page); return true;
-        case SDLK_HOME: panel_select(0); return true;
-        case SDLK_END: panel_select(static_cast<int>(rows.size()) - 1); return true;
-        case SDLK_RIGHT:
-            if (node && node->dir && !node->open) panel_activate(s.selected);
-            else if (node && node->dir) panel_select(at + 1);
-            return true;
-        case SDLK_LEFT:
-            if (node && node->dir && node->open) panel_activate(s.selected);
-            else if (node && node->parent && !s.tree.path_of(node->parent).empty() && s.tree.path_of(node->parent) != s.tree.root())
-                panel_select(row_of(rows, s.tree, s.tree.path_of(node->parent)));
-            return true;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            if (node) panel_activate(s.selected);
-            return true;
-        case SDLK_F2:
-            if (node) panel_begin_input(Side::kRename);
-            return true;
-        case SDLK_N:
-            if (cmd) return panel_begin_input(shift ? Side::kNewFolder : Side::kNewFile), true;
-            break;
-        case SDLK_DELETE:
-            if (node) panel_trash(s.selected);
-            return true;
-        case SDLK_BACKSPACE:
-            if (cmd && node) panel_trash(s.selected);
-            else if (!cmd && !s.selected.empty()) {  // (nothing selected: a new file or folder goes at the folder's top)
-                s.selected.clear();
-                s.chosen.clear();
-                notify("Nothing selected: a new file or folder goes at the top of the folder");
-                s.touch();
-                dirty_ = true;
-            }
-            return true;
-        case SDLK_ESCAPE:
-            if (!s.chosen.empty()) {  // (what was chosen let go of, the selected row kept)
-                s.chosen.clear();
-                s.touch();
-                dirty_ = true;
-                return true;
-            }
-            break;
-        case SDLK_R:
-            if (cmd) return s.tree.refresh(), true;
-            break;
-        case SDLK_F10:
-        case SDLK_APPLICATION:  // the menu a right click opens, for the row chosen (Shift+F10, or the Menu key)
-            if (k.key == SDLK_F10 && !shift) break;
-            {
-                const int row = at >= 0 ? at - static_cast<int>(s.top) + static_cast<int>(kHeadRows) : static_cast<int>(kHeadRows);
-                panel_menu_open(node ? s.selected : s.tree.root(), panel_x0() + cw * 4, panel_y0() + std::max(0, row + 1) * ch + ch / 4);
-            }
-            return true;
-        default: break;
-    }
+    if (s.tab == s.plugin_tab()) return plugins().script_panel_key(panel_script_id_, k) || !cmd;
+    if (PanelTab* t = s.shown(); t && t->key) return t->key(k) || !cmd;
     // Other shortcuts (save, quit, zoom) still reach the editor; plain keys
     // do not type into the text while the panel has the keyboard.
     return !cmd;
@@ -1908,21 +1743,13 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
 bool App::panel_text(std::string_view text) {
     Side& s = *side_;
     if (!s.open || !s.focus) return false;
-    if (s.tab == kTabGit) return git().panel_text(text);
-    if (s.tab == kTabScript) {
+    if (s.tab == s.plugin_tab()) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
         plugins().script_panel_text(panel_script_id_, text);
         return true;
     }
-    if (s.input != Side::kNoInput && s.input_text.size() < 255) {
-        s.input_put(text);
-        s.touch();
-        dirty_ = true;
-    }
-    if (s.input == Side::kNoInput && s.tab == kTabFiles && !plugins().context_is("tree")) {
-        if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
-        panel_type_ahead(text);
-    }
+    if (PanelTab* t = s.shown(); t && t->text) return t->text(text);
+    if (s.name_typed(text)) dirty_ = true;
     return true;
 }
 
@@ -2003,121 +1830,15 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
         for (size_t t = 0; t < all.size() && t < s.tab_x.size(); ++t)
             if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = all[t].first, panel_script_id_ = all[t].second;
-        if (s.tab == kTabGit) git_->refresh();
-        if (s.tab == kTabScript) plugins().script_panels_seen();
+        s.was_shown();
+        if (s.tab == s.plugin_tab()) plugins().script_panels_seen();
         return true;
     }
-    if (s.tab == kTabGit) {
-        git().panel_click(row, col, b);
-        return true;
-    }
-    if (s.tab == kTabProfile) {
-        profiling().prof_panel_click(row, col, b);
-        return true;
-    }
-    if (s.tab == kTabDebug) {
-        dbg().debug_panel_click(row, col, b);
-        return true;
-    }
-    if (s.tab == kTabBuild) {
-        builds().build_panel_click(row, col, b);
-        return true;
-    }
-    if (s.tab == kTabTests) {
-        testing().panel_click(row, col, b);
-        return true;
-    }
-    if (s.tab == kTabTargets) {
-        if (b.button == SDL_BUTTON_LEFT) lab_targets_click(wx, wy, b.clicks);
-        return true;
-    }
-    if (s.tab == kTabScript) {
+    if (s.tab == s.plugin_tab()) {
         plugins().script_panel_click(panel_script_id_, row, col, b);
         return true;
     }
-    if (s.tab == kTabProblems) {
-        const std::vector<BuildProblem>& bp = builds().build_problems();
-        const std::vector<ProblemFile>& files = lsp_->problems();
-        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
-        const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
-        if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
-            ProblemRow r = pr[i];
-            if (r.kind == ProblemRow::kLspFile && i + 1 < pr.size()) r = pr[i + 1];  // (a file's row: its first)
-            const u32 problem = r.kind == ProblemRow::kDiag ? static_cast<u32>(bp.size()) + r.index : r.index;
-            if ((r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag) && col < 2 && note_count(bp, files, problem)) {  // its mark: its notes shown, or hidden
-                const u64 key = problem_key(bp, files, problem);
-                if (!s.problem_open.erase(key)) s.problem_open.insert(key);
-                s.problem = problem;
-                s.problem_note = -1;
-            } else if (r.kind == ProblemRow::kMore) {  // a chain shut: open
-                s.problem = r.index;
-                s.problem_note = static_cast<i32>(r.sub);
-                s.problem_chain_open.insert(problem_key(bp, files, r.index));
-            } else if (r.kind == ProblemRow::kNote) {  // a note: picked, and its place gone to
-                s.problem = r.index;
-                s.problem_note = static_cast<i32>(r.sub);
-                const ProblemNote it = note_of(bp, files, r.index, r.sub);
-                if (it.line) {
-                    const std::string path = *it.path;
-                    go_to_place(path, it.line, it.col);
-                }
-            } else if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild) {  // (a file's row: its first)
-                if (!valid_usage().row(r.index)) builds().build_go(r.index);
-            } else if (r.kind == ProblemRow::kDiag) {
-                s.problem = static_cast<u32>(bp.size()) + r.index;
-                s.problem_note = -1;
-                lsp_go_problem(r.index);
-            }
-        }
-        return true;
-    }
-    const std::vector<FileTree::Row>& rows = s.tree.rows();
-    const int index = row - static_cast<int>(kHeadRows) + static_cast<int>(s.top);
-    const bool on_row = row >= static_cast<int>(kHeadRows) && index >= 0 && index < static_cast<int>(rows.size());
-    if (b.button == SDL_BUTTON_RIGHT) {
-        if (on_row) s.selected = s.tree.path_of(rows[static_cast<size_t>(index)].node);
-        panel_menu_open(on_row ? s.selected : s.tree.root(), wx, wy);
-        return true;
-    }
-    if (row == 1) {  // the working directory's line: choose another
-        s.menu_target = s.tree.root();
-        panel_menu_do(kMenuChoose);
-        return true;
-    }
-    if (on_row) {
-        const FileTree::Node* node = rows[static_cast<size_t>(index)].node;
-        const std::string path = s.tree.path_of(node);
-        const SDL_Keymod mods = SDL_GetModState();
-        // Cmd+click: one more chosen (or one fewer); Shift+click: the rows
-        // from the one selected to this one.
-        if (mods & kPrimaryMod) {
-            if (s.chosen.empty() && !s.selected.empty()) s.chosen.push_back(s.selected);
-            if (const auto it = std::ranges::find(s.chosen, path); it == s.chosen.end()) {
-                s.chosen.push_back(path);
-                s.selected = path;
-            } else {  // (one fewer: the last of the others selected; one left, just it)
-                s.chosen.erase(it);
-                if (!s.chosen.empty()) s.selected = s.chosen.back();
-                if (s.chosen.size() == 1) s.chosen.clear();
-            }
-            return true;
-        }
-        if ((mods & SDL_KMOD_SHIFT) && !s.selected.empty()) {
-            const int from = row_of(rows, s.tree, s.selected);
-            if (from >= 0) {
-                s.chosen.clear();
-                for (int k = std::min(from, index); k <= std::max(from, index); ++k) s.chosen.push_back(s.tree.path_of(rows[static_cast<size_t>(k)].node));
-                s.selected = path;
-                return true;
-            }
-        }
-        if (std::ranges::find(s.chosen, path) == s.chosen.end()) s.chosen.clear();  // (a plain click on one of those chosen keeps them, to drag)
-        s.selected = path;
-        // A file is opened, a folder opened or closed, when the button
-        // comes up, unless by then it has been dragged: off to a split (a
-        // file), or onto a folder of the tree (moved there: see panel_drop).
-        drag_arm(kDragFile, 0, s.selected, b.x, b.y);
-    }
+    if (PanelTab* t = s.shown(); t && t->click) return t->click(row, col, b);
     return true;
 }
 
@@ -2205,18 +1926,8 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         // Over the tab bar either wheel direction slides the tabs.
         const float d = std::fabs(w.x) > std::fabs(w.y) ? w.x : -w.y;
         s.tab_scroll = std::clamp(s.tab_scroll + static_cast<int>(std::lround(d * 3)), 0, std::max(0, s.tabs_width - static_cast<int>(s.box.cols)));
-    } else if (s.tab == kTabGit) {
-        git().panel_wheel(w.y);
-    } else if (s.tab == kTabDebug) {
-        dbg().debug_panel_wheel(w.y);
-    } else if (s.tab == kTabFiles) {
-        // (A name being typed for something new is one more row.)
-        const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);
-        const i64 top = static_cast<i64>(s.top) - static_cast<i64>(std::lround(w.y * 3));
-        s.top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(rows, s.body_rows)));
-    } else {
-        const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(w.y * 3));
-        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(builds().build_groups(), builds().build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
+    } else if (PanelTab* t = s.shown(); t && t->wheel) {
+        t->wheel(w.y);
     }
     s.touch();
     dirty_ = true;
@@ -2246,16 +1957,13 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     const std::string& open_file = s.file_full;
     panel_reveal();
     std::erase_if(s.open_down, [this](const std::string& f) { return panel_open_down(f); });
-    if (s.tab == kTabFiles) panel_marks();
-    // (The Debug tab shows the run configuration's board too: the build's
-    // generation changes with it.)
-    // (The Debug and Profile tabs offer the program the build made: drawn again as that changes.)
-    const std::string made = s.tab == kTabDebug || s.tab == kTabProfile ? build_program() : std::string();
+    PanelTab* const shown = s.shown();
+    if (shown && shown->frame) shown->frame();
+    // (A tab may offer the program the build made: drawn again as that changes.)
+    const std::string made = shown && shown->program ? build_program() : std::string();
     const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
-                       (s.tab == kTabProblems && (s.drawn_diag != lsp_->problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git().gen()) ||
-                       (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
-                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != testing().shown_gen()) ||
+                       (shown && shown->gen && shown->gen() != shown->drawn) ||
                        (s.drawn_script != plugins().script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
@@ -2264,14 +1972,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_rows = rows;
         s.drawn_cols = cols;
         s.drawn_file = open_file;
-        s.drawn_diag = lsp_->problems_generation();
-        s.drawn_bprob = build_counts_.prob_gen;
-        s.drawn_git = git().gen();
-        s.drawn_prof = prof_gen_;
-        s.drawn_debug = debug_gen_;
+        for (PanelTab& t : s.tabs)
+            if (t.gen) t.drawn = t.gen();
         s.drawn_made = made;
-        s.drawn_build = build_counts_.gen;
-        s.drawn_tests = testing().shown_gen();
         s.drawn_script = plugins().script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
@@ -2303,14 +2006,14 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         // at either end says there are more.
         const int room = static_cast<int>(cols);
         // (A plugin's tab whose id is gone: Files.)
-        if (s.tab == kTabScript && !plugins().script_panel_count(false)) s.tab = kTabFiles;
+        if (s.tab == s.plugin_tab() && !plugins().script_panel_count(false)) s.tab = kTabFiles;
         const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
-        if (s.tab == kTabScript && std::ranges::find(all, std::pair<u32, std::string>{kTabScript, panel_script_id_}) == all.end()) s.tab = kTabFiles, panel_script_id_.clear();
+        if (s.tab == s.plugin_tab() && std::ranges::find(all, std::pair<u32, std::string>{s.plugin_tab(), panel_script_id_}) == all.end()) s.tab = kTabFiles, panel_script_id_.clear();
         const u32 n_tabs = static_cast<u32>(all.size());
         u32 shown_tab = s.tab;
         for (u32 t = 0; t < n_tabs; ++t)
-            if (all[t].first == s.tab && (s.tab != kTabScript || all[t].second == panel_script_id_)) shown_tab = t;
-        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : plugins().script_panel_title(all[t].second); };
+            if (all[t].first == s.tab && (s.tab != s.plugin_tab() || all[t].second == panel_script_id_)) shown_tab = t;
+        auto tab_name = [&](u32 t) { return t < s.plugin_tab() ? s.tabs[t].name : plugins().script_panel_title(all[t].second); };
         // A plugin's tab shrunk: its icon if it is a character or two, else its first letter.
         auto tab_mark = [&](u32 t) {
             const std::string icon = plugins().script_panel_icon(all[t].second);
@@ -2322,15 +2025,15 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         for (u32 t = 0; t < n_tabs; ++t) names += static_cast<int>(width_of(tab_name(t))) + 2;
         const bool compact = names > room;
         bool icons = true;
-        for (const u32 cp : kTabIcons) icons = icons && font.has(cp);
+        for (const PanelTab& t : s.tabs) icons = icons && font.has(t.icon);
         std::vector<std::string> labels(n_tabs);
         s.tab_x.assign(n_tabs, 0);
         s.tab_w.assign(n_tabs, 0);
         for (u32 t = 0, x = 0; t < n_tabs; ++t) {
             if (!compact) labels[t] = tab_name(t);
-            else if (t >= kTabCount) labels[t] = t != shown_tab ? tab_mark(t) : tab_mark(t) + " " + tab_name(t);
-            else if (t != shown_tab) labels[t] = icons ? kTabIconText[t] : kTabMarks[t];
-            else labels[t] = icons ? std::string(kTabIconText[t]) + " " + kTabs[t] : std::string(kTabs[t]);
+            else if (t >= s.plugin_tab()) labels[t] = t != shown_tab ? tab_mark(t) : tab_mark(t) + " " + tab_name(t);
+            else if (t != shown_tab) labels[t] = icons ? utf8_of(s.tabs[t].icon) : std::string(s.tabs[t].mark);
+            else labels[t] = icons ? utf8_of(s.tabs[t].icon) + " " + s.tabs[t].name : s.tabs[t].name;
             s.tab_x[t] = static_cast<int>(x);
             s.tab_w[t] = static_cast<int>(width_of(labels[t]));
             x += static_cast<u32>(s.tab_w[t]) + 2;
@@ -2350,9 +2053,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             const Ink in = t == shown_tab ? ink::kAccentStrong : ink::kMuted;
             std::string_view label = labels[t];
             int col = at;
-            if (compact && icons && t < kTabCount) {  // (the icon one cell wide, as the file tree's are)
-                if (col >= 0) box.cells[static_cast<size_t>(col)] = (font.glyph(kTabIcons[t]) & (Font::kWide - 1)) | (in.ink << kCellInkShift);
-                label.remove_prefix(std::strlen(kTabIconText[t]));
+            if (compact && icons && t < s.plugin_tab()) {  // (the icon one cell wide, as the file tree's are)
+                if (col >= 0) box.cells[static_cast<size_t>(col)] = (font.glyph(s.tabs[t].icon) & (Font::kWide - 1)) | (in.ink << kCellInkShift);
+                label.remove_prefix(utf8_of(s.tabs[t].icon).size());
                 ++col;
             }
             // (Cut at the left edge by whole characters.)
@@ -2383,274 +2086,13 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             }
         };
 
-        if (s.tab == kTabFiles) {
-            // The working directory, then its tree.
-            const std::string& root = s.tree.root();
-            const size_t slash = root.find_last_of('/');
-            if (ui_names) {
-                std::error_code ec;
-                std::string dir = is_remote(root) ? root : std::filesystem::absolute(root, ec).lexically_normal().string();  // ("." named by the folder it is)
-                while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-                s.labels.push_back({1, 0, 2, {}, Ink{file_icon("", true, true).ink, 0}, static_cast<int>(UiIcon::kFolderOpen)});
-                name_at(1, 3, dir.size() == 1 ? dir : dir.substr(dir.find_last_of('/') + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
-            } else {
-                icon(1, 0, file_icon("", true, true));
-                name_at(1, 3, slash == std::string::npos || root.size() == 1 ? root : root.substr(slash + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
-            }
-
-            const std::vector<FileTree::Row>& tree_rows = s.tree.rows();
-            // A name being typed for something new takes a line of its own,
-            // right under the folder it will be in.
-            int input_after = -2;  // -1: before the first row
-            u32 input_depth = 0;
-            if (s.input == Side::kNewFile || s.input == Side::kNewFolder) {
-                input_after = row_of(tree_rows, s.tree, s.input_at);
-                input_depth = input_after >= 0 ? tree_rows[static_cast<size_t>(input_after)].depth + 1 : 0;
-            }
-            s.top = std::min(s.top, last_top(tree_rows.size() + (input_after != -2 ? 1 : 0), s.body_rows));
-            if (input_after == -1) s.top = 0;
-            if (input_after >= 0) {  // keep that line, and the folder above it, in view
-                const u32 after = static_cast<u32>(input_after);
-                if (s.body_rows > 1 && after + 2 > s.top + s.body_rows) s.top = after + 2 - s.body_rows;
-                s.top = std::min(s.top, after);
-            }
-            const int selected = row_of(tree_rows, s.tree, s.selected);
-            auto input_line = [&](u32 r, u32 depth, bool folder) {
-                const u32 c0 = depth * 2 + 2;
-                icon(r, c0, file_icon(s.input_text, folder, false));
-                const size_t a = std::min({s.input_caret, s.input_from, s.input_text.size()}), b = std::min(std::max(s.input_caret, s.input_from), s.input_text.size());
-                const u32 at_a = box.put(font, r, c0 + 3, std::string_view(s.input_text).substr(0, a), 0);
-                const u32 at_b = box.put(font, r, at_a, std::string_view(s.input_text).substr(a, b - a), 0);
-                box.put(font, r, at_b, std::string_view(s.input_text).substr(b), 0);
-                u32* cells = box.cells.data() + static_cast<size_t>(r) * cols;
-                if (a < b) {
-                    for (u32 c = at_a; c < at_b && c < cols; ++c) cells[c] |= kCellSelected;  // (typing replaces it)
-                } else if (at_a < cols) {
-                    cells[at_a] |= kCellSelected;  // where the next letter goes
-                }
-            };
-            u32 r = kHeadRows;
-            if (input_after == -1 && s.top == 0 && r < rows) input_line(r++, 0, s.input == Side::kNewFolder);
-            // (The rows are told apart by their nodes: no path is put together for each.)
-            auto node_of = [&](const std::string& path) -> const FileTree::Node* {
-                const FileTree::Node* n = path.empty() ? nullptr : s.tree.find(path);
-                return n && s.tree.path_of(n) == path ? n : nullptr;  // (that very path, not one that starts the same)
-            };
-            const FileTree::Node* const open_node = node_of(open_file);
-            const FileTree::Node* const renamed = s.input == Side::kRename ? node_of(s.input_at) : nullptr;
-            for (size_t i = s.top; i < tree_rows.size() && r < rows; ++i) {
-                const FileTree::Node* n = tree_rows[i].node;
-                const u32 depth = tree_rows[i].depth, c0 = depth * 2;
-                if (renamed && n == renamed) {
-                    input_line(r, depth, n->dir);
-                } else {
-                    const bool is_open = open_node && n == open_node;
-                    if (ui_names) {  // (the studio frame's: a chevron, and a folder or a page in the file's colour)
-                        if (n->dir) s.labels.push_back({r, c0, 2, {}, ink::kMuted, static_cast<int>(n->open ? UiIcon::kChevronDown : UiIcon::kChevronRight)});
-                        const FileIcon fi = file_icon(n->name, n->dir && n->archive != 1, n->open);
-                        const UiIcon shape = n->dir && n->archive != 1 ? (n->open ? UiIcon::kFolderOpen : UiIcon::kFolder) : UiIcon::kFile;
-                        s.labels.push_back({r, c0 + 2, 2, {}, Ink{fi.ink, 0}, static_cast<int>(shape)});
-                    } else {
-                        if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
-                        icon(r, c0 + 2, file_icon(n->name, n->dir && n->archive != 1, n->open));  // (an archive: its own icon)
-                    }
-                    // Its marks at the right (a file's problems and git's
-                    // letter, a folder's dot), and dimmed if .gitignore
-                    // leaves it out (or a folder above it).
-                    bool dim = false;
-                    u32 marks_w = 0;
-                    const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
-                    if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
-                        const std::string path = s.tree.path_of(n);
-                        for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
-                        deco = plugins().script_tree_deco(path);
-                        const auto it = s.marks.find(path);
-                        if (it != s.marks.end() || (deco && !deco->text.empty())) {
-                            std::string count, letter;
-                            Ink count_ink = ink::kError, letter_ink{};
-                            if (it != s.marks.end()) {
-                                const Side::Mark& m = it->second;
-                                letter_ink = Ink{m.git_ink, 0};
-                                if (n->dir) {
-                                    if (m.git) letter = std::string(1, m.git);
-                                    else if (m.rank) letter = font.can_draw(0x2022) ? "\xE2\x80\xA2" : "*", letter_ink = Ink{m.dot_ink, 0};
-                                } else {
-                                    if (m.errors || m.warnings) count = std::to_string(m.errors ? m.errors : m.warnings), count_ink = m.errors ? ink::kError : ink::kWarning;
-                                    if (m.git) letter = std::string(1, m.git);
-                                }
-                            }
-                            const std::string extra = deco ? deco->text : std::string();
-                            const u32 extra_w = width_of(extra), own_w = width_of(count) + width_of(letter) + (!count.empty() && !letter.empty() ? 1 : 0);
-                            marks_w = extra_w + own_w + (extra_w && own_w ? 1 : 0);
-                            if (marks_w && cols > c0 + 5 + marks_w + 4) {
-                                u32 c = cols - marks_w;
-                                if (!extra.empty()) c = put(box, font, r, c, extra, Ink{deco->ink, 0}) + (own_w ? 1 : 0);
-                                if (!count.empty()) c = put(box, font, r, c, count, count_ink) + (letter.empty() ? 0 : 1);
-                                if (!letter.empty()) put(box, font, r, c, letter, letter_ink);
-                            } else {
-                                marks_w = 0;
-                            }
-                        }
-                    }
-                    const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
-                    const bool top = s.tree.is_extra(n);  // (another of the session's folders: as the first's heading is)
-                    const Ink in = is_open ? ink::kAccentStrong : top ? ink::kStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
-                    name_at(r, c0 + 5, n->name, fits, in);
-                    if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
-                    else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);
-                }
-                ++r;
-                if (input_after == static_cast<int>(i) && r < rows) input_line(r++, input_depth, s.input == Side::kNewFolder);
-            }
-            if (tree_rows.empty() && s.input == Side::kNoInput && rows > kHeadRows)  // (or not read yet: another machine's may take a while)
-                put(box, font, kHeadRows, 0, fit_text(tree_word(s.tree), cols), ink::kMuted);
-        } else if (s.tab == kTabGit) {
-            git().panel_draw(box, s.focus);
-        } else if (s.tab == kTabProfile) {
-            profiling().prof_panel_draw(box, s.focus);
-        } else if (s.tab == kTabDebug) {
-            dbg().debug_panel_draw(box, s.focus);
-        } else if (s.tab == kTabBuild) {
-            builds().build_panel_draw(box, s.focus);
-        } else if (s.tab == kTabTests) {
-            testing().panel_draw(box, s.focus);
-        } else if (s.tab == kTabTargets) {
-            // (The cards are drawn in the UI face, over the panel: below.)
-        } else if (s.tab == kTabScript) {
+        if (s.tab == s.plugin_tab()) {
             std::vector<ScriptIcon> script_icons;
             plugins().script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
             for (const ScriptIcon& i : script_icons) icon_at(i.row, i.col, static_cast<UiIcon>(i.icon), Ink{i.ink, 0});
-        } else {
-            // The build's problems, each open run's under its heading, across
-            // files, then what the language servers report, across files too.
-            const std::vector<BuildProblem>& bp = builds().build_problems();
-            const std::vector<BuildGroup>& groups = builds().build_groups();
-            const std::vector<ProblemFile>& files = lsp_->problems();
-            const size_t nl = count_problems(files);
-            auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
-                const std::string count = std::to_string(n);
-                const u32 c = words_at(r, 0, title, ink::kHeading, cols > count.size() + 1 ? cols - static_cast<u32>(count.size()) - 1 : 0);
-                return words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
-            };
-            auto lsp_heading = [&](u32 r) {
-                if (nl) heading(r, "Problems", nl);
-                else if (!lsp_->attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
-                else words_at(r, 0, "No problems", ink::kMuted, cols);
-            };
-            // A run's heading: its name, how many, and how it goes (in the
-            // error's ink when it failed). One that failed with no error
-            // found says why under it, never "No problems" under a red
-            // button.
-            auto run_heading = [&](u32 r, const BuildGroup& g) {
-                const std::string count = g.count ? std::to_string(g.count) : std::string();
-                const u32 state = g.state.empty() ? 0 : std::min<u32>(width_of(g.state) + 3, cols / 2);  // (the name has the room it can)
-                const u32 name = cols > count.size() + 1 + state ? cols - static_cast<u32>(count.size()) - 1 - state : 1;
-                u32 c = words_at(r, 0, g.title, ink::kHeading, name);
-                if (!count.empty()) c = words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
-                if (state && c + 4 < cols) c = words_at(r, c + 1, "\xC2\xB7 " + g.state, g.failed ? ink::kError : ink::kMuted, cols - c - 1);
-                return c;
-            };
-            const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
-            if (groups.empty()) lsp_heading(1);
-            else run_heading(1, groups[0]);
-            const u32 n = static_cast<u32>(bp.size() + nl);
-            s.problem = n ? std::min(s.problem, n - 1) : 0;
-            const bool picked_open = n && note_count(bp, files, s.problem) && s.problem_open.contains(problem_key(bp, files, s.problem));
-            if (!picked_open || s.problem_note >= static_cast<i32>(note_count(bp, files, s.problem))) s.problem_note = -1;
-            s.problem_top = std::min(s.problem_top, last_top(pr.size(), s.body_rows));
-            if ((s.focus || s.problem_show) && n) {  // the chosen one stays in view (a file's first, with its file)
-                u32 at = row_of_problem(pr, s.problem, bp.size(), s.problem_note);
-                if (at > 0 && (pr[at - 1].kind == ProblemRow::kFile || pr[at - 1].kind == ProblemRow::kLspFile)) --at;
-                if (at < s.problem_top) s.problem_top = at;
-                const u32 bottom = row_of_problem(pr, s.problem, bp.size(), s.problem_note);
-                if (s.body_rows > 0 && bottom >= s.problem_top + s.body_rows) s.problem_top = bottom - s.body_rows + 1;
-            }
-            // A problem with notes: a small triangle before it, right (shut) or down (open).
-            auto mark = [&](u32 r, size_t i) {
-                if (!note_count(bp, files, i)) return;
-                const bool open = s.problem_open.contains(problem_key(bp, files, i));
-                if (ui_names) icon_at(r, 0, open ? UiIcon::kChevronDown : UiIcon::kChevronRight, ink::kMuted);
-                else put(box, font, r, 0, open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);
-            };
-            s.problem_show = false;
-            const std::string* root = panel_root();
-            auto file_row = [&](u32 r, const std::string& path, bool open) {  // its icon, its name, and its folder
-                if (path.empty()) {  // (the build's problems with no place: a Vulkan message's)
-                    words_at(r, 3, "No file", ink::kMuted, cols > 3 ? cols - 3 : 0);
-                    return;
-                }
-                const std::string shown = shown_path(path, root);
-                const size_t sl = shown.rfind('/');
-                const std::string file = sl == std::string::npos ? shown : shown.substr(sl + 1);
-                if (ui_names) icon_at(r, 0, UiIcon::kFile, Ink{file_icon(file, false, false).ink, 0});
-                else icon(r, 0, file_icon(file, false, false));
-                const u32 c = words_at(r, 3, file, open ? Ink{0, Font::kBold} : ink::kMuted, cols > 3 ? cols - 3 : 0);
-                if (sl != std::string::npos && sl > 0 && c + 3 < cols) {
-                    if (ui_names) words_at(r, c + 1, shown.substr(0, sl), ink::kMuted, cols - c - 1);
-                    else put(box, font, r, c + 1, fit_text(shown.substr(0, sl), cols - c - 1, true), ink::kMuted);
-                }
-            };
-            u32 r = kHeadRows;
-            for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {
-                const ProblemRow& row = pr[i];
-                if (row.kind == ProblemRow::kFile) {
-                    file_row(r, bp[row.index].path, true);
-                } else if (row.kind == ProblemRow::kBuild) {  // under it: how bad, the line, what
-                    const BuildProblem& p = bp[row.index];
-                    mark(r, row.index);
-                    if (ui_names) icon_at(r, 2, p.severity == 1 ? UiIcon::kError : UiIcon::kWarning, Ink{kInkDiagnostic + p.severity - 1u, 0});
-                    else box.put(font, r, 2, p.severity == 1 ? "E" : "W", kInkDiagnostic + p.severity - 1, Font::kBold);
-                    const u32 c = p.path.empty() ? 3 : ui_names ? words_at(r, 5, std::to_string(p.line), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(p.line), ink::kMuted);
-                    const std::string_view message = std::string_view(p.message).substr(0, p.message.find('\n'));
-                    // (Said again and again, every frame: how many times, at the row's end.)
-                    const std::string times = (p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string()) + (s.problems_merged ? (p.count > 1 ? " " : "") + build_tag(groups, row.index) : std::string());
-                    const u32 tw = times.empty() ? 0 : static_cast<u32>(times.size());  // (× and a space before it: as many cells as its bytes)
-                    words_at(r, c + 1, message, ink::kText, cols > c + 1 + tw ? cols - c - 1 - tw : 0);
-                    if (tw && cols > tw) words_at(r, cols - tw + 1, times, ink::kMuted, tw - 1);
-                    if (row.index == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
-                } else if (row.kind == ProblemRow::kNote) {  // further in: its place, and what it says
-                    const ProblemNote note = note_of(bp, files, row.index, row.sub);
-                    const std::string place = note_place(note, problem_path(bp, files, row.index));
-                    u32 c = 6;
-                    if (!place.empty()) c = words_at(r, c, place, ink::kMuted, cols > c ? cols - c : 0) + 1;
-                    words_at(r, c, *note.message, place.empty() ? ink::kMuted : ink::kText, cols > c ? cols - c : 0);
-                    if (row.index == s.problem && static_cast<i32>(row.sub) == s.problem_note) light_row(box, r, s.focus);
-                } else if (row.kind == ProblemRow::kMore) {
-                    words_at(r, 6, "\xE2\x8B\xAF " + std::to_string(row.more) + " more \"required from\" (Enter shows them)", ink::kMuted, cols > 6 ? cols - 6 : 0);
-                    if (row.index == s.problem && s.problem_note >= static_cast<i32>(row.sub) && s.problem_note < static_cast<i32>(row.sub + row.more)) light_row(box, r, s.focus);
-                } else if (row.kind == ProblemRow::kRun) {
-                    run_heading(r, groups[row.index]);
-                } else if (row.kind == ProblemRow::kWhy) {  // (where nothing comes after it, on the rows under it too: the end is often what matters, "cmake is not installed on this Mac")
-                    const std::string& why = groups[row.index].why;
-                    if (i + 1 < pr.size() || width_of(why) <= cols - 2) {
-                        put(box, font, r, 2, fit_text(why, cols > 2 ? cols - 2 : 0), ink::kError);
-                    } else {
-                        for (const std::string& line : wrap_words(why, cols > 2 ? cols - 2 : 1))
-                            if (r < rows) put(box, font, r++, 2, line, ink::kError);
-                        --r;
-                    }
-                } else if (row.kind == ProblemRow::kHead) {
-                    lsp_heading(r);
-                } else if (row.kind == ProblemRow::kLspFile) {
-                    file_row(r, files[row.index].path, files[row.index].key != 0);
-                } else if (row.kind == ProblemRow::kDiag) {
-                    const ProblemFile* file = nullptr;
-                    const ProblemFile::Item& x = *lsp_problem(files, row.index, &file);
-                    const u32 sev = (x.severity - 1u) & 3u;
-                    static const char* const letter[] = {"E", "W", "I", "H"};
-                    mark(r, row.index + bp.size());
-                    static constexpr UiIcon shapes[] = {UiIcon::kError, UiIcon::kWarning, UiIcon::kBell, UiIcon::kDot};
-                    if (ui_names) icon_at(r, 2, shapes[sev], Ink{kInkDiagnostic + sev, 0});
-                    else box.put(font, r, 2, letter[sev], kInkDiagnostic + sev, Font::kBold);
-                    const u32 c = ui_names ? words_at(r, 5, std::to_string(x.line + 1), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
-                    const std::string_view message = std::string_view(x.message).substr(0, x.message.find('\n'));
-                    const std::string tag = s.problems_merged ? x.source : std::string();
-                    const u32 tw = static_cast<u32>(width_of(tag));
-                    words_at(r, c + 1, message, ink::kText, cols > c + 2 + tw ? cols - c - 2 - tw : 0);
-                    if (tw && cols > tw + 1) words_at(r, cols - tw, tag, ink::kMuted, tw);
-                    if (row.index + bp.size() == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
-                }
-            }
+        } else if (PanelTab* t = s.shown(); t && t->draw) {
+            PanelDraw d{box, font, cols, rows, s.focus, ui_names, open_file, name_at, words_at, icon_at, icon};
+            t->draw(d);
         }
         // The row under the mouse, if there is something on it and it is not the selected one.
         if (s.hover_row >= static_cast<int>(kHeadRows) && s.hover_row < static_cast<int>(rows)) {
@@ -2688,8 +2130,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     p.border_px = 0;
     p.ui = true;  // (in the UI face, in the studio frame: App::ui_cells)
     p.code_from = s.box.code_rows();
-    if (s.tab == kTabDebug) {  // (its values each in their kind's ink)
-        value_palette(s.values);
+    if (PanelTab* t = s.shown(); t && t->palette) {  // (its values each in their kind's ink)
+        t->palette(s.values);
         p.palette = &s.values[0][0];
     }
     // A field typed into is a tone of its own: the text's background, where
@@ -2743,7 +2185,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         }
         ui.unclip();
     }
-    if (s.tab == kTabTargets) lab_targets_paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
+    if (PanelTab* t = s.shown(); t && t->paint) t->paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 
 // The menu a right click on the tree opens (or Shift+F10): what is done
@@ -2795,7 +2237,7 @@ namespace blit {
 
 i64 App::problem_picked() const {
     const Side& s = *side_;
-    if (!s.open || !s.focus || s.tab != kTabProblems || s.problem_note >= 0 || s.problem >= builds().build_problems().size()) return -1;
+    if (!s.open || !s.focus || static_cast<int>(s.tab) != panel_tab_numbered("Problems") || s.problem_note >= 0 || s.problem >= builds().build_problems().size()) return -1;
     return s.problem;
 }
 
@@ -2820,4 +2262,573 @@ BLIT_COMMANDS(SidePanel, 500) {
     cmds.own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
 }
 
+
+// The Files tab: the project folder's tree (and a name typed in it, for a
+// new file or folder or a rename).
+BLIT_PANEL(Files, 100) {
+    tab.icon = 0xE5FF;  // (a folder)
+    tab.mark = "F";
+    tab.frame = [this] { panel_marks(); };
+    tab.key = [this](const SDL_KeyboardEvent& k) {
+        Side& s = *side_;
+        [[maybe_unused]] const bool cmd = k.mod & kPrimaryMod, shift = k.mod & SDL_KMOD_SHIFT;
+        const std::vector<FileTree::Row>& rows = s.tree.rows();
+        const int at = row_of(rows, s.tree, s.selected), page = std::max(1, static_cast<int>(s.body_rows) - 1);
+        FileTree::Node* node = at >= 0 ? rows[static_cast<size_t>(at)].node : nullptr;
+        if (cmd && k.key == SDLK_UP) {  // the folder above the working directory
+            s.menu_target = s.tree.root();
+            panel_menu_do(kMenuParent);
+            return true;
+        }
+        const int cw = font_->cell_w(), ch = font_->cell_h();
+        switch (k.key) {
+            case SDLK_UP: panel_select(at < 0 ? 0 : at - 1); return true;
+            case SDLK_DOWN: panel_select(at + 1); return true;
+            case SDLK_PAGEUP: panel_select(at - page); return true;
+            case SDLK_PAGEDOWN: panel_select(std::max(at, 0) + page); return true;
+            case SDLK_HOME: panel_select(0); return true;
+            case SDLK_END: panel_select(static_cast<int>(rows.size()) - 1); return true;
+            case SDLK_RIGHT:
+                if (node && node->dir && !node->open) panel_activate(s.selected);
+                else if (node && node->dir) panel_select(at + 1);
+                return true;
+            case SDLK_LEFT:
+                if (node && node->dir && node->open) panel_activate(s.selected);
+                else if (node && node->parent && !s.tree.path_of(node->parent).empty() && s.tree.path_of(node->parent) != s.tree.root())
+                    panel_select(row_of(rows, s.tree, s.tree.path_of(node->parent)));
+                return true;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+                if (node) panel_activate(s.selected);
+                return true;
+            case SDLK_F2:
+                if (node) panel_begin_input(Side::kRename);
+                return true;
+            case SDLK_N:
+                if (cmd) return panel_begin_input(shift ? Side::kNewFolder : Side::kNewFile), true;
+                break;
+            case SDLK_DELETE:
+                if (node) panel_trash(s.selected);
+                return true;
+            case SDLK_BACKSPACE:
+                if (cmd && node) panel_trash(s.selected);
+                else if (!cmd && !s.selected.empty()) {  // (nothing selected: a new file or folder goes at the folder's top)
+                    s.selected.clear();
+                    s.chosen.clear();
+                    notify("Nothing selected: a new file or folder goes at the top of the folder");
+                    s.touch();
+                    dirty_ = true;
+                }
+                return true;
+            case SDLK_ESCAPE:
+                if (!s.chosen.empty()) {  // (what was chosen let go of, the selected row kept)
+                    s.chosen.clear();
+                    s.touch();
+                    dirty_ = true;
+                    return true;
+                }
+                break;
+            case SDLK_R:
+                if (cmd) return s.tree.refresh(), true;
+                break;
+            case SDLK_F10:
+            case SDLK_APPLICATION:  // the menu a right click opens, for the row chosen (Shift+F10, or the Menu key)
+                if (k.key == SDLK_F10 && !shift) break;
+                {
+                    const int row = at >= 0 ? at - static_cast<int>(s.top) + static_cast<int>(kHeadRows) : static_cast<int>(kHeadRows);
+                    panel_menu_open(node ? s.selected : s.tree.root(), panel_x0() + cw * 4, panel_y0() + std::max(0, row + 1) * ch + ch / 4);
+                }
+                return true;
+            default: break;
+        }
+        // Other shortcuts (save, quit, zoom) still reach the editor; plain keys
+        // do not type into the text while the panel has the keyboard.
+        return !cmd;
+    };
+    tab.text = [this](std::string_view text) {
+        Side& s = *side_;
+        if (s.name_typed(text)) dirty_ = true;
+        if (s.input == Side::kNoInput && !plugins().context_is("tree")) {
+            if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
+            panel_type_ahead(text);
+        }
+        return true;
+    };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        Side& s = *side_;
+        [[maybe_unused]] const int wx = static_cast<int>(b.x * density_), wy = static_cast<int>(b.y * density_);
+        (void)col;
+        const std::vector<FileTree::Row>& rows = s.tree.rows();
+        const int index = row - static_cast<int>(kHeadRows) + static_cast<int>(s.top);
+        const bool on_row = row >= static_cast<int>(kHeadRows) && index >= 0 && index < static_cast<int>(rows.size());
+        if (b.button == SDL_BUTTON_RIGHT) {
+            if (on_row) s.selected = s.tree.path_of(rows[static_cast<size_t>(index)].node);
+            panel_menu_open(on_row ? s.selected : s.tree.root(), wx, wy);
+            return true;
+        }
+        if (row == 1) {  // the working directory's line: choose another
+            s.menu_target = s.tree.root();
+            panel_menu_do(kMenuChoose);
+            return true;
+        }
+        if (on_row) {
+            const FileTree::Node* node = rows[static_cast<size_t>(index)].node;
+            const std::string path = s.tree.path_of(node);
+            const SDL_Keymod mods = SDL_GetModState();
+            // Cmd+click: one more chosen (or one fewer); Shift+click: the rows
+            // from the one selected to this one.
+            if (mods & kPrimaryMod) {
+                if (s.chosen.empty() && !s.selected.empty()) s.chosen.push_back(s.selected);
+                if (const auto it = std::ranges::find(s.chosen, path); it == s.chosen.end()) {
+                    s.chosen.push_back(path);
+                    s.selected = path;
+                } else {  // (one fewer: the last of the others selected; one left, just it)
+                    s.chosen.erase(it);
+                    if (!s.chosen.empty()) s.selected = s.chosen.back();
+                    if (s.chosen.size() == 1) s.chosen.clear();
+                }
+                return true;
+            }
+            if ((mods & SDL_KMOD_SHIFT) && !s.selected.empty()) {
+                const int from = row_of(rows, s.tree, s.selected);
+                if (from >= 0) {
+                    s.chosen.clear();
+                    for (int k = std::min(from, index); k <= std::max(from, index); ++k) s.chosen.push_back(s.tree.path_of(rows[static_cast<size_t>(k)].node));
+                    s.selected = path;
+                    return true;
+                }
+            }
+            if (std::ranges::find(s.chosen, path) == s.chosen.end()) s.chosen.clear();  // (a plain click on one of those chosen keeps them, to drag)
+            s.selected = path;
+            // A file is opened, a folder opened or closed, when the button
+            // comes up, unless by then it has been dragged: off to a split (a
+            // file), or onto a folder of the tree (moved there: see panel_drop).
+            drag_arm(kDragFile, 0, s.selected, b.x, b.y);
+        }
+        return true;
+    };
+    tab.wheel = [this](float dy) {
+        Side& s = *side_;
+        // (A name being typed for something new is one more row.)
+        const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);
+        const i64 top = static_cast<i64>(s.top) - static_cast<i64>(std::lround(dy * 3));
+        s.top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(rows, s.body_rows)));
+    };
+    tab.draw = [this](PanelDraw& d) {
+        Side& s = *side_;
+        TextBox& box = d.box;
+        Font& font = d.font;
+        [[maybe_unused]] const u32 cols = d.cols, rows = d.rows;
+        [[maybe_unused]] const bool ui_names = d.ui_names;
+        [[maybe_unused]] const std::string& open_file = d.open_file;
+        [[maybe_unused]] const auto& name_at = d.name_at;
+        [[maybe_unused]] const auto& words_at = d.words_at;
+        [[maybe_unused]] const auto& icon_at = d.icon_at;
+        [[maybe_unused]] const auto& icon = d.icon;
+        [[maybe_unused]] const int cw = font_->cell_w(), ch = font_->cell_h();
+        // The working directory, then its tree.
+        const std::string& root = s.tree.root();
+        const size_t slash = root.find_last_of('/');
+        if (ui_names) {
+            std::error_code ec;
+            std::string dir = is_remote(root) ? root : std::filesystem::absolute(root, ec).lexically_normal().string();  // ("." named by the folder it is)
+            while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+            s.labels.push_back({1, 0, 2, {}, Ink{file_icon("", true, true).ink, 0}, static_cast<int>(UiIcon::kFolderOpen)});
+            name_at(1, 3, dir.size() == 1 ? dir : dir.substr(dir.find_last_of('/') + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
+        } else {
+            icon(1, 0, file_icon("", true, true));
+            name_at(1, 3, slash == std::string::npos || root.size() == 1 ? root : root.substr(slash + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
+        }
+
+        const std::vector<FileTree::Row>& tree_rows = s.tree.rows();
+        // A name being typed for something new takes a line of its own,
+        // right under the folder it will be in.
+        int input_after = -2;  // -1: before the first row
+        u32 input_depth = 0;
+        if (s.input == Side::kNewFile || s.input == Side::kNewFolder) {
+            input_after = row_of(tree_rows, s.tree, s.input_at);
+            input_depth = input_after >= 0 ? tree_rows[static_cast<size_t>(input_after)].depth + 1 : 0;
+        }
+        s.top = std::min(s.top, last_top(tree_rows.size() + (input_after != -2 ? 1 : 0), s.body_rows));
+        if (input_after == -1) s.top = 0;
+        if (input_after >= 0) {  // keep that line, and the folder above it, in view
+            const u32 after = static_cast<u32>(input_after);
+            if (s.body_rows > 1 && after + 2 > s.top + s.body_rows) s.top = after + 2 - s.body_rows;
+            s.top = std::min(s.top, after);
+        }
+        const int selected = row_of(tree_rows, s.tree, s.selected);
+        auto input_line = [&](u32 r, u32 depth, bool folder) {
+            const u32 c0 = depth * 2 + 2;
+            icon(r, c0, file_icon(s.input_text, folder, false));
+            const size_t a = std::min({s.input_caret, s.input_from, s.input_text.size()}), b = std::min(std::max(s.input_caret, s.input_from), s.input_text.size());
+            const u32 at_a = box.put(font, r, c0 + 3, std::string_view(s.input_text).substr(0, a), 0);
+            const u32 at_b = box.put(font, r, at_a, std::string_view(s.input_text).substr(a, b - a), 0);
+            box.put(font, r, at_b, std::string_view(s.input_text).substr(b), 0);
+            u32* cells = box.cells.data() + static_cast<size_t>(r) * cols;
+            if (a < b) {
+                for (u32 c = at_a; c < at_b && c < cols; ++c) cells[c] |= kCellSelected;  // (typing replaces it)
+            } else if (at_a < cols) {
+                cells[at_a] |= kCellSelected;  // where the next letter goes
+            }
+        };
+        u32 r = kHeadRows;
+        if (input_after == -1 && s.top == 0 && r < rows) input_line(r++, 0, s.input == Side::kNewFolder);
+        // (The rows are told apart by their nodes: no path is put together for each.)
+        auto node_of = [&](const std::string& path) -> const FileTree::Node* {
+            const FileTree::Node* n = path.empty() ? nullptr : s.tree.find(path);
+            return n && s.tree.path_of(n) == path ? n : nullptr;  // (that very path, not one that starts the same)
+        };
+        const FileTree::Node* const open_node = node_of(open_file);
+        const FileTree::Node* const renamed = s.input == Side::kRename ? node_of(s.input_at) : nullptr;
+        for (size_t i = s.top; i < tree_rows.size() && r < rows; ++i) {
+            const FileTree::Node* n = tree_rows[i].node;
+            const u32 depth = tree_rows[i].depth, c0 = depth * 2;
+            if (renamed && n == renamed) {
+                input_line(r, depth, n->dir);
+            } else {
+                const bool is_open = open_node && n == open_node;
+                if (ui_names) {  // (the studio frame's: a chevron, and a folder or a page in the file's colour)
+                    if (n->dir) s.labels.push_back({r, c0, 2, {}, ink::kMuted, static_cast<int>(n->open ? UiIcon::kChevronDown : UiIcon::kChevronRight)});
+                    const FileIcon fi = file_icon(n->name, n->dir && n->archive != 1, n->open);
+                    const UiIcon shape = n->dir && n->archive != 1 ? (n->open ? UiIcon::kFolderOpen : UiIcon::kFolder) : UiIcon::kFile;
+                    s.labels.push_back({r, c0 + 2, 2, {}, Ink{fi.ink, 0}, static_cast<int>(shape)});
+                } else {
+                    if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
+                    icon(r, c0 + 2, file_icon(n->name, n->dir && n->archive != 1, n->open));  // (an archive: its own icon)
+                }
+                // Its marks at the right (a file's problems and git's
+                // letter, a folder's dot), and dimmed if .gitignore
+                // leaves it out (or a folder above it).
+                bool dim = false;
+                u32 marks_w = 0;
+                const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
+                if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
+                    const std::string path = s.tree.path_of(n);
+                    for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
+                    deco = plugins().script_tree_deco(path);
+                    const auto it = s.marks.find(path);
+                    if (it != s.marks.end() || (deco && !deco->text.empty())) {
+                        std::string count, letter;
+                        Ink count_ink = ink::kError, letter_ink{};
+                        if (it != s.marks.end()) {
+                            const Side::Mark& m = it->second;
+                            letter_ink = Ink{m.git_ink, 0};
+                            if (n->dir) {
+                                if (m.git) letter = std::string(1, m.git);
+                                else if (m.rank) letter = font.can_draw(0x2022) ? "\xE2\x80\xA2" : "*", letter_ink = Ink{m.dot_ink, 0};
+                            } else {
+                                if (m.errors || m.warnings) count = std::to_string(m.errors ? m.errors : m.warnings), count_ink = m.errors ? ink::kError : ink::kWarning;
+                                if (m.git) letter = std::string(1, m.git);
+                            }
+                        }
+                        const std::string extra = deco ? deco->text : std::string();
+                        const u32 extra_w = width_of(extra), own_w = width_of(count) + width_of(letter) + (!count.empty() && !letter.empty() ? 1 : 0);
+                        marks_w = extra_w + own_w + (extra_w && own_w ? 1 : 0);
+                        if (marks_w && cols > c0 + 5 + marks_w + 4) {
+                            u32 c = cols - marks_w;
+                            if (!extra.empty()) c = put(box, font, r, c, extra, Ink{deco->ink, 0}) + (own_w ? 1 : 0);
+                            if (!count.empty()) c = put(box, font, r, c, count, count_ink) + (letter.empty() ? 0 : 1);
+                            if (!letter.empty()) put(box, font, r, c, letter, letter_ink);
+                        } else {
+                            marks_w = 0;
+                        }
+                    }
+                }
+                const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
+                const bool top = s.tree.is_extra(n);  // (another of the session's folders: as the first's heading is)
+                const Ink in = is_open ? ink::kAccentStrong : top ? ink::kStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
+                name_at(r, c0 + 5, n->name, fits, in);
+                if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
+                else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);
+            }
+            ++r;
+            if (input_after == static_cast<int>(i) && r < rows) input_line(r++, input_depth, s.input == Side::kNewFolder);
+        }
+        if (tree_rows.empty() && s.input == Side::kNoInput && rows > kHeadRows)  // (or not read yet: another machine's may take a while)
+            put(box, font, kHeadRows, 0, fit_text(tree_word(s.tree), cols), ink::kMuted);
+    };
+}
+
+// The Problems tab: what the build and the language servers report.
+BLIT_PANEL(Problems, 200) {
+    tab.icon = 0xF071;  // (a warning)
+    tab.mark = "!";
+    tab.gen = [this] { return std::array<u64, 2>{lsp_->problems_generation(), build_counts_.prob_gen}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) {
+        Side& s = *side_;
+        [[maybe_unused]] const bool cmd = k.mod & kPrimaryMod, shift = k.mod & SDL_KMOD_SHIFT;
+        // Up and Down go through the problems and the notes of those open;
+        // as in the Files tab, Right opens a problem's notes (and, open,
+        // goes to the first), Left goes from a note to its problem and
+        // closes an open one.
+        const std::vector<BuildProblem>& bp = builds().build_problems();
+        const std::vector<ProblemFile>& files = lsp_->problems();
+        const u32 nb = static_cast<u32>(bp.size()), n = nb + static_cast<u32>(count_problems(files));
+        const auto notes = [&](u32 i) { return static_cast<i32>(i < n ? note_count(bp, files, i) : 0); };
+        const auto is_open = [&](u32 i) { return notes(i) > 0 && s.problem_open.contains(problem_key(bp, files, i)); };
+        i32& note = s.problem_note;
+        if (note >= 0 && (!is_open(s.problem) || note >= notes(s.problem))) note = -1;
+        // (Up and Down go by the rows as listed: merged, or with a chain shut, not in the problems' own order.)
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const auto selectable = [](const ProblemRow& r) {
+            return r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag || r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore;
+        };
+        const auto pick = [&](const ProblemRow& r) {
+            s.problem = r.kind == ProblemRow::kDiag ? nb + r.index : r.index;
+            note = r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore ? static_cast<i32>(r.sub) : -1;
+        };
+        const u32 at_row = n ? row_of_problem(pr, s.problem, nb, note) : 0;
+        const bool on_more = at_row < pr.size() && pr[at_row].kind == ProblemRow::kMore;
+        switch (k.key) {
+            case SDLK_UP:
+                for (u32 i = at_row; i-- > 0;)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
+                break;
+            case SDLK_DOWN:
+                for (u32 i = at_row + 1; i < pr.size(); ++i)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
+                break;
+            case SDLK_HOME:
+                for (const ProblemRow& r : pr)
+                    if (selectable(r)) {
+                        pick(r);
+                        break;
+                    }
+                break;
+            case SDLK_END:
+                for (size_t i = pr.size(); i-- > 0;)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
+                break;
+            case SDLK_RIGHT:
+                if (note >= 0 || !notes(s.problem)) return true;
+                if (is_open(s.problem)) note = 0;
+                else s.problem_open.insert(problem_key(bp, files, s.problem));
+                break;
+            case SDLK_LEFT:
+                if (note >= 0) note = -1;
+                else if (is_open(s.problem)) s.problem_open.erase(problem_key(bp, files, s.problem));
+                break;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+                if (on_more) {  // (the chain shut: open)
+                    s.problem_chain_open.insert(problem_key(bp, files, s.problem));
+                    break;
+                }
+                if (note >= 0) {  // a note with a place: there
+                    const ProblemNote it = note_of(bp, files, s.problem, static_cast<size_t>(note));
+                    if (it.line) {
+                        const std::string path = *it.path;
+                        const u32 line = it.line, col = it.col;
+                        if (go_to_place(path, line, col)) panel_focus(false);
+                    }
+                } else if (s.problem < nb) {
+                    if (!valid_usage().row(s.problem)) builds().build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
+                    panel_focus(false);
+                } else if (s.problem < n) {
+                    lsp_go_problem(s.problem - nb);
+                    panel_focus(false);
+                }
+                return true;
+            default: return !cmd;
+        }
+        s.problem_show = true;
+        s.touch();
+        dirty_ = true;
+        return true;
+    };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent&) {
+        Side& s = *side_;
+        const std::vector<BuildProblem>& bp = builds().build_problems();
+        const std::vector<ProblemFile>& files = lsp_->problems();
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
+        if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
+            ProblemRow r = pr[i];
+            if (r.kind == ProblemRow::kLspFile && i + 1 < pr.size()) r = pr[i + 1];  // (a file's row: its first)
+            const u32 problem = r.kind == ProblemRow::kDiag ? static_cast<u32>(bp.size()) + r.index : r.index;
+            if ((r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag) && col < 2 && note_count(bp, files, problem)) {  // its mark: its notes shown, or hidden
+                const u64 key = problem_key(bp, files, problem);
+                if (!s.problem_open.erase(key)) s.problem_open.insert(key);
+                s.problem = problem;
+                s.problem_note = -1;
+            } else if (r.kind == ProblemRow::kMore) {  // a chain shut: open
+                s.problem = r.index;
+                s.problem_note = static_cast<i32>(r.sub);
+                s.problem_chain_open.insert(problem_key(bp, files, r.index));
+            } else if (r.kind == ProblemRow::kNote) {  // a note: picked, and its place gone to
+                s.problem = r.index;
+                s.problem_note = static_cast<i32>(r.sub);
+                const ProblemNote it = note_of(bp, files, r.index, r.sub);
+                if (it.line) {
+                    const std::string path = *it.path;
+                    go_to_place(path, it.line, it.col);
+                }
+            } else if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild) {  // (a file's row: its first)
+                if (!valid_usage().row(r.index)) builds().build_go(r.index);
+            } else if (r.kind == ProblemRow::kDiag) {
+                s.problem = static_cast<u32>(bp.size()) + r.index;
+                s.problem_note = -1;
+                lsp_go_problem(r.index);
+            }
+        }
+        return true;
+    };
+    tab.wheel = [this](float dy) {
+        Side& s = *side_;
+        const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(dy * 3));
+        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(builds().build_groups(), builds().build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
+    };
+    tab.draw = [this](PanelDraw& d) {
+        Side& s = *side_;
+        TextBox& box = d.box;
+        Font& font = d.font;
+        [[maybe_unused]] const u32 cols = d.cols, rows = d.rows;
+        [[maybe_unused]] const bool ui_names = d.ui_names;
+        [[maybe_unused]] const std::string& open_file = d.open_file;
+        [[maybe_unused]] const auto& name_at = d.name_at;
+        [[maybe_unused]] const auto& words_at = d.words_at;
+        [[maybe_unused]] const auto& icon_at = d.icon_at;
+        [[maybe_unused]] const auto& icon = d.icon;
+        [[maybe_unused]] const int cw = font_->cell_w(), ch = font_->cell_h();
+        // The build's problems, each open run's under its heading, across
+        // files, then what the language servers report, across files too.
+        const std::vector<BuildProblem>& bp = builds().build_problems();
+        const std::vector<BuildGroup>& groups = builds().build_groups();
+        const std::vector<ProblemFile>& files = lsp_->problems();
+        const size_t nl = count_problems(files);
+        auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
+            const std::string count = std::to_string(n);
+            const u32 c = words_at(r, 0, title, ink::kHeading, cols > count.size() + 1 ? cols - static_cast<u32>(count.size()) - 1 : 0);
+            return words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
+        };
+        auto lsp_heading = [&](u32 r) {
+            if (nl) heading(r, "Problems", nl);
+            else if (!lsp_->attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
+            else words_at(r, 0, "No problems", ink::kMuted, cols);
+        };
+        // A run's heading: its name, how many, and how it goes (in the
+        // error's ink when it failed). One that failed with no error
+        // found says why under it, never "No problems" under a red
+        // button.
+        auto run_heading = [&](u32 r, const BuildGroup& g) {
+            const std::string count = g.count ? std::to_string(g.count) : std::string();
+            const u32 state = g.state.empty() ? 0 : std::min<u32>(width_of(g.state) + 3, cols / 2);  // (the name has the room it can)
+            const u32 name = cols > count.size() + 1 + state ? cols - static_cast<u32>(count.size()) - 1 - state : 1;
+            u32 c = words_at(r, 0, g.title, ink::kHeading, name);
+            if (!count.empty()) c = words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
+            if (state && c + 4 < cols) c = words_at(r, c + 1, "\xC2\xB7 " + g.state, g.failed ? ink::kError : ink::kMuted, cols - c - 1);
+            return c;
+        };
+        const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        if (groups.empty()) lsp_heading(1);
+        else run_heading(1, groups[0]);
+        const u32 n = static_cast<u32>(bp.size() + nl);
+        s.problem = n ? std::min(s.problem, n - 1) : 0;
+        const bool picked_open = n && note_count(bp, files, s.problem) && s.problem_open.contains(problem_key(bp, files, s.problem));
+        if (!picked_open || s.problem_note >= static_cast<i32>(note_count(bp, files, s.problem))) s.problem_note = -1;
+        s.problem_top = std::min(s.problem_top, last_top(pr.size(), s.body_rows));
+        if ((s.focus || s.problem_show) && n) {  // the chosen one stays in view (a file's first, with its file)
+            u32 at = row_of_problem(pr, s.problem, bp.size(), s.problem_note);
+            if (at > 0 && (pr[at - 1].kind == ProblemRow::kFile || pr[at - 1].kind == ProblemRow::kLspFile)) --at;
+            if (at < s.problem_top) s.problem_top = at;
+            const u32 bottom = row_of_problem(pr, s.problem, bp.size(), s.problem_note);
+            if (s.body_rows > 0 && bottom >= s.problem_top + s.body_rows) s.problem_top = bottom - s.body_rows + 1;
+        }
+        // A problem with notes: a small triangle before it, right (shut) or down (open).
+        auto mark = [&](u32 r, size_t i) {
+            if (!note_count(bp, files, i)) return;
+            const bool open = s.problem_open.contains(problem_key(bp, files, i));
+            if (ui_names) icon_at(r, 0, open ? UiIcon::kChevronDown : UiIcon::kChevronRight, ink::kMuted);
+            else put(box, font, r, 0, open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);
+        };
+        s.problem_show = false;
+        const std::string* root = panel_root();
+        auto file_row = [&](u32 r, const std::string& path, bool open) {  // its icon, its name, and its folder
+            if (path.empty()) {  // (the build's problems with no place: a Vulkan message's)
+                words_at(r, 3, "No file", ink::kMuted, cols > 3 ? cols - 3 : 0);
+                return;
+            }
+            const std::string shown = shown_path(path, root);
+            const size_t sl = shown.rfind('/');
+            const std::string file = sl == std::string::npos ? shown : shown.substr(sl + 1);
+            if (ui_names) icon_at(r, 0, UiIcon::kFile, Ink{file_icon(file, false, false).ink, 0});
+            else icon(r, 0, file_icon(file, false, false));
+            const u32 c = words_at(r, 3, file, open ? Ink{0, Font::kBold} : ink::kMuted, cols > 3 ? cols - 3 : 0);
+            if (sl != std::string::npos && sl > 0 && c + 3 < cols) {
+                if (ui_names) words_at(r, c + 1, shown.substr(0, sl), ink::kMuted, cols - c - 1);
+                else put(box, font, r, c + 1, fit_text(shown.substr(0, sl), cols - c - 1, true), ink::kMuted);
+            }
+        };
+        u32 r = kHeadRows;
+        for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {
+            const ProblemRow& row = pr[i];
+            if (row.kind == ProblemRow::kFile) {
+                file_row(r, bp[row.index].path, true);
+            } else if (row.kind == ProblemRow::kBuild) {  // under it: how bad, the line, what
+                const BuildProblem& p = bp[row.index];
+                mark(r, row.index);
+                if (ui_names) icon_at(r, 2, p.severity == 1 ? UiIcon::kError : UiIcon::kWarning, Ink{kInkDiagnostic + p.severity - 1u, 0});
+                else box.put(font, r, 2, p.severity == 1 ? "E" : "W", kInkDiagnostic + p.severity - 1, Font::kBold);
+                const u32 c = p.path.empty() ? 3 : ui_names ? words_at(r, 5, std::to_string(p.line), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(p.line), ink::kMuted);
+                const std::string_view message = std::string_view(p.message).substr(0, p.message.find('\n'));
+                // (Said again and again, every frame: how many times, at the row's end.)
+                const std::string times = (p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string()) + (s.problems_merged ? (p.count > 1 ? " " : "") + build_tag(groups, row.index) : std::string());
+                const u32 tw = times.empty() ? 0 : static_cast<u32>(times.size());  // (× and a space before it: as many cells as its bytes)
+                words_at(r, c + 1, message, ink::kText, cols > c + 1 + tw ? cols - c - 1 - tw : 0);
+                if (tw && cols > tw) words_at(r, cols - tw + 1, times, ink::kMuted, tw - 1);
+                if (row.index == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
+            } else if (row.kind == ProblemRow::kNote) {  // further in: its place, and what it says
+                const ProblemNote note = note_of(bp, files, row.index, row.sub);
+                const std::string place = note_place(note, problem_path(bp, files, row.index));
+                u32 c = 6;
+                if (!place.empty()) c = words_at(r, c, place, ink::kMuted, cols > c ? cols - c : 0) + 1;
+                words_at(r, c, *note.message, place.empty() ? ink::kMuted : ink::kText, cols > c ? cols - c : 0);
+                if (row.index == s.problem && static_cast<i32>(row.sub) == s.problem_note) light_row(box, r, s.focus);
+            } else if (row.kind == ProblemRow::kMore) {
+                words_at(r, 6, "\xE2\x8B\xAF " + std::to_string(row.more) + " more \"required from\" (Enter shows them)", ink::kMuted, cols > 6 ? cols - 6 : 0);
+                if (row.index == s.problem && s.problem_note >= static_cast<i32>(row.sub) && s.problem_note < static_cast<i32>(row.sub + row.more)) light_row(box, r, s.focus);
+            } else if (row.kind == ProblemRow::kRun) {
+                run_heading(r, groups[row.index]);
+            } else if (row.kind == ProblemRow::kWhy) {  // (where nothing comes after it, on the rows under it too: the end is often what matters, "cmake is not installed on this Mac")
+                const std::string& why = groups[row.index].why;
+                if (i + 1 < pr.size() || width_of(why) <= cols - 2) {
+                    put(box, font, r, 2, fit_text(why, cols > 2 ? cols - 2 : 0), ink::kError);
+                } else {
+                    for (const std::string& line : wrap_words(why, cols > 2 ? cols - 2 : 1))
+                        if (r < rows) put(box, font, r++, 2, line, ink::kError);
+                    --r;
+                }
+            } else if (row.kind == ProblemRow::kHead) {
+                lsp_heading(r);
+            } else if (row.kind == ProblemRow::kLspFile) {
+                file_row(r, files[row.index].path, files[row.index].key != 0);
+            } else if (row.kind == ProblemRow::kDiag) {
+                const ProblemFile* file = nullptr;
+                const ProblemFile::Item& x = *lsp_problem(files, row.index, &file);
+                const u32 sev = (x.severity - 1u) & 3u;
+                static const char* const letter[] = {"E", "W", "I", "H"};
+                mark(r, row.index + bp.size());
+                static constexpr UiIcon shapes[] = {UiIcon::kError, UiIcon::kWarning, UiIcon::kBell, UiIcon::kDot};
+                if (ui_names) icon_at(r, 2, shapes[sev], Ink{kInkDiagnostic + sev, 0});
+                else box.put(font, r, 2, letter[sev], kInkDiagnostic + sev, Font::kBold);
+                const u32 c = ui_names ? words_at(r, 5, std::to_string(x.line + 1), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
+                const std::string_view message = std::string_view(x.message).substr(0, x.message.find('\n'));
+                const std::string tag = s.problems_merged ? x.source : std::string();
+                const u32 tw = static_cast<u32>(width_of(tag));
+                words_at(r, c + 1, message, ink::kText, cols > c + 2 + tw ? cols - c - 2 - tw : 0);
+                if (tw && cols > tw + 1) words_at(r, cols - tw, tag, ink::kMuted, tw);
+                if (row.index + bp.size() == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
+            }
+        }
+    };
+}
 }  // namespace blit

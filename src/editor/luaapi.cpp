@@ -3133,7 +3133,6 @@ struct ScriptApi {
 
     // ------------------------------------------------ the layout
 
-    static constexpr const char* kPanelTabs[] = {"files", "problems", "git", "profile", "debug", "build", "tests", "targets"};
     static constexpr const char* kRightTools[] = {"", "outline", "history", "messages"};
     // blit.layout.get() -> {panel = {open =, tab =, width =}, right = tool or false, dock = shown, splits = n}
     static int layout_get(lua_State* L) {
@@ -3144,7 +3143,11 @@ struct ScriptApi {
         lua_setfield(L, -2, "open");
         const u32 tab = a.panel_tab();
         if (!a.panel_script_id_.empty()) lua_pushlstring(L, a.panel_script_id_.data(), a.panel_script_id_.size());
-        else lua_pushstring(L, tab < std::size(kPanelTabs) ? kPanelTabs[tab] : "files");
+        else {  // (a tab's name, as its area's BLIT_PANEL gives it, in lower case)
+            std::string name = a.panel_tab_name(tab);
+            std::ranges::transform(name, name.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+            lua_pushstring(L, name.empty() ? "files" : name.c_str());
+        }
         lua_setfield(L, -2, "tab");
         lua_pushinteger(L, a.cfg_.panel_width);
         lua_setfield(L, -2, "width");
@@ -3581,9 +3584,7 @@ struct ScriptApi {
             if (lua_toboolean(L, -1) != a.panel_is_open()) a.panel_toggle();
         } else if (panel == LUA_TSTRING) {
             const std::string_view tab = str_at(L, -1);
-            size_t i = 0;
-            while (i < std::size(kPanelTabs) && tab != kPanelTabs[i]) ++i;
-            if (i < std::size(kPanelTabs)) a.panel_show_tab(static_cast<u32>(i));
+            if (const int t = a.panel_tab_numbered(tab, true); t >= 0) a.panel_show_tab(static_cast<u32>(t));
             else if (const ScriptUi::Panel* p = s.panel(std::string(tab)); p && !p->right) a.panel_open_script(p->id, false);
             else return fail("blit.layout.set: no tab \"%s\" in the side panel", std::string(tab).c_str());
         } else if (panel != LUA_TNIL) {

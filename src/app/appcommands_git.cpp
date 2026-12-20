@@ -1,4 +1,5 @@
-// Git's commands, and its forges' (pull requests, issues, CI).
+// Git's commands, and its forges' (pull requests, issues, CI); the side
+// panel's Git tab.
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
 
@@ -7,6 +8,8 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppanel.hpp"
+#include "git.hpp"
 #include "appcallorder.hpp"
 #include "appci.hpp"
 #include "appghactions.hpp"
@@ -222,6 +225,26 @@ BLIT_COMMANDS(Ci, 3100) {
     cmds.own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });
     cmds.own("Show the merge requests (GitLab)", {}, [this] { gitlab().mrs(); });
     cmds.own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
+}
+
+// The side panel's Git tab: the repository's changes, branches and history (gitpanel.cpp).
+void App::panel_show_git() { panel_show_named("Git"); }
+
+BLIT_PANEL(Git, 300) {
+    tab.icon = 0xE725;  // (a branch)
+    tab.mark = "G";
+    tab.shown = [this] {
+        if (cfg_.git) git_->refresh();
+    };
+    tab.gen = [this] { return std::array<u64, 2>{git().gen(), 0}; };
+    tab.key_first = [this](const SDL_KeyboardEvent& k) { return git().panel_key(k); };  // (before the panel's own: Esc may mean "not this message", and letters are the message's)
+    tab.text = [this](std::string_view text) { return git().panel_text(text); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        git().panel_click(row, col, b);
+        return true;
+    };
+    tab.wheel = [this](float dy) { git().panel_wheel(dy); };
+    tab.draw = [this](PanelDraw& d) { git().panel_draw(d.box, d.focus); };
 }
 
 }  // namespace blit
