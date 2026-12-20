@@ -18,6 +18,13 @@
 //
 // K on a process's line ends it (SIGTERM), 9K kills it (SIGKILL), each
 // asked first with the process named.
+//
+// Who holds a device or a port ("Who holds a port or device…", or H in
+// the tab): a serial port's device or a probe's gdb port asked about, the
+// processes that have it open listed at the top (holders.hpp reads lsof's,
+// else Linux's own files, on the tab's machine), K ending one and R
+// restarting it (ended, then its command line run again in its folder, in
+// a terminal tab), and it asked again after either.
 #include <SDL3/SDL.h>
 #include <memory>
 #include <signal.h>
@@ -42,6 +49,7 @@
 #include "doc.hpp"
 #include "frame.hpp"
 #include "gpusample.hpp"
+#include "holders.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
@@ -140,7 +148,15 @@ struct MachineTab {
     struct Row {
         i32 pid = 0;
         std::string command;
+        bool held = false;  // (a line of who holds what was asked)
     };
+    // Who holds a device or a port (H): what was asked ("" nothing), and
+    // what came back.
+    HoldQuery hold;
+    std::vector<Holder> holders;
+    std::string hold_from, hold_why;
+    bool hold_looking = false;
+    u64 hold_looks = 0;
     std::vector<Row> lines;
     // What is drawn in pixels over its cells (whose text stays, for the
     // dumps and a copy): a meter (value, 0 to 100), a strip of values over
@@ -178,6 +194,12 @@ struct MachineFeature::MachineUi {
         std::vector<GpuStat> gpus;
         std::vector<GpuProc> gpu_procs;
         std::string gpu_from;
+        bool hold = false;  // (who holds what was asked)
+        std::vector<Holder> holders;
+        std::string hold_from;
+        bool relaunch = false;  // (an R's: ended, and what to start again)
+        Relaunch again;
+        std::string host, name;
     };
     std::mutex mu;
     std::vector<Came> came;
@@ -283,8 +305,28 @@ void MachineFeature::done() {
         came.swap(ui.came);
     }
     for (MachineUi::Came& c : came) {
-        if (c.killed) {
+        if (c.relaunch) {
             if (!c.why.empty()) status_.notify(c.why, 1);
+            else {
+                relaunched_ = c.again.args + " @ " + c.again.cwd;
+                tasks_.run_command(c.host.empty() ? c.again.cwd : remote_prefix(c.host) + c.again.cwd, c.again.args, "Restart: " + c.name);
+            }
+        }
+        if (c.killed || c.relaunch) {
+            if (c.killed && !c.why.empty()) status_.notify(c.why, 1);
+            if (Doc* d = c.doc ? docs_.find_doc(c.doc) : nullptr; d && d->machine && !d->machine->hold.said().empty()) look_holders(*d);
+            continue;
+        }
+        if (c.hold) {
+            Doc* d = docs_.find_doc(c.doc);
+            if (!d || !d->machine) continue;
+            MachineTab& t = *d->machine;
+            t.hold_looking = false;
+            ++t.hold_looks;
+            t.holders = std::move(c.holders);
+            t.hold_from = std::move(c.hold_from);
+            t.hold_why = std::move(c.why);
+            fill(*d);
             continue;
         }
         ui.first.erase(c.doc);
@@ -342,9 +384,32 @@ void MachineFeature::fill(Doc& d) {
         text += line + "\n";
         t.lines.push_back(std::move(row));
     };
+    // (Who holds what was asked, at the top: before the first look too.)
+    auto holders_part = [&] {
+        if (!t.hold.said().empty()) {
+            put("Who holds " + t.hold.said() + (t.hold_looking ? std::string("  \xC2\xB7 looking\xE2\x80\xA6") : t.hold_from.empty() ? std::string() : "  \xC2\xB7 " + t.hold_from) +
+                    "  \xC2\xB7 K ends one, R restarts it, H asks of another",
+                3);
+            if (!t.hold_why.empty()) put("         " + t.hold_why, 4);
+            else if (t.holders.empty() && !t.hold_looking)
+                put(t.hold_from.empty() ? std::string("         neither lsof nor Linux's /proc to ask") : "         nobody (of the processes this user can see)", 4);
+            else if (!t.holders.empty()) {
+                put("     PID  USER        FD     COMMAND             HOLDS", 4);
+                for (const Holder& h : t.holders) {
+                    char b[128];
+                    const std::string user = h.user.size() > 10 ? h.user.substr(0, 10) : h.user;
+                    std::snprintf(b, sizeof b, "%8d  %-10s  %-5s  %-18s  ", h.pid, user.c_str(), h.fd.c_str(), h.command.substr(0, 18).c_str());
+                    put(b + h.what, 0, {h.pid, h.command, true});
+                }
+            }
+            put("", 0);
+        }
+    };
     const MachineSample& s = t.last;
     if (!t.have) {
         put(t.title + "  \xC2\xB7 " + (t.why.empty() ? std::string("looking\xE2\x80\xA6") : t.why), t.why.empty() ? 4 : 3);
+        put("", 0);
+        holders_part();
         panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
         return;
     }
@@ -354,6 +419,7 @@ void MachineFeature::fill(Doc& d) {
             (t.why.empty() ? std::string() : "  \xC2\xB7 " + t.why),
         4);
     put("", 0);
+    holders_part();
     put(meter_line("CPU      ", s.cpu, pct_text(s.cpu), &t.cpu_hist, ""), 0);
     std::string cores = "cores    ";
     static const char* const h[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
@@ -434,7 +500,7 @@ void MachineFeature::fill(Doc& d) {
     procs("By CPU", s.by_cpu);
     procs("By memory", s.by_mem);
     put("", 0);
-    put("K ends the process on the line (SIGTERM), 9K kills it (SIGKILL), each asked first", 4);
+    put("K ends the process on the line (SIGTERM), 9K kills it (SIGKILL), each asked first; H: who holds a port or device", 4);
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
@@ -461,6 +527,20 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
         panels_.key_taken();
         return true;
     }
+    if (shift && k.key == SDLK_H) {
+        t.count = 0;
+        panels_.key_taken();
+        hold_ask(*d);
+        return true;
+    }
+    if (shift && k.key == SDLK_R) {
+        t.count = 0;
+        panels_.key_taken();
+        const u64 line = d->ed.buf.line_of(d->ed.cursor());
+        if (line >= t.lines.size() || !t.lines[line].held) return status_.notify("No process holding it on this line"), true;
+        restart(*d, t.lines[line].pid, t.lines[line].command);
+        return true;
+    }
     if (!(shift && k.key == SDLK_K)) {
         t.count = 0;
         return false;
@@ -476,24 +556,114 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
                  sig == SIGKILL ? "Kill" : "End"))
         return true;
     killed_ = std::to_string(row.pid) + (sig == SIGKILL ? " KILL" : " TERM");
-    if (t.host.empty()) {
+    if (t.host.empty() && !row.held) {
         if (::kill(row.pid, sig) != 0) status_.notify("Process " + std::to_string(row.pid) + ": " + std::strerror(errno), 1);
         else status_.notify((sig == SIGKILL ? "Killed " : "Ended ") + std::to_string(row.pid));
         return true;
     }
+    // (On a host, and a holder anywhere: through `kill` on its machine, and who holds it asked again.)
+    if (row.held) t.hold_looking = true, fill(*d);  // (asked again once it is done)
     std::shared_ptr<MachineUi> ui = state_;
     const std::string host = t.host;
-    std::thread([ui, host, pid = row.pid, sig] {
+    std::thread([ui, host, pid = row.pid, sig, doc = row.held ? d->id : 0] {
         std::string out, err, why;
         int code = 0;
         std::stop_source never;
         MachineUi::Came c;
-        c.killed = true;
+        c.killed = true, c.doc = doc;
         if (!engine_capture(host, {"kill", sig == SIGKILL ? "-KILL" : "-TERM", std::to_string(pid)}, {}, 15'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
         else if (code != 0) c.why = "kill: " + err.substr(0, err.find('\n'));
         ui->post(std::move(c));
     }).detach();
     return true;
+}
+
+// "Who holds a port or device…": asked in the Machine tab in front, else in
+// this machine's (opened for it).
+void MachineFeature::hold_pick() {
+    Doc* d = docs_.front_doc();
+    if (!d || !d->machine) {
+        open({});
+        d = docs_.front_doc();
+    }
+    if (d && d->machine) hold_ask(*d);
+}
+
+void MachineFeature::hold_ask(Doc& d) {
+    const u64 doc = d.id;
+    status_.ask("Who holds (a port such as :3333, or a device such as /dev/ttyACM0)", d.machine->hold.said(), [this, doc](const std::string& typed) {
+        Doc* at = docs_.find_doc(doc);
+        if (!at || !at->machine) return;
+        HoldQuery q;
+        std::string why;
+        if (!hold_query(typed, &q, &why)) return status_.notify(why, 1);
+        MachineTab& t = *at->machine;
+        t.hold = std::move(q);
+        t.holders.clear();
+        t.hold_from.clear(), t.hold_why.clear();
+        look_holders(*at);
+        at->ed.move_to(0, false);
+    });
+}
+
+// Who holds what the tab was asked, asked on its machine (on a thread: lsof
+// can take a moment).
+void MachineFeature::look_holders(Doc& d) {
+    MachineTab& t = *d.machine;
+    if (t.hold.said().empty()) return;
+    t.hold_looking = true;
+    fill(d);
+    if (!state_) state_ = std::make_shared<MachineUi>();
+    std::thread([ui = state_, doc = d.id, host = t.host, q = t.hold] {
+        std::string out, err, why;
+        int code = 0;
+        std::stop_source never;
+        MachineUi::Came c;
+        c.doc = doc, c.hold = true;
+        if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        else c.holders = holders_read(out, q, &c.hold_from);
+        ui->post(std::move(c));
+    }).detach();
+}
+
+// R on a holder's line: what it was started as read (its command line and
+// folder), asked first, then it is ended (SIGTERM), and once it has gone
+// that command line is run again in its folder, in a terminal tab.
+void MachineFeature::restart(Doc& d, i32 pid, const std::string& command) {
+    MachineTab& t = *d.machine;
+    std::string name = command.substr(0, 60);
+    if (!status_.confirm("Restart process " + std::to_string(pid) + " (" + name + ") on " + machine_name(t.host) + "? It is ended, then started again as it was", "Restart"))
+        return;
+    killed_ = std::to_string(pid) + " TERM";
+    t.hold_looking = true;  // (asked again once it is done)
+    fill(d);
+    std::thread([ui = state_, doc = d.id, host = t.host, pid, name = command] {
+        std::string out, err, why;
+        int code = 0;
+        std::stop_source never;
+        MachineUi::Came c;
+        c.doc = doc, c.relaunch = true, c.host = host, c.name = name;
+        auto run = [&](std::vector<std::string> argv) {
+            out.clear(), err.clear(), why.clear();
+            return engine_capture(host, std::move(argv), {}, 15'000, never.get_token(), &out, &err, &code, &why);
+        };
+        const std::string p = std::to_string(pid);
+        if (!run({"sh", "-c", relaunch_script(pid)})) c.why = why;
+        else if (!relaunch_read(out, &c.again)) c.why = "Process " + p + ": what it was started as could not be read (it has gone?)";
+        else if (c.again.cwd.empty()) c.why = "Process " + p + ": the folder it runs in could not be read";
+        else if (!run({"kill", "-TERM", p})) c.why = why;
+        else if (code != 0) c.why = "kill: " + err.substr(0, err.find('\n'));
+        else {
+            // (Gone once `kill -0` finds it no more: five seconds at most.)
+            bool gone = false;
+            for (int i = 0; i < 50 && !gone; ++i) {
+                gone = run({"kill", "-0", p}) && code != 0;
+                if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            if (!gone) c.why = "Process " + p + " is still running five seconds after SIGTERM: 9K kills it";
+        }
+        ui->post(std::move(c));
+    }).detach();
 }
 
 // (each frame: whether each Machine tab is on show, the window too)
@@ -532,6 +702,25 @@ std::string MachineFeature::dump(const std::string& arg) {
         return "no line for GPU " + arg.substr(8);
     }
     if (arg == "killed") return "killed: " + killed_;
+    if (arg == "relaunched") return "relaunched: " + relaunched_;
+    if (arg == "holders") {  // (who holds what was asked: its lines, as shown)
+        if (!d || !d->machine) return "no machine tab";
+        std::string out;
+        const Editor& ed = d->ed;
+        bool in = false;
+        for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+            const u64 a = ed.buf.line_start(l), e = ed.buf.line_start(l + 1);
+            std::string line = ed.buf.text(a, e - a);
+            while (!line.empty() && line.back() == '\n') line.pop_back();
+            if (line.starts_with("Who holds")) in = true;
+            else if (in && line.empty()) break;
+            if (in) {
+                while (line.find("  ") != std::string::npos) line.replace(line.find("  "), 2, " ");
+                out += (out.empty() ? "" : " | ") + std::string(line.starts_with(' ') ? line.substr(1) : line);
+            }
+        }
+        return out.empty() ? "nothing asked" : out;
+    }
     if (arg == "top") {  // (the cursor on its first line, which names no process)
         if (!d || !d->machine) return "no machine tab";
         d->ed.move_to(0, false);
@@ -563,6 +752,13 @@ std::string MachineFeature::dump(const std::string& arg) {
 
 // (The tests: until the Machine tab in front has looked `n` times, or failed; 15 s at most.
 // more: n more times than it has now.)
+void MachineFeature::hold_wait() {
+    tasks_.settle_until([&] {
+        Doc* d = docs_.front_doc();
+        return !d || !d->machine || !d->machine->hold_looking;
+    }, 30'000);
+}
+
 void MachineFeature::wait(u64 n, bool more) {
     if (more)
         if (Doc* d = docs_.front_doc(); d && d->machine) n += d->machine->looks;

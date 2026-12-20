@@ -635,6 +635,15 @@ void App::panel_show_named(std::string_view name) {
 }
 bool App::panel_is_open() const { return side_ && side_->open; }
 
+// A file or folder shown in the Files tab (the disk use's r): the tab
+// shown, then each folder down to it opened as it is read (panel_reveal).
+void App::panel_reveal_path(const std::string& path) {
+    if (!side_) return;
+    panel_show_named(panel_tab_name(kTabFiles));
+    side_->reveal = path;
+    panel_reveal();
+}
+
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
     std::vector<std::pair<u32, std::string>> out;

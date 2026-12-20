@@ -56,6 +56,7 @@
 #include "appprojbox.hpp"
 #include "appspell.hpp"
 #include "appmachine.hpp"
+#include "appdiskuse.hpp"
 #include "appinstall.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
@@ -2129,8 +2130,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most); machinewait:+N, N more times than now
             machine().wait(std::strtoull(arg.c_str() + (arg.starts_with('+') ? 1 : 0), nullptr, 10), arg.starts_with('+'));
-        } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
+        } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K; machinedump:relaunched, the last R; machinedump:holders, who holds what was asked
             std::fprintf(stderr, "%s\n", machine().dump(arg).c_str());
+        } else if (verb == "holdwait") {  // until who holds what the Machine tab in front was asked has been asked (30 s at most)
+            machine().hold_wait();
+        } else if (verb == "diskwait") {  // until the disk use's walk is done (30 s at most)
+            disk_use().wait();
+        } else if (verb == "diskdump") {  // the disk use's lines; diskdump:boxes its treemap's boxes; diskdump:go:NAME, hover:NAME, click:NAME, reveal:NAME on a child; diskdump:up
+            std::fprintf(stderr, "%s\n", disk_use().dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiffs().dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name

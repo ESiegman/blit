@@ -12,6 +12,7 @@ add_library(blit_base STATIC
   match.cpp
   process.cpp
   shell.cpp
+  squarify.cpp
   strutil.cpp
 )
 target_include_directories(blit_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
