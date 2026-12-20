@@ -77,7 +77,9 @@ private:
         std::jthread thread;
         ~Job();
     };
-    void run(Job* job, JobSpec spec);
+    // (`stop`: the thread's own, passed in, as reading job->thread's from
+    // the thread would race with its being set.)
+    void run(Job* job, JobSpec spec, std::stop_token stop);
     void push(JobEvent e);
 
     mutable std::mutex mu_;
