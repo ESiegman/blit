@@ -1,0 +1,374 @@
+# Architecture guide (for agents and new contributors)
+
+A map of the source for anyone, person or coding agent, who has to find
+the right file fast and follow the rules CI enforces. It sends you to the
+place to look and leaves the detail to [Working on blit](development.md)
+and the per-file list in [layout.md](layout.md).
+
+On this page:
+
+- [Hard rules](#hard-rules)
+- [The libraries, bottom up](#the-libraries-bottom-up)
+- [Inside the editor: App, AppCore and features](#inside-the-editor-app-appcore-and-features)
+- [Domains](#domains)
+- [Where to find things](#where-to-find-things)
+- [How to add common things](#how-to-add-common-things)
+- [Threads and background work](#threads-and-background-work)
+- [Building and testing](#building-and-testing)
+- [CI checks you will hit](#ci-checks-you-will-hit)
+- [Code conventions](#code-conventions)
+- [Searching the codebase cheaply](#searching-the-codebase-cheaply)
+
+## Hard rules
+
+These are enforced by CI or by the project's owner. Break one and the PR
+goes red or gets rejected.
+
+1. **No AI features.** blit is strictly zero-AI: no MCP server, no LLM
+   bridge, no Copilot-style completion, nothing that calls a model. Don't
+   add one without the owner's explicit approval.
+2. **Layers.** A library may include only its own headers and those of
+   libraries below it ([the libraries](#the-libraries-bottom-up)).
+   `.github/ci/layers.py` checks includes against links, and that every
+   source sits in its library's folder.
+3. **Domains.** Inside the editor (src/app and src/editor), every file
+   belongs to exactly one domain and includes only the domains it rests on
+   ([Domains](#domains)). `.github/ci/domains.py` checks it.
+   `EXCEPTIONS` is empty and should stay empty.
+4. **Features don't include app.hpp or appcore.hpp.** A feature's header
+   includes, from src/app, only AppCore's interface headers. src/editor
+   includes nothing from src/app (apart from the Lua API files listed in
+   `APP_IN_EDITOR`).
+5. **One place for each dangerous thing** (`.github/ci/greps.py`):
+   - Start programs only with `process_start`, `process_run` or
+     `process_start_apart` (src/base/process.hpp). No `fork`, `popen`,
+     `posix_spawn` or `system` elsewhere.
+   - Make pipes only with `pipe_cloexec` (process.hpp).
+   - Quote for sh only with `sh_quote`, `sh_word` or `sh_join`
+     (src/base/shell.hpp).
+   - Ask a tab what it is through `Doc::kind`, `drawn_over` or
+     `has_own_text`, never a chain of `term || md || image ...` checks.
+6. **Parse tool output in src/editor, in a pure function** (text in, data
+   out), tested by its own `tests/NAME_test.cpp`. The feature in src/app
+   just calls it and draws the result.
+7. **No warnings.** Linux CI builds with `-DBLIT_WERROR=ON`, and
+   `.github/ci/clang.py` recompiles every file of src/ with clang. Any
+   warning from either one is red.
+8. **docs/layout.md is generated.** Don't edit it by hand. Change a file's
+   first comment and run `.github/ci/layout.py build-debug`. CI checks it
+   is current, so a new file needs a regenerated layout.md.
+9. **Docs must match the code** (`tests/docs_check.py`). Links and anchors
+   must resolve, every setting written as blit.opt.NAME must exist in
+   src/core/config.cpp, every command-line flag the docs show must be one
+   main.cpp accepts, and a command shown next to its command-menu keys must
+   be the command those keys run (src/app/appleader.cpp).
+10. **Agent sources change the agent hash.** Any change in src/agentcore
+    (the files in its sources.txt) or src/agent means a new `agents-HASH`
+    release. See [CI and releases](development.md#ci-and-releases).
+11. **Shaders are compiled ahead of time.** After editing anything in
+    shaders/, run `shaders/build.sh` on a Mac with Xcode and commit
+    `shaders/gen`. CI runs `shaders/build.sh --check`.
+12. **Tests never touch the real world.** No real ssh host (use
+    `$BLIT_SSH` and tests/fake-ssh.sh), no real clipboard, no opening
+    Finder or other GUI windows (stub `open`, reveal-in-Finder and the
+    like). Never skip or quarantine a test to get CI green.
+
+## The libraries, bottom up
+
+Each folder in src/ is one library. Each has its own CMakeLists.txt that
+lists its sources one per line, and may use only the folders above it in
+this list.
+
+| Folder | Library | What's in it |
+|---|---|---|
+| src/base | blit_base | JSON, Lua patterns and regex for queries, shell quoting, strings, CSV, starting programs, the main thread's queue, `common.hpp` (u8..i64, `now_ns`) |
+| src/agentcore | blit_agentcore | Shared by blit and blit-agent: the piece-tree buffer, finder, fuzzy matching, job queue, vfs, pty, serial, tables, wave readers. Listed in `sources.txt` |
+| src/core | blit_core | Editing (editor, Vim, keymap, undo), settings (config), remote files, terminal emulation, profiles, engines with no window. No SDL, no GPU |
+| src/view | blit_view | Fonts, shaping (HarfBuzz), the cell grid. Drawing as cells, with no window |
+| src/syntax | blit_syntax | tree-sitter grammars and the highlighting worker |
+| src/lsp | blit_lsp | Language server client |
+| src/archive | blit_archive | Archives read as folders |
+| src/sign | blit_sign | Release signatures |
+| src/gpu | blit_gpu | GPU interface `gpu.h` (C), Metal (`gpu_metal.m`) and Vulkan (`gpu_vulkan.cpp`), pictures into pixels, the macOS Objective-C |
+| src/editor | (the editor) | Each domain's logic: models, parsers, protocols, tab views, the renderer, the Lua API (`luaapi*.cpp`) |
+| src/app | (the editor) | `App`, its features (`app*.cpp`), `main.cpp`, AppCore's interfaces |
+| src/agent | blit-agent | The remote agent: protocol, program, Linux builds (`build.sh`, `check.sh`, `publish.sh`, `agents.cmake`) |
+| src/alloc | blit_alloc | The allocation sampler a profile injects |
+
+The split between src/app and src/editor: files named `app*` (and
+`main.cpp`, and AppCore's `*access.hpp` interfaces) go in src/app.
+Everything else compiled into the editor goes in src/editor. A
+platform-only file (`*_mac`, `*_linux`, `.m`) lives with the library that
+uses it.
+
+Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
+`fuzz/`, `bench/`, `third_party/` (vendored, each with a `VERSION` file),
+`res/` (the macOS app bundle), `packaging/`, `Formula/` (Homebrew),
+`cmake/`, `.github/ci/` (the CI scripts named on this page).
+
+## Inside the editor: App, AppCore and features
+
+- **App** (src/app/app.hpp, about 2,600 lines, so grep it rather than
+  reading it whole) is the window, input, splits, tabs, documents, Vim,
+  the find box, the command list, the frame loop and the session. Its
+  methods are spread across the App files listed in `APP` in
+  `.github/ci/domains.py` (appsplit.cpp, apptabs.cpp, appstatus.cpp,
+  appfx.cpp and others).
+- **Features** are classes of their own, such as `UlpFeature` in
+  src/app/appulp.hpp. Each owns its state and reaches the rest of blit
+  only through the AppCore interfaces its constructor takes. App creates
+  them on first use (`App::Features`) and hands each out through an
+  accessor named after it (`ulp()`, `esp()`, `git()`...).
+- **AppCore** (src/app/appcore.hpp) is made only of narrow interfaces,
+  one header each in src/app:
+  - core: `BufferAccess`, `PanelHost`, `TaskRunner`, `Status`,
+    `Workspace`, `BuildAccess`
+  - one per domain: `GitAccess`, `ForgeAccess`, `DebugAccess`,
+    `BoardAccess`, `HdlAccess`, `LspAccess`, `PythonAccess`,
+    `NotebookAccess`, `MatlabAccess`, `ScriptAccess`, `DocsAccess`,
+    `TestAccess`, `PerfAccess`, `TermAccess`
+  - lent by App's core: `FrameAccess`, `LayoutAccess`, `InputAccess`,
+    `SessionAccess`, `ViewAccess`
+
+  App implements them all, and `App::Lent` (src/app/appcore.cpp) lends
+  them out.
+- **Documents**: `Doc` (src/editor/doc.hpp) is one tab's content. Features
+  include doc.hpp without app.hpp.
+
+To pull a feature out of App: its methods become the class's (without
+the prefix, so `todos_show` becomes `TodosFeature::show`), its fields
+move with it, and it asks AppCore through the fewest interfaces that
+cover what it needs. Add a call to AppCore only when a feature truly
+needs it, with a comment that says what it does rather than how App does
+it.
+
+## Domains
+
+Every editor file is in one domain (`DOMAINS` in `.github/ci/domains.py`,
+by file name without its `app` prefix): ui, iface, data, traces, build,
+devices, embedded, gpu, perf, python, debug, notebook, matlab, git, tests,
+fpga, remote, terminal, forge, docs, views, setup, runs, scripts, lsp,
+editor.
+
+- **Logic** (src/editor) may include its own domain and those listed for
+  it in `LOGIC_USES`. For example, debug rests on build, devices, gpu and
+  python.
+- **Features** (src/app) may include all the logic, plus the features of
+  the domains in `FEATURE_USES`.
+- Both tables are ordered with no cycles. A new include across domains
+  means adding an edge there. If the edge would make a cycle, the code you
+  are including belongs lower down.
+- **A new file must be added to a domain's list in domains.py**, or CI
+  fails.
+
+## Where to find things
+
+The best index is [layout.md](layout.md): every module with its first
+comment. Grep it before you grep src/:
+
+```bash
+grep -i 'serial' docs/layout.md
+```
+
+Quick lookup for the most common targets:
+
+| You want | Look in |
+|---|---|
+| Program start, command-line flags | src/app/main.cpp |
+| Main loop, events, window | src/app/app.cpp, app.hpp; wake-ups from threads: src/editor/wake.hpp (`Wake::k...`), handled in `App::handle` |
+| Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; user docs: init.example.lua, docs/plugins.md |
+| Command menu (the leader key) | src/app/appleader.cpp |
+| Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
+| Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |
+| Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
+| Text storage | src/agentcore/buffer.* (piece tree) |
+| Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
+| Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
+| Key notation, mappings | src/core/keymap.* |
+| Drawing a frame | src/editor/render.*, frame.hpp (plain data); cells: src/view/grid.*; fonts: src/view/font.*, shape.* |
+| GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |
+| Look and motion | src/app/appfx.cpp, appchrome.cpp, src/editor/look.* |
+| Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
+| Status bar, start screen, session | src/app/appstatus.cpp, appstart.cpp, appsession.cpp |
+| Finding files and text | src/agentcore/finder.*, fuzzy.*; src/core/findmore.*; src/app/appfind.cpp, appfindfile.cpp |
+| Syntax highlighting | src/syntax/syntax.*, grammars.*; src/core/highlight.hpp |
+| Language servers | src/lsp/lsp.* (client), src/app/applsp.cpp (the UI) |
+| Git | src/editor/git.* (runs git, parses output), src/app/appgit.cpp, appgitmore.cpp, appcommands_git.cpp |
+| Pull requests, CI, issues | src/editor/forgeread.* (parsing), src/app/apppr.cpp, appci.cpp, appissues.cpp, appgitlab.cpp |
+| Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
+| Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
+| Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
+| Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers |
+| Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
+| Profiling | src/core/profile.*, src/app/appprofile.cpp |
+| Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |
+| Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
+| Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
+| HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
+| GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
+| Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
+| blit's own state and diagnostics | src/app/appdiag.cpp |
+| Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
+
+A file's first comment says what it is, and often names the files it works
+with. Read the first 20 lines before reading further.
+
+## How to add common things
+
+**A command.** Add a line to the `BLIT_COMMANDS(Area, N)` block of its
+area: in App's file for that area, or in src/app/appcommands_AREA.cpp for a
+feature of its own (which can't include app.hpp). Use `cmds.own(name,
+keys, fn)` when App handles the keys, `cmds.sent(name, keys)` when another
+part of blit already handles them, and `cmds.in_cells`, `cmds.in_term` or
+`cmds.tab` for a cell's, a terminal's or a panel tab's command. Set
+`.needs` and `.state` on what it returns, and add `cmds.renamed(old,
+new)` when you rename one. To give it command-menu keys, edit
+src/app/appleader.cpp. Then run `tests/drive/run.py keys`, which runs
+every command from the search.
+
+**A side panel tab.** Add a `BLIT_PANEL(Name, N)` block at the end of its
+area's file, filling in `tab.icon` or `tab.mark` and the hooks it needs
+(`draw`, `key_first`, `key`, `click`, `wheel`, `gen`...). New tabs go
+after Targets (800).
+
+**A Lua function or table.** Add it to its area's `luaL_Reg` table (`kGit`
+and the like) in src/editor/luaapi_AREA.cpp. A new table is a
+`ScriptApi::Area<...>` specialization plus a `BLIT_LUA(name, N, kTable)`
+line. Document it in
+docs/plugins.md.
+
+**A setting.** Add a field to `struct Config` (src/core/config.hpp), a
+row with its range in the table in src/core/config.cpp, an entry in
+init.example.lua (the settings screen groups by its headings), and a line
+in the docs. docs_check.py will then accept the blit.opt name.
+
+**A feature.** Create `src/app/appNAME.hpp` (a class that includes only
+`*access.hpp` headers) and `appNAME.cpp`. Put its parsing or logic in
+src/editor (a pure function where you can) with
+`tests/NAME_test.cpp`. Add both files to their library's CMakeLists.txt,
+to a domain in `.github/ci/domains.py`, and to `App::Features` with an
+accessor. Register its commands and tab in its area's App file, then
+regenerate docs/layout.md.
+
+**A unit test.** Write `tests/NAME_test.cpp` (a program of its own, which
+returns non-zero on failure), then add `add_executable`,
+`target_link_libraries` (the lowest library it needs) and
+`add_test(NAME ...)` in the top CMakeLists.txt, inside the Debug-only
+block next to the others.
+
+**A driven test.** Add `test_NAME(t)` functions to `tests/drive/SUITE.py`.
+A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
+(`.github/ci/suites.py` checks every suite is registered). See
+[tests/drive/README.md](../tests/drive/README.md) for `t.blit`, scripts,
+`layoutdump` and the fakes.
+
+**Running a program from a feature.** Use `TaskRunner` (a terminal tab, a
+program on a machine, or work on a worker thread) or src/editor/engine.*
+for a run with no terminal. Underneath, it's always process.hpp.
+
+## Threads and background work
+
+- The **main thread** owns App and everything drawn. Other threads never
+  touch App's state.
+- **Background work** goes on the shared pool, src/agentcore/jobqueue.hpp:
+  post to your feature's lane (`JobLane`). A lane runs its jobs one at a
+  time in order, and a new post supersedes queued jobs and cancels the
+  running one through its `CancelToken`. Check
+  `CancelToken::current`/`if_current` before applying a result, and never
+  wait on another job from inside a job.
+- **Back to the main thread**: `App::main_` (src/base/mainqueue.hpp),
+  `TaskRunner::job` (the work returns a function the main thread runs),
+  or a feature's own inbox. Wake-ups are `Wake::k...` codes
+  (src/editor/wake.hpp).
+- Thread priority hints: src/agentcore/qos.hpp. Thread helpers for code
+  that shouldn't include `<thread>`: src/core/threads.*.
+
+## Building and testing
+
+The compiler is GCC 16, with C++26 and SDL3. Tests exist only in a Debug
+build. All commands run from the repository root.
+
+```bash
+cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Debug -DBLIT_OPTIMIZE_DEBUG=ON -DBLIT_LTO=OFF
+cmake --build build-debug 2>&1 | grep -E 'error|warning' | head -40
+./build-debug/blit --install-grammar all       # once: grammars the syntax cases need
+
+tests/affected.py build-debug --list           # which tests the change reaches
+tests/affected.py build-debug                  # build and run only those
+ctest --test-dir build-debug -R '^NAME$' --output-on-failure   # one test
+python3 tests/drive/run.py SUITE build-debug/blit -k TEXT      # one driven case
+ctest --test-dir build-debug -j8 2>&1 | tail -30                # everything, once, before a PR
+```
+
+- Always use `-DBLIT_OPTIMIZE_DEBUG=ON`. An unoptimized build is too slow
+  for the suites' timed checks.
+- Run only the affected tests while you iterate, then the full suite once
+  before opening the PR. Pipe output through `tail` or `grep`.
+- Other build options: `-DBLIT_WERROR=ON` (as Linux CI does),
+  `-DBLIT_PCH=ON` (faster full builds), `-DBLIT_SANITIZE=ON` (ASan and
+  UBSan, in its own build folder).
+- Headless runs for checking by hand: `./build-debug/blit --offscreen
+  1400x440 --shot out.bmp --script 'key:End;text:hello' file.txt`.
+- Linux without GCC 16: use the CI image
+  (`.github/ci/linux.Dockerfile`, `.github/ci/linux.sh build`, then
+  `linux.sh test 1 1`).
+
+## CI checks you will hit
+
+Run these locally before pushing when your change touches what they check:
+
+| Script | Checks | Run when |
+|---|---|---|
+| `.github/ci/layers.py build-debug` | includes respect the library layers; files in the right folder | you add an include or move a file |
+| `.github/ci/domains.py` | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
+| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds) | always cheap, just run it |
+| `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
+| `tests/docs_check.py` | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
+| `.github/ci/suites.py` | every driven suite is registered in ctest | you add a suite |
+| `.github/ci/clang.py build-debug` | clang warnings on all of src/ | before a PR with sizeable C++ changes |
+| `shaders/build.sh --check` | shaders/gen matches the sources | you touch shaders/ |
+
+The tests workflow (`.github/workflows/tests.yml`) builds and tests on
+macOS (4 parts) and Linux (the container). A failing test is retried
+once, and a pass on retry is a "flaky" warning, not red. A case skipped
+for a tool the Linux image has is red (`BLIT_CI_EXPECT`).
+
+## Code conventions
+
+- `namespace blit`. Use `u8`..`u64`, `i32` and `i64` from
+  src/base/common.hpp. Use `now_ns()` for time, not `<chrono>` (it is slow
+  to compile).
+- Functions and variables are `snake_case`, types are `PascalCase`,
+  constants and enumerators are `kName`, and members end in `_`.
+- Every file starts with a comment saying what it is (layout.md is built
+  from it). Comments say what and why, in plain words. Docs are written
+  for users, in plain words and full sentences, with commands in **bold**
+  followed by their keys.
+- Headers forward-declare rather than include where they can, especially
+  AppCore interfaces. Each interface header includes little more than
+  standard headers.
+- Keep heavy standard headers (`<thread>`, `<chrono>`, `<regex>`) out of
+  widely included headers. Build time matters.
+- Platform code is split by file (`_mac.m`, `_linux.cpp`), not
+  scattered `#ifdef`s, where it is more than a line or two.
+- src/core/compat.hpp has stand-ins for the newest compiler features, so
+  that clang tools can read the code.
+- Vendored code goes in `third_party/NAME/` with a `VERSION` file and an
+  entry in THIRD_PARTY_NOTICES.md and `.github/ci/vendored.py`.
+
+## Searching the codebase cheaply
+
+- Start from [layout.md](layout.md) and the [where to find
+  things](#where-to-find-things) table, then grep in the one or two
+  folders they point to.
+- Commands by their user-visible name: `grep -rn '"Show the TODOs"'
+  src/app`. Commands are found by their quoted names.
+- Settings: `grep -n '"area.name"' src/core/config.cpp`.
+- Lua: `grep -n 'BLIT_LUA' src/editor/luaapi*.cpp` lists every table.
+- Who uses an interface: `grep -ln 'GitAccess&' src/app`.
+- Large files (app.hpp, appcore.cpp, appbench.cpp, luaapi.cpp,
+  appleader.cpp, config.cpp) should be read by line range after a grep,
+  never whole.
+- User-facing behaviour is described in docs/*.md, one page per kind of
+  work ([docs/README.md](README.md)). The page often names the source
+  file.
