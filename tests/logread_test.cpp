@@ -17,6 +17,13 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
+// The time read off a line, then what is left of it (read after: the two
+// in one expression would be in either order).
+static std::string timed(std::string_view* l) {
+    const std::string time = log_line_time(l);
+    return time + "|" + std::string(*l);
+}
+
 int main() {
     check("ERROR", std::to_string(log_line_level("2026-12-03 12:00:00 ERROR something broke")), std::to_string(kLogError));
     check("UVM_WARNING", std::to_string(log_line_level("UVM_WARNING @ 10ns: x")), std::to_string(kLogWarning));
@@ -24,11 +31,11 @@ int main() {
     check("[W]", std::to_string(log_line_level("[W] careful")), std::to_string(kLogWarning));
     check("not in a word", std::to_string(log_line_level("TERRORS of INFORMATION")), "-1");
     std::string_view l = "[2026-12-03 12:34:56,123] started";
-    check("a bracketed time", log_line_time(&l) + "|" + std::string(l), "2026-12-03 12:34:56,123|started");
+    check("a bracketed time", timed(&l), "2026-12-03 12:34:56,123|started");
     l = "2026-12-03T12:34:56Z boot";
-    check("ISO", log_line_time(&l) + "|" + std::string(l), "2026-12-03T12:34:56Z|boot");
+    check("ISO", timed(&l), "2026-12-03T12:34:56Z|boot");
     l = "no time here";
-    check("none", log_line_time(&l) + "|" + std::string(l), "|no time here");
+    check("none", timed(&l), "|no time here");
     json::Doc mac;
     mac.parse(R"({"timestamp":"2026-12-03 12:34:56.789012-0800","messageType":"Error","processImagePath":"/usr/libexec/x","processID":42,"subsystem":"com.a","category":"net","eventMessage":"down"})");
     LogEntry e;

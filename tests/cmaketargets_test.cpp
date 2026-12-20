@@ -33,7 +33,8 @@ int main() {
                                           "tool: CXX_EXECUTABLE_LINKER__tool_Debug\nlib.a: CXX_STATIC_LIBRARY_LINKER__lib_Debug\nlib: phony\n",
                                           &said)),
           "all lib tool ");
-    check("nothing printed", joined(cmake_targets("", &said)) + (said ? "said" : "silent"), "all silent");
+    const std::string none = joined(cmake_targets("", &said));  // (said read after it ran)
+    check("nothing printed", none + (said ? "said" : "silent"), "all silent");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("cmaketargets: all passed\n");
     return failed ? 1 : 0;
