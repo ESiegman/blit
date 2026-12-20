@@ -1,8 +1,9 @@
 #pragma once
 // blit's own crashes, kept where only this machine has them (crash.reports,
 // off unless turned on): a signal that ends blit (SIGSEGV, SIGBUS, SIGILL,
-// SIGFPE, SIGABRT, an exception nobody caught) writes what was running into
-// a file in the cache's crashes/ folder, and the next start offers it, its
+// SIGFPE, SIGABRT, an exception nobody caught) writes what was running (and
+// the last commands run, the last frame's time and the memory: perfhud.hpp)
+// into a file in the cache's crashes/ folder, and the next start offers it, its
 // frames named (function, file and line) by atos or addr2line. Nothing is
 // sent anywhere.
 

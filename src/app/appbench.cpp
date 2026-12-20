@@ -1768,6 +1768,8 @@ void App::run_script(const char* script) {
             size_t docs = 0;
             for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();
             std::fprintf(stderr, "memory: own %.1f MB, resident %.1f MB, peak %.1f MB, %zu tabs\n", static_cast<double>(own_memory_bytes()) / (1 << 20), static_cast<double>(resident_bytes()) / (1 << 20), static_cast<double>(peak_resident_bytes()) / (1 << 20), docs);
+        } else if (verb == "perfdump") {  // the performance HUD: on or not, its box, its lines; the last commands kept, oldest first
+            std::fprintf(stderr, "%s", perf_dump().c_str());
         } else if (verb == "toastdump") {  // the messages on show, a button's word in brackets
             std::fprintf(stderr, "%s\n", toast_dump().c_str());
         } else if (verb == "toastclick") {  // the newest message with a button: its button

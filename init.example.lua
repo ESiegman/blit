@@ -374,7 +374,10 @@
 -- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
 ---------------------------------------------------------------- crashes
--- blit.opt.crash.reports = false  -- true: a crash of blit's own written into its cache (crashes/) and offered at the next start; nothing is sent anywhere
+-- blit.opt.crash.reports = false  -- true: a crash of blit's own written into its cache (crashes/) and offered at the next start; with the last commands run before it; nothing is sent anywhere
+
+---------------------------------------------------------------- performance
+-- blit.opt.perf.hud = false  -- true: the performance HUD over the window (frame times, each subsystem's share, the memory); "Performance HUD (on or off)", \ xh
 
 ---------------------------------------------------------------- keys and scripts
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
